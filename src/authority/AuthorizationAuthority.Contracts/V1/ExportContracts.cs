@@ -34,7 +34,9 @@ public sealed record ExportScopeRequest(
     bool DocumentsIncluded,
     IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
     string PresentationIanaTimeZoneId,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null,
+    Guid? DataGovernanceGrantId = null,
+    bool RecordHistoryIncluded = false);
 
 /// <summary>A resolved record: its Authority-bound form, current committed operation and revision, and (children) its Authority parent.</summary>
 public sealed record ExportResolvedRecord(Guid FormRecordId, Guid FormDefinitionId, Guid CommittedOperationId, long CommittedContentRevision, Guid? ParentFormRecordId);
@@ -58,7 +60,8 @@ public sealed record ExportScopeResolution(
     DateTimeOffset? ScopeExpiresOn,
     DateTimeOffset? GenerationDeadlineOn,
     long AuthorizationRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int ExcludedChallengedRecordCount = 0);
 
 /// <summary>
 /// Body of the generation, publication and published-read check routes. The check purpose is the route the caller chose (one route per
@@ -97,7 +100,8 @@ public sealed record ExportAuthorizationCheckResult(
     DateTimeOffset? ArtifactExpiresOn,
     long AuthorizationRevision,
     ExportPublication? Publication,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    Guid? DataGovernanceGrantId = null);
 
 /// <summary>Bind publication: the exact manifest.json bytes, the committed part list and (CSV only) the CSV content digest.</summary>
 public sealed record BindExportPublicationRequest(Guid OrganizationId, string SessionDigestBase64, string ManifestBase64, IReadOnlyList<ExportArtifactPart> Parts, string? ContentSha256Hex = null);
@@ -128,3 +132,52 @@ public sealed record ExportAuthorizationRevocation(Guid ExportAuthorizationId, G
 public sealed record ExportSigningKey(string KeyName, int KeyVersion, string SubjectPublicKeyInfoBase64, string Sha256FingerprintHex, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter, bool CurrentSigningKey);
 
 public sealed record ExportSigningKeys(string Algorithm, string Domain, bool SigningAvailable, IReadOnlyList<ExportSigningKey> Keys);
+
+// ---------------------------------------------------------------- Phase C17 (OD-AI-15): data-governance grants
+
+/// <summary>
+/// Request a data-governance grant for a <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export (OrganizationOwner, step-up).
+/// <c>GrantScopeKind</c> <c>Organization</c> or <c>Form</c> (with <c>FormDefinitionId</c>); <c>TargetOrganizationId</c> only for a
+/// cross-organization MigrationPackage; reason 10..500 characters.
+/// </summary>
+public sealed record RequestDataGovernanceGrantRequest(
+    Guid OrganizationId,
+    string ExportIntent,
+    string GrantScopeKind,
+    Guid? FormDefinitionId,
+    Guid? TargetOrganizationId,
+    bool RecordHistoryIncluded,
+    string GrantRequestReason,
+    string? StepUpEvidence = null);
+
+/// <summary>Approve, reject, withdraw or revoke: <c>OrganizationId</c> is the caller's organization (the target organization for a target approval).</summary>
+public sealed record DecideDataGovernanceGrantRequest(Guid OrganizationId, string? StepUpEvidence = null, string? ReasonCode = null);
+
+/// <summary>One grant as the Authority holds it (no record content; requester and approvers are Authority user ids).</summary>
+public sealed record DataGovernanceGrantState(
+    Guid DataGovernanceGrantId,
+    Guid OrganizationId,
+    string ExportIntent,
+    string GrantScopeKind,
+    Guid? FormDefinitionId,
+    Guid? TargetOrganizationId,
+    bool RecordHistoryIncluded,
+    string GrantRequestReason,
+    Guid RequestedByUserId,
+    DateTimeOffset GrantRequestedOn,
+    DateTimeOffset GrantExpiresOn,
+    string GrantStatus,
+    Guid? ApprovedByUserId,
+    DateTimeOffset? GrantDecidedOn,
+    Guid? TargetApprovedByUserId,
+    DateTimeOffset? TargetApprovedOn,
+    Guid? ExecutedExportJobId,
+    DateTimeOffset? GrantExecutedOn,
+    DateTimeOffset? GrantRevokedOn,
+    bool IsCallerRequester,
+    bool CanDecide,
+    bool CanApproveAsTarget,
+    bool CanRevoke,
+    long GrantRevision);
+
+public sealed record DataGovernanceGrantList(Guid OrganizationId, IReadOnlyList<DataGovernanceGrantState> Items, Guid CorrelationId);

@@ -102,7 +102,39 @@ public sealed class ExportManifestSchemaVersionTests
     {
         Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(1));
         Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(2));
+        // Phase C17: schema 3 (governance intents) is supported too; nothing else is.
+        Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(3));
         Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(0));
-        Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(3));
+        Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(4));
+    }
+
+    /// <summary>Phase C17 (format §4): schema 3 = schema 2 plus the governance members.</summary>
+    private static readonly string V3Vector = V2Vector
+        .Replace("\"schemaVersion\":2", "\"schemaVersion\":3", StringComparison.Ordinal)
+        .Replace("\"intent\":\"AuthorizedProjection\"", "\"intent\":\"MigrationPackage\"", StringComparison.Ordinal)
+        .Replace("}]}", "}],\"governance\":{\"dataGovernanceGrantId\":\"" + Auth + "\",\"grantScopeKind\":\"Organization\",\"scopeFormDefinitionId\":null,\"approvedByUserId\":\"" + User + "\"," +
+            "\"targetOrganizationId\":null,\"targetApprovedByUserId\":null,\"recordHistoryIncluded\":true,\"excludedChallengedRecordCount\":0}," +
+            "\"definitions\":[{\"formDefinitionId\":\"" + Form + "\",\"entryName\":\"definitions/forms/" + Form + ".json\",\"versions\":[{\"formVersionId\":\"" + Version + "\",\"versionNumber\":1,\"entryName\":\"definitions/versions/" + Version + ".json\"}]}]," +
+            "\"histories\":[{\"formRecordId\":\"" + Record + "\",\"revisions\":[{\"contentRevision\":2,\"committedOperationId\":\"" + Operation + "\",\"entryName\":\"history/" + Record + "/2.json\"}]}]," +
+            "\"identitiesEntryName\":\"identities/principals.json\"}", StringComparison.Ordinal);
+
+    [Fact]
+    public void ASchema3ManifestRoundTripsWithItsGovernanceDefinitionsAndHistory()
+    {
+        var parsed = ExportManifestJsonV1.Parse(Bytes(V3Vector));
+        Assert.Equal(ExportManifestJsonV1.SchemaVersion3, parsed.SchemaVersion);
+        Assert.True(parsed.Governance!.RecordHistoryIncluded);
+        Assert.Equal(1, parsed.Definitions!.Single().Versions.Single().VersionNumber);
+        Assert.Equal(2, parsed.Histories!.Single().Revisions.Single().ContentRevision);
+        Assert.Equal(V3Vector, Encoding.UTF8.GetString(ExportManifestJsonV1.Serialize(parsed)));
+    }
+
+    [Fact]
+    public void GovernanceMembersBelongToSchema3AndSchema3NeedsAllOfThem()
+    {
+        // A schema 2 manifest carrying a governance member, and a schema 3 manifest without one, are both refused.
+        Assert.Throws<IntegrityFormatException>(() => ExportManifestJsonV1.Parse(Bytes(V3Vector.Replace("\"schemaVersion\":3", "\"schemaVersion\":2", StringComparison.Ordinal))));
+        Assert.Throws<IntegrityFormatException>(() => ExportManifestJsonV1.Parse(Bytes(V3Vector.Replace(",\"identitiesEntryName\":\"identities/principals.json\"", string.Empty, StringComparison.Ordinal))));
+        Assert.Throws<IntegrityFormatException>(() => ExportManifestJsonV1.Parse(Bytes(V2Vector.Replace("\"schemaVersion\":2", "\"schemaVersion\":3", StringComparison.Ordinal))));
     }
 }

@@ -41,6 +41,9 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
     /// <summary>Phase C15: the header carrying <see cref="DelegatedUserContext.SessionDigestBase64"/> (sent only when present).</summary>
     public const string DelegatedSessionDigestHeader = "X-Delegated-Session-Digest";
 
+    /// <summary>Phase C17: the header carrying <see cref="DelegatedUserContext.GovernanceExportAuthorizationId"/> (sent only when present).</summary>
+    public const string GovernanceExportAuthorizationHeader = "X-Governance-Export-Authorization";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -228,6 +231,12 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
             {
                 // Phase C15: the browser session the caller acts in (digest only); the Authority binds and checks record unlocks against it.
                 request.Headers.Add(DelegatedSessionDigestHeader, user.SessionDigestBase64);
+            }
+
+            if (user.GovernanceExportAuthorizationId is { } governance)
+            {
+                // Phase C17: the governance export this content read serves (the Authority decides what it confers).
+                request.Headers.Add(GovernanceExportAuthorizationHeader, governance.ToString("D"));
             }
         }
 

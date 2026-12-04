@@ -239,7 +239,11 @@ public sealed class AuthorityClientException(string errorCode, int httpStatusCod
 /// (<see cref="RequestContext.SessionDigestBase64"/>); sent as <c>X-Delegated-Session-Digest</c> so the Authority can bind record unlocks
 /// to the session and check them. Null for bearer callers, workers and jobs (a challenged record then stays locked for them).
 /// </param>
-public sealed record DelegatedUserContext(string IssuerUri, string SubjectIdentifier, Guid OrganizationId, string RawAssertion, string? SessionDigestBase64 = null);
+public sealed record DelegatedUserContext(string IssuerUri, string SubjectIdentifier, Guid OrganizationId, string RawAssertion, string? SessionDigestBase64 = null)
+{
+    /// <summary>Phase C17: the governance export authorization a content read serves (sent as <c>X-Governance-Export-Authorization</c>).</summary>
+    public Guid? GovernanceExportAuthorizationId { get; init; }
+}
 
 public interface IAuthorizationAuthorityClient
 {

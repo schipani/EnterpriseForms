@@ -3,6 +3,7 @@
  * with PG-026 (owned by `jobs`). The app shell mounts the runner through `./runner`; everything else imports from here.
  */
 export { NewExportPage, exportKeys } from "./pages/NewExportPage";
+export { DataGovernancePage } from "./pages/DataGovernancePage";
 export { ExportRunnerProvider, useExportRunner, useExportRunnerEntries, useExportRunnerEntry } from "./runner";
 export { ExportRunner, backoffSeconds, classifyAdvanceFailure, isOpenExport, newerJob, type ExportRunnerApi, type ExportRunnerOptions, type LockManagerLike, type RunnerEntry, type RunnerPhase } from "./model/exportRunner";
 export { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope, exportScopeState, parseNewExportSearch, type ExportScopeHandoff, type NewExportSearch } from "./model/exportScope";

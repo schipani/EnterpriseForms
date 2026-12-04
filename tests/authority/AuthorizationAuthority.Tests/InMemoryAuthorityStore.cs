@@ -175,7 +175,18 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.ExportDownloadAuthorizations.FirstOrDefault(d => d.ExportDownloadAuthorizationId == exportDownloadAuthorizationId));
 
         public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => owner.ExportDownloadAuthorizations.Add(downloadAuthorization);
+
+        public Task<DataGovernanceGrant?> FindGrantAsync(Guid dataGovernanceGrantId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DataGovernanceGrants.FirstOrDefault(g => g.DataGovernanceGrantId == dataGovernanceGrantId));
+
+        public Task<List<DataGovernanceGrant>> ListGrantsAsync(Guid organizationId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DataGovernanceGrants.Where(g => g.OrganizationId == organizationId || g.TargetOrganizationId == organizationId).OrderByDescending(g => g.GrantRequestedOn).Take(limit).ToList());
+
+        public void AddGrant(DataGovernanceGrant grant) => owner.DataGovernanceGrants.Add(grant);
     }
+
+    /// <summary>Phase C17: data-governance grants (tracked by reference).</summary>
+    public List<DataGovernanceGrant> DataGovernanceGrants { get; } = [];
 
     /// <summary>Phase C15: record access challenges, unlocks and attempt counters (tracked by reference; unique keys enforced on add).</summary>
     public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge> RecordChallenges { get; } = [];

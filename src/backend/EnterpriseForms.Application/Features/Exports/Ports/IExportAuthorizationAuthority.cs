@@ -48,6 +48,9 @@ public static class AuthorityExportErrorCodes
     public const string SessionInvalid = "EXPORT_SESSION_INVALID";
     public const string SealUnavailable = "EXPORT_MANIFEST_SEAL_UNAVAILABLE";
     public const string FieldNotExportable = "EXPORT_FIELD_NOT_EXPORTABLE";
+
+    /// <summary>Phase C17: a governance intent without a usable data-governance grant (PB13-12).</summary>
+    public const string DataGovernanceGrantRequired = "DATA_GOVERNANCE_GRANT_REQUIRED";
 }
 
 public sealed record AuthorityExportScopeRequest(
@@ -64,7 +67,9 @@ public sealed record AuthorityExportScopeRequest(
     bool DocumentsIncluded,
     IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
     string PresentationIanaTimeZoneId,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null,
+    Guid? DataGovernanceGrantId = null,
+    bool RecordHistoryIncluded = false);
 
 public sealed record AuthorityExportResolvedRecord(Guid FormRecordId, Guid FormDefinitionId, Guid CommittedOperationId, long CommittedContentRevision, Guid? ParentFormRecordId);
 
@@ -82,7 +87,8 @@ public sealed record AuthorityExportScopeResolution(
     DateTimeOffset? ScopeExpiresOn,
     DateTimeOffset? GenerationDeadlineOn,
     long AuthorizationRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int ExcludedChallengedRecordCount = 0);
 
 public sealed record AuthorityExportCheckRequest(Guid OrganizationId, string SessionDigestBase64, string Purpose, Guid? ExportDownloadAuthorizationId = null);
 
@@ -111,7 +117,8 @@ public sealed record AuthorityExportCheckResult(
     DateTimeOffset? ArtifactExpiresOn,
     long AuthorizationRevision,
     AuthorityExportPublication? Publication,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    Guid? DataGovernanceGrantId = null);
 
 public sealed record AuthorityBindExportPublicationRequest(Guid OrganizationId, string SessionDigestBase64, string ManifestBase64, IReadOnlyList<AuthorityExportArtifactPart> Parts, string? ContentSha256Hex = null);
 

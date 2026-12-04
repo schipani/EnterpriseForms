@@ -106,6 +106,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_PERMISSION_REQUIRED` | — | — | You are not allowed to change these options | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_RECOVERY_BLOCKED` | — | — | This catalogue is held for recovery; nothing that depends on it can change until it is reconciled | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `DATA_GOVERNANCE_GRANT_CONFLICT` | — | — | The data-governance grant cannot change in its current state | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
+| `DATA_GOVERNANCE_GRANT_NOT_AVAILABLE` | — | — | The data-governance grant is not available | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
+| `DATA_GOVERNANCE_GRANT_REQUIRED` | — | — | This export needs an approved data-governance grant | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
+| `DATA_GOVERNANCE_GRANT_SELF_APPROVAL` | — | — | You cannot decide your own data-governance request | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
 | `OFFBOARDING_CASE_EXISTS` | — | — | The organization already has an offboarding case | Authority pass-through (C17 offboarding) |
@@ -114,6 +118,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `OFFBOARDING_IRREVERSIBLE` | — | — | The offboarding can no longer be withdrawn or cancelled | Authority pass-through (C17 offboarding) |
 | `OFFBOARDING_STAGE_NOT_AVAILABLE` | — | — | The offboarding case does not await this step now; reload it | Authority pass-through (C17 offboarding) |
 | `ORGANIZATION_WRITE_FROZEN` | — | — | The organization is being offboarded; no changes are accepted | L-BIZ (C17 BusinessProblemHandler); Authority pass-through (C17 offboarding) |
+| `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
+| `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |
+| `GOVERNANCE_PROJECTION_PARTIAL` | — | — | A governance export record was not a complete projection | L-MIGX (Exports, C17) |
+| `INVALID_REQUEST` | `GRANT_REASON_INVALID` | minLength:number, maxLength:number | The reason must be {minLength} to {maxLength} characters | L-MIGX (Exports, C17) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
 | `RECORD_CHALLENGE_RECOVERY_CONFLICT` | — | — | The record already has an open passphrase recovery request, or this request is no longer open | Authority pass-through (C15 outstanding) |
 | `RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED` | — | — | You cannot do this with this passphrase recovery request (for example, approve your own request) | Authority pass-through (C15 outstanding) |
@@ -683,6 +691,12 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `AUDIT_EVENT_VIEWED` | Audit event viewed | An audit event's detail was served after the Authority authorized and recorded the access. | L-BE-TEXT (Audit) |
 | `CHILD_RECORD_LINKED` | Child record linked | A child record was created and linked to a parent record. | L-BE-TEXT (Audit) |
 | `CHILD_RECORD_UNLINKED` | Child record unlinked | A child record was unlinked from its parent; its data is retained. | L-BE-TEXT (Audit) |
+| `DATA_GOVERNANCE_GRANT_APPROVED` | Data-governance grant approved | A second owner or security administrator approved a data-governance grant; it gives no record access to the approver. | L-MIGX (Audit, C17) |
+| `DATA_GOVERNANCE_GRANT_REJECTED` | Data-governance grant rejected | A data-governance grant was rejected. | L-MIGX (Audit, C17) |
+| `DATA_GOVERNANCE_GRANT_REQUESTED` | Data-governance grant requested | An organization owner asked for an independent data-governance approval of a full-organization or migration export. | L-MIGX (Audit, C17) |
+| `DATA_GOVERNANCE_GRANT_REVOKED` | Data-governance grant revoked | A data-governance grant was revoked; an export it authorized can no longer be published or retrieved. | L-MIGX (Audit, C17) |
+| `DATA_GOVERNANCE_GRANT_TARGET_APPROVED` | Data-governance grant approved by the target organization | An owner of the target organization approved a cross-organization migration package. | L-MIGX (Audit, C17) |
+| `DATA_GOVERNANCE_GRANT_WITHDRAWN` | Data-governance grant withdrawn | The requester withdrew a data-governance grant. | L-MIGX (Audit, C17) |
 | `DECRYPTION_FAILED` | Decryption failed | A protected value or document could not be decrypted; nothing was released. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOADED` | Document downloaded | An authorized document download was released. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOAD_FAILED` | Document download stopped | A streaming download was stopped because the Authority re-check no longer released the document (CONS-23). | L-BE-TEXT (Audit) |
@@ -900,6 +914,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `currentContentRevision` | — | Count | Current revision | L-BE-TEXT (Audit) |
 | `currentFormVersionId` | — | Identifier | Current version | L-BE-TEXT (Audit) |
 | `dataErrorItemCount` | — | Count | Items with data errors | L-BE-TEXT (Audit) |
+| `dataGovernanceGrantId` | — | Identifier | Data-governance grant | L-MIGX (Audit, C17) |
 | `dataType` | — | Code | Data type | L-BE-TEXT (Audit) |
 | `dateFormat` | — | Status | Date format mode | L-BE-TEXT (Audit) |
 | `deactivated` | — | Count | Options deactivated | L-BE-TEXT (Audit) |
@@ -932,6 +947,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `expectedRecordCount` | — | Count | Expected records | L-BE-TEXT (Audit) |
 | `explanationProvided` | — | Status | Explanation provided | L-BE-TEXT (Audit) |
 | `exportFormat` | — | Code | Format | L-BE-TEXT (Audit) |
+| `exportIntent` | — | Code | Export intent | L-MIGX (Audit, C17) |
 | `exportJobId` | — | Identifier | Export job | L-BE-TEXT (Audit) |
 | `exposureWindowEnd` | — | Code | Exposure window end | L-BE-TEXT (Audit) |
 | `exposureWindowStart` | — | Code | Exposure window start | L-BE-TEXT (Audit) |
@@ -944,12 +960,14 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `fields` | — | Count | Fields | L-BE-TEXT (Audit) |
 | `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
 | `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
-| `formDefinitionId` | — | Identifier | Form | L-BIZ (C15 outstanding Audit) |
+| `formDefinitionId` | — | Identifier | Form | L-BIZ (C15 outstanding Audit); L-MIGX (Audit, C17) |
 | `formDefinitionName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
 | `formDefinitionRevision` | — | Count | Form revision | L-BE-TEXT (Audit) |
 | `formRecordId` | — | Identifier | Record | L-BE-TEXT (Audit) |
 | `fromStatus` | — | Status | From | L-BE-TEXT (Audit) |
 | `fromVersionNumber` | — | Count | Restored from version | L-BE-TEXT (Audit) |
+| `grantScopeKind` | — | Code | Grant scope | L-MIGX (Audit, C17) |
+| `grantStatus` | — | Status | Grant status | L-MIGX (Audit, C17) |
 | `grantTeams` | — | Count | Teams granted | L-BE-TEXT (Audit) |
 | `grantUsers` | — | Count | Users granted | L-BE-TEXT (Audit) |
 | `groupChanges` | — | Withheld DESIGN_DIFF | Repeating group changes | L-BE-TEXT (Audit) |
@@ -1109,6 +1127,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `subjectIdentifier` | — | Code | Identity subject | L-BE-TEXT (Audit) |
 | `subjectKind` | — | Code | Principal kind | L-BE-TEXT (Audit) |
 | `targetClassification` | — | Code | New classification | L-BE-TEXT (Audit) |
+| `targetOrganizationId` | — | Identifier | Target organization | L-MIGX (Audit, C17) |
 | `teamName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
 | `timeZone` | — | Status | Time zone mode | L-BE-TEXT (Audit) |
 | `toStatus` | — | Status | To | L-BE-TEXT (Audit) |

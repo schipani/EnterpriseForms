@@ -162,6 +162,8 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<ExportDownloadAuthorization> ExportDownloadAuthorizations => Set<ExportDownloadAuthorization>();
 
+    public DbSet<DataGovernanceGrant> DataGovernanceGrants => Set<DataGovernanceGrant>();
+
     /// <summary>Phase C13 WP1: Authority-held import authorizations and their approved items (evidence, never security commands).</summary>
     public DbSet<ImportAuthorization> ImportAuthorizations => Set<ImportAuthorization>();
 

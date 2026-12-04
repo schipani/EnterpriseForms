@@ -32,6 +32,17 @@ public static class ExportEntryNames
 
     public static string Layout(Guid formVersionId) => "layouts/" + formVersionId.ToString("D") + ".json";
 
+    /// <summary>Phase C17 (format §3): governance archive entries.</summary>
+    public const string DefinitionFormPrefix = "definitions/forms/";
+
+    public static string DefinitionForm(Guid formDefinitionId) => DefinitionFormPrefix + formDefinitionId.ToString("D") + ".json";
+
+    public static string DefinitionVersion(Guid formVersionId) => "definitions/versions/" + formVersionId.ToString("D") + ".json";
+
+    public const string Principals = "identities/principals.json";
+
+    public static string History(Guid formRecordId, long contentRevision) => "history/" + formRecordId.ToString("D") + "/" + contentRevision.ToString(CultureInfo.InvariantCulture) + ".json";
+
     public static string Index(int partSequence) => IndexPrefix + partSequence.ToString(CultureInfo.InvariantCulture) + ".json";
 
     public static string Document(Guid fileAttachmentId, int versionNumber, string originalFileName) =>

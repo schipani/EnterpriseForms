@@ -191,10 +191,13 @@ public sealed class ExportAuthorizationServiceTests
         Assert.DoesNotContain(w.SpiceDb.Checks, c => c.Permission == ExportAuthorizationService.ExportRecordsPermission);
 
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.ListScope(ExportResolveModes.Preview, Enumerable.Range(0, 501).Select(_ => Guid.CreateVersion7()).ToList()), Guid.CreateVersion7(), Ct), ExportErrorCodes.ScopeTooLarge);
+        // Phase C17 (OD-AI-15, PB13-12): the governance intents exist now but need a data-governance grant; any other intent is unavailable.
         foreach (var intent in new[] { "FullTenantAuthorized", "MigrationPackage" })
         {
-            await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview) with { ExportIntent = intent }, Guid.CreateVersion7(), Ct), ExportErrorCodes.IntentNotAvailable);
+            await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview) with { ExportIntent = intent }, Guid.CreateVersion7(), Ct), DataGovernanceErrorCodes.Required);
         }
+
+        await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview) with { ExportIntent = "Everything" }, Guid.CreateVersion7(), Ct), ExportErrorCodes.IntentNotAvailable);
 
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview, format: ExportFormatsNames.Csv, documents: true), Guid.CreateVersion7(), Ct), ExportErrorCodes.FormatNotAvailable);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview) with { ExportFormat = "Xml" }, Guid.CreateVersion7(), Ct), ExportErrorCodes.FormatNotAvailable);

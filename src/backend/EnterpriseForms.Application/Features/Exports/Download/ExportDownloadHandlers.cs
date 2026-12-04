@@ -144,7 +144,7 @@ public sealed class ExportDownloadHandlers(
         IReadOnlyDictionary<Guid, string> failures;
         try
         {
-            failures = await source.VerifyAsync(context, expectations, cancellationToken).ConfigureAwait(false);
+            failures = await source.VerifyAsync(Reader(context, job), expectations, cancellationToken).ConfigureAwait(false);
         }
         catch (ExportRecordException ex) when (ex.Failure == ExportRecordFailures.Transient)
         {
@@ -545,7 +545,7 @@ public sealed class ExportDownloadHandlers(
 
             if (check.AuthorizationRevision > state.AuthorizationRevision)
             {
-                var failures = await source.VerifyAsync(context, state.Expectations, cancellationToken).ConfigureAwait(false);
+                var failures = await source.VerifyAsync(Reader(context, admitted), state.Expectations, cancellationToken).ConfigureAwait(false);
                 if (failures.Count > 0)
                 {
                     await InvalidateAsync(context, admitted, failures.Values.First() == ExportRecordFailures.Integrity ? ExportInvalidationReasons.ContentChanged : failures.Values.First(), CancellationToken.None).ConfigureAwait(false);
@@ -634,6 +634,10 @@ public sealed class ExportDownloadHandlers(
         ExportSealVerificationException s => s.ReasonCode,
         _ => "ARTIFACT_INVALID",
     };
+
+    /// <summary>Phase C17: a governance export's re-verification reads through its Authority authorization (the Authority decides what it confers).</summary>
+    private static RequestContext Reader(RequestContext context, ExportJob job) =>
+        job.IsGovernance ? context with { GovernanceExportAuthorizationId = job.AuthorityExportAuthorizationId } : context;
 
     private async Task<ExportJob> LoadAsync(RequestContext context, Guid exportJobId, CancellationToken cancellationToken)
     {

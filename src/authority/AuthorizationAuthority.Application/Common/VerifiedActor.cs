@@ -15,6 +15,12 @@ public sealed record VerifiedActor(string IssuerUri, string SubjectIdentifier, s
     /// when that session is live and belongs to this actor's identity binding (record challenge unlocks are bound to it). Not an identity.
     /// </summary>
     public string? DelegatedSessionDigestBase64 { get; init; }
+
+    /// <summary>
+    /// Phase C17: the governance export authorization this content read serves (trusted business workload header). A reference, never a
+    /// grant: <c>GovernanceExportBasis</c> decides whether it confers a complete read of one record of that export's resolved set.
+    /// </summary>
+    public Guid? GovernanceExportAuthorizationId { get; init; }
 }
 
 /// <summary>Resolved binding used inside a command/decision scope.</summary>

@@ -22,4 +22,14 @@ internal sealed class ExportAuthorizationStore(AuthorityDbContext context) : IEx
         ?? await context.ExportDownloadAuthorizations.AsTracking().FirstOrDefaultAsync(d => d.ExportDownloadAuthorizationId == exportDownloadAuthorizationId, cancellationToken).ConfigureAwait(false);
 
     public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => context.ExportDownloadAuthorizations.Add(downloadAuthorization);
+
+    public async Task<DataGovernanceGrant?> FindGrantAsync(Guid dataGovernanceGrantId, CancellationToken cancellationToken) =>
+        context.DataGovernanceGrants.Local.FirstOrDefault(g => g.DataGovernanceGrantId == dataGovernanceGrantId)
+        ?? await context.DataGovernanceGrants.AsTracking().FirstOrDefaultAsync(g => g.DataGovernanceGrantId == dataGovernanceGrantId, cancellationToken).ConfigureAwait(false);
+
+    public Task<List<DataGovernanceGrant>> ListGrantsAsync(Guid organizationId, int limit, CancellationToken cancellationToken) =>
+        context.DataGovernanceGrants.AsNoTracking().Where(g => g.OrganizationId == organizationId || g.TargetOrganizationId == organizationId)
+            .OrderByDescending(g => g.GrantRequestedOn).ThenByDescending(g => g.DataGovernanceGrantId).Take(limit).ToListAsync(cancellationToken);
+
+    public void AddGrant(DataGovernanceGrant grant) => context.DataGovernanceGrants.Add(grant);
 }

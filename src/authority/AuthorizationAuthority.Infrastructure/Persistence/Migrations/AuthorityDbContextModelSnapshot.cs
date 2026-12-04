@@ -1000,6 +1000,138 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant", b =>
+                {
+                    b.Property<Guid>("DataGovernanceGrantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("data_governance_grant_id");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<Guid?>("ExecutedExportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("executed_export_authorization_id");
+
+                    b.Property<Guid?>("ExecutedExportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("executed_export_job_id");
+
+                    b.Property<string>("ExportIntentName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("export_intent_name");
+
+                    b.Property<DateTimeOffset?>("GrantDecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_decided_on");
+
+                    b.Property<DateTimeOffset?>("GrantExecutedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_executed_on");
+
+                    b.Property<DateTimeOffset>("GrantExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_expires_on");
+
+                    b.Property<string>("GrantRequestReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("grant_request_reason");
+
+                    b.Property<DateTimeOffset>("GrantRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_requested_on");
+
+                    b.Property<long>("GrantRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("grant_revision");
+
+                    b.Property<string>("GrantRevocationReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("grant_revocation_reason_code");
+
+                    b.Property<Guid?>("GrantRevokedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("grant_revoked_by_user_id");
+
+                    b.Property<DateTimeOffset?>("GrantRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_revoked_on");
+
+                    b.Property<string>("GrantScopeKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("grant_scope_kind_name");
+
+                    b.Property<string>("GrantStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("grant_status_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<bool>("RecordHistoryIncluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("record_history_included");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<Guid?>("ScopeFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scope_form_definition_id");
+
+                    b.Property<Guid?>("TargetApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_approved_by_user_id");
+
+                    b.Property<DateTimeOffset?>("TargetApprovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("target_approved_on");
+
+                    b.Property<Guid?>("TargetOrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_organization_id");
+
+                    b.HasKey("DataGovernanceGrantId");
+
+                    b.HasIndex("TargetOrganizationId")
+                        .HasDatabaseName("ix_data_governance_grant_target")
+                        .HasFilter("target_organization_id IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "GrantRequestedOn")
+                        .HasDatabaseName("ix_data_governance_grant_org");
+
+                    b.ToTable("data_governance_grants", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_data_governance_grant_decision", "(approved_by_user_id IS NULL OR approved_by_user_id <> requested_by_user_id) AND (grant_status_name IN ('Approved','Executed') <= (approved_by_user_id IS NOT NULL)) AND ((target_approved_by_user_id IS NULL) = (target_approved_on IS NULL))");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_execution", "(executed_export_authorization_id IS NULL) = (grant_executed_on IS NULL) AND (executed_export_job_id IS NULL) = (grant_executed_on IS NULL)");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_intent", "export_intent_name IN ('FullTenantAuthorized','MigrationPackage') AND (target_organization_id IS NULL OR (export_intent_name = 'MigrationPackage' AND target_organization_id <> organization_id)) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage')");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_reason", "char_length(grant_request_reason) BETWEEN 10 AND 500 AND grant_expires_on > grant_requested_on");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_revocation", "(grant_revoked_on IS NULL) = (grant_revocation_reason_code IS NULL) AND (grant_status_name = 'Revoked') = (grant_revoked_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_scope", "grant_scope_kind_name IN ('Organization','Form') AND (grant_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_data_governance_grant_status", "grant_status_name IN ('Requested','Approved','Rejected','Withdrawn','Revoked','Executed')");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization", b =>
                 {
                     b.Property<Guid>("ExportAuthorizationId")
@@ -1038,9 +1170,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("bound_session_digest");
 
+                    b.Property<Guid?>("DataGovernanceGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("data_governance_grant_id");
+
                     b.Property<bool>("DocumentsIncluded")
                         .HasColumnType("boolean")
                         .HasColumnName("documents_included");
+
+                    b.Property<int>("ExcludedChallengedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_challenged_record_count");
 
                     b.Property<string>("ExportFormDefinitionIdsJson")
                         .IsRequired()
@@ -1137,6 +1277,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("readable_projection_digest");
 
+                    b.Property<bool>("RecordHistoryIncluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("record_history_included");
+
                     b.Property<byte[]>("RecordSetDigest")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -1196,6 +1340,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BoundAuthenticatedSessionId");
 
+                    b.HasIndex("DataGovernanceGrantId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_export_authorization_governance_grant")
+                        .HasFilter("data_governance_grant_id IS NOT NULL");
+
                     b.HasIndex("RequestedByIdentityBindingId");
 
                     b.HasIndex("OrganizationId", "ExportJobId")
@@ -1211,15 +1360,15 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
 
-                            t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name = 'AuthorizedProjection'");
+                            t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name IN ('AuthorizedProjection','FullTenantAuthorized','MigrationPackage') AND (export_intent_name = 'AuthorizedProjection') = (data_governance_grant_id IS NULL) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage') AND excluded_challenged_record_count >= 0");
 
                             t.HasCheckConstraint("ck_export_authorization_publication", "(published_on IS NULL) = (published_manifest_sha256 IS NULL) AND (published_on IS NULL) = (published_statement_bytes IS NULL) AND (published_on IS NULL) = (published_statement_signature IS NULL) AND (published_on IS NULL) = (artifact_expires_on IS NULL) AND (published_on IS NULL) = (publication_request_digest IS NULL) AND (published_on IS NULL) = (published_parts_digest IS NULL) AND (published_on IS NULL) = (publication_signing_key_name IS NULL) AND (published_on IS NULL) = (publication_signing_key_version IS NULL) AND (published_on IS NULL) = (published_part_list_json IS NULL) AND (published_manifest_sha256 IS NULL OR octet_length(published_manifest_sha256) = 32) AND (published_parts_digest IS NULL OR octet_length(published_parts_digest) = 32) AND (published_content_sha256 IS NULL OR octet_length(published_content_sha256) = 32) AND (published_statement_signature IS NULL OR octet_length(published_statement_signature) = 64) AND ((export_format_name = 'Csv') = (published_content_sha256 IS NOT NULL) OR published_on IS NULL)");
 
-                            t.HasCheckConstraint("ck_export_authorization_records", "resolved_record_count BETWEEN 1 AND 500");
+                            t.HasCheckConstraint("ck_export_authorization_records", "(export_intent_name = 'AuthorizedProjection' AND resolved_record_count BETWEEN 1 AND 500) OR (export_intent_name <> 'AuthorizedProjection' AND resolved_record_count BETWEEN 0 AND 10000)");
 
                             t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
 
-                            t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList')");
+                            t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList','Organization') AND (export_scope_kind_name <> 'Organization' OR data_governance_grant_id IS NOT NULL)");
                         });
                 });
 
@@ -6992,6 +7141,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_manifest_leaf_commit");
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_data_governance_grant_org");
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization", b =>
                 {
                     b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
@@ -7000,6 +7160,12 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_export_authorization_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant", null)
+                        .WithMany()
+                        .HasForeignKey("DataGovernanceGrantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_export_authorization_governance_grant");
 
                     b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
                         .WithMany()

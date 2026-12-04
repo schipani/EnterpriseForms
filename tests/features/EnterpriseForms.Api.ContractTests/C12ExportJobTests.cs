@@ -91,15 +91,16 @@ public sealed class C12ExportJobTests
     }
 
     [Theory]
-    [InlineData(ExportIntents.FullTenantAuthorized, ExportFormats.JsonArchive, AuthorityExportErrorCodes.IntentNotAvailable)]
-    [InlineData(ExportIntents.MigrationPackage, ExportFormats.JsonArchive, AuthorityExportErrorCodes.IntentNotAvailable)]
-    [InlineData(ExportIntents.AuthorizedProjection, "Xml", AuthorityExportErrorCodes.FormatNotAvailable)]
-    public async Task UnavailableIntentsAndFormatsAreRefusedBeforeTheAuthority(string intent, string format, string code)
+    // Phase C17 (OD-AI-15, PB13-12): the governance intents now exist but are refused without a data-governance grant (403).
+    [InlineData(ExportIntents.FullTenantAuthorized, ExportFormats.JsonArchive, AuthorityExportErrorCodes.DataGovernanceGrantRequired, 403)]
+    [InlineData(ExportIntents.MigrationPackage, ExportFormats.JsonArchive, AuthorityExportErrorCodes.DataGovernanceGrantRequired, 403)]
+    [InlineData(ExportIntents.AuthorizedProjection, "Xml", AuthorityExportErrorCodes.FormatNotAvailable, 422)]
+    public async Task UnavailableIntentsAndFormatsAreRefusedBeforeTheAuthority(string intent, string format, string code, int status)
     {
         var world = new C12ExportWorld();
         var request = new CreateExportRequest(intent, format, ExportScopeKinds.Form, Form, null, false, false, null, "Etc/UTC", true);
         var error = await Assert.ThrowsAsync<BusinessException>(() => world.Jobs.SubmitAsync(As(Owner), request, "export-key-0001", Ct));
-        Assert.Equal((code, 422), (error.ErrorCode, error.HttpStatusCode));
+        Assert.Equal((code, status), (error.ErrorCode, error.HttpStatusCode));
         Assert.Empty(world.Store.Jobs);
         Assert.Empty(world.Authority.Calls);
     }

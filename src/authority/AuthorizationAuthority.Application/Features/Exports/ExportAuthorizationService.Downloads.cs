@@ -52,9 +52,17 @@ public sealed partial class ExportAuthorizationService
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         try
         {
-            await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: true, correlationId, cancellationToken).ConfigureAwait(false);
+            if (authorization.IsGovernance)
+            {
+                // Phase C17: a governance export is retrievable only while its grant stays executed and unrevoked (PB13-15).
+                await RequireExecutedGrantAsync(scope, authorization, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: true, correlationId, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (AuthorityException refused) when (refused.ErrorCode == ExportErrorCodes.PermissionRequired)
+        catch (AuthorityException refused) when (refused.ErrorCode is ExportErrorCodes.PermissionRequired or ExportErrorCodes.AuthorizationRevoked)
         {
             throw await Refuse(refused).ConfigureAwait(false);
         }

@@ -51,6 +51,8 @@ public static class AuthorityRuntimeGrants
         "retention_purge_authorizations",
         // C17: offboarding cases (stage transitions are updates, guarded by a trigger) and stage approvals (closure is an update); never deleted by the runtime.
         "organization_offboarding_cases", "organization_offboarding_approvals",
+        // Phase C17 (OD-AI-15): data-governance grants (decision, execution and revocation are updates); never deleted by the runtime.
+        "data_governance_grants",
     ];
 
     /// <summary>
