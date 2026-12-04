@@ -45,6 +45,8 @@ function job(state: string, revision: number, overrides: Partial<ExportJobRespon
     expiresOn: state === "Ready" ? "2026-11-29T10:00:00Z" : null,
     terminalOn: null,
     lossy: false,
+    recordHistoryIncluded: false,
+    excludedChallengedRecordCount: 0,
     ...overrides,
   };
 }

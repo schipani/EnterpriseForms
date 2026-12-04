@@ -1339,6 +1339,12 @@
       "test": "AuthorizationAuthority.Tests.ArchiveDeliveryOutageCharacterizationTests.TheDeliveryReadAndAppendReportUnavailabilityWhereTheAggregateExceptionEscapedBefore(timeoutSeconds: 8)",
       "reason": "SECBL01_OBS1_CHARACTERIZE=1 not set (timing-dependent real-endpoint test)",
       "justification": "SEC-BL-01 A-1 OBS-1 opt-in timing characterization (ArchiveDeliveryOutageCharacterizationTests.TheDeliveryReadAndAppendReportUnavailabilityWhereTheAggregateExceptionEscapedBefore); distinct from the environment-dependent real-store tests: timing-dependent against a real unreachable endpoint, so it runs only with SECBL01_OBS1_CHARACTERIZE=1 set locally and never on hosted CI runners. Recorded execution: docs/evidence/sec-bl-01-wp7a/opt-in/obs1-characterization.txt (WP-7A, 4/4 passed). The test stays subject to on-demand verification and to the applicable release acceptance requirements (ADR-PB-003, PB-12); this authorization does not record a pass, and SEC-BL-01 and PD-15 remain OPEN."
+    },
+    {
+      "project": "AuthorizationAuthority.Tests",
+      "test": "AuthorizationAuthority.Tests.OffboardingReplayPostgresTests.ARestoreTwoStagesBackReplaysStepByStepThroughTheRealGuards",
+      "reason": "C17_PG_ADMIN not set (a disposable PostgreSQL 18 server)",
+      "justification": "C17 re-review R-1: real PostgreSQL 18 replay through the case and grant guard triggers; requires a disposable PostgreSQL server (administrative connection string in C17_PG_ADMIN). Run locally on a throwaway container; not yet a CI job (C19 residual)."
     }
   ]
 }

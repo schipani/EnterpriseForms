@@ -1342,6 +1342,22 @@ Use current supported stable versions and pinned lockfiles; do not assume an old
 - **Sections:** Steps: file and target form (current published version), source transfer (PB-07 chunks, continuing across SPA navigation), explicit mapping (CSV columns to field keys with type, classification, required flag and option keys; Do not import; owner/team/share/role columns can only be left out; JSON keys to leave out; archive exclusion of fields not in the current version), owner (me or one of my teams), parsing presets (CSV), no-write dry run with validation summary and per-row issue codes, duplicate choices, review and approval with step-up, run and progress from Authority evidence, outcome and reports.
 - **Actions:** Start, resend the file, save mapping (If-Match), dry run, resolve duplicates, approve (step-up), Pause/Continue here, Resume here (rebind, step-up), cancel, download reports.
 - **Async/edge:** Processing is session-driven (OD-C13-1 A): the page and the PG-026 import cards state that it pauses when every tab is closed and resumes from the last committed item. Source headers and values are never returned by the server; reports carry codes, row numbers and field keys only. Revocation, team removal, republication or an outage stop or pause the job before the next item. Each section and card refreshes on its own.
+- **C17 migration packages (OD-AI-15/16):** the same page accepts a signed MigrationPackage or full organization archive (`/api/v1/migration-imports*`): package transfer in chunks, signature and organization-binding verification, the identity mapping table (each source user or team claim mapped to an active principal of this organization or ignored; owner mappings need an Organization Owner), step-up approval, then forms, versions, history, records and documents through the normal paths, with provenance. Reports carry codes and counts only.
+
+#### PG-077 — Organization offboarding (`/app/organization/offboarding`) · Controlled Operations
+- **Audience/permission:** Organization Owners (request with step-up; the Authority decides who sees the case). Requesting confers no data access and decides nothing; every destructive stage needs two different Platform Operators (PG-079) (OD-AI-17, ADR-PB-013).
+- **Sections:** Request form (reason, consequences, step-up), current case (state, next stage, freeze, export, legal-hold determination, revocation, disposition), withdraw while reversible, and the signed receipt once completed (retained and disposed classes with statuses, attestations, fingerprint).
+- **Async/edge:** Once frozen the organization accepts no changes (`ORGANIZATION_WRITE_FROZEN`); after revocation only the owners named on the case can read the receipt. Case and receipt refresh separately; no reopening after irreversible disposition.
+
+#### PG-078 — Data-governance grants (`/app/exports/governance`) · Controlled Operations
+- **Audience/permission:** Organization Owners and Security Administrators (OD-AI-15): one requests a FullTenantAuthorized or MigrationPackage grant with step-up, a different one approves; a cross-organization migration also needs the target organization's approval. Grants expire after 24 hours unless executed and are single-use.
+- **Sections:** Grant list (intent, scope, target, history, status, expiry), request form, decisions (approve, approve as target, reject, withdraw, revoke) and the governance export builder that executes an approved grant (PG-068 job tracked on PG-026).
+- **Async/edge:** The export still includes only what the Authority authorizes for the grant; records locked by a passphrase challenge are excluded and counted. List and builder refresh on their own.
+
+#### PG-079 — Offboarding cases (`/platform/offboarding`, `/platform/offboarding/:caseId`) · Platform administration (separate Platform Console)
+- **Audience/permission:** Active Platform Operators only. Case metadata, counts and evidence digests only: no records, documents, teams, shares or audit content.
+- **Sections:** Queue (state filter, paging 15) and details: stage stepper (Requested → Verified → Approved → Frozen → Exported → Holds evaluated → Revoked → Disposed or Retained → Completed), approvals with justifications, frozen statement and fingerprint, export job and manifest digest, legal-hold determination and reference, revocation counts, disposition report, receipt fingerprint.
+- **Actions:** Approve the next stage (Verify, Export and EvaluateHolds one operator; Approve, Freeze, Revoke, AuthorizeDisposition and Complete two different operators), withdraw own approval, pause, resume, fail, cancel (before irreversibility). Evidence is signed by the console for the signed-in operator only. Development banner: synthetic approvals are not two-person evidence. Delivered C17 (Development/Testing).
 
 ### 16.9 Critical end-to-end UX journeys (must be implemented and tested)
 
@@ -1362,7 +1378,7 @@ Use current supported stable versions and pinned lockfiles; do not assume an old
 
 Claude must create `docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md` during implementation. Each `PG-###` requires a row with: route; owning feature/package; minimum privilege; related API/OpenAPI operation; independent async region query keys; mutation commands; loading/empty/error/denied and integrity states; keyboard/axe test ID; Playwright test ID; implemented/verified status. **Do not mark a page complete solely because the route exists or a static screenshot was built.**
 
-- Treat **PG-001 through PG-055**, **PG-060 through PG-066**, **PG-068** and **PG-076** as required functional screens for the complete enterprise application, with capability gating; **PG-056 through PG-059** and **PG-067** are controlled operational screens required for Level 2 deployment/readiness, but may live in a separate security-operator frontend rather than the ordinary tenant SPA. **PG-069** is an internal development-only tool, never a public production route. **PG-070** and **PG-072** through **PG-075** are controlled platform-administration screens of the separate Platform Console (C8 M2, C8 onboarding and owner recovery), never part of the tenant SPA; **PG-071** is reserved for Platform Operator management and not built.
+- Treat **PG-001 through PG-055**, **PG-060 through PG-066**, **PG-068** and **PG-076** as required functional screens for the complete enterprise application, with capability gating; **PG-056 through PG-059**, **PG-067**, **PG-077** and **PG-078** are controlled operational screens required for Level 2 deployment/readiness, but may live in a separate security-operator frontend rather than the ordinary tenant SPA. **PG-069** is an internal development-only tool, never a public production route. **PG-070**, **PG-072** through **PG-075** and **PG-079** are controlled platform-administration screens of the separate Platform Console (C8 M2, C8 onboarding, owner recovery and C17 offboarding), never part of the tenant SPA; **PG-071** is reserved for Platform Operator management and not built.
 - If two pages are implemented as tabs within one route, preserve distinct deep links, server permissions and acceptance tests. It is acceptable to consolidate presentation but **not** to omit capabilities or weaken access checks.
 - Every page containing one or more server-backed cards or sections must demonstrate *independent refresh* of those regions. Full-page-only refresh does not meet the requirement.
 - Before reporting completion, run end-to-end tests for J-01 through J-12, all page permission gates, responsive layouts, organization theme contrast, and background upload navigation. Tests for undeployed Level 2 infrastructure must be marked **pending**, never falsely declared passing.
@@ -1453,6 +1469,9 @@ Every screen in Section 16 belongs to **exactly one** frontend feature. `app/` m
 | PG-074 | `organization-onboarding` | Onboarding request (Platform Console) |
 | PG-075 | `owner-recovery` | Owner recovery (Platform Console) |
 | PG-076 | `imports` | Import Center |
+| PG-077 | `organization-offboarding` | Organization offboarding |
+| PG-078 | `exports` | Data-governance grants |
+| PG-079 | `offboarding-cases` | Offboarding cases (Platform Console) |
 
 ### 17.1 Feature-to-backend traceability and permitted dependencies
 

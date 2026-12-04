@@ -1257,6 +1257,381 @@
           }
         }
       }
+    },
+    "/console-api/v1/offboarding": {
+      "get": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17 queue: offboarding cases, newest first (15 per page by default, at most 50), optionally of one state.",
+        "operationId": "SearchOrganizationOffboarding",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}": {
+      "get": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers.",
+        "operationId": "GetOrganizationOffboarding",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingCaseDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/preview": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the Authority's dry run of a decision: eligibility (or the refusal code) and the exact statement and SHA-256 the operator reviews and then signs. Nothing is recorded.",
+        "operationId": "PreviewOrganizationOffboardingDecision",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/approve": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'approve' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingApprove",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/withdraw": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'withdraw' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingWithdraw",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/pause": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'pause' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingPause",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/resume": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'resume' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingResume",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/fail": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'fail' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingFail",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console-api/v1/offboarding/{caseId}/cancel": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the signed-in operator's 'cancel' decision on the case (approve the awaited stage; destructive stages need two different operators).",
+        "operationId": "DecideOrganizationOffboardingCancel",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1515,6 +1890,669 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingApprovalView": {
+        "required": [
+          "approvalId",
+          "stage",
+          "platformOperatorId",
+          "operatorDisplayName",
+          "isMine",
+          "justification",
+          "recordedOn",
+          "state",
+          "closureReason"
+        ],
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "platformOperatorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operatorDisplayName": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "recordedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          },
+          "closureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingCaseDetail": {
+        "required": [
+          "case",
+          "organizationDisplayName",
+          "approvalsRecorded",
+          "approvalsRequired",
+          "approvals",
+          "revokedSessionCount",
+          "revokedUnlockCount",
+          "revokedExportAuthorizationCount",
+          "removedRelationshipCount",
+          "revocationSecurityCommandId",
+          "dispositionReportJson",
+          "receiptSha256",
+          "lastFailureCode",
+          "organizationWriteFenceEnabled",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/OffboardingCaseStatus"
+          },
+          "organizationDisplayName": {
+            "type": "string"
+          },
+          "approvalsRecorded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvalsRequired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingApprovalView"
+            }
+          },
+          "revokedSessionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revokedUnlockCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revokedExportAuthorizationCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "removedRelationshipCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revocationSecurityCommandId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dispositionReportJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastFailureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationWriteFenceEnabled": {
+            "type": "boolean"
+          },
+          "correlationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingCaseStatus": {
+        "required": [
+          "caseId",
+          "organizationId",
+          "state",
+          "interruptedState",
+          "nextStage",
+          "canWithdraw",
+          "requestedByAuthorityUserId",
+          "reason",
+          "requestedOn",
+          "verifiedOn",
+          "approvedOn",
+          "frozenOn",
+          "exportedOn",
+          "exportJobId",
+          "holdsEvaluatedOn",
+          "legalHoldDetermination",
+          "revokedOn",
+          "dispositionAuthorizedOn",
+          "dispositionReportedOn",
+          "completedOn",
+          "closedOn",
+          "closureReason",
+          "receiptAvailable",
+          "caseRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "interruptedState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "requestedByAuthorityUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approvedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "frozenOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "exportedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "holdsEvaluatedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "legalHoldDetermination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "revokedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispositionAuthorizedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispositionReportedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptAvailable": {
+            "type": "boolean"
+          },
+          "caseRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingDecisionInput": {
+        "required": [
+          "expectedStatementSha256",
+          "justification"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedStatementSha256": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "exportManifestSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalHoldDetermination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalHoldReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldFormDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "placeHoldFormRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingDecisionResponse": {
+        "required": [
+          "dryRun",
+          "eligible",
+          "refusalCode",
+          "refusalDetail",
+          "caseId",
+          "organizationId",
+          "decision",
+          "stage",
+          "statementJson",
+          "statementSha256",
+          "outcome",
+          "case",
+          "archiveState",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refusalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusalDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementJson": {
+            "type": "string"
+          },
+          "statementSha256": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "case": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingCaseDetail"
+              }
+            ]
+          },
+          "archiveState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingListItem": {
+        "required": [
+          "caseId",
+          "organizationId",
+          "organizationDisplayName",
+          "state",
+          "nextStage",
+          "approvalsRecorded",
+          "approvalsRequired",
+          "requestedOn",
+          "caseRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationDisplayName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "nextStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvalsRecorded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvalsRequired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "caseRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingPage": {
+        "required": [
+          "items",
+          "nextCursor",
+          "limit",
+          "status",
+          "approvalAssurance",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingListItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approvalAssurance": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OffboardingPreviewInput": {
+        "required": [
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "exportManifestSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalHoldDetermination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalHoldReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldFormDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "placeHoldFormRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -4501,6 +5539,9 @@
     },
     {
       "name": "OwnerRecovery"
+    },
+    {
+      "name": "OrganizationOffboarding"
     }
   ]
 }

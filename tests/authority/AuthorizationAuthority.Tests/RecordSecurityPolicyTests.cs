@@ -267,6 +267,29 @@ public sealed class RecordSecurityPolicyTests
         Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Reader, RecordChallengeActions.Rotate, OtherSecret, recovery: fourth.RecordChallengeRecoveryRequestId))).ErrorCode);
     }
 
+    [Fact]
+    public async Task C17AFrozenOrganizationRefusesPolicyChangesAndRecoveryRequestsAndDecisions()
+    {
+        using var w = new World();
+        w.W.Allow(ResourceTypeNames.Organization, w.W.Org, "manage_configuration", w.W.Owner);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        var open = await w.RequestAsync(w.W.Owner); // requested before the freeze
+        var journal = w.W.Store.Journal.Count;
+        w.W.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze of this organization
+
+        static async Task<string> Refused(Func<Task> action) => (await Assert.ThrowsAsync<AuthorityException>(action)).ErrorCode;
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await Refused(() => w.SetFormAsync(w.Designer, RecordChallengeRequirements.Required, RecordDiscoveryModes.AuthorizedListing)));
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await Refused(() => w.SetOrganizationAsync(w.W.Owner, RecordChallengeRequirements.Required, RecordDiscoveryModes.AuthorizedListing)));
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await Refused(() => w.RequestAsync(w.W.Owner)));
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await Refused(() => w.Recovery.ApproveAsync(w.Actor(w.Approver), open.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct)));
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await Refused(() => w.Recovery.RejectAsync(w.Actor(w.Approver), open.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct)));
+        Assert.Equal(journal, w.W.Store.Journal.Count); // nothing journaled while frozen
+
+        // Once the fence is released the request is decided as before (the frozen attempts left it untouched).
+        w.W.State.OrganizationWriteFenceEnabled = false;
+        Assert.Equal(RecordChallengeRecoveryStatuses.Approved, (await w.Recovery.ApproveAsync(w.Actor(w.Approver), open.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct)).RecoveryStatusName);
+    }
+
     // ---- AI review corrections ----
 
     [Fact]

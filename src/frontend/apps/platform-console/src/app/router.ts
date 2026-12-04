@@ -13,6 +13,8 @@ export type Route =
   | { name: "recovery" }
   | { name: "recovery-new" }
   | { name: "recovery-detail"; caseId: string }
+  | { name: "offboarding" }
+  | { name: "offboarding-detail"; caseId: string }
   | { name: "not-found" };
 
 export function parseRoute(pathname: string): Route {
@@ -37,6 +39,13 @@ export function parseRoute(pathname: string): Route {
   }
   if (clean === "/platform/recovery/new") {
     return { name: "recovery-new" };
+  }
+  if (clean === "/platform/offboarding") {
+    return { name: "offboarding" };
+  }
+  const offboarding = /^\/platform\/offboarding\/([0-9a-f-]{36})$/i.exec(clean);
+  if (offboarding) {
+    return { name: "offboarding-detail", caseId: offboarding[1]! };
   }
   const recovery = /^\/platform\/recovery\/([0-9a-f-]{36})$/i.exec(clean);
   if (recovery) {
@@ -63,6 +72,7 @@ export const organizationPath = (organizationId: string) => `/platform/organizat
 export const onboardingPath = (requestId: string) => `/platform/onboarding/${requestId}`;
 
 export const recoveryPath = (caseId: string) => `/platform/recovery/${caseId}`;
+export const offboardingPath = (caseId: string) => `/platform/offboarding/${caseId}`;
 
 export function navigate(to: string, replace = false): void {
   if (replace) {

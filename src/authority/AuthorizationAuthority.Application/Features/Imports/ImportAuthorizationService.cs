@@ -41,6 +41,8 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
+        // C17: an offboarding organization accepts no new import.
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var session = await ImportRules.RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, now, cancellationToken).ConfigureAwait(false);
@@ -186,6 +188,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         var sessionDigest = ImportRules.SessionDigest(request.SessionDigestBase64);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var (state, bound, authorization) = await RequireOwnAsync(scope, request.OrganizationId, importAuthorizationId, actor, lockOrganization: true, cancellationToken).ConfigureAwait(false);
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no import resumes in an offboarding organization
         var now = clock.GetUtcNow();
         var session = await ImportRules.RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, now, cancellationToken).ConfigureAwait(false);
         try

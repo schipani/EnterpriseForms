@@ -29,10 +29,17 @@ namespace EnterpriseForms.Application.Features.FormRecords.CreateFormRecord;
 /// </summary>
 public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorizationAuthorityClient authority, AuthorityCommandAwaiter awaiter, RecordCandidateStager stager, TimeProvider clock, Encryption.IFieldEncryptionService encryption, Projection.VerifiedRecordReader reader, IWriteFaultInjector faults, IOperationTimingSink timing)
 {
-    public Task<FormRecordResponse> HandleAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<FormRecordResponse> HandleAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        HandleAsync(context, formDefinitionId, request, idempotencyKey, null, cancellationToken);
+
+    /// <summary>
+    /// C17 re-review 2 N-6: a migration import's record names its job and source package record in the registration command, so the
+    /// Authority can later tie an owner transfer of the migration to exactly this imported counterpart. Never set from a request body.
+    /// </summary>
+    public Task<FormRecordResponse> HandleAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, MigrationRecordProvenance? migration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return CreateAsync(context, formDefinitionId, request.Values, request.Groups, request.OwnerTeamId, null, idempotencyKey, null, cancellationToken);
+        return CreateAsync(context, formDefinitionId, request.Values, request.Groups, request.OwnerTeamId, null, idempotencyKey, null, cancellationToken, migration);
     }
 
     /// <summary>Child record creation (B-04): the parent must be owned by the actor; the relationship definition binds the child form.</summary>
@@ -110,7 +117,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         return (relationship, existingCount + 1);
     }
 
-    private async Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, CancellationToken cancellationToken)
+    private async Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, CancellationToken cancellationToken, MigrationRecordProvenance? migration = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(values);
@@ -120,7 +127,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         var outcome = "Created";
         try
         {
-            return await CreateCoreAsync(context, formDefinitionId, values, groupValues, ownerTeamId, child, idempotencyKey, import, timer, cancellationToken).ConfigureAwait(false);
+            return await CreateCoreAsync(context, formDefinitionId, values, groupValues, ownerTeamId, child, idempotencyKey, import, timer, cancellationToken, migration).ConfigureAwait(false);
         }
         catch (BusinessException ex)
         {
@@ -148,7 +155,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         }
     }
 
-    private async Task<FormRecordResponse> CreateCoreAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, OperationPhaseTimer timer, CancellationToken cancellationToken)
+    private async Task<FormRecordResponse> CreateCoreAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, OperationPhaseTimer timer, CancellationToken cancellationToken, MigrationRecordProvenance? migration = null)
     {
 
         Domain.Features.FormDefinitions.FormDefinition definition;
@@ -243,6 +250,8 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
                 owner_team_id = ownerTeamId,
                 parent_form_record_id = child?.ParentId,
                 form_relationship_definition_id = child?.Relationship.FormRelationshipDefinitionId,
+                migration_import_job_id = migration?.MigrationImportJobId,
+                migration_source_form_record_id = migration?.SourceFormRecordId,
             });
             // Equivalent to AuthorityCommandAwaiter.SubmitAndAwaitAsync, split so the submit and the Effective wait are timed apart.
             var submitted = await awaiter.Authority.SubmitSecurityCommandAsync(context.ToDelegatedUser(), new SecurityCommandRequest(
@@ -504,3 +513,6 @@ public sealed record ImportedRecordCreation(
     long RegistrationAuthorizationRevision,
     string IdempotencyKey,
     string? InterpretationTimeZoneId = null);
+
+/// <summary>C17 re-review 2 N-6: the migration import job and the package record a migrated record comes from (registration provenance).</summary>
+public sealed record MigrationRecordProvenance(Guid MigrationImportJobId, Guid SourceFormRecordId);

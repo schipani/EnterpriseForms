@@ -26,16 +26,21 @@ public sealed class ExportAuthorizationConfiguration : IEntityTypeConfiguration<
         builder.Property(e => e.PublicationSigningKeyName).HasMaxLength(128);
         builder.HasIndex(e => new { e.OrganizationId, e.ExportJobId }).IsUnique().HasDatabaseName("uq_export_authorization_job");
         builder.HasIndex(e => new { e.OrganizationId, e.RequestedByAuthorityUserId }).HasDatabaseName("ix_export_authorization_requester");
+        builder.HasIndex(e => e.DataGovernanceGrantId).IsUnique().HasFilter("data_governance_grant_id IS NOT NULL").HasDatabaseName("uq_export_authorization_governance_grant");
+        builder.HasOne<DataGovernanceGrant>().WithMany().HasForeignKey(e => e.DataGovernanceGrantId).HasConstraintName("fk_export_authorization_governance_grant").OnDelete(DeleteBehavior.Restrict);
+        builder.Ignore(e => e.IsGovernance);
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_export_authorization_org");
         builder.HasOne<IdentityBinding>().WithMany().HasForeignKey(e => e.RequestedByIdentityBindingId).HasConstraintName("fk_export_authorization_binding").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<AuthenticatedSession>().WithMany().HasForeignKey(e => e.BoundAuthenticatedSessionId).HasConstraintName("fk_export_authorization_session").OnDelete(DeleteBehavior.Restrict);
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name = 'AuthorizedProjection'");
+            // Phase C17: the governance intents need their executed data-governance grant (and only they carry one).
+            t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name IN ('AuthorizedProjection','FullTenantAuthorized','MigrationPackage') AND (export_intent_name = 'AuthorizedProjection') = (data_governance_grant_id IS NULL) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage') AND excluded_challenged_record_count >= 0");
             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
-            t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList')");
+            t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList','Organization') AND (export_scope_kind_name <> 'Organization' OR data_governance_grant_id IS NOT NULL)");
             t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
-            t.HasCheckConstraint("ck_export_authorization_records", "resolved_record_count BETWEEN 1 AND 500");
+            // Phase C17: a governance export may be empty (definitions only) and has its own bound.
+            t.HasCheckConstraint("ck_export_authorization_records", "(export_intent_name = 'AuthorizedProjection' AND resolved_record_count BETWEEN 1 AND 500) OR (export_intent_name <> 'AuthorizedProjection' AND resolved_record_count BETWEEN 0 AND 10000)");
             t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
             t.HasCheckConstraint("ck_export_authorization_publication",
                 "(published_on IS NULL) = (published_manifest_sha256 IS NULL) AND (published_on IS NULL) = (published_statement_bytes IS NULL) AND (published_on IS NULL) = (published_statement_signature IS NULL)"
@@ -63,6 +68,35 @@ public sealed class ExportDownloadAuthorizationConfiguration : IEntityTypeConfig
         {
             t.HasCheckConstraint("ck_export_download_authorization_digest", "octet_length(download_session_digest) = 32");
             t.HasCheckConstraint("ck_export_download_authorization_lifetime", "download_authorization_expires_on > download_authorization_issued_on");
+        });
+    }
+}
+
+/// <summary>Phase C17 (OD-AI-15): data-governance grants of the governance export intents (evidence; never a security command).</summary>
+public sealed class DataGovernanceGrantConfiguration : IEntityTypeConfiguration<DataGovernanceGrant>
+{
+    public void Configure(EntityTypeBuilder<DataGovernanceGrant> builder)
+    {
+        builder.MapSnakeCase("data_governance_grants");
+        builder.HasKey(e => e.DataGovernanceGrantId);
+        builder.Property(e => e.ExportIntentName).HasMaxLength(40);
+        builder.Property(e => e.GrantScopeKindName).HasMaxLength(20);
+        builder.Property(e => e.GrantRequestReason).HasMaxLength(500);
+        builder.Property(e => e.GrantStatusName).HasMaxLength(20);
+        builder.Property(e => e.GrantRevocationReasonCode).HasMaxLength(64);
+        builder.Property(e => e.GrantRevision).IsConcurrencyToken();
+        builder.HasIndex(e => new { e.OrganizationId, e.GrantRequestedOn }).HasDatabaseName("ix_data_governance_grant_org");
+        builder.HasIndex(e => e.TargetOrganizationId).HasFilter("target_organization_id IS NOT NULL").HasDatabaseName("ix_data_governance_grant_target");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_data_governance_grant_org");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_data_governance_grant_intent", "export_intent_name IN ('FullTenantAuthorized','MigrationPackage') AND (target_organization_id IS NULL OR (export_intent_name = 'MigrationPackage' AND target_organization_id <> organization_id)) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage')");
+            t.HasCheckConstraint("ck_data_governance_grant_scope", "grant_scope_kind_name IN ('Organization','Form') AND (grant_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL)");
+            t.HasCheckConstraint("ck_data_governance_grant_status", "grant_status_name IN ('Requested','Approved','Rejected','Withdrawn','Revoked','Executed')");
+            t.HasCheckConstraint("ck_data_governance_grant_reason", "char_length(grant_request_reason) BETWEEN 10 AND 500 AND grant_expires_on > grant_requested_on");
+            t.HasCheckConstraint("ck_data_governance_grant_decision", "(approved_by_user_id IS NULL OR approved_by_user_id <> requested_by_user_id) AND (grant_status_name IN ('Approved','Executed') <= (approved_by_user_id IS NOT NULL)) AND ((target_approved_by_user_id IS NULL) = (target_approved_on IS NULL))");
+            t.HasCheckConstraint("ck_data_governance_grant_execution", "(executed_export_authorization_id IS NULL) = (grant_executed_on IS NULL) AND (executed_export_job_id IS NULL) = (grant_executed_on IS NULL)");
+            t.HasCheckConstraint("ck_data_governance_grant_revocation", "(grant_revoked_on IS NULL) = (grant_revocation_reason_code IS NULL) AND (grant_status_name = 'Revoked') = (grant_revoked_on IS NOT NULL)");
         });
     }
 }

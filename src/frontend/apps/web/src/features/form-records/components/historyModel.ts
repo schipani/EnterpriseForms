@@ -33,6 +33,39 @@ export function changeText(item: Pick<RecordVersionItemResponse, "actionSource" 
   return item.actionSource === "ActivityLog" ? { text, note: t("formRecords.history.fromActivityLog") } : { text };
 }
 
+/** Phase C17 (review C17-m13): the provenance of a version a migration import committed (absent on native versions). */
+export interface ImportedProvenance {
+  migrationImportJobId: string;
+  sourceOrganizationId: string;
+  sourceContentRevision: number | string;
+  sourceActorKind: string;
+  sourceAcceptedOn?: string | null;
+  mappedActorUserId?: string | null;
+  mappedActorDisplayName?: string | null;
+}
+
+export type VersionItem = RecordVersionItemResponse & { importedProvenance?: ImportedProvenance | null };
+
+/**
+ * The provenance note of an imported version: the source revision, the original time when known and the person the approved mapping named
+ * (a display name, user content) or "a person of the source organization". It never replaces the version's own time and person.
+ */
+export function importedText(item: VersionItem, formatDateTime: (value: string) => string): string | null {
+  const provenance = item.importedProvenance;
+  if (!provenance) return null;
+  const who = provenance.mappedActorDisplayName
+    ? provenance.mappedActorDisplayName
+    : provenance.sourceActorKind === "ProtectionMigration"
+      ? t("formRecords.history.importedSystem")
+      : provenance.sourceActorKind === "User"
+        ? t("formRecords.history.importedSourcePerson")
+        : t("formRecords.history.importedUnknownPerson");
+  const revision = String(provenance.sourceContentRevision);
+  return provenance.sourceAcceptedOn
+    ? t("formRecords.history.importedFrom", { revision, when: formatDateTime(provenance.sourceAcceptedOn), who })
+    : t("formRecords.history.importedFromNoTime", { revision, who });
+}
+
 /** The person of a version row: a directory display name (user content, shown as given) or a system/unknown actor by code. */
 export function actorText(item: Pick<RecordVersionItemResponse, "actorKind" | "actorDisplayName" | "actorNameKind">): string {
   switch (item.actorNameKind) {

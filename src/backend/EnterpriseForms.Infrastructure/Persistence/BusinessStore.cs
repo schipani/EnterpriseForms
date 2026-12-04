@@ -43,9 +43,14 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public async Task EnsureTenantAndUserProjectionAsync(Guid tenantId, Guid userId, string issuerUri, string subjectIdentifier, string displayName, CancellationToken cancellationToken)
         {
             var now = clock.GetUtcNow();
-            if (!await context.Tenants.AnyAsync(t => t.TenantId == tenantId, cancellationToken).ConfigureAwait(false))
+            var tenant = await context.Tenants.AsNoTracking().Where(t => t.TenantId == tenantId).Select(t => t.TenantLifecycleStatus).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (tenant is null)
             {
                 context.Tenants.Add(new Tenant { TenantId = tenantId, TenantName = "organization " + tenantId.ToString("N")[..8], TenantLifecycleStatus = "Active", CreatedOn = now, ModifiedOn = now });
+            }
+            else if (tenant == Tenant.OffboardedStatus)
+            {
+                return; // C17 re-review R-5: the erased directory is never re-filled from the identity provider
             }
 
             var user = await context.Users.FirstOrDefaultAsync(u => u.UserId == userId, cancellationToken).ConfigureAwait(false);
@@ -74,7 +79,7 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         {
             var user = context.Users.Local.FirstOrDefault(u => u.UserId == userId && u.TenantId == tenantId)
                        ?? await context.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.TenantId == tenantId, cancellationToken).ConfigureAwait(false);
-            if (user is not null)
+            if (user is not null && !await OffboardedAsync(tenantId, cancellationToken).ConfigureAwait(false))
             {
                 user.LastSignedInOn = signedInOn;
             }
@@ -83,8 +88,17 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<User?> FindUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
             context.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId && u.IsActive, cancellationToken);
 
+        /// <summary>C17 re-review R-5: offboarding erased the organization's directory (see <see cref="Tenant.OffboardedStatus"/>).</summary>
+        private Task<bool> OffboardedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            context.Tenants.AsNoTracking().AnyAsync(t => t.TenantId == tenantId && t.TenantLifecycleStatus == Tenant.OffboardedStatus, cancellationToken);
+
         public async Task TouchPresenceAsync(Guid tenantId, Guid userId, DateTimeOffset heartbeatOn, DateTimeOffset interactionOn, CancellationToken cancellationToken)
         {
+            if (await OffboardedAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            {
+                return; // no presence row is written again for an offboarded organization (C17 re-review R-5)
+            }
+
             var id = Guid.CreateVersion7();
             // One atomic upsert (parallel tabs cannot collide); the interaction time only moves forward and a repeat within 10 seconds writes nothing.
             await context.Database.ExecuteSqlInterpolatedAsync($@"
@@ -1268,6 +1282,29 @@ WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND 
         public Task<List<Domain.Features.Imports.ImportJobPart>> GetImportJobPartsAsync(Guid importJobId, CancellationToken cancellationToken) =>
             context.ImportJobParts.AsTracking().Where(p => p.ImportJobId == importJobId)
                 .OrderBy(p => p.PartContentKindName).ThenBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ThenBy(p => p.ImportJobPartId).ToListAsync(cancellationToken);
+
+        public Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobByIdempotencyKeyDigestAsync(Guid tenantId, Guid userId, string idempotencyKeyDigest, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken);
+
+        public Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobAsync(Guid tenantId, Guid userId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.MigrationImportJobId == migrationImportJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Imports.MigrationImportJob>> GetMigrationImportJobsOfRequesterAsync(Guid tenantId, Guid userId, int limit, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.RequestedByUserId == userId)
+                .OrderByDescending(j => j.CreatedOn).ThenByDescending(j => j.MigrationImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public void AddMigrationImportJob(Domain.Features.Imports.MigrationImportJob job) => context.MigrationImportJobs.Add(job);
+
+        public void AddMigrationImportJobPart(Domain.Features.Imports.MigrationImportJobPart part) => context.MigrationImportJobParts.Add(part);
+
+        public Task<List<Domain.Features.Imports.MigrationImportJobPart>> GetMigrationImportJobPartsAsync(Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            context.MigrationImportJobParts.AsTracking().Where(p => p.MigrationImportJobId == migrationImportJobId)
+                .OrderBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ThenBy(p => p.MigrationImportJobPartId).ToListAsync(cancellationToken);
+
+        public void AddImportedRecordRevision(Domain.Features.Imports.ImportedRecordRevision revision) => context.ImportedRecordRevisions.Add(revision);
+
+        public Task<List<Domain.Features.Imports.ImportedRecordRevision>> GetImportedRecordRevisionsAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
+            context.ImportedRecordRevisions.AsNoTracking().Where(r => r.TenantId == tenantId && r.FormRecordId == formRecordId).OrderBy(r => r.ContentRevision).ToListAsync(cancellationToken);
 
         public void AddImportJobRows(IEnumerable<Domain.Features.Imports.ImportJobRow> rows) => context.ImportJobRows.AddRange(rows);
 

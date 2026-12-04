@@ -157,6 +157,20 @@ public sealed class OrganizationCatalogHeadTests
     // ---- Prepare, Commit, Finalize ----
 
     [Fact]
+    public async Task C17AFrozenOrganizationAcceptsNoCatalogueOrSettingsCommandWhileAnotherOrganizationDoes()
+    {
+        await BootstrapAsync();
+        var prepared = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Vancouver, "America/Vancouver", false))]);
+        world.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze (Authority-held)
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, (await Assert.ThrowsAsync<AuthorityException>(() => PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Winnipeg, "America/Winnipeg", false))]))).ErrorCode);
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, (await Assert.ThrowsAsync<AuthorityException>(() => CommitAsync(prepared, world.OrganizationOwner))).ErrorCode); // prepared before the freeze
+        Assert.Equal(OrganizationCatalogCommandStates.Prepared, world.Store.CatalogCommands.Single(c => c.OrganizationCatalogCommandId == prepared.OrganizationCatalogCommandId).CommandStateName);
+        // Another organization's settings are unaffected.
+        var other = await Service.BootstrapAsync(new BootstrapOrganizationCatalogueHeadsRequest(world.OtherOrg, Defaults()), Guid.CreateVersion7(), Ct);
+        Assert.NotEmpty(other.Heads);
+    }
+
+    [Fact]
     public async Task PrepareMovesNothingCommitIsTheCommitPointAndFinalizeCompletesTheSwitch()
     {
         await BootstrapAsync();

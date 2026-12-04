@@ -137,6 +137,9 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OwnerRecoveryService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationDirectoryService>();
+        // C17: organization offboarding (Authority-held state machine; deletion deadlines from the API host's configuration, none assumed here).
+        services.TryAddSingleton(new AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions());
+        services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingService>();
         return services;
     }
 

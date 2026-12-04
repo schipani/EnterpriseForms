@@ -182,6 +182,8 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
+        // C17 (ADR-PB-013 "freeze new writes"): an offboarding organization accepts no catalogue or settings change.
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
 
         var existing = await scope.OrganizationCatalogs.FindCommandByIdempotencyKeyAsync(state.OrganizationId, idempotencyKey, cancellationToken).ConfigureAwait(false);
@@ -304,6 +306,8 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
+        // C17 (ADR-PB-013 "freeze new writes"): an offboarding organization accepts no catalogue or settings change.
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         var command = await RequireOwnCommandAsync(scope, state, actor, commandId, cancellationToken).ConfigureAwait(false);
         if (command.CommandStateName is OrganizationCatalogCommandStates.Committed or OrganizationCatalogCommandStates.Finalized)
         {
@@ -647,6 +651,8 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
+        // C17 (ADR-PB-013 "freeze new writes"): an offboarding organization accepts no catalogue or settings change.
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         var heads = await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
         if (heads.Count > 0)
         {

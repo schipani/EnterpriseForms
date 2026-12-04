@@ -23,8 +23,34 @@ public sealed record RetentionAccessRequestCandidate(Guid RecordAccessRequestId,
 /// <summary>Earlier-revision plaintext rows of a field that is now application-encrypted, for one record.</summary>
 public sealed record RetentionPlaintextHistoryCandidate(Guid FormRecordId, Guid FormDefinitionId, Guid FieldDefinitionId);
 
+/// <summary>
+/// C17-M4: an entity of an offboarding-only class (a form definition, a migration import job, the organization's settings, a user, a team,
+/// a retention policy or a business hold row). <c>RecordIds</c> and <c>FormDefinitionIds</c> are the records and forms the entity still
+/// references (holds covering them retain it); <c>StorageObjectKeys</c> are staged objects deleted before the rows.
+/// </summary>
+public sealed record RetentionOffboardingCandidate(
+    Guid EntityId,
+    string EntityTypeName,
+    IReadOnlyList<Guid> FormDefinitionIds,
+    IReadOnlyList<Guid> RecordIds,
+    IReadOnlyList<string> StorageObjectKeys,
+    bool IsActiveHold = false);
+
+/// <summary>
+/// C17-M4: a disposal refused by the database because retained rows still reference the entity (a foreign key or a guard). The engine
+/// retries it after the other entities of the class and otherwise reports it for manual review; nothing was changed.
+/// </summary>
+public sealed class RetentionDisposalBlockedException(string reasonCode, Exception? inner = null) : InvalidOperationException("the disposal is blocked by retained rows: " + reasonCode, inner)
+{
+    public string ReasonCode { get; } = reasonCode;
+}
+
 /// <summary>Eligibility filter: the organization, an optional form, an optional record, and the reference-time cut-off (null: no cut-off, offboarding).</summary>
-public sealed record RetentionCandidateFilter(Guid TenantId, Guid? FormDefinitionId, Guid? FormRecordId, DateTimeOffset? Cutoff);
+public sealed record RetentionCandidateFilter(Guid TenantId, Guid? FormDefinitionId, Guid? FormRecordId, DateTimeOffset? Cutoff)
+{
+    /// <summary>C17 re-review R-8: an export job never offered as a candidate (the offboarding case's bound export).</summary>
+    public Guid? ExcludedExportJobId { get; init; }
+}
 
 /// <summary>
 /// Phase C16 (OD-AI-9): the business PostgreSQL port of the retention feature. Administrative reads/writes use the runtime credential; the
@@ -106,6 +132,17 @@ public interface IRetentionStore
 
     /// <summary>Records an item outcome that changes no data (retained, manual review, or a deletion that needed no row change).</summary>
     Task RecordItemAsync(RetentionDispositionItem item, CancellationToken cancellationToken);
+
+    // ---- C17-M4: offboarding-only classes (organization scope, OrganizationOffboarding basis only) ----
+
+    /// <summary>The entities of an offboarding-only class not yet recorded for the run, in a stable order.</summary>
+    Task<List<RetentionOffboardingCandidate>> GetOffboardingCandidatesAsync(Guid tenantId, string category, Guid runId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Disposes one entity of an offboarding-only class in one purge-credential transaction that also records the item (users are reduced to
+    /// their identifiers; every other class is deleted). Throws <see cref="RetentionDisposalBlockedException"/> when retained rows reference it.
+    /// </summary>
+    Task DisposeOffboardingEntityAsync(Guid tenantId, string category, RetentionOffboardingCandidate candidate, RetentionDispositionItem item, CancellationToken cancellationToken);
 }
 
 /// <summary>Entities to add and tracked entities to update in one transaction.</summary>

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AuthorizationAuthority.Application.Common;
@@ -12,6 +14,7 @@ using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.Retention;
 using EnterpriseForms.Integrity.Canonical;
 
@@ -33,6 +36,14 @@ namespace AuthorizationAuthority.Application.Features.Retention;
 /// accepted before that upgrade; <c>DisposeAttachmentVersion</c> never applies to a version of the current head and requires the version to have
 /// left the head before the cut-off.</item>
 /// </list>
+/// <item><b>Organization offboarding</b> (C17, OD-AI-17): the only source of an <c>OrganizationOffboarding</c> authorization is an offboarding
+/// case of the same organization whose AuthorizeDisposition stage two distinct platform operators completed (state Revoked, disposition
+/// authorized, not yet reported, the case holding the write fence). It is accepted under the case id as an Approved, Organization-scope
+/// authorization of every category, materialized as an authorization row on its first use (the disposition rows reference it): proposed by
+/// the requesting Organization Owner, decided by the platform operator who completed the stage. It is valid only while the case awaits its
+/// disposition report, and only while the organization's Active legal holds still match the snapshot the case bound at EvaluateHolds.
+/// An ordinary proposal can never name that basis or take a case id. While the organization is frozen only the case disposes content, no
+/// purge is proposed or decided and no hold is released.</item>
 /// Manifests, leaves and the journal are never touched (immutable evidence is never purged).
 /// </summary>
 public sealed partial class RetentionPurgeService(IAuthorityStore store, PermissionCheckService permissions, HumanCommandStepUpGate stepUp, ContentRevisionCoordinator revisions, ContentService content, TimeProvider clock)
@@ -59,18 +70,28 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
-        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis is not (RetentionDispositionBasisNames.RetentionPolicy or RetentionDispositionBasisNames.OrganizationOffboarding)
+        // Authorization first (CodeQL cs/user-controlled-bypass): no request field decides anything before the caller's permission is checked.
+        await RequirePermissionAsync(actor, request.OrganizationId, correlationId, cancellationToken).ConfigureAwait(false);
+
+        // C17: an ordinary proposal is a RetentionPolicy purge only; the OrganizationOffboarding basis is conferred solely by the organization's
+        // offboarding case (two platform operators), so it is refused here like any other unsupported basis.
+        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis is not RetentionDispositionBasisNames.RetentionPolicy
             || request.AuthorizationScopeDigestHex is null || !DigestHex().IsMatch(request.AuthorizationScopeDigestHex))
         {
-            throw AuthorityException.Invalid("retention_purge_authorization_id, disposition_basis (RetentionPolicy|OrganizationOffboarding) and a lower-case SHA-256 authorization_scope_digest_hex are required");
+            throw AuthorityException.Invalid("retention_purge_authorization_id, disposition_basis RetentionPolicy (an offboarding disposition is authorized only by the offboarding case) and a lower-case SHA-256 authorization_scope_digest_hex are required");
         }
 
         var (scopeKind, formId, categories, cutoffs) = ValidateScope(request);
-        await RequirePermissionAsync(actor, request.OrganizationId, correlationId, cancellationToken).ConfigureAwait(false);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no purge is proposed in a frozen organization
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+        if (await scope.OrganizationOffboarding.FindCaseAsync(request.RetentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            throw Conflict("a different purge authorization exists under this id"); // an offboarding case id is never an ordinary proposal
+        }
+
         var cutoffsJson = SerializeCutoffs(cutoffs);
         var categoryNames = string.Join(',', categories);
         var existing = await scope.Retention.FindAuthorizationAsync(state.OrganizationId, request.RetentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
@@ -131,6 +152,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no purge is decided in a frozen organization
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         var authorization = await scope.Retention.FindAuthorizationAsync(state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
                             ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
@@ -224,6 +246,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var authorization = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+                            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
                             ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         return ToState(authorization);
     }
@@ -302,6 +325,10 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             return ToState(hold);
         }
 
+        // C17-M5: while an offboarding case holds the fence no hold is released (the case bound its hold snapshot at EvaluateHolds; a
+        // released hold would let the disposition dispose what the evaluation retained). The case's own procedure never releases holds.
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
+
         hold.HoldStatusName = RetentionLegalHoldStates.Released;
         hold.ReleasedByAuthorityUserId = bound.AuthorityUserId;
         hold.HoldReleasedOn = clock.GetUtcNow();
@@ -323,6 +350,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         _ = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
             ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         return (await scope.Retention.GetLegalHoldsAsync(organizationId, activeOnly: true, cancellationToken).ConfigureAwait(false)).Select(ToState).ToList();
     }
@@ -403,7 +431,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceForRecordPurgeAsync(scope, state, request.FormRecordId, cancellationToken).ConfigureAwait(false);
         var body = new RecordContentPurgedBody(request.FormRecordId, head.CommittedContentRevision, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordContentPurgedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new PurgeRecordContentResult(request.FormRecordId, false, head.CommittedContentRevision, now, keys, unverified);
@@ -479,7 +507,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceWithoutIndexChangeAsync(scope, state, cancellationToken).ConfigureAwait(false); // history is never indexed
         var body = new RecordFieldHistoryDisposedBody(request.FormRecordId, request.FieldDefinitionId, disposedBefore, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordFieldHistoryDisposedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new DisposeFieldHistoryResult(request.FormRecordId, request.FieldDefinitionId, disposedBefore, head.CommittedOperationId, false);
@@ -570,7 +598,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceWithoutIndexChangeAsync(scope, state, cancellationToken).ConfigureAwait(false); // attachment bytes are never indexed
         var body = new RecordAttachmentVersionDisposedBody(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordAttachmentVersionDisposedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, false, versionKeys[0]);
@@ -699,10 +727,11 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     private async Task<(RetentionPurgeAuthorization Authorization, AuthorityResource Resource, RecordContentHead Head)> RequireDisposableAsync(IAuthorityScope scope, OrganizationAuthorizationState state,
         Guid retentionPurgeAuthorizationId, Guid formRecordId, string category, CancellationToken cancellationToken)
     {
-        var authorization = await scope.Retention.FindAuthorizationAsync(state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                            ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        if (authorization.AuthorizationStatusName != RetentionPurgeAuthorizationStates.Approved || authorization.DecidedByAuthorityUserId is null
-            || authorization.DecidedByAuthorityUserId == authorization.ProposedByAuthorityUserId)
+        var authorization = await RequireAuthorizationForDispositionAsync(scope, state, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        // Two different people (an ordinary authorization), or the operators' ceremony recorded by its completing operator (a case's; m10).
+        var decided = authorization.DecidedByAuthorityUserId is { } decider ? decider != authorization.ProposedByAuthorityUserId
+            : authorization.DispositionBasisName == RetentionDispositionBasisNames.OrganizationOffboarding && authorization.DecidedByPlatformOperatorId is not null;
+        if (authorization.AuthorizationStatusName != RetentionPurgeAuthorizationStates.Approved || !decided)
         {
             throw Conflict("the purge authorization is not approved");
         }
@@ -738,9 +767,9 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             throw new AuthorityException(RetentionErrorCodes.LegalHoldActive, 409, false, "an active legal hold covers the record");
         }
 
-        if (head.ContentHeadPurgedOn is null && authorization.AuthorizationExpiresOn <= clock.GetUtcNow())
+        if (head.ContentHeadPurgedOn is null && authorization.DispositionBasisName != RetentionDispositionBasisNames.OrganizationOffboarding && authorization.AuthorizationExpiresOn <= clock.GetUtcNow())
         {
-            throw Conflict("the purge authorization expired");
+            throw Conflict("the purge authorization expired"); // a case-backed authorization is bounded by the case state instead
         }
 
         if (head.ContentHeadQuarantined)
@@ -749,6 +778,117 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         }
 
         return (authorization, resource, head);
+    }
+
+    /// <summary>
+    /// The authorization a disposition (or a metadata-category run) may use: an offboarding case id resolves only to the case's own
+    /// authorization, valid while the case awaits its disposition, holds this organization's fence and its hold snapshot still matches; any
+    /// other id resolves to an ordinary authorization, which a frozen organization never uses.
+    /// </summary>
+    public static async Task<RetentionPurgeAuthorization> RequireAuthorizationForDispositionAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        var authorization = await scope.Retention.FindAuthorizationAsync(state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        if (offboardingCase is not null && offboardingCase.OrganizationId == state.OrganizationId)
+        {
+            if (!AwaitsDisposition(offboardingCase, state.OrganizationId) || state.OrganizationOffboardingCaseId != offboardingCase.OrganizationOffboardingCaseId)
+            {
+                throw Conflict("the offboarding case does not await its disposition");
+            }
+
+            // C17-M5: the Active holds must still be the snapshot the case bound at EvaluateHolds (a hold placed since must be evaluated).
+            var holds = await scope.Retention.GetLegalHoldsAsync(state.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(LegalHoldSnapshotDigest(holds), offboardingCase.LegalHoldSnapshotDigestHex, StringComparison.Ordinal))
+            {
+                // Not LEGAL_HOLD_ACTIVE: the business engine would record every item as held; the case needs manual review instead.
+                throw Conflict("the organization's legal holds changed since the offboarding case evaluated them");
+            }
+
+            if (authorization is null)
+            {
+                authorization = await OffboardingAuthorizationAsync(scope, state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+                                ?? throw Conflict("the purge authorization is not approved");
+                scope.Retention.AddAuthorization(authorization);
+            }
+            else if (authorization.DispositionBasisName != RetentionDispositionBasisNames.OrganizationOffboarding)
+            {
+                throw Conflict("the purge authorization is not approved");
+            }
+
+            return authorization;
+        }
+
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // only the offboarding case disposes content of a frozen organization
+        if (authorization is null)
+        {
+            throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
+        }
+
+        if (authorization.DispositionBasisName == RetentionDispositionBasisNames.OrganizationOffboarding)
+        {
+            throw Conflict("an OrganizationOffboarding disposition is authorized only by the organization's offboarding case");
+        }
+
+        return authorization;
+    }
+
+    /// <summary>
+    /// C17-M5: the canonical digest of an organization's Active legal holds (id, scope, form, record; sorted by id). The offboarding case binds
+    /// it at EvaluateHolds; every case-backed disposition and the disposition report compare it again.
+    /// </summary>
+    public static string LegalHoldSnapshotDigest(IEnumerable<RetentionLegalHold> activeHolds)
+    {
+        ArgumentNullException.ThrowIfNull(activeHolds);
+        var lines = activeHolds.Where(h => h.HoldStatusName == RetentionLegalHoldStates.Active).OrderBy(h => h.RetentionLegalHoldId)
+            .Select(h => string.Join('|', h.RetentionLegalHoldId.ToString("D"), h.HoldScopeName, h.FormDefinitionId?.ToString("D") ?? "-", h.FormRecordId?.ToString("D") ?? "-"));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("RetentionLegalHoldSnapshot/v1\n" + string.Join('\n', lines))));
+    }
+
+    private static bool AwaitsDisposition(OrganizationOffboardingCase offboardingCase, Guid organizationId) =>
+        offboardingCase.OrganizationId == organizationId && offboardingCase.OffboardingStateName == OffboardingStates.Revoked && offboardingCase.DispositionAuthorizedOn is not null
+        && offboardingCase.DispositionReportJson is null && offboardingCase.CaseClosedOn is null;
+
+    /// <summary>
+    /// C17: the Approved OrganizationOffboarding authorization an offboarding case confers (not persisted here), or null when the case is not
+    /// of this organization, does not await its disposition, or fewer than two distinct platform operators completed AuthorizeDisposition.
+    /// Organization scope, every category, no cut-off (offboarding disposes regardless of age; legal holds still refuse).
+    /// </summary>
+    private static async Task<RetentionPurgeAuthorization?> OffboardingAuthorizationAsync(IAuthorityScope scope, Guid organizationId, Guid caseId, CancellationToken cancellationToken)
+    {
+        var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(caseId, cancellationToken).ConfigureAwait(false);
+        if (offboardingCase is null || !AwaitsDisposition(offboardingCase, organizationId))
+        {
+            return null;
+        }
+
+        var approvals = (await scope.OrganizationOffboarding.GetApprovalsAsync(caseId, cancellationToken).ConfigureAwait(false))
+            .Where(a => a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && a.ApprovalStateName == OnboardingApprovalStates.Consumed)
+            .OrderBy(a => a.ApprovalRecordedOn).ToList();
+        if (approvals.Select(a => a.PlatformOperatorId).Distinct().Count() < 2)
+        {
+            return null; // the two-operator ceremony is the two-person rule
+        }
+
+        var authorizedOn = offboardingCase.DispositionAuthorizedOn!.Value;
+        return new RetentionPurgeAuthorization
+        {
+            RetentionPurgeAuthorizationId = caseId,
+            OrganizationId = organizationId,
+            DispositionBasisName = RetentionDispositionBasisNames.OrganizationOffboarding,
+            AuthorizationStatusName = RetentionPurgeAuthorizationStates.Approved,
+            AuthorizationScopeDigestHex = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("OrganizationOffboarding:" + organizationId.ToString("D") + ":" + caseId.ToString("D")))),
+            ProposedByAuthorityUserId = offboardingCase.RequestedByAuthorityUserId,
+            AuthorizationProposedOn = offboardingCase.OffboardingRequestedOn,
+            DecidedByPlatformOperatorId = approvals[^1].PlatformOperatorId, // C17 re-review m10: the operator who completed the stage, in its own column
+            AuthorizationDecidedOn = authorizedOn,
+            AuthorizationExpiresOn = authorizedOn.Add(AuthorizationLifetime), // nominal: a case-backed authorization is bounded by the case state
+            AuthorizationModifiedOn = authorizedOn,
+            AuthorizedScopeKindName = RetentionScopeKinds.Organization,
+            AuthorizedCategoryNames = string.Join(',', RetentionAuthorizedCategories.All.Order(StringComparer.Ordinal)),
+            AuthorizedCutoffsJson = "{}",
+        };
     }
 
     private static DateTimeOffset Cutoff(RetentionPurgeAuthorization authorization, string category) =>
@@ -817,12 +957,40 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     private static RetentionPurgeAuthorizationState ToState(RetentionPurgeAuthorization a) => new(
         a.RetentionPurgeAuthorizationId, a.OrganizationId, a.DispositionBasisName, a.AuthorizationStatusName, a.AuthorizationScopeDigestHex, a.ProposedByAuthorityUserId,
         a.AuthorizationProposedOn, a.DecidedByAuthorityUserId, a.AuthorizationDecidedOn, a.AuthorizationExpiresOn, a.AuthorizedScopeKindName, a.AuthorizedFormDefinitionId,
-        a.AuthorizedCategoryNames.Split(',', StringSplitOptions.RemoveEmptyEntries), ParseCutoffs(a.AuthorizedCutoffsJson).Select(c => new RetentionCategoryCutoff(c.Key, c.Value)).ToList());
+        a.AuthorizedCategoryNames.Split(',', StringSplitOptions.RemoveEmptyEntries), ParseCutoffs(a.AuthorizedCutoffsJson).Select(c => new RetentionCategoryCutoff(c.Key, c.Value)).ToList(), a.DecidedByPlatformOperatorId);
 
     private static RetentionLegalHoldState ToState(RetentionLegalHold h) => new(
-        h.RetentionLegalHoldId, h.OrganizationId, h.HoldScopeName, h.FormDefinitionId, h.FormRecordId, h.HoldStatusName, h.PlacedByAuthorityUserId, h.HoldPlacedOn, h.ReleasedByAuthorityUserId, h.HoldReleasedOn);
+        h.RetentionLegalHoldId, h.OrganizationId, h.HoldScopeName, h.FormDefinitionId, h.FormRecordId, h.HoldStatusName, h.PlacedByAuthorityUserId, h.HoldPlacedOn, h.ReleasedByAuthorityUserId, h.HoldReleasedOn, h.PlacedByPlatformOperatorId);
 
-    private static Dictionary<string, object?> HoldBody(RetentionLegalHold hold, Guid actorUserId, Guid correlationId) => new()
+    /// <summary>
+    /// C17 re-review R-4: a legal hold two platform operators place while re-evaluating the holds of an organization being offboarded (after
+    /// revocation no organization user holds a role that could place it). Journaled on the organization's audit stream like any other hold.
+    /// </summary>
+    public static RetentionLegalHold PlaceOperatorHold(IAuthorityScope scope, OrganizationAuthorizationState state, Guid holdId, string holdScopeName, Guid? formDefinitionId, Guid? formRecordId,
+        Guid platformOperatorId, IReadOnlyList<Guid> approvingOperatorIds, Guid correlationId, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(clock);
+        var hold = new RetentionLegalHold
+        {
+            RetentionLegalHoldId = holdId,
+            OrganizationId = state.OrganizationId,
+            HoldScopeName = holdScopeName,
+            FormDefinitionId = formDefinitionId,
+            FormRecordId = formRecordId,
+            HoldStatusName = RetentionLegalHoldStates.Active,
+            PlacedByPlatformOperatorId = platformOperatorId,
+            HoldPlacedOn = clock.GetUtcNow(),
+        };
+        scope.Retention.AddLegalHold(hold);
+        var body = HoldBody(hold, null, correlationId);
+        body["placed_by_platform_operator_ids"] = approvingOperatorIds;
+        AuditJournal.Append(scope, state, LegalHoldPlacedKind, body, clock);
+        return hold;
+    }
+
+    private static Dictionary<string, object?> HoldBody(RetentionLegalHold hold, Guid? actorUserId, Guid correlationId) => new()
     {
         ["retention_legal_hold_id"] = hold.RetentionLegalHoldId,
         ["hold_scope_name"] = hold.HoldScopeName,
@@ -835,11 +1003,11 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
 
     // Content-stream journal bodies (snake_case canonical JSON; form_record_id is read by the search-access replay).
     private sealed record RecordContentPurgedBody(Guid FormRecordId, long PurgedContentRevision, Guid? PurgedOperationId, Guid RetentionPurgeAuthorizationId, string DispositionBasis, string CategoryName,
-        Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentPurgedOn, Guid CorrelationId);
+        Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentPurgedOn, Guid CorrelationId);
 
     private sealed record RecordFieldHistoryDisposedBody(Guid FormRecordId, Guid FieldDefinitionId, long DisposedBeforeContentRevision, Guid? CurrentOperationId, Guid RetentionPurgeAuthorizationId,
-        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
+        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
 
     private sealed record RecordAttachmentVersionDisposedBody(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, Guid? CurrentOperationId, Guid RetentionPurgeAuthorizationId,
-        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
+        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
 }

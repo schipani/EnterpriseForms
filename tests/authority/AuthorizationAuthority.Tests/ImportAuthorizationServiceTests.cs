@@ -303,6 +303,21 @@ public sealed class ImportAuthorizationServiceTests
         await RefusedAsync(() => CheckAsync(approved.ImportAuthorizationId), AuthorityErrorCodes.AuthorityNotReady);
     }
 
+    [Fact]
+    public async Task C17AFrozenOrganizationAcceptsNoImportApprovalOrRebindWhileAnotherOrganizationsFreezeChangesNothing()
+    {
+        world.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze of this organization
+        await RefusedAsync(() => world.ApproveAsync(world.Approval([world.Root(1, "r/1")])), AuthorityErrorCodes.OrganizationWriteFrozen);
+        Assert.Empty(world.Store.ImportAuthorizations);
+
+        world.State.OrganizationWriteFenceEnabled = false;
+        world.Store.Organizations.Single(o => o.OrganizationId == world.OtherOrg).OrganizationWriteFenceEnabled = true; // another organization's freeze
+        var approved = await ApprovedAsync();
+        world.State.OrganizationWriteFenceEnabled = true;
+        await RefusedAsync(() => world.Service.RebindAsync(ImportWorld.Actor(world.Importer), approved.ImportAuthorizationId, new RebindImportSessionRequest(world.Org, world.NewSession(world.Importer), HumanCommandStepUpGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), Ct),
+            AuthorityErrorCodes.OrganizationWriteFrozen);
+    }
+
     // ---------------------------------------------------------------- rebind
 
     [Fact]

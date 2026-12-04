@@ -58,6 +58,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
       { to: "/app/organization/search-approvals", labelKey: "organizations.layout.item.searchApprovals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
       // Phase C16 (PG-067): retention, legal holds and purges (owners and Security Administrators; the server decides every action).
       { to: "/app/organization/security/retention", labelKey: "organizations.layout.item.retention", icon: NavigationIcons.clipboardCheck, visible: (c) => c.administrator },
+      // C17 (PB-13): organization offboarding (owners request it; the Authority decides who sees the case).
+      { to: "/app/organization/offboarding", labelKey: "organizations.layout.item.offboarding", icon: NavigationIcons.lockKeyhole, visible: (c) => c.manage },
     ],
   },
 ];

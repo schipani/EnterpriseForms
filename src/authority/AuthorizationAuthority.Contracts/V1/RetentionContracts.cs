@@ -87,7 +87,8 @@ public sealed record RetentionPurgeAuthorizationState(
     string ScopeKind,
     Guid? FormDefinitionId,
     IReadOnlyList<string> CategoryNames,
-    IReadOnlyList<RetentionCategoryCutoff> Cutoffs);
+    IReadOnlyList<RetentionCategoryCutoff> Cutoffs,
+    Guid? DecidedByPlatformOperatorId = null);
 
 /// <summary>Workload: purge one record's content under an Approved authorization.</summary>
 /// <remarks>
@@ -131,7 +132,8 @@ public sealed record RetentionLegalHoldState(
     Guid? FormDefinitionId,
     Guid? FormRecordId,
     string HoldStatusName,
-    Guid PlacedByAuthorityUserId,
+    Guid? PlacedByAuthorityUserId,
     DateTimeOffset HoldPlacedOn,
     Guid? ReleasedByAuthorityUserId,
-    DateTimeOffset? HoldReleasedOn);
+    DateTimeOffset? HoldReleasedOn,
+    Guid? PlacedByPlatformOperatorId = null);

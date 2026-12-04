@@ -10,7 +10,14 @@ namespace EnterpriseForms.Application.Common;
 /// </summary>
 public sealed record RequestContext(Guid OrganizationId, Guid LocalUserId, string IssuerUri, string SubjectIdentifier, string DisplayName, string RawAssertion, Guid CorrelationId)
 {
-    public DelegatedUserContext ToDelegatedUser() => new(IssuerUri, SubjectIdentifier, OrganizationId, RawAssertion, SessionDigestBase64);
+    public DelegatedUserContext ToDelegatedUser() => new(IssuerUri, SubjectIdentifier, OrganizationId, RawAssertion, SessionDigestBase64) { GovernanceExportAuthorizationId = GovernanceExportAuthorizationId };
+
+    /// <summary>
+    /// Phase C17: set only by governance export generation, publication and download re-verification (FullTenantAuthorized,
+    /// MigrationPackage): the Authority export authorization the content reads serve. The Authority decides whether it confers a complete
+    /// read of a record of that export's resolved set; it is never derived from a request body.
+    /// </summary>
+    public Guid? GovernanceExportAuthorizationId { get; init; }
 
     /// <summary>
     /// IX-3: SHA-256 (base64) of the browser session secret when the request is authenticated by the session cookie; null for bearer

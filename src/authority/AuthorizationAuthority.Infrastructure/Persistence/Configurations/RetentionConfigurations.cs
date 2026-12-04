@@ -28,11 +28,14 @@ public sealed class RetentionPurgeAuthorizationConfiguration : IEntityTypeConfig
             t.HasCheckConstraint("ck_retention_purge_authorization_scope",
                 "(authorized_scope_kind_name = 'Organization' AND authorized_form_definition_id IS NULL) OR (authorized_scope_kind_name = 'Form' AND authorized_form_definition_id IS NOT NULL)");
             // Two-person rule, enforced by the database too: a decision is recorded by a different user than the proposer.
+            // C17 re-review m10: an offboarding case's authorization records the deciding platform operator in its own column instead.
             t.HasCheckConstraint("ck_retention_purge_authorization_decision",
-                "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND authorization_decided_on IS NULL)"
-                + " OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL)"
+                "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND decided_by_platform_operator_id IS NULL AND authorization_decided_on IS NULL)"
+                + " OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL AND decided_by_platform_operator_id IS NULL)"
                 + " OR (authorization_status_name IN ('Approved','Rejected') AND decided_by_authority_user_id IS NOT NULL AND authorization_decided_on IS NOT NULL"
-                + " AND decided_by_authority_user_id <> proposed_by_authority_user_id)");
+                + " AND decided_by_authority_user_id <> proposed_by_authority_user_id AND decided_by_platform_operator_id IS NULL)"
+                + " OR (authorization_status_name = 'Approved' AND disposition_basis_name = 'OrganizationOffboarding' AND decided_by_authority_user_id IS NULL"
+                + " AND decided_by_platform_operator_id IS NOT NULL AND authorization_decided_on IS NOT NULL)");
         });
     }
 }
@@ -78,6 +81,8 @@ public sealed class RetentionLegalHoldConfiguration : IEntityTypeConfiguration<R
                 "(hold_scope_name = 'Organization' AND form_definition_id IS NULL AND form_record_id IS NULL)"
                 + " OR (hold_scope_name = 'Form' AND form_definition_id IS NOT NULL AND form_record_id IS NULL)"
                 + " OR (hold_scope_name = 'Record' AND form_definition_id IS NULL AND form_record_id IS NOT NULL)");
+            // C17 re-review R-4: placed by exactly one of an organization user or (offboarding hold re-evaluation) a platform operator.
+            t.HasCheckConstraint("ck_retention_legal_hold_placer", "(placed_by_authority_user_id IS NULL) <> (placed_by_platform_operator_id IS NULL)");
             t.HasCheckConstraint("ck_retention_legal_hold_status",
                 "(hold_status_name = 'Active' AND hold_released_on IS NULL AND released_by_authority_user_id IS NULL)"
                 + " OR (hold_status_name = 'Released' AND hold_released_on IS NOT NULL AND released_by_authority_user_id IS NOT NULL)");

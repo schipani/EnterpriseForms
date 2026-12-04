@@ -49,9 +49,12 @@ public sealed class SessionService(IAuthorityStore store, TimeProvider clock, Se
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        _ = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
-            ?? throw AuthorityException.NotRegistered("organization is not registered");
+        // C17 review C17-B1/M9: under the organization row lock, so a sign-in either commits before an offboarding revocation (and is revoked
+        // by it) or sees the revoked organization and is refused (except an enabled owner named on the case: status, receipt, bound export).
+        var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
+                    ?? throw AuthorityException.NotRegistered("organization is not registered");
         var bound = await ActorResolver.BindAsync(scope, request.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+        await OrganizationOffboarding.OffboardingRevocation.RequireSessionAllowedAsync(scope, state, bound.AuthorityUserId, cancellationToken).ConfigureAwait(false);
         if (await scope.FindSessionByDigestAsync(digest, cancellationToken).ConfigureAwait(false) is not null)
         {
             throw AuthorityException.Invalid("session digest already registered");

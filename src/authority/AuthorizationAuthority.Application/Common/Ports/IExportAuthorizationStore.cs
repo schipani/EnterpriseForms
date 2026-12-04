@@ -19,4 +19,12 @@ public interface IExportAuthorizationStore
     Task<ExportDownloadAuthorization?> FindDownloadAuthorizationAsync(Guid exportDownloadAuthorizationId, CancellationToken cancellationToken);
 
     void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization);
+
+    /// <summary>Phase C17: a data-governance grant (tracked).</summary>
+    Task<DataGovernanceGrant?> FindGrantAsync(Guid dataGovernanceGrantId, CancellationToken cancellationToken);
+
+    /// <summary>Phase C17: the grants of an organization, or naming it as the target, newest first (at most <paramref name="limit"/>).</summary>
+    Task<List<DataGovernanceGrant>> ListGrantsAsync(Guid organizationId, int limit, CancellationToken cancellationToken);
+
+    void AddGrant(DataGovernanceGrant grant);
 }

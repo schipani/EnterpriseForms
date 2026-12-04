@@ -41,6 +41,18 @@ public sealed class ExportAuthorization
 
     public bool DocumentsIncluded { get; set; }
 
+    /// <summary>Phase C17: the executed data-governance grant of a <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export (null for <c>AuthorizedProjection</c>).</summary>
+    public Guid? DataGovernanceGrantId { get; set; }
+
+    /// <summary>Phase C17: MigrationPackage with earlier accepted revisions (bound by the scope digest).</summary>
+    public bool RecordHistoryIncluded { get; set; }
+
+    /// <summary>Phase C17: challenged records left out of a governance export (a count only; challenges are never bypassed).</summary>
+    public int ExcludedChallengedRecordCount { get; set; }
+
+    /// <summary>Phase C17: true for the governance intents (content basis is the executed grant, never the requester's own access).</summary>
+    public bool IsGovernance => DataGovernanceGrantId is not null;
+
     /// <summary>The selected field ids (sorted canonical JSON), or null for "all readable fields" (bound by the scope digest; checked at Bind).</summary>
     public string? SelectedFieldDefinitionIdsJson { get; set; }
 
@@ -157,6 +169,9 @@ public static class ExportScopeKinds
 
     /// <summary>An explicit list of at most 500 record ids, every one discoverable by the caller.</summary>
     public const string RecordList = "RecordList";
+
+    /// <summary>Phase C17: every record of the organization (governance intents with an Organization-scoped grant only).</summary>
+    public const string Organization = "Organization";
 }
 
 /// <summary>Who revoked an authorization.</summary>
@@ -173,4 +188,7 @@ public static class ExportRevocationReasons
     public const string ScopeChanged = "SCOPE_CHANGED";
     public const string PublicationConflict = "PUBLICATION_CONFLICT";
     public const string ManifestRejected = "MANIFEST_REJECTED";
+
+    /// <summary>Phase C17: the export's data-governance grant was revoked (PB13-15).</summary>
+    public const string GovernanceGrantRevoked = "GOVERNANCE_GRANT_REVOKED";
 }

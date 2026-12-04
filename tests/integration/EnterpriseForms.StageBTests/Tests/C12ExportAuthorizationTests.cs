@@ -34,7 +34,8 @@ public sealed class C12ExportAuthorizationTests(StageBFixture fixture)
 
         var intent = await h.SendAsync(HttpMethod.Post, "/api/v1/exports/preview", s.Clerk, session,
             new { exportIntent = "FullTenantAuthorized", exportFormat = "JsonArchive", scopeKind = "Form", formDefinitionId = s.AccusedFormId, documentsIncluded = false, relatedRecordsIncluded = false, presentationIanaTimeZoneId = "Etc/UTC" });
-        Assert.Equal("EXPORT_INTENT_NOT_AVAILABLE", intent.ErrorCode);
+        // Phase C17 (OD-AI-15, PB13-12): a governance intent without a data-governance grant is refused.
+        Assert.Equal("DATA_GOVERNANCE_GRANT_REQUIRED", intent.ErrorCode);
     }
 
     [Fact]

@@ -200,6 +200,22 @@ public sealed class OwnerRecoveryTests : IDisposable
 
     private int Journaled(string kind) => store.PlatformJournal.Count(j => j.JournalEventKind == kind);
 
+    [Fact]
+    public async Task C17NoOwnerRecoveryIsOpenedOrApprovedInAFrozenOrganizationWhileAnotherOrganizationsFreezeChangesNothing()
+    {
+        var recoveryCase = (await OpenAsync(alice)).Case!;
+        var state = store.Organizations.Single(o => o.OrganizationId == org);
+        state.OrganizationWriteFenceEnabled = true; // the offboarding freeze
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => DecideAsync(blake, recoveryCase, PlatformDecisions.Approve)));
+        store.RecoveryCases.Clear();
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => OpenAsync(alice)));
+        Assert.Empty(store.RecoveryCases);
+
+        state.OrganizationWriteFenceEnabled = false;
+        store.Organizations.Single(o => o.OrganizationId == otherOrg).OrganizationWriteFenceEnabled = true;
+        Assert.NotNull((await OpenAsync(alice)).Case);
+    }
+
     // ---- eligibility ----
 
     [Fact]

@@ -531,6 +531,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console-api/v1/offboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C17 queue: offboarding cases, newest first (15 per page by default, at most 50), optionally of one state. */
+        get: operations["SearchOrganizationOffboarding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers. */
+        get: operations["GetOrganizationOffboarding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the Authority's dry run of a decision: eligibility (or the refusal code) and the exact statement and SHA-256 the operator reviews and then signs. Nothing is recorded. */
+        post: operations["PreviewOrganizationOffboardingDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'approve' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'withdraw' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingWithdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'pause' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingPause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'resume' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingResume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'fail' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingFail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/offboarding/{caseId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** C17: the signed-in operator's 'cancel' decision on the case (approve the awaited stage; destructive stages need two different operators). */
+        post: operations["DecideOrganizationOffboardingCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -603,6 +756,162 @@ export interface components {
             dependencies: {
                 [key: string]: string;
             };
+        };
+        OffboardingApprovalView: {
+            /** Format: uuid */
+            approvalId: string;
+            stage: string;
+            /** Format: uuid */
+            platformOperatorId: string;
+            operatorDisplayName: string;
+            isMine: boolean;
+            justification: string;
+            /** Format: date-time */
+            recordedOn: string;
+            state: string;
+            closureReason: null | string;
+        };
+        OffboardingCaseDetail: {
+            case: components["schemas"]["OffboardingCaseStatus"];
+            organizationDisplayName: string;
+            /** Format: int32 */
+            approvalsRecorded: number | string;
+            /** Format: int32 */
+            approvalsRequired: number | string;
+            approvals: components["schemas"]["OffboardingApprovalView"][];
+            /** Format: int32 */
+            revokedSessionCount: null | number | string;
+            /** Format: int32 */
+            revokedUnlockCount: null | number | string;
+            /** Format: int32 */
+            revokedExportAuthorizationCount: null | number | string;
+            /** Format: int32 */
+            removedRelationshipCount: null | number | string;
+            /** Format: uuid */
+            revocationSecurityCommandId: null | string;
+            dispositionReportJson: null | string;
+            receiptSha256: null | string;
+            lastFailureCode: null | string;
+            organizationWriteFenceEnabled: boolean;
+            /** Format: uuid */
+            correlationId: string;
+        };
+        OffboardingCaseStatus: {
+            /** Format: uuid */
+            caseId: string;
+            /** Format: uuid */
+            organizationId: string;
+            state: string;
+            interruptedState: null | string;
+            nextStage: null | string;
+            canWithdraw: boolean;
+            /** Format: uuid */
+            requestedByAuthorityUserId: string;
+            reason: string;
+            /** Format: date-time */
+            requestedOn: string;
+            /** Format: date-time */
+            verifiedOn: null | string;
+            /** Format: date-time */
+            approvedOn: null | string;
+            /** Format: date-time */
+            frozenOn: null | string;
+            /** Format: date-time */
+            exportedOn: null | string;
+            /** Format: uuid */
+            exportJobId: null | string;
+            /** Format: date-time */
+            holdsEvaluatedOn: null | string;
+            legalHoldDetermination: null | string;
+            /** Format: date-time */
+            revokedOn: null | string;
+            /** Format: date-time */
+            dispositionAuthorizedOn: null | string;
+            /** Format: date-time */
+            dispositionReportedOn: null | string;
+            /** Format: date-time */
+            completedOn: null | string;
+            /** Format: date-time */
+            closedOn: null | string;
+            closureReason: null | string;
+            receiptAvailable: boolean;
+            /** Format: int64 */
+            caseRevision: number | string;
+        };
+        OffboardingDecisionInput: {
+            expectedStatementSha256: string;
+            justification: string;
+            stage?: null | string;
+            /** Format: uuid */
+            exportJobId?: null | string;
+            exportManifestSha256?: null | string;
+            legalHoldDetermination?: null | string;
+            legalHoldReference?: null | string;
+            placeHoldScope?: null | string;
+            /** Format: uuid */
+            placeHoldFormDefinitionId?: null | string;
+            /** Format: uuid */
+            placeHoldFormRecordId?: null | string;
+        };
+        OffboardingDecisionResponse: {
+            dryRun: boolean;
+            eligible: boolean;
+            refusalCode: null | string;
+            refusalDetail: null | string;
+            /** Format: uuid */
+            caseId: string;
+            /** Format: uuid */
+            organizationId: string;
+            decision: string;
+            stage: null | string;
+            statementJson: string;
+            statementSha256: string;
+            outcome: string;
+            case: null | components["schemas"]["OffboardingCaseDetail"];
+            archiveState: null | string;
+            /** Format: uuid */
+            correlationId: string;
+        };
+        OffboardingListItem: {
+            /** Format: uuid */
+            caseId: string;
+            /** Format: uuid */
+            organizationId: string;
+            organizationDisplayName: string;
+            state: string;
+            nextStage: null | string;
+            /** Format: int32 */
+            approvalsRecorded: number | string;
+            /** Format: int32 */
+            approvalsRequired: number | string;
+            /** Format: date-time */
+            requestedOn: string;
+            /** Format: int64 */
+            caseRevision: number | string;
+        };
+        OffboardingPage: {
+            items: components["schemas"]["OffboardingListItem"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            limit: number | string;
+            status: string;
+            approvalAssurance: string;
+            /** Format: uuid */
+            correlationId: string;
+        };
+        OffboardingPreviewInput: {
+            decision: string;
+            stage?: null | string;
+            /** Format: uuid */
+            exportJobId?: null | string;
+            exportManifestSha256?: null | string;
+            legalHoldDetermination?: null | string;
+            legalHoldReference?: null | string;
+            placeHoldScope?: null | string;
+            /** Format: uuid */
+            placeHoldFormDefinitionId?: null | string;
+            /** Format: uuid */
+            placeHoldFormRecordId?: null | string;
         };
         OnboardingCountryOption: {
             countryCode: string;
@@ -2098,6 +2407,234 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnerRecoveryDecisionResponse"];
+                };
+            };
+        };
+    };
+    SearchOrganizationOffboarding: {
+        parameters: {
+            query?: {
+                status?: string;
+                cursor?: string;
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingPage"];
+                };
+            };
+        };
+    };
+    GetOrganizationOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingCaseDetail"];
+                };
+            };
+        };
+    };
+    PreviewOrganizationOffboardingDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingWithdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingPause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingResume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingFail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
+                };
+            };
+        };
+    };
+    DecideOrganizationOffboardingCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffboardingDecisionResponse"];
                 };
             };
         };

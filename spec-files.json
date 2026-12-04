@@ -4,8 +4,8 @@
   "entries": [
     {
       "path": "CLAUDE-DESIGN.MD",
-      "sha256": "df7a0b49479faf6fa0c836dbb18c8cefeda09bd42287b2d7fa98b450ea2eca5d",
-      "bytes": 175026
+      "sha256": "d063cc33fa7537f803cdb7deeb8a285c279baec6d9475b5843c410134912fb6c",
+      "bytes": 178749
     },
     {
       "path": "CLAUDE.md",
@@ -139,7 +139,7 @@
     },
     {
       "path": "docs/architecture/ADR-ARCH-001-feature-vertical-slices.md",
-      "sha256": "49e2989add2994c136263b0a9b363ee95ac6861acde22553e93deed1ca3562f9",
+      "sha256": "ef03cddad0d883936f8cce18e7a7f51cb2b3accb0f34e9114166ca25ab8b04df",
       "bytes": 2649
     },
     {
@@ -149,13 +149,13 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "4a5420f527114ecf55472746daa477656da9178945de5e1e48b0cf7c3efb79bb",
-      "bytes": 27558
+      "sha256": "9ad455eaf56a4ea59027fda998a37cdbb4c30d1605a70888d0a968abd14cc2d3",
+      "bytes": 30628
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "bfd37425c368eb7e6fe81149ff68849982335d8dc57091ad8771a77a19d91f5e",
-      "bytes": 23361
+      "sha256": "7512b12134f14a4d50cbda9f0f82faa1d5a30dad4f4cae55075886387cb8fd0e",
+      "bytes": 23409
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -434,8 +434,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "3fd5867c08044b2ed968b7947bb9132b59a6de6efafa52888dccb98b0862e851",
-      "bytes": 202038
+      "sha256": "8f3091a8e62b993c07fbdfe0e4a6e2d6c4b3862f9c6d14c89931956211a07dec",
+      "bytes": 212819
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -491,6 +491,11 @@
       "path": "docs/architecture/c14-handoff/requests-l-web-3.md",
       "sha256": "a8b47c967e93ea717a6776a6aee831852a12aac012b7e634e626bb3ac1ba9c4b",
       "bytes": 6195
+    },
+    {
+      "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
+      "sha256": "3b902c233ce1342d16043adec2dab31ae9398c7b6f799b43fd8beee4b2f86c97",
+      "bytes": 17246
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -584,8 +589,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "ab5f8b4c87dcfb86f7f237c9afcfc725d33a91185a961c0e63209515c769df27",
-      "bytes": 447346
+      "sha256": "5aa25bd44e2e4d9ce2a8241607c6cdbee500229444e346384a00567692e7f6a2",
+      "bytes": 450654
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1034,8 +1039,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "b66508c39bfae86004a1a70a1ae1f85535bd46cd4464df27a8a26a6320adc523",
-      "bytes": 11690
+      "sha256": "07da7254e94dca46d580c5a5e115f167bd995d1783b16d7cc3bad04b6feccb2e",
+      "bytes": 14125
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
@@ -1144,8 +1149,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "3fa37458e7b5df5e5be1a72fba56265175c5dfdcc37d7101dc2cf6bd655706d7",
-      "bytes": 16647
+      "sha256": "45cd5ff2c494779b30417a4b23430e411010b9ca75528b43ee13e8055af0ee43",
+      "bytes": 17429
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
@@ -1224,8 +1229,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "d106ad00ba7e0871fc94cf52f1d9a1e66e1f679e9f5d99c5fc4ad20764726457",
-      "bytes": 240063
+      "sha256": "7825071da032a1d1aa27e4e7ab893c86f2095f0d3586b9f05f96a566c8cbd10a",
+      "bytes": 240613
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
@@ -1269,8 +1274,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "81baccb7269b344c817888d0df8a00ab77b07468e8fd4d10ae1a9a25496e33e2",
-      "bytes": 15916
+      "sha256": "009cb6ba692ea15e5178179224a8977eaa76ed44ca05136007536f9dec30a3db",
+      "bytes": 16498
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",
@@ -1564,8 +1569,8 @@
     },
     {
       "path": "scripts/validate-specifications.py",
-      "sha256": "6d984851eaf50b99aa50df98574498d9fad4b718214631ccec11694899a900ec",
-      "bytes": 3013
+      "sha256": "170c8d8d4678bc3cfff73f9dd515260ca42e06b97f001e3e2f3ba7793d9e1357",
+      "bytes": 3039
     },
     {
       "path": "security_hardening/SEARCH_CAPABILITY_MATRIX.csv",

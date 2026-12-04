@@ -24,14 +24,24 @@ public sealed class ExportAuthorizationOptions
 
     public int DownloadAuthorizationLifetimeSeconds { get; set; } = 300;
 
+    /// <summary>Phase C17: at most this many records per governance export (FullTenantAuthorized, MigrationPackage), children included.</summary>
+    public int MaximumGovernanceRecords { get; set; } = 2000;
+
+    /// <summary>Phase C17: at most this many document versions per governance export.</summary>
+    public int MaximumGovernanceDocuments { get; set; } = 5000;
+
+    /// <summary>Phase C17: at most this many earlier revisions per record in a MigrationPackage (the newest are kept).</summary>
+    public int MaximumHistoryRevisionsPerRecord { get; set; } = 50;
+
     /// <summary>Fail closed at startup on an unusable configuration.</summary>
     public static void Validate(ExportAuthorizationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.MaximumRecords is < 1 or > 500 || options.MaximumDocuments is < 1 or > 1000 || options.MaximumSelectedFields is < 1 or > 250
-            || options.GenerationDeadlineHours is < 1 or > 24 || options.ReadyLifetimeHours is < 1 or > 24 || options.DownloadAuthorizationLifetimeSeconds is < 30 or > 300)
+            || options.GenerationDeadlineHours is < 1 or > 24 || options.ReadyLifetimeHours is < 1 or > 24 || options.DownloadAuthorizationLifetimeSeconds is < 30 or > 300
+            || options.MaximumGovernanceRecords is < 1 or > 10000 || options.MaximumGovernanceDocuments is < 1 or > 20000 || options.MaximumHistoryRevisionsPerRecord is < 1 or > 100)
         {
-            throw new InvalidOperationException("Exports: MaximumRecords 1..500, MaximumDocuments 1..1000, MaximumSelectedFields 1..250, deadlines 1..24 h, download authorization 30..300 s (WP-0 §8 bounds; never larger).");
+            throw new InvalidOperationException("Exports: MaximumRecords 1..500, MaximumDocuments 1..1000, MaximumSelectedFields 1..250, deadlines 1..24 h, download authorization 30..300 s (WP-0 §8 bounds; never larger); governance records 1..10000, documents 1..20000, history 1..100 per record.");
         }
     }
 }

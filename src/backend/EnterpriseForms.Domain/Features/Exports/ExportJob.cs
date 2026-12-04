@@ -31,6 +31,17 @@ public sealed class ExportJob
 
     public bool RelatedRecordsIncluded { get; set; }
 
+    /// <summary>Phase C17: the data-governance grant of a FullTenantAuthorized or MigrationPackage job (null for AuthorizedProjection).</summary>
+    public Guid? DataGovernanceGrantId { get; set; }
+
+    /// <summary>Phase C17: MigrationPackage with earlier accepted revisions.</summary>
+    public bool RecordHistoryIncluded { get; set; }
+
+    /// <summary>Phase C17: challenged records the Authority left out of a governance export (a count only).</summary>
+    public int ExcludedChallengedRecordCount { get; set; }
+
+    public bool IsGovernance => DataGovernanceGrantId is not null;
+
     public string PresentationIanaTimeZoneId { get; set; } = "Etc/UTC";
 
     public string? ScopeDigestHex { get; set; }
@@ -173,6 +184,9 @@ public static class ExportScopeKinds
 {
     public const string Form = "Form";
     public const string RecordList = "RecordList";
+
+    /// <summary>Phase C17: every record of the organization (governance intents with an Organization-scoped grant).</summary>
+    public const string Organization = "Organization";
 
     public static readonly IReadOnlyList<string> All = [Form, RecordList];
 }

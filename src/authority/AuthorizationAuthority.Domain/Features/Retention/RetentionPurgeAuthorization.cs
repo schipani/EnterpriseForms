@@ -84,7 +84,14 @@ public sealed class RetentionLegalHold
 
     public string HoldStatusName { get; set; } = RetentionLegalHoldStates.Active;
 
-    public Guid PlacedByAuthorityUserId { get; set; }
+    /// <summary>The Organization Owner or Security Administrator who placed it (null when platform operators placed it; C17 re-review R-4).</summary>
+    public Guid? PlacedByAuthorityUserId { get; set; }
+
+    /// <summary>
+    /// C17 re-review R-4: set instead of <see cref="PlacedByAuthorityUserId"/> when two platform operators placed the hold while re-evaluating
+    /// the holds of an organization being offboarded (no organization role is left after revocation). Exactly one of the two is set.
+    /// </summary>
+    public Guid? PlacedByPlatformOperatorId { get; set; }
 
     public DateTimeOffset HoldPlacedOn { get; set; }
 
@@ -119,6 +126,13 @@ public sealed class RetentionPurgeAuthorization
     public Guid? DecidedByAuthorityUserId { get; set; }
 
     public DateTimeOffset? AuthorizationDecidedOn { get; set; }
+
+    /// <summary>
+    /// C17 re-review m10: the platform operator who completed an offboarding case's AuthorizeDisposition stage. Set (with
+    /// <see cref="DecidedByAuthorityUserId"/> null) only on the authorization an offboarding case confers; a platform operator id is never
+    /// stored as an Authority user id.
+    /// </summary>
+    public Guid? DecidedByPlatformOperatorId { get; set; }
 
     /// <summary>A Proposed authorization expires undecided at this time; an Approved one may start dispositions only before it.</summary>
     public DateTimeOffset AuthorizationExpiresOn { get; set; }

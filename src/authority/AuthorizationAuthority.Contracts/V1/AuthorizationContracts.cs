@@ -235,7 +235,13 @@ public sealed record FormAccessSubject(string SubjectKind, Guid SubjectId);
 public sealed record FormAccessState(Guid FormDefinitionId, long AuthorizationRevision, long ProjectionRevision, IReadOnlyList<FormAccessSubject> Designers, IReadOnlyList<FormAccessSubject> FormUsers);
 
 /// <summary>Top-level record: owner = actor or an eligible team. Child record (B-04): parent + relationship definition set, no owner edge; permissions derive from the parent.</summary>
-public sealed record RegisterRecordPayload(Guid FormRecordId, Guid FormDefinitionId, Guid? OwnerTeamId = null, Guid? ParentFormRecordId = null, Guid? FormRelationshipDefinitionId = null);
+/// <remarks>
+/// C17 re-review 2 N-6: a migration import names its job and the package record the new record comes from; a later owner transfer of the
+/// migration must name the same pair (the import provenance), so it applies only to that imported counterpart.
+/// </remarks>
+public sealed record RegisterRecordPayload(Guid FormRecordId, Guid FormDefinitionId, Guid? OwnerTeamId = null, Guid? ParentFormRecordId = null, Guid? FormRelationshipDefinitionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MigrationImportJobId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MigrationSourceFormRecordId = null);
 
 /// <summary>Removes the parent edge of a child record; the acting user becomes its owner (data preserved, no cascade delete).</summary>
 public sealed record UnlinkChildRecordPayload(Guid FormRecordId, Guid ParentFormRecordId);
@@ -244,7 +250,21 @@ public sealed record UnlinkChildRecordPayload(Guid FormRecordId, Guid ParentForm
 /// G27: Transfer ownership requires step-up assurance. <c>StepUpEvidence</c> is the development-only synthetic marker
 /// where the synthetic path is enabled; it is stripped from the journaled payload.
 /// </summary>
-public sealed record TransferOwnershipPayload(Guid FormRecordId, Guid? NewOwnerUserId, Guid? NewOwnerTeamId, string? StepUpEvidence = null);
+/// <remarks>
+/// Phase C17 (review C17-M7, C17-m11): a migration import's transfer names its job and the source claim being mapped; the Authority accepts it
+/// only when the job's live identity mapping approval holds that claim as an owner-type entry with exactly this new owner, approved (with
+/// step-up) by the same actor, who still holds organization_owner. That approval-time step-up is the assurance of the transfer; no new
+/// step-up is presented. Absent fields: an ordinary transfer, which requires step-up.
+/// </remarks>
+public sealed record TransferOwnershipPayload(
+    Guid FormRecordId,
+    Guid? NewOwnerUserId,
+    Guid? NewOwnerTeamId,
+    string? StepUpEvidence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MigrationImportJobId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourcePrincipalKind = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourcePrincipalId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourceFormRecordId = null);
 
 /// <summary>
 /// Creates a share with required human step-up and optional expiry. A non-owner must specify a single active Manager
