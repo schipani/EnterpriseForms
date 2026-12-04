@@ -31,7 +31,23 @@ public sealed record RecordChallengeState(
     bool CanManageChallenge,
     DateTimeOffset? CallerUnlockExpiresOn,
     DateTimeOffset? CallerLockedOutUntil,
-    bool IsProtectedByAncestor = false);
+    bool IsProtectedByAncestor = false,
+    string EffectiveChallengeRequirement = "Optional",
+    string EffectiveDiscoveryMode = "AuthorizedListing",
+    bool IsSetupRequired = false,
+    RecordChallengeRecoverySummary? RecoveryRequest = null);
+
+/// <summary>
+/// Phase C15 outstanding (OD-AI-5): the record's open or approved lost-passphrase recovery request as the caller may see it (shown to callers
+/// who may manage the challenge only). <c>RecoveryCompletionDeadline</c> is set once approved: the requester may then Rotate once with
+/// <c>recovery_request_id</c> before it.
+/// </summary>
+public sealed record RecordChallengeRecoverySummary(
+    Guid RecordChallengeRecoveryRequestId,
+    string RecoveryStatusName,
+    DateTimeOffset RecoveryRequestExpiresOn,
+    DateTimeOffset? RecoveryCompletionDeadline,
+    bool IsCallerRequester);
 
 /// <summary>Enable, Rotate or Disable the record's challenge (record owner or owning-team member, step-up, Idempotency-Key).</summary>
 public sealed record ConfigureRecordChallengeRequest(
@@ -40,13 +56,15 @@ public sealed record ConfigureRecordChallengeRequest(
     string? ChallengeSecret = null,
     int? UnlockLifetimeMinutes = null,
     long? ExpectedChallengePolicyVersion = null,
-    string? StepUpEvidence = null)
+    string? StepUpEvidence = null,
+    Guid? RecoveryRequestId = null)
 {
     private bool PrintMembers(StringBuilder builder)
     {
         builder.Append("OrganizationId = ").Append(OrganizationId).Append(", ChallengeAction = ").Append(ChallengeAction)
             .Append(", ChallengeSecret = [redacted], UnlockLifetimeMinutes = ").Append(UnlockLifetimeMinutes)
-            .Append(", ExpectedChallengePolicyVersion = ").Append(ExpectedChallengePolicyVersion).Append(", StepUpEvidence = [redacted]");
+            .Append(", ExpectedChallengePolicyVersion = ").Append(ExpectedChallengePolicyVersion).Append(", StepUpEvidence = [redacted]")
+            .Append(", RecoveryRequestId = ").Append(RecoveryRequestId);
         return true;
     }
 }
@@ -65,3 +83,80 @@ public sealed record RecordUnlockResult(DateTimeOffset UnlockExpiresOn);
 
 /// <summary>Revoke every live unlock of the record (record owner or owning-team member, step-up).</summary>
 public sealed record RevokeRecordUnlocksRequest(Guid OrganizationId, string? StepUpEvidence = null);
+
+// ---- Phase C15 outstanding (OD-AI-1..5): record security policies and lost-passphrase recovery ----
+
+/// <summary>The challenge requirements and discovery modes of record security policies.</summary>
+public static class RecordSecurityPolicyValues
+{
+    public const string Optional = "Optional";
+    public const string Required = "Required";
+    public const string AuthorizedListing = "AuthorizedListing";
+    public const string Concealed = "Concealed";
+}
+
+/// <summary>
+/// A form's record security policy, the organization minimum and the effective (strictest) result. Requires <c>design</c> or
+/// <c>create_record</c> on the form or organization management; otherwise 404. <c>CanManagePolicy</c>: <c>design</c> on the form.
+/// </summary>
+public sealed record FormRecordSecurityPolicyState(
+    Guid OrganizationId,
+    Guid FormDefinitionId,
+    string FormChallengeRequirement,
+    string FormDiscoveryMode,
+    string OrganizationChallengeRequirement,
+    string OrganizationDiscoveryMode,
+    string EffectiveChallengeRequirement,
+    string EffectiveDiscoveryMode,
+    long FormPolicyRevision,
+    bool CanManagePolicy);
+
+/// <summary>The organization's record security minimum. Any member may read it; <c>CanManagePolicy</c>: organization owners.</summary>
+public sealed record OrganizationRecordSecurityPolicyState(Guid OrganizationId, string ChallengeRequirement, string DiscoveryMode, long PolicyRevision, bool CanManagePolicy);
+
+/// <summary>Sets a form's or the organization's record security policy (step-up, Idempotency-Key; <c>expected_policy_revision</c> guards against lost updates).</summary>
+public sealed record UpdateRecordSecurityPolicyRequest(Guid OrganizationId, string ChallengeRequirement, string DiscoveryMode, long? ExpectedPolicyRevision = null, string? StepUpEvidence = null)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId).Append(", ChallengeRequirement = ").Append(ChallengeRequirement).Append(", DiscoveryMode = ").Append(DiscoveryMode)
+            .Append(", ExpectedPolicyRevision = ").Append(ExpectedPolicyRevision).Append(", StepUpEvidence = [redacted]");
+        return true;
+    }
+}
+
+/// <summary>Requests a lost-passphrase recovery of the record (holder of <c>transfer_ownership</c>; reason 10..500 characters).</summary>
+public sealed record CreateRecordChallengeRecoveryRequest(Guid OrganizationId, string? RecoveryRequestReason);
+
+/// <summary>Approves, rejects (approver, step-up) or withdraws (requester) a recovery request.</summary>
+public sealed record DecideRecordChallengeRecoveryRequest(Guid OrganizationId, string? StepUpEvidence = null)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId).Append(", StepUpEvidence = [redacted]");
+        return true;
+    }
+}
+
+/// <summary>
+/// A recovery request as its requester or an approver sees it: identifiers, reason and times only — never record content, form name or
+/// title. <c>RecoveryStatusName</c> is computed (an undecided request past its expiry, or an approval past its completion deadline, is
+/// <c>Expired</c>).
+/// </summary>
+public sealed record RecordChallengeRecoveryRequestState(
+    Guid RecordChallengeRecoveryRequestId,
+    Guid OrganizationId,
+    Guid FormRecordId,
+    Guid RequestedByUserId,
+    string RecoveryRequestReason,
+    DateTimeOffset RecoveryRequestedOn,
+    DateTimeOffset RecoveryRequestExpiresOn,
+    string RecoveryStatusName,
+    Guid? DecidedByUserId,
+    DateTimeOffset? RecoveryDecidedOn,
+    DateTimeOffset? RecoveryCompletionDeadline,
+    DateTimeOffset? RecoveryCompletedOn,
+    bool IsCallerRequester);
+
+/// <summary>The organization's recovery requests for approvers (organization owners and security administrators).</summary>
+public sealed record RecordChallengeRecoveryRequestList(IReadOnlyList<RecordChallengeRecoveryRequestState> Items);

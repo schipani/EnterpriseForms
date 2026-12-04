@@ -15,7 +15,9 @@ public sealed class MyAccessHandlers(IBusinessStore store, IShareDetailsAuthorit
     public async Task<MyAccessResponse> GetMyAccessAsync(RequestContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var access = await authority.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var authorityAccess = await authority.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        // Phase C15 outstanding (OD-AI-3): a Concealed record locked for the caller is not listed at all.
+        var access = authorityAccess with { Entries = authorityAccess.Entries.Where(e => !e.IsConcealed).ToList() };
         Dictionary<Guid, RecordFormName?> names;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {

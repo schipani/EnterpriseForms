@@ -4240,6 +4240,161 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest", b =>
+                {
+                    b.Property<Guid>("RecordChallengeRecoveryRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_challenge_recovery_request_id");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("RecoveryCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_completed_on");
+
+                    b.Property<DateTimeOffset?>("RecoveryCompletionDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_completion_deadline");
+
+                    b.Property<DateTimeOffset?>("RecoveryDecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_decided_on");
+
+                    b.Property<DateTimeOffset>("RecoveryRequestExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_request_expires_on");
+
+                    b.Property<string>("RecoveryRequestReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("recovery_request_reason");
+
+                    b.Property<DateTimeOffset>("RecoveryRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_requested_on");
+
+                    b.Property<string>("RecoveryStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("recovery_status_name");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.HasKey("RecordChallengeRecoveryRequestId");
+
+                    b.HasIndex("OrganizationId", "FormRecordId", "RecoveryRequestedOn")
+                        .HasDatabaseName("ix_record_challenge_recovery_record");
+
+                    b.HasIndex("OrganizationId", "RecoveryStatusName", "RecoveryRequestedOn")
+                        .HasDatabaseName("ix_record_challenge_recovery_status");
+
+                    b.ToTable("record_challenge_recovery_requests", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_challenge_recovery_decision", "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL)) AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id) AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL) AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired')) AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_record_challenge_recovery_reason", "char_length(recovery_request_reason) BETWEEN 10 AND 500");
+
+                            t.HasCheckConstraint("ck_record_challenge_recovery_status", "recovery_status_name IN ('Requested', 'Approved', 'Rejected', 'Withdrawn', 'Expired', 'Completed')");
+
+                            t.HasCheckConstraint("ck_record_challenge_recovery_times", "recovery_request_expires_on > recovery_requested_on");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy", b =>
+                {
+                    b.Property<Guid>("RecordSecurityPolicyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_security_policy_id");
+
+                    b.Property<string>("ChallengeRequirementName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("challenge_requirement_name");
+
+                    b.Property<string>("DiscoveryModeName")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("discovery_mode_name");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<string>("LastPolicyIdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_policy_idempotency_key");
+
+                    b.Property<byte[]>("LastPolicyRequestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("last_policy_request_digest");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("PolicyCreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_created_by_user_id");
+
+                    b.Property<DateTimeOffset>("PolicyCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("policy_created_on");
+
+                    b.Property<Guid>("PolicyModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("PolicyModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("policy_modified_on");
+
+                    b.Property<long>("PolicyRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("policy_revision");
+
+                    b.Property<string>("PolicyScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("policy_scope_name");
+
+                    b.HasKey("RecordSecurityPolicyId");
+
+                    b.HasIndex("OrganizationId", "PolicyScopeName", "FormDefinitionId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_security_policy_scope");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "PolicyScopeName", "FormDefinitionId"), false);
+
+                    b.ToTable("record_security_policies", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_security_policy_idempotency", "(last_policy_idempotency_key IS NULL) = (last_policy_request_digest IS NULL) AND (last_policy_request_digest IS NULL OR octet_length(last_policy_request_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_record_security_policy_scope", "(policy_scope_name = 'Organization' AND form_definition_id IS NULL) OR (policy_scope_name = 'Form' AND form_definition_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_record_security_policy_values", "challenge_requirement_name IN ('Optional', 'Required') AND discovery_mode_name IN ('AuthorizedListing', 'Concealed') AND policy_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>
                 {
                     b.Property<Guid>("SearchAccessCheckpointId")
@@ -7074,6 +7229,28 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_record_challenge_attempt_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_challenge_recovery_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_security_policy_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>

@@ -123,4 +123,7 @@ public static class RecordUnlockRevocationReasons
     public const string ChallengeRotated = "CHALLENGE_ROTATED";
     public const string ChallengeDisabled = "CHALLENGE_DISABLED";
     public const string UnlocksRevoked = "UNLOCKS_REVOKED";
+
+    /// <summary>Phase C15 outstanding (OD-AI-5): an approved lost-passphrase recovery set a new passphrase.</summary>
+    public const string RecoveryCompleted = "RECOVERY_COMPLETED";
 }

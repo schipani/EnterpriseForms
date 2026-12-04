@@ -15,7 +15,9 @@ public sealed record MyAccess(IReadOnlyList<MyAccessEntry> Entries, bool Truncat
 /// <param name="TeamId">For OwningTeam and TeamShare: the caller's team that confers the access.</param>
 /// <param name="RecipientRole">For shares: Reader, Contributor or Manager.</param>
 /// <param name="EffectiveExpiresOn">For shares: the lineage minimum; null when it does not expire.</param>
-public sealed record MyAccessEntry(Guid FormRecordId, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon);
+/// <param name="IsConcealed">Phase C15 outstanding (OD-AI-3): the record is Concealed and locked for the caller in this session. Listings must
+/// omit it and show nothing of it (no form name); the id stays usable only where the caller already knows it (its own notifications).</param>
+public sealed record MyAccessEntry(Guid FormRecordId, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon, bool IsConcealed = false);
 
 /// <summary>
 /// C10 M2 (WP-0 Section 3.5, PG-023): what a share's recipient can do through it now and why, naming no other principal. Status is

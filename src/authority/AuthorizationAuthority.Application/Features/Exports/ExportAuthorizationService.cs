@@ -418,6 +418,9 @@ public sealed partial class ExportAuthorizationService(
             }
 
             var discoverable = found.Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToHashSet();
+            // Phase C15 outstanding (OD-AI-3): an export is a bulk path without an unlock session, so every protected Concealed record is
+            // omitted from the scope exactly as if it were not discoverable (never refused by name).
+            discoverable.ExceptWith(await RecordChallenges.RecordChallengeGate.ConcealedLockedAsync(scope, state, bound.AuthorityUserId, null, discoverable, pin.DecisionInstant, cancellationToken).ConfigureAwait(false));
             top = (await scope.GetFormRecordResourcesAsync(organizationId, request.FormDefinitionId.Value, RecordScopeStates, cancellationToken).ConfigureAwait(false))
                 .Where(r => discoverable.Contains(r.ResourceEntityId)).OrderBy(r => r.ResourceEntityId).ToList();
         }
@@ -426,10 +429,11 @@ public sealed partial class ExportAuthorizationService(
             var ids = request.FormRecordIds!;
             var registry = (await scope.GetResourcesAsync(organizationId, ResourceTypeNames.FormRecord, ids, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResourceEntityId);
             var outcomes = await verifier.CheckBulkAsync(pin, ids.Select(id => new SpiceDbCheck(ResourceTypeNames.FormRecord, id.ToString("D"), Discover, ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
+            var concealed = await RecordChallenges.RecordChallengeGate.ConcealedLockedAsync(scope, state, bound.AuthorityUserId, null, ids, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
             top = [];
             for (var i = 0; i < ids.Count; i++)
             {
-                if (outcomes[i] != SpiceDbCheckOutcome.Allowed || !registry.TryGetValue(ids[i], out var resource) || !RecordScopeStates.Contains(resource.ResourceLifecycleState) || resource.ParentResourceEntityId is null)
+                if (outcomes[i] != SpiceDbCheckOutcome.Allowed || concealed.Contains(ids[i]) || !registry.TryGetValue(ids[i], out var resource) || !RecordScopeStates.Contains(resource.ResourceLifecycleState) || resource.ParentResourceEntityId is null)
                 {
                     // Not registered, another organization's, revoked, unbound or not discoverable: one answer whatever the cause.
                     throw await RefuseAsync(NotAvailable()).ConfigureAwait(false);
@@ -484,11 +488,13 @@ public sealed partial class ExportAuthorizationService(
                 var registry = (await scope.GetResourcesAsync(organizationId, ResourceTypeNames.FormRecord, childIds, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ResourceEntityId);
                 var outcomes = await verifier.CheckBulkAsync(pin, childIds.Select(id => new SpiceDbCheck(ResourceTypeNames.FormRecord, id.ToString("D"), Discover, ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
                 var childHeads = (await scope.GetContentHeadsAsync(organizationId, childIds, cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
+                var concealedChildren = await RecordChallenges.RecordChallengeGate.ConcealedLockedAsync(scope, state, bound.AuthorityUserId, null, childIds, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
                 frontier = [];
                 for (var i = 0; i < candidates.Count; i++)
                 {
-                    // A child the caller cannot discover, or one without accepted content, is not part of the projection (§3.3 "Children").
-                    if (outcomes[i] == SpiceDbCheckOutcome.Allowed && registry.TryGetValue(candidates[i].Child, out var child) && RecordScopeStates.Contains(child.ResourceLifecycleState)
+                    // A child the caller cannot discover, or one without accepted content, is not part of the projection (§3.3 "Children");
+                    // nor (OD-AI-3) a protected Concealed child.
+                    if (outcomes[i] == SpiceDbCheckOutcome.Allowed && !concealedChildren.Contains(candidates[i].Child) && registry.TryGetValue(candidates[i].Child, out var child) && RecordScopeStates.Contains(child.ResourceLifecycleState)
                         && child.ParentResourceEntityId is not null && childHeads.GetValueOrDefault(child.ResourceEntityId) is { CommittedContentRevision: > 0, CommittedOperationId: not null } head)
                     {
                         heads[child.ResourceEntityId] = head;
@@ -713,7 +719,7 @@ public sealed partial class ExportAuthorizationService(
 
     private static bool IsJournaledRefusal(AuthorityException refused) => refused.ErrorCode is ExportErrorCodes.ScopeNotAvailable or ExportErrorCodes.ScopeTooLarge or ExportErrorCodes.PermissionRequired
         or ExportErrorCodes.FormatNotAvailable or ExportErrorCodes.FieldNotExportable or AuthorityErrorCodes.StepUpRequired or HumanCommandStepUpGate.UnavailableReasonCode
-        or RecordChallenges.RecordChallengeGate.ChallengeRequired;
+        or RecordChallenges.RecordChallengeGate.ChallengeRequired or RecordChallenges.RecordChallengeGate.SetupRequired;
 
     /// <summary>
     /// Phase C15 (§4C.5): an export is a bulk path without an unlock session, so a record with an enabled access challenge is never

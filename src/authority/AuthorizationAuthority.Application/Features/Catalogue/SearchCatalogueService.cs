@@ -106,6 +106,9 @@ public sealed class SearchCatalogueService(IAuthorityStore store, ProjectionInte
         }
 
         var discoverable = lookedUp.Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToHashSet();
+        // Phase C15 outstanding (OD-AI-3): Concealed records locked for the caller in this session are outside the catalogue (no entry, no
+        // count, not even in the "protected records not searched" figure).
+        discoverable.ExceptWith(await RecordChallenges.RecordChallengeGate.ConcealedLockedForActorAsync(scope, state, bound, discoverable, projectionSnapshot.DecisionInstant, cancellationToken).ConfigureAwait(false));
         var resources = (await scope.GetFormRecordResourcesAsync(state.OrganizationId, request.FormDefinitionId, UserScopeStates, cancellationToken).ConfigureAwait(false))
             .Where(r => discoverable.Contains(r.ResourceEntityId))
             .ToList();

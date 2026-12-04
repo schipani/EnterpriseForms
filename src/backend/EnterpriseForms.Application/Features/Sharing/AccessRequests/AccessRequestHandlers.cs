@@ -198,7 +198,8 @@ public sealed class AccessRequestHandlers(
         var offset = ParseCursor(cursor);
         var user = context.ToDelegatedUser();
         var access = await shares.GetMyAccessAsync(user, context.OrganizationId, cancellationToken).ConfigureAwait(false);
-        var manageable = access.Entries.Where(e => e.AccessSource is "Owner" or "OwningTeam" || e.RecipientRole == RecipientRoleNames.Manager).Select(e => e.FormRecordId).Distinct().ToList();
+        // Phase C15 outstanding (OD-AI-3): requests about a Concealed record locked for the caller are not listed.
+        var manageable = access.Entries.Where(e => !e.IsConcealed && (e.AccessSource is "Owner" or "OwningTeam" || e.RecipientRole == RecipientRoleNames.Manager)).Select(e => e.FormRecordId).Distinct().ToList();
         if (manageable.Count == 0)
         {
             return new AccessRequestPageResponse([], null, access.Truncated);
@@ -695,7 +696,8 @@ public sealed class AccessRequestHandlers(
 
         var access = await shares.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var reachable = access.Entries.Select(e => e.FormRecordId).ToHashSet();
-        var names = await FormNamesAsync(context, rows.Where(r => reachable.Contains(r.FormRecordId)).Select(r => r.FormRecordId), cancellationToken).ConfigureAwait(false);
+        var concealed = access.Entries.Where(e => e.IsConcealed).Select(e => e.FormRecordId).ToHashSet(); // OD-AI-3: never named
+        var names = await FormNamesAsync(context, rows.Where(r => reachable.Contains(r.FormRecordId) && !concealed.Contains(r.FormRecordId)).Select(r => r.FormRecordId), cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var items = rows.Select(r =>
         {

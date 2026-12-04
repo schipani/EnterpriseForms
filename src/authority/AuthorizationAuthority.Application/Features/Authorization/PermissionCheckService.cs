@@ -125,7 +125,8 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
 
     /// <summary>
     /// Phase C15: re-decides every allowed content action whose record (the record itself, or the record an item belongs to, from the
-    /// Authority's item identity registry) is challenged and not unlocked. While the organization has any enabled challenge, an item whose
+    /// Authority's item identity registry) is challenged and not unlocked (or, Phase C15 outstanding, requires a challenge that is not set up).
+    /// While the organization has any enabled challenge or Required policy, an item whose
     /// record cannot be resolved (no identity row, e.g. accepted before R-53 and not committed since) is denied (fail closed).
     /// </summary>
     private static async Task ApplyChallengeGateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<PermissionCheckRequest> requests,
@@ -135,7 +136,7 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             .Where(i => decisions[i].Allowed && RecordChallenges.RecordChallengeGate.IsGatedAction(requests[i].Resource.ResourceKind, requests[i].RequestedAction))
             .ToList();
         // Nothing is challenged in the organization: no item-to-record resolution and no denial (the common case).
-        if (gated.Count == 0 || !await scope.RecordChallenges.OrganizationHasEnabledChallengesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false))
+        if (gated.Count == 0 || !await RecordChallenges.RecordChallengeGate.IsActiveAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -152,16 +153,17 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             recordOf[i] = resource.ResourceKind == ResourceKind.FormRecord ? resource.ResourceId : itemRecords.TryGetValue(resource.ResourceId, out var record) ? record : null;
         }
 
-        var locked = await RecordChallenges.RecordChallengeGate.LockedRecordsForActorAsync(scope, state, bound, recordOf.Values.OfType<Guid>().Distinct().ToList(), now, cancellationToken).ConfigureAwait(false);
+        var locked = await RecordChallenges.RecordChallengeGate.LocksForActorAsync(scope, state, bound, recordOf.Values.OfType<Guid>().Distinct().ToList(), now, cancellationToken).ConfigureAwait(false);
         foreach (var i in gated)
         {
             if (recordOf[i] is not { } record)
             {
                 decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = AuthorityErrorCodes.ResourceNotRegistered };
             }
-            else if (locked.Contains(record))
+            else if (locked.TryGetValue(record, out var recordLock))
             {
-                decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = RecordChallenges.RecordChallengeGate.ChallengeRequired };
+                // RECORD_CHALLENGE_REQUIRED, or (OD-AI-2) RECORD_CHALLENGE_SETUP_REQUIRED for a required challenge nobody set up yet.
+                decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = recordLock.ReasonCode };
             }
         }
     }
@@ -256,6 +258,14 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             {
                 ids.Add(id);
             }
+        }
+
+        // Phase C15 outstanding (OD-AI-3): a Concealed record locked for the caller in this session is not enumerated at all (exactly as
+        // if it were not discoverable); it stays reachable by its known id (the lock prompt), never by listing.
+        var concealed = await RecordChallenges.RecordChallengeGate.ConcealedLockedForActorAsync(scope, state, bound, ids, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
+        if (concealed.Count > 0)
+        {
+            ids.RemoveAll(concealed.Contains);
         }
 
         ids.Sort();

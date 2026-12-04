@@ -65,6 +65,16 @@ public static class AuditActions
     public const string RecordUnlockSucceeded = "RECORD_UNLOCK_SUCCEEDED";
     public const string RecordUnlockFailed = "RECORD_UNLOCK_FAILED";
 
+    // Phase C15 outstanding (OD-AI-1, OD-AI-5): record security policies and dual-control passphrase recovery. Identifiers, statuses,
+    // policy values and revisions only (never a reason text or a passphrase).
+    public const string RecordSecurityPolicyUpdated = "RECORD_SECURITY_POLICY_UPDATED";
+    public const string OrganizationRecordSecurityPolicyUpdated = "ORGANIZATION_RECORD_SECURITY_POLICY_UPDATED";
+    public const string RecordChallengeRecoveryRequested = "RECORD_CHALLENGE_RECOVERY_REQUESTED";
+    public const string RecordChallengeRecoveryApproved = "RECORD_CHALLENGE_RECOVERY_APPROVED";
+    public const string RecordChallengeRecoveryRejected = "RECORD_CHALLENGE_RECOVERY_REJECTED";
+    public const string RecordChallengeRecoveryWithdrawn = "RECORD_CHALLENGE_RECOVERY_WITHDRAWN";
+    public const string RecordChallengeRecoveryCompleted = "RECORD_CHALLENGE_RECOVERY_COMPLETED";
+
     // C11 WP1 (WP-0 Section 6): access requests. Business timeline only; the grant evidence stays RECORD_ACCESS_GRANTED and the Authority journal.
     public const string AccessRequestSubmitted = "ACCESS_REQUEST_SUBMITTED";
     public const string AccessRequestCancelled = "ACCESS_REQUEST_CANCELLED";
