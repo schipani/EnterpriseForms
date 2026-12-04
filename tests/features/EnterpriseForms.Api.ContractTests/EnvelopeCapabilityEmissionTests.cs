@@ -363,6 +363,12 @@ public sealed class EnvelopeCapabilityEmissionTests
             return Guid.CreateVersion7();
         }
 
+        if (type == typeof(string) && methodName == "DecideDataGovernanceGrantAsync")
+        {
+            // Phase C17: the client maps only the known grant decisions to their Authority routes and refuses anything else before sending.
+            return "approve";
+        }
+
         if (type == typeof(string) && methodName == "DecideRecordChallengeRecoveryAsync")
         {
             // Phase C15 outstanding: the client accepts only approve, reject or withdraw and refuses anything else before sending.

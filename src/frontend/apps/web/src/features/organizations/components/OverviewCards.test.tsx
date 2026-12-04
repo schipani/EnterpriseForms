@@ -28,7 +28,7 @@ describe("organizationNavigation", () => {
     expect(labels(organizationNavigation((c) => c === "organization.manage"))).toEqual([
       { group: "Organization", items: ["Overview", "People", "Teams"] },
       { group: "Appearance & Localization", items: ["Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies"] },
-      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds"] },
+      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds", "Offboarding"] },
     ]);
   });
 
@@ -56,6 +56,7 @@ describe("organizationNavigation", () => {
       "/app/organization/passphrase-recovery",
       "/app/organization/search-approvals",
       "/app/organization/security/retention", // Phase C16 (PG-067)
+      "/app/organization/offboarding", // C17 (PG-077)
     ]);
   });
 

@@ -141,6 +141,19 @@ meanings are the web app's current English titles where it has one, else the ser
 | `MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED` | — | — | The cross-organization migration was not approved by this organization | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_INTENT_NOT_SUPPORTED` | — | — | The file is not a migration package or a full organization archive | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_TARGET_MISMATCH` | — | — | The package was exported from another organization and is not destined for this one | L-MIGI (C17 Imports) |
+| `CONTENT_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy | L-RET (C16 Documents) |
+| `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Organizations) |
+| `RECORD_PURGED` | — | — | This record's content was deleted under the organization's retention policy | L-RET (C16 FormRecords); Authority pass-through (C16 retention) |
+| `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Organizations) |
+| `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Organizations) |
+| `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Organizations) |
+| `RETENTION_PURGE_AUTHORIZATION_CONFLICT` | — | — | The purge authorization does not allow this now | Authority pass-through (C16 retention) |
+| `RETENTION_PURGE_PERMISSION_REQUIRED` | — | — | Retention purges require an Organization Owner or a Security Administrator | Authority pass-through (C16 retention) |
+| `RETENTION_PURGE_PROPOSAL_CONFLICT` | — | — | This purge proposal is no longer awaiting a decision | L-RET (C16 Organizations) |
+| `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Organizations); Authority pass-through (C16 retention) |
+| `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Organizations) |
+| `RETENTION_RECORD_QUARANTINED` | — | — | A quarantined record is never disposed automatically | Authority pass-through (C16 retention) |
+| `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Organizations) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
 | `RECORD_CHALLENGE_RECOVERY_CONFLICT` | — | — | The record already has an open passphrase recovery request, or this request is no longer open | Authority pass-through (C15 outstanding) |
 | `RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED` | — | — | You cannot do this with this passphrase recovery request (for example, approve your own request) | Authority pass-through (C15 outstanding) |
