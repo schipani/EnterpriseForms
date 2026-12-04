@@ -49,6 +49,6 @@ export function migrationRunnerApi(api: MigrationImportApi, organizationId: () =
     // A migration import is not bound to a session: there is nothing to rebind; the job is read again.
     rebind: (id) => wrap(api.get(id)),
     sourceChunk: async (id, chunkNumber, bytes, signal) => ({ result: (await api.chunk(id, chunkNumber, bytes, signal)) as never }),
-    completeSource: (id, request) => wrap(api.complete(id, request.chunkCount, Number(request.sourceBytes))),
+    completeSource: (id, request) => wrap(api.complete(id, Number(request.chunkCount), Number(request.sourceBytes))),
   };
 }

@@ -3,11 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { createMigrationImportApi } from "../api/migrationImportApi";
 import { migrationRunnerApi } from "../api/migrationRunnerAdapter";
 import { ImportRunner, type ImportRunnerEntry } from "../model/importRunner";
+import { MigrationRunnerContext } from "./MigrationRunnerContext";
 
 const RunnerContext = createContext<ImportRunner | null>(null);
-
-/** Phase C17 (ADR-PB-007): a second runner of the same kind for migration imports (package transfer and advance loop), held by the same host. */
-const MigrationRunnerContext = createContext<ImportRunner | null>(null);
 
 /**
  * App-shell host of the import runner (WP-0 §3.2, §3.6; OD-C13-1 A), as the C12 export runner host: one runner per tab, created once and
@@ -60,18 +58,5 @@ export function useImportRunnerEntry(importJobId: string | null | undefined): Im
   const runner = useImportRunner();
   const subscribe = useCallback((notify: () => void) => (runner ? runner.subscribe(() => notify()) : () => undefined), [runner]);
   const get = useCallback(() => (importJobId ? runner?.entry(importJobId) : undefined), [runner, importJobId]);
-  return useSyncExternalStore(subscribe, get, get);
-}
-
-/** Phase C17: the tab's migration import runner, or null outside the app shell. */
-export function useMigrationRunner(): ImportRunner | null {
-  return useContext(MigrationRunnerContext);
-}
-
-/** One migration import's runner entry (its job carries the migration job as `migration`). */
-export function useMigrationRunnerEntry(migrationImportJobId: string | null | undefined): ImportRunnerEntry | undefined {
-  const runner = useMigrationRunner();
-  const subscribe = useCallback((notify: () => void) => (runner ? runner.subscribe(() => notify()) : () => undefined), [runner]);
-  const get = useCallback(() => (migrationImportJobId ? runner?.entry(migrationImportJobId) : undefined), [runner, migrationImportJobId]);
   return useSyncExternalStore(subscribe, get, get);
 }

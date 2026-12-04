@@ -87,8 +87,8 @@ public sealed class C17MigrationImportTests
 
         // Documents: both versions through the upload pipeline, in order, with the verified bytes; version 2 replaces version 1's attachment.
         Assert.Equal(2, world.Documents.Sessions.Count);
-        Assert.Equal(package.DocumentV1, world.Documents.Bytes(world.Documents.Sessions[0]));
-        Assert.Equal(package.DocumentV2, world.Documents.Bytes(world.Documents.Sessions[1]));
+        Assert.Equal(package.DocumentV1, DocumentWriter.Bytes(world.Documents.Sessions[0]));
+        Assert.Equal(package.DocumentV2, DocumentWriter.Bytes(world.Documents.Sessions[1]));
         Assert.Null(world.Documents.Sessions[0].Replaces);
         Assert.Equal(world.Documents.Sessions[0].Response.FileAttachmentId, world.Documents.Sessions[1].Replaces);
         Assert.All(world.Documents.Sessions, session => Assert.Equal(UploadSessionStates.Committed, session.Response.SessionState));
@@ -757,7 +757,7 @@ public sealed class C17MigrationImportTests
 
         public List<Session> Sessions { get; } = [];
 
-        public byte[] Bytes(Session session) => session.Chunks.Values.SelectMany(c => c).ToArray();
+        public static byte[] Bytes(Session session) => session.Chunks.Values.SelectMany(c => c).ToArray();
 
         public Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken)
         {
