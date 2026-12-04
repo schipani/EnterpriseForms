@@ -289,6 +289,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         await RecordAsync(context, scope.SearchCatalogueSnapshotId, conditions, "COMPLETED", evaluated, ordered.Count, started, cancellationToken).ConfigureAwait(false);
         var statement = $"Complete: all {scope.Records.Count} records of this form that you can find were verified at one Authority snapshot"
                         + (scope.RecordsWithoutContent > 0 ? $"; {scope.RecordsWithoutContent} pending creation(s) without accepted content cannot match" : string.Empty)
+                        + (scope.RecordsLockedByChallenge > 0 ? $"; {scope.RecordsLockedByChallenge} record(s) protected by a passphrase you have not unlocked were not searched" : string.Empty)
                         + ". Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched."
                         + statementNote;
         var cursor = new FieldSearchCursor(context.OrganizationId, context.LocalUserId, request.FormDefinitionId, scope.SearchCatalogueSnapshotId, scope.AuthorizationRevision, Digest(request), request.PageSize,

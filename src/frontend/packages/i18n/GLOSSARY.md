@@ -196,6 +196,7 @@ parameters identical in `en` and `fr`.
 | ownership transfer | | transfert de propriété | |  |
 | page | | page | | *Page précédente / suivante* |
 | passkey | | clé d'accès | | FIDO2 passkey |
+| passphrase (record challenge) | | phrase de passe (n.f.) | | record access challenge (§4C.5, Phase C15); distinct from a sign-in password (mot de passe) |
 | permission | | autorisation | |  |
 | placeholder | | texte indicatif | |  |
 | plaintext | | texte clair | |  |
@@ -259,6 +260,7 @@ parameters identical in `en` and `fr`.
 | title | | titre | |  |
 | translation | | traduction | | form translations (PG-036) |
 | undo / redo | | annuler / rétablir | |  |
+| unlock (v.) / unlock (n.) | | déverrouiller / déverrouillage (n.m.) | `débarrer` | record passphrase unlock (Phase C15): *Déverrouiller la fiche* |
 | unsaved | | non enregistré | |  |
 | upload | | téléverser / téléversement | `télécharger`, `uploader`, `charger` | Canadian usage |
 | Upload Centre | `Upload Center` | Centre de téléversement | | page name: capitalized |

@@ -58,6 +58,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         var shareReplacement = !edit.Allowed && request.ReplacesFileAttachmentId is { } shared && Replaceable(verified, shared);
         if (!edit.Allowed && !shareReplacement)
         {
+            RecordChallengeDenial.ThrowIfChallengeRequired(edit); // Phase C15: the record is locked for this session
             throw new BusinessException("FORBIDDEN", 403, "uploading documents requires edit permission on the record");
         }
 
@@ -293,6 +294,8 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         {
             return;
         }
+
+        RecordChallengeDenial.ThrowIfChallengeRequired(edit); // Phase C15: a lock expired or was revoked during the upload
 
         if (session.ReplacesFileAttachmentId is { } replaces && Replaceable(await reader.ReadAsync(context, session.FormRecordId, ProtectedAction.Edit, cancellationToken).ConfigureAwait(false), replaces))
         {

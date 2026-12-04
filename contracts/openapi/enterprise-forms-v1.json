@@ -4281,6 +4281,164 @@
         }
       }
     },
+    "/api/v1/form-records/{formRecordId}/security": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The record's access challenge as the Authority reports it to the caller: whether a passphrase challenge is enabled, its policy version and unlock lifetime, whether the caller may manage it, and the caller's own unlock expiry or lockout. Requires discover; others 404.",
+        "operationId": "GetRecordSecurity",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordSecurityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/security/challenge": {
+      "put": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Enables, rotates or disables the record's passphrase challenge (owner or owning-team member; step-up; Idempotency-Key). Each change revokes every current unlock. The passphrase (12 to 256 characters) is never stored in plaintext, logged or returned.",
+        "operationId": "ConfigureRecordChallenge",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureRecordChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordSecurityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/challenge/verify": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Unlocks the record for the caller in this session after the passphrase is verified (requires read; otherwise 404 without evaluating the passphrase). Failures are the generic RECORD_CHALLENGE_FAILED; repeated failures lock attempts out (429 with Retry-After).",
+        "operationId": "VerifyRecordChallenge",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRecordChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordUnlockResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/challenge/revoke-unlocks": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Revokes every current unlock of the record, for every user and session (owner or owning-team member; step-up).",
+        "operationId": "RevokeRecordUnlocks",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRecordUnlocksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordSecurityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/notifications": {
       "get": {
         "tags": [
@@ -12373,6 +12531,47 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ConfigureRecordChallengeRequest": {
+        "required": [
+          "challengeAction"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeAction": {
+            "type": "string"
+          },
+          "challengeSecret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unlockLifetimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expectedChallengePolicyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -20692,6 +20891,77 @@
           }
         }
       },
+      "RecordSecurityResponse": {
+        "required": [
+          "organizationId",
+          "formRecordId",
+          "isChallengeEnabled",
+          "challengeTypeName",
+          "challengePolicyVersion",
+          "unlockLifetimeMinutes",
+          "canManageChallenge",
+          "callerUnlockExpiresOn",
+          "callerLockedOutUntil",
+          "isProtectedByAncestor"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formRecordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isChallengeEnabled": {
+            "type": "boolean"
+          },
+          "challengeTypeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "challengePolicyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "unlockLifetimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "canManageChallenge": {
+            "type": "boolean"
+          },
+          "callerUnlockExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "callerLockedOutUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isProtectedByAncestor": {
+            "type": "boolean"
+          }
+        }
+      },
       "RecordShareListResponse": {
         "required": [
           "items",
@@ -20805,6 +21075,18 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RecordUnlockResponse": {
+        "required": [
+          "unlockExpiresOn"
+        ],
+        "type": "object",
+        "properties": {
+          "unlockExpiresOn": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -21485,6 +21767,17 @@
         "properties": {
           "retryReason": {
             "type": "string"
+          }
+        }
+      },
+      "RevokeRecordUnlocksRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -25335,6 +25628,17 @@
           },
           "canEdit": {
             "type": "boolean"
+          }
+        }
+      },
+      "VerifyRecordChallengeRequest": {
+        "required": [
+          "challengeSecret"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeSecret": {
+            "type": "string"
           }
         }
       },

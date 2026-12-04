@@ -1,4 +1,4 @@
-import { REASON_PARAMETER_TYPES, errorText, formatCount, type InterfaceLanguage } from "@enterpriseforms/i18n";
+import { REASON_PARAMETER_TYPES, errorText, formatCount, formatInstant, type InterfaceLanguage } from "@enterpriseforms/i18n";
 import { OperationError } from "@enterpriseforms/work-queue";
 
 export type ReasonParameters = Readonly<Record<string, string | number | boolean>>;
@@ -58,6 +58,9 @@ export function errorReasonText(code: string, reason: string, parameters: Reason
     } else if (typeof value === "string" && type === "decimal" && /^-?\d+(\.\d+)?$/.test(value)) {
       // An invariant-culture decimal string: formatted in the rendered language (C14 phase 3).
       params[name] = formatCount(Number(value));
+    } else if (typeof value === "string" && type === "instant" && !Number.isNaN(Date.parse(value))) {
+      // Phase C15: an ISO 8601 UTC instant (e.g. a lockout end), shown as a date and time in the viewer's time zone.
+      params[name] = formatInstant(value);
     } else if (typeof value === "string" && type === "code") {
       // A code parameter with a catalogued display (e.g. a contrast pair key) is shown by its name; other codes as given.
       params[name] = errorText.lookup(`errors.parameter.${name}.${value}`, undefined, language) ?? value;

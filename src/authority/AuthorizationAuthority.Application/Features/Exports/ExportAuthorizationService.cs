@@ -77,6 +77,7 @@ public sealed partial class ExportAuthorizationService(
 
                 OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
                 resolution = await ResolveScopeAsync(scope, state, bound, normalized, persisting, correlationId, cancellationToken).ConfigureAwait(false);
+                await RequireNoChallengedRecordsAsync(scope, state.OrganizationId, resolution.Records, cancellationToken).ConfigureAwait(false);
             }
             catch (AuthorityException refused) when (persisting && IsJournaledRefusal(refused))
             {
@@ -302,6 +303,11 @@ public sealed partial class ExportAuthorizationService(
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var nextExpiry = await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
+        if (scopeBound)
+        {
+            // Phase C15: generation, publication and download stop when a record of the set became challenged (exports never unlock).
+            await RequireNoChallengedRecordsAsync(scope, state.OrganizationId, ResolvedRecords(authorization), cancellationToken).ConfigureAwait(false);
+        }
 
         // C12 review finding 8: a share that now expires earlier (shortened after resolution) lowers scopeExpiresOn at once; it never moves
         // later (the database refuses that too). Generation, publication and every download re-check then stop at the earlier instant.
@@ -706,7 +712,25 @@ public sealed partial class ExportAuthorizationService(
     }
 
     private static bool IsJournaledRefusal(AuthorityException refused) => refused.ErrorCode is ExportErrorCodes.ScopeNotAvailable or ExportErrorCodes.ScopeTooLarge or ExportErrorCodes.PermissionRequired
-        or ExportErrorCodes.FormatNotAvailable or ExportErrorCodes.FieldNotExportable or AuthorityErrorCodes.StepUpRequired or HumanCommandStepUpGate.UnavailableReasonCode;
+        or ExportErrorCodes.FormatNotAvailable or ExportErrorCodes.FieldNotExportable or AuthorityErrorCodes.StepUpRequired or HumanCommandStepUpGate.UnavailableReasonCode
+        or RecordChallenges.RecordChallengeGate.ChallengeRequired;
+
+    /// <summary>
+    /// Phase C15 (§4C.5): an export is a bulk path without an unlock session, so a record with an enabled access challenge is never
+    /// exported: the whole request is refused with <c>RECORD_CHALLENGE_REQUIRED</c> (403) after the scope was resolved (never before
+    /// discoverability, so the refusal never reveals a challenge to a caller who cannot discover the records).
+    /// </summary>
+    private static async Task RequireNoChallengedRecordsAsync(IAuthorityScope scope, Guid organizationId, IEnumerable<ExportResolvedRecord> records, CancellationToken cancellationToken)
+    {
+        if (await AnyChallengedAsync(scope, organizationId, records.Select(r => r.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false))
+        {
+            throw RecordChallenges.RecordChallengeGate.Required();
+        }
+    }
+
+    // C15 review B1: a record whose ancestor is challenged counts as challenged (the parent's owner reads it through parent->effective_owner).
+    private static Task<bool> AnyChallengedAsync(IAuthorityScope scope, Guid organizationId, List<Guid> formRecordIds, CancellationToken cancellationToken) =>
+        RecordChallenges.RecordChallengeGate.AnyChallengedAsync(scope, organizationId, formRecordIds, cancellationToken);
 
     internal static byte[] ScopeDigest(Guid organizationId, Guid userId, NormalizedScope scope) => CanonicalJson.Digest(CanonicalJson.SerializeBytes(new ScopeDigestBody(
         "EnterpriseForms/ExportScope/v1", organizationId, userId, scope.Intent, scope.Format, scope.ScopeKind, scope.FormDefinitionId, scope.FormRecordIds?.Order().ToList(),

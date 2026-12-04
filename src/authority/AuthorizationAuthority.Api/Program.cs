@@ -167,6 +167,16 @@ public sealed class Program
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(builder.Environment.EnvironmentName));
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogReconciliationService>();
+        // Phase C15: record access challenges (Authority-held passphrase hashes, unlocks and throttling; no security command, no revision change).
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IChallengeSecretHasher, AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>();
+        // C15 review M2: process-wide Argon2id concurrency bound and per-user verify rate limit (section RecordChallenges; validated at start-up).
+        var recordChallengeOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions.SectionName)
+            .Get<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions>() ?? new AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions();
+        recordChallengeOptions.Validate();
+        builder.Services.AddSingleton(recordChallengeOptions);
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeHashingLimiter>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.IRecordChallengeVerifyRateLimiter, AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeVerifyRateLimiter>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).
@@ -256,6 +266,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
+        AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
         app.MapOperatorEndpoints();
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);

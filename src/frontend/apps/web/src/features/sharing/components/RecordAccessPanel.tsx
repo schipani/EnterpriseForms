@@ -9,6 +9,7 @@ import { ErrorPanel } from "../../support";
 import { codeText, useText, type SharingText } from "../i18n";
 import { contributorViewOnlyReasons, viewOnlyReasonText, type ViewOnlyReason } from "./contributorPreview";
 import { EditShareDialog } from "./EditShareDialog";
+import { RecordSecurityCard } from "./RecordSecurityCard";
 import { RecordSecurityHistoryCard } from "./RecordSecurityHistoryCard";
 import { ShareDocumentSelection, toDocumentRequests, type DocumentSelection } from "./ShareDocumentSelection";
 
@@ -139,6 +140,8 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
         />
         <p className="text-sm text-muted">{t("sharing.panel.permissionsNote")}</p>
       </Card>
+      {/* Phase C15 (PG-024 minimal): the record's passphrase challenge; its owner manages it here. */}
+      {!readOnly ? <RecordSecurityCard formRecordId={formRecordId} /> : null}
       {canListShares ? (
         <Card
           title={shareData ? t("sharing.panel.sharesTitleActive", { count: activeShares.length }) : t("sharing.panel.sharesTitle")}

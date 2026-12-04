@@ -7,6 +7,8 @@ import { RouterProvider } from "@tanstack/react-router";
 import { useState } from "react";
 import { ExportRunnerProvider } from "../features/exports/runner";
 import { ImportRunnerProvider } from "../features/imports/runner";
+import { RecordChallengeErrorInterceptor } from "../features/sharing/challenge";
+import { ErrorPanelInterceptorContext } from "../features/support/errorPanel";
 import { FormattingSync } from "./FormattingSync";
 import { createAppRouter } from "./router";
 
@@ -40,7 +42,10 @@ export function App() {
               the import runner, so navigation never stops a source transfer or an import (WP-0 §3.2, §3.6). */}
           <ExportRunnerProvider>
             <ImportRunnerProvider>
-              <RouterProvider router={router} />
+              {/* Phase C15: a record content failure RECORD_CHALLENGE_REQUIRED, wherever an ErrorPanel shows it, becomes the record's locked state. */}
+              <ErrorPanelInterceptorContext.Provider value={RecordChallengeErrorInterceptor}>
+                <RouterProvider router={router} />
+              </ErrorPanelInterceptorContext.Provider>
             </ImportRunnerProvider>
           </ExportRunnerProvider>
         </SessionProvider>

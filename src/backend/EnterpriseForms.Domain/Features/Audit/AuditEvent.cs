@@ -56,6 +56,15 @@ public static class AuditActions
     public const string RecordOwnershipTransferred = "RECORD_OWNERSHIP_TRANSFERRED";
     public const string AccessDenied = "ACCESS_DENIED";
 
+    // Phase C15 (CLAUDE.md §4C.5): record access challenges. Business timeline only (codes, versions and times; never the secret);
+    // the Authority holds the challenge state and its own audit evidence.
+    public const string RecordChallengeEnabled = "RECORD_CHALLENGE_ENABLED";
+    public const string RecordChallengeRotated = "RECORD_CHALLENGE_ROTATED";
+    public const string RecordChallengeDisabled = "RECORD_CHALLENGE_DISABLED";
+    public const string RecordUnlocksRevoked = "RECORD_UNLOCKS_REVOKED";
+    public const string RecordUnlockSucceeded = "RECORD_UNLOCK_SUCCEEDED";
+    public const string RecordUnlockFailed = "RECORD_UNLOCK_FAILED";
+
     // C11 WP1 (WP-0 Section 6): access requests. Business timeline only; the grant evidence stays RECORD_ACCESS_GRANTED and the Authority journal.
     public const string AccessRequestSubmitted = "ACCESS_REQUEST_SUBMITTED";
     public const string AccessRequestCancelled = "ACCESS_REQUEST_CANCELLED";

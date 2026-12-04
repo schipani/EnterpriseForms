@@ -2,11 +2,12 @@
  * Types of the reason parameters (`reason_parameters`) per `<CODE>.<REASON>`, from the handoff lists (Phase C14 §3.3): `number`
  * and `decimal` values are formatted with the shared number formatter in the rendered language (a decimal arrives as an
  * invariant string), `boolean` values render as yes/no, and `key`, `code` and `id` values are inserted unchanged.
+ * `instant` (Phase C15) is an ISO 8601 UTC instant, formatted as a date and time with the shared formatter (viewer's time zone).
  * `pluralCount` (C-235) is an integer `count` of a plural message: it is passed through as a number so it selects the plural form,
  * and the plural rendering formats it (grouped) afterwards. It is the handoff type `number`; only plural entries use it, which
  * `parameters.test.ts` enforces in both directions.
  */
-export type ReasonParameterType = "number" | "pluralCount" | "decimal" | "boolean" | "key" | "code" | "id";
+export type ReasonParameterType = "number" | "pluralCount" | "decimal" | "boolean" | "key" | "code" | "id" | "instant";
 
 export const REASON_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<string, ReasonParameterType>>>> = {
   "GROUP_OCCURRENCE_COUNT.ENTRY_COUNT_OUT_OF_RANGE": { "groupKey": "key", "minEntries": "number", "maxEntries": "number", "givenEntries": "number" },
@@ -142,6 +143,7 @@ export const REASON_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<str
   "LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": { "maxCount": "number" },
   "OWNS_RECORDS.OWNS_ACTIVE_RECORDS": { "count": "pluralCount" },
   "REASON_REQUIRED.REASON_LENGTH_INVALID": { "minLength": "number", "maxLength": "number" },
+  "RECORD_CHALLENGE_LOCKED.RECORD_CHALLENGE_LOCKED_UNTIL": { "lockedOutUntil": "instant" },
   "RECORD_NOT_EDITABLE.RECORD_STATUS_LOCKED": { "recordStatus": "code" },
   "RESTORE_UNSUPPORTED.SECTION_REMOVED_AND_CHANGED": { "groupKey": "key" },
   "SEARCH_FIELD_NOT_ALLOWED.CONDITION_FIELD_NOT_ALLOWED": { "conditionNumber": "number" },

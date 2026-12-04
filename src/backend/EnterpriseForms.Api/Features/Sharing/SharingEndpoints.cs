@@ -132,6 +132,9 @@ public static class SharingEndpoints
 
         // C11 WP1 (WP-0 Section 3.1): access requests.
         AccessRequestEndpoints.MapAccessRequestEndpoints(endpoints);
+
+        // Phase C15: record access challenges (passphrase unlock).
+        RecordSecurityEndpoints.MapRecordSecurityEndpoints(endpoints);
         return endpoints;
     }
 }

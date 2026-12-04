@@ -248,6 +248,12 @@ export type RecordSecurityHistoryItemResponse = S["RecordSecurityHistoryItemResp
 export type UpdateShareRequest = S["UpdateShareRequest"];
 export type UpdateShareResponse = S["UpdateShareResponse"];
 export type RecordShareSummaryResponse = S["RecordShareSummaryResponse"];
+/** Phase C15: a record's access challenge state (Authority-decided) and the challenge commands. */
+export type RecordSecurityResponse = S["RecordSecurityResponse"];
+export type ConfigureRecordChallengeRequest = S["ConfigureRecordChallengeRequest"];
+export type VerifyRecordChallengeRequest = S["VerifyRecordChallengeRequest"];
+export type RecordUnlockResponse = S["RecordUnlockResponse"];
+export type RevokeRecordUnlocksRequest = S["RevokeRecordUnlocksRequest"];
 
 export type ApiResult<T> = { result: T; etag?: string; status: number };
 
@@ -527,6 +533,20 @@ export function createApiClient(coordinator: IRequestCoordinator) {
           resourceKey: `record:${formRecordId}`,
           ...(useDevelopmentStepUp ? { query: { useDevelopmentStepUp: true } } : {}),
         }),
+    },
+    /**
+     * Phase C15 (§4C.5): record access challenges. The passphrase is sent once in the request body and never kept by the client (no storage,
+     * URL or query cache). verify is not idempotent (each attempt counts) and is never retried; a lockout is 429 RECORD_CHALLENGE_LOCKED
+     * with reason RECORD_CHALLENGE_LOCKED_UNTIL and reason_parameters.lockedOutUntil (ISO 8601 UTC).
+     */
+    recordSecurity: {
+      get: (formRecordId: string, signal?: AbortSignal) => read<RecordSecurityResponse>("recordSecurity.get", { formRecordId }, undefined, "interactive-read", signal),
+      configureChallenge: (formRecordId: string, request: ConfigureRecordChallengeRequest) =>
+        write<RecordSecurityResponse>("PUT", "recordSecurity.configureChallenge", { formRecordId }, request, { idempotent: true, lane: "security", resourceKey: `record:${formRecordId}` }),
+      verifyChallenge: (formRecordId: string, request: VerifyRecordChallengeRequest) =>
+        write<RecordUnlockResponse>("POST", "recordSecurity.verifyChallenge", { formRecordId }, request, { lane: "security", resourceKey: `record:${formRecordId}` }),
+      revokeUnlocks: (formRecordId: string, request: RevokeRecordUnlocksRequest = {}) =>
+        write<RecordSecurityResponse>("POST", "recordSecurity.revokeUnlocks", { formRecordId }, request, { lane: "security", resourceKey: `record:${formRecordId}` }),
     },
     uploads: {
       begin: (request: BeginUploadRequest) => write<UploadSessionResponse>("POST", "uploads.begin", undefined, request, { idempotent: true, lane: "file-transfer" }),

@@ -38,9 +38,12 @@ internal static class ShareFieldItems
         // any field is inspected, so an unknown field, an empty one, one in a repeating section and one holding values the caller cannot read
         // all give the same answer. The Authority still caps the delegated scope by the named parent share when it plans the command.
         HashSet<Guid>? delegableItems = null;
-        if (fieldKeys.Count > 0 && !(await authority.CheckPermissionAsync(user, new PermissionCheckRequest(organizationId, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), ProtectedAction.Read),
-                cancellationToken).ConfigureAwait(false)).Allowed)
+        var read = fieldKeys.Count > 0
+            ? await authority.CheckPermissionAsync(user, new PermissionCheckRequest(organizationId, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), ProtectedAction.Read), cancellationToken).ConfigureAwait(false)
+            : null;
+        if (read is { Allowed: false })
         {
+            RecordChallengeDenial.ThrowIfChallengeRequired(read); // Phase C15: naming shared fields needs the record unlocked
             if (parentRecordShareId is null || readableItems is null)
             {
                 throw OutOfScope();

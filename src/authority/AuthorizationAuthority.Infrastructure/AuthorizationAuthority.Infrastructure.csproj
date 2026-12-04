@@ -27,6 +27,7 @@
     </PackageReference>
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
   </ItemGroup>
   <ItemGroup>
     <Protobuf Include="SpiceDb/Protos/authzed/api/v1/core.proto" ProtoRoot="SpiceDb/Protos" GrpcServices="None" />

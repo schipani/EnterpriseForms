@@ -134,6 +134,13 @@ public sealed partial class IndexedSearchService(
                     var shareOnly = contentful.Where(r => !ownedIds.Contains(r.FormRecordId)).ToList();
                     var shareDecision = await EvaluateShareOnlyAsync(read, pin, subject, bound.AuthorityUserId, organizationId, shareOnly, predicateFields, enforceLimit: true, "indexed-search", correlationId, cancellationToken).ConfigureAwait(false);
                     var readableScope = contentful.Where(r => ownedIds.Contains(r.FormRecordId) || shareDecision.Evaluable.Contains(r.FormRecordId)).Select(r => r.FormRecordId).ToList();
+                    // Phase C15 (§4C.6): no predicate is evaluated on a challenged record without the caller's own unlock in this session;
+                    // such records are outside the evaluable scope (excluded, like a record the caller cannot read).
+                    var challengeLocked = await RecordChallenges.RecordChallengeGate.LockedRecordsAsync(scope, state, bound.AuthorityUserId, session, readableScope, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
+                    if (challengeLocked.Count > 0)
+                    {
+                        readableScope = readableScope.Where(id => !challengeLocked.Contains(id)).ToList();
+                    }
                     var filter = new SearchMetadataFilter(query.RecordStatus, query.IncludeChildren, query.IncludeArchived);
                     var candidates = await read.FindCandidatesAsync(query.FormDefinitionId, readableScope, conditions, filter, options.MaximumResults + 1, cancellationToken).ConfigureAwait(false);
                     if (candidates.Count > options.MaximumResults)
@@ -350,6 +357,12 @@ public sealed partial class IndexedSearchService(
                     IReadOnlyList<SpiceDbCheckOutcome> discover = ids.Count == 0 ? [] : await verifier.CheckBulkStrictAsync(pin, ids.Select(id => new SpiceDbCheck(ResourceTypeNames.FormRecord, id.ToString("D"), "discover", ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
                     IReadOnlyList<SpiceDbCheckOutcome> readAll = ids.Count == 0 ? [] : await verifier.CheckBulkStrictAsync(pin, ids.Select(id => new SpiceDbCheck(ResourceTypeNames.FormRecord, id.ToString("D"), "read", ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
                     if (discover.Any(o => o != SpiceDbCheckOutcome.Allowed))
+                    {
+                        throw await InvalidateAsync(snapshot.SearchResultSnapshotId, Changed("access changed since the search"), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    // Phase C15: a page record whose challenge is (again) locked for the caller ends the snapshot like an access change.
+                    if ((await RecordChallenges.RecordChallengeGate.LockedRecordsAsync(scope, state, bound.AuthorityUserId, session, ids, pin.DecisionInstant, cancellationToken).ConfigureAwait(false)).Count > 0)
                     {
                         throw await InvalidateAsync(snapshot.SearchResultSnapshotId, Changed("access changed since the search"), cancellationToken).ConfigureAwait(false);
                     }

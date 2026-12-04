@@ -86,6 +86,7 @@ public sealed class ChildRecordHandlers(IBusinessStore store, IAuthorizationAuth
         var decision = await authority.CheckPermissionAsync(user, new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, parentFormRecordId), ProtectedAction.Edit), cancellationToken).ConfigureAwait(false);
         if (!decision.Allowed)
         {
+            RecordChallengeDenial.ThrowIfChallengeRequired(decision); // Phase C15: the parent is locked for this session
             throw new BusinessException("NOT_FOUND", 404, "parent record not found");
         }
 

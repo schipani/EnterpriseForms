@@ -20,6 +20,7 @@ public sealed class GetRecordActivityHandler(IBusinessStore store, IAuthorizatio
         var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), ProtectedAction.Read), cancellationToken).ConfigureAwait(false);
         if (!decision.Allowed)
         {
+            RecordChallengeDenial.ThrowIfChallengeRequired(decision); // Phase C15: a locked record is 403, not the concealing 404
             throw new BusinessException("NOT_FOUND", 404, "record not found");
         }
 

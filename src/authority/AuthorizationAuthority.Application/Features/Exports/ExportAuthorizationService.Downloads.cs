@@ -59,6 +59,12 @@ public sealed partial class ExportAuthorizationService
             throw await Refuse(refused).ConfigureAwait(false);
         }
 
+        // Phase C15: no download authorization for an export holding a record that became challenged.
+        if (await AnyChallengedAsync(scope, state.OrganizationId, ResolvedRecords(authorization).Select(r => r.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false))
+        {
+            throw await Refuse(RecordChallenges.RecordChallengeGate.Required()).ConfigureAwait(false);
+        }
+
         var download = new ExportDownloadAuthorization
         {
             ExportDownloadAuthorizationId = Guid.CreateVersion7(),

@@ -1,0 +1,57 @@
+# C19 deferred verification register (single consolidated list)
+
+Owner direction 2026-12-03 (C-238): development-first testing for C15–C18. During implementation each phase runs compilation,
+type checking, targeted tests of changed behaviour, the critical security/authorization tests of the changed area and one focused
+end-to-end smoke; hosted CI is the integration gate. Comprehensive verification is consolidated here for Phase C19 (roadmap row
+"Integrated functional acceptance"). No test was deleted or weakened; nothing listed here is claimed as passed.
+
+## Not waived by C-238 (still mandatory where they applied before)
+
+| Obligation | Source | Where it runs |
+|---|---|---|
+| New security boundaries tested when introduced (negative authorization, tenant isolation, fail-closed) | CLAUDE.md §4C.9, §4K, §4L, ADR-PB-003 | Each phase, targeted |
+| Hosted CI required checks (build, architecture boundaries, naming, OpenAPI/client drift, unit/contract suites, CodeQL), signed commits, A-24 repository protection | ADR-PB-011, A-24, ruleset | Every PR |
+| SEC-P01..SEC-P12 (Stage A) | ADR-PB-003 | Unchanged (Level 3 / release) |
+| Full Stage B with release authorization | C-131 | Release preparation / C19 |
+| Production evidence, independent review, PRD-1..PRD-7 | PB-12, ADR-PB-002 A-23 | Production gate, not C19 |
+
+## Deferred verification
+
+| Id | Phase | Item | Deferred from |
+|---|---|---|---|
+| C19-V-01 | C10–C18 | Full Stage B, all seven groups, fresh stack, release authorization | C-131, C-238 |
+| C19-V-02 | C10–C18 | Full Playwright suite (web + Platform Console), English and French | C-238 |
+| C19-V-03 | C10–C18 | PB-14 viewport 320/768/1440, 200 %/400 % zoom, automated axe on every new page | PB-14, C-238 |
+| C19-V-04 | C8–C18 | Manual NVDA/VoiceOver, product/design sign-off (BUILD-06, PB14-32) | PB-14, roadmap C19 |
+| C19-V-05 | C14–C18 | Bilingual (en-CA/fr-CA) screen review of every new page; Arabic RTL checks | C-229, C-233, roadmap C19 |
+| C19-V-06 | C10–C18 | §11 #1…#82 register completed with results | roadmap C19 |
+| C19-V-07 | C15 | Stage B classes for the challenge role matrix (§4C.9: owner, owning-team member, Reader, Contributor, Manager, Designer-only, SystemAdministrator-only, other tenant, new user) — Authority unit tests and one smoke class cover the gate in C15 | C15 |
+| C19-V-08 | C15 | Challenge enforcement on every content path end to end (values, history, versions, documents incl. streaming, child records, exports, imports, search) — enforced centrally in the Authority, unit-tested per path in C15 | C15 |
+| C19-V-09 | C15 | Unlock expiry and revocation UX across tabs; lockout UX under real timing | C15 |
+| C19-V-10 | C14b | Open C14b items in WP-0 §18.9/§18.10a that are verification, not implementation | C-237 |
+| C19-V-11 | C15 | Browser checks of the locked state, unlock dialog, record security card (incl. managers-only card in the locked state, ancestor line, rate-limit message): NVDA/VoiceOver, 320/768/1440, 200 %/400 % zoom, fr-CA rendering | C15 |
+| C19-V-12 | C15 | Real-time unlock expiry (15 min), logout invalidation, record-wide 20/hour lockout, two-level ancestor unlock UX | C15 |
+| C19-V-13 | C15 | V1 and indexed search over mixed locked/unlocked records; export preview refusal for a scope containing a locked record; locked child in a parent's related list | C15 |
+| C19-V-14 | C15 | Migration and guard triggers of the three Authority challenge tables on a long-lived database; ancestor edge query performance at PB-09 volumes | C15 |
+| C19-V-15 | G21-F-01 | Playwright `form-version-behavior.spec.ts` and `form-version-acceptance.spec.ts` with the owner persona; Stage B version-behaviour classes | PR #116 |
+
+## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
+
+| Id | Item | Owner milestone |
+|---|---|---|
+| C15-D-01 | Form-designer minimum `challengePolicy` and organization-mandated challenge (Authority anchoring under G21; code hook `IsChallengeMandatory`) | C16 or G21 implementation |
+| C15-D-02 | Concealed discovery mode (§4C.5, §11 #37) | C16 |
+| C15-D-03 | Dual-control break-glass reset for an inaccessible passphrase (§4C.5); today a lost passphrase is recovered only by the owner rotating it | C16 |
+| C15-D-04 | Server pepper for challenge hashes | PRD-3 |
+| C15-D-05 | Real provider step-up and PG-005 FIDO2 handoff | PRD-1 |
+| C15-D-06 | Challenge state replay in coordinated recovery (state is Authority-held, not journal-replayed) | G14 / PRD-5 |
+| C15-D-07 | Timing non-inference and IP-keyed throttling behind real ingress | PRD-4 |
+| C15-D-08 | Unlocks bound to a per-record revision (V1 binds the organization authorization revision; any security change ends all unlocks, which is safe but frequent) | backlog |
+| C15-D-09 | Content Commit does not re-check the unlock (Prepare does) | backlog |
+| C15-D-10 | Chains deeper than 16 levels are locked with no unlock; interactive related-record linking has no Authority depth bound | backlog |
+| C15-D-11 | Batch verification walks each record's chain separately (3–5x queries once any challenge exists); batch it per request | PB-09 measurement |
+| C15-D-12 | Verify rate limit and hashing limit are per Authority instance | PRD-4 |
+| C15-D-13 | Configure idempotency remembers only the latest key; revoke-unlocks has no Authority idempotency; business audit may record a replayed configure twice | backlog |
+| C15-D-14 | Legacy field/document items without an identity row are denied organization-wide once any challenge exists (development data only) | backlog |
+| C15-D-15 | Search screen shows the "passphrase-protected records not searched" count in the English statement only; no localized notice | C16 |
+| C15-D-16 | Bearer-only (no session) callers can never unlock; Stage B proves unlocks only through cookie personas of the seeded organization | by design |

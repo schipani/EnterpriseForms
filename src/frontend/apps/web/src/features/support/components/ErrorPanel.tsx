@@ -1,7 +1,16 @@
 import { detailLangProps, presentError } from "@enterpriseforms/app-runtime";
 import { Button, StatusMessage } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
+import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import { useText } from "../i18n";
+
+/**
+ * Phase C15: a failure presentation the app shell may install in front of every `ErrorPanel` (the record passphrase challenge turns a
+ * RECORD_CHALLENGE_REQUIRED failure into the record's locked state with its unlock action). It receives the ordinary presentation as
+ * `fallback` and renders that for every failure it does not handle. Without a provider (tests, isolated components) nothing changes.
+ */
+export type ErrorPanelInterceptor = ComponentType<{ error: unknown; onRetry?: (() => void) | undefined; fallback: ReactNode }>;
+export const ErrorPanelInterceptorContext = createContext<ErrorPanelInterceptor | null>(null);
 
 /**
  * One presentation for every failed request: access denied, not found, conflict, validation, degraded service.
@@ -9,6 +18,12 @@ import { useText } from "../i18n";
  * interface language, C14 §3.3; an untranslated English diagnostic is marked lang="en"); correlation ids are shown so support can trace without leaking.
  */
 export function ErrorPanel({ error, onRetry, retryLabel }: { error: unknown; onRetry?: (() => void) | undefined; retryLabel?: string }) {
+  const Interceptor = useContext(ErrorPanelInterceptorContext);
+  const fallback = <DefaultErrorPanel error={error} onRetry={onRetry} {...(retryLabel !== undefined ? { retryLabel } : {})} />;
+  return Interceptor ? <Interceptor error={error} onRetry={onRetry} fallback={fallback} /> : fallback;
+}
+
+function DefaultErrorPanel({ error, onRetry, retryLabel }: { error: unknown; onRetry?: (() => void) | undefined; retryLabel?: string }) {
   const t = useText();
   const presented = presentError(error);
   const tone = presented.kind === "validation" ? "warning" : presented.kind === "not-found" ? "info" : "danger";

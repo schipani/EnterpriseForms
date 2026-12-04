@@ -1609,6 +1609,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-records/{formRecordId}/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The record's access challenge as the Authority reports it to the caller: whether a passphrase challenge is enabled, its policy version and unlock lifetime, whether the caller may manage it, and the caller's own unlock expiry or lockout. Requires discover; others 404. */
+        get: operations["GetRecordSecurity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/security/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Enables, rotates or disables the record's passphrase challenge (owner or owning-team member; step-up; Idempotency-Key). Each change revokes every current unlock. The passphrase (12 to 256 characters) is never stored in plaintext, logged or returned. */
+        put: operations["ConfigureRecordChallenge"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/challenge/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unlocks the record for the caller in this session after the passphrase is verified (requires read; otherwise 404 without evaluating the passphrase). Failures are the generic RECORD_CHALLENGE_FAILED; repeated failures lock attempts out (429 with Retry-After). */
+        post: operations["VerifyRecordChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/challenge/revoke-unlocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revokes every current unlock of the record, for every user and session (owner or owning-team member; step-up). */
+        post: operations["RevokeRecordUnlocks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -3709,6 +3777,15 @@ export interface components {
             /** Format: int64 */
             sourceBytes: number | string;
         };
+        ConfigureRecordChallengeRequest: {
+            challengeAction: string;
+            challengeSecret?: null | string;
+            /** Format: int32 */
+            unlockLifetimeMinutes?: null | number | string;
+            /** Format: int64 */
+            expectedChallengePolicyVersion?: null | number | string;
+            useDevelopmentStepUp?: null | boolean;
+        };
         CountryCatalogEntry: {
             countryCode: string;
             countryDisplayName: string;
@@ -5782,6 +5859,24 @@ export interface components {
             /** Format: int64 */
             authorizationRevision: number | string;
         };
+        RecordSecurityResponse: {
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            formRecordId: string;
+            isChallengeEnabled: boolean;
+            challengeTypeName: null | string;
+            /** Format: int64 */
+            challengePolicyVersion: number | string;
+            /** Format: int32 */
+            unlockLifetimeMinutes: null | number | string;
+            canManageChallenge: boolean;
+            /** Format: date-time */
+            callerUnlockExpiresOn: null | string;
+            /** Format: date-time */
+            callerLockedOutUntil: null | string;
+            isProtectedByAncestor: boolean;
+        };
         RecordShareListResponse: {
             items: components["schemas"]["RecordShareSummaryResponse"][];
             /** Format: int64 */
@@ -5810,6 +5905,10 @@ export interface components {
             /** Format: date-time */
             shareRevokedOn: null | string;
             fieldKeys: string[];
+        };
+        RecordUnlockResponse: {
+            /** Format: date-time */
+            unlockExpiresOn: string;
         };
         RecordVersionItemResponse: {
             /** Format: int64 */
@@ -5973,6 +6072,9 @@ export interface components {
         };
         RetryFieldProtectionMigrationRequest: {
             retryReason: string;
+        };
+        RevokeRecordUnlocksRequest: {
+            useDevelopmentStepUp?: null | boolean;
         };
         SaveDraftRequest: {
             /** Format: int64 */
@@ -6855,6 +6957,9 @@ export interface components {
             identitySubject: string;
             isCurrentUser: boolean;
             canEdit: boolean;
+        };
+        VerifyRecordChallengeRequest: {
+            challengeSecret: string;
         };
         VersionBehaviorImpactResponse: {
             /** Format: uuid */
@@ -9605,6 +9710,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+        };
+    };
+    GetRecordSecurity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordSecurityResponse"];
+                };
+            };
+        };
+    };
+    ConfigureRecordChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureRecordChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordSecurityResponse"];
+                };
+            };
+        };
+    };
+    VerifyRecordChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRecordChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordUnlockResponse"];
+                };
+            };
+        };
+    };
+    RevokeRecordUnlocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeRecordUnlocksRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordSecurityResponse"];
                 };
             };
         };
