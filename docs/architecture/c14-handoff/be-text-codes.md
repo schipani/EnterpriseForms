@@ -112,6 +112,9 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DATA_GOVERNANCE_GRANT_SELF_APPROVAL` | — | — | You cannot decide your own data-governance request | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
+| `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
+| `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |
+| `GOVERNANCE_PROJECTION_PARTIAL` | — | — | A governance export record was not a complete projection | L-MIGX (Exports, C17) |
 | `INVALID_REQUEST` | `GRANT_REASON_INVALID` | minLength:number, maxLength:number | The reason must be {minLength} to {maxLength} characters | L-MIGX (Exports, C17) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
 | `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |

@@ -278,7 +278,7 @@ public sealed class DataGovernanceExportTests
             histories.Add(new ExportManifestHistoryV3(historyOf.FormRecordId, [new ExportManifestHistoryRevisionV3(1, earlier.CommittedOperationId, $"history/{historyOf.FormRecordId:D}/1.json")]));
         }
 
-        var entries = baseline.Entries.Concat(definitions.SelectMany(d => d.Versions.Select(v => v.EntryName).Prepend(d.EntryName))).Concat(histories.SelectMany(h => h.Revisions.Select(r => r.EntryName))).Append("identities/principals.json")
+        var entries = baseline.Entries.Select(e => e.EntryName).Concat(definitions.SelectMany(d => d.Versions.Select(v => v.EntryName).Prepend(d.EntryName))).Concat(histories.SelectMany(h => h.Revisions.Select(r => r.EntryName))).Append("identities/principals.json")
             .Select(name => new ExportManifestEntryV1(name, new string('d', 64), 10)).DistinctBy(e => e.EntryName).ToList();
         return baseline with
         {

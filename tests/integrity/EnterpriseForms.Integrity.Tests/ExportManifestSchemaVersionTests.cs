@@ -102,8 +102,10 @@ public sealed class ExportManifestSchemaVersionTests
     {
         Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(1));
         Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(2));
+        // Phase C17: schema 3 (governance intents) is supported too; nothing else is.
+        Assert.True(ExportManifestJsonV1.IsSupportedSchemaVersion(3));
         Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(0));
-        Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(3));
+        Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(4));
     }
 
     /// <summary>Phase C17 (format §4): schema 3 = schema 2 plus the governance members.</summary>
