@@ -66,6 +66,14 @@ public sealed class FormArchiveTests
         Assert.DoesNotContain(HumanCommandStepUpGate.SyntheticStepUpEvidence, command.CommandPayloadJson, StringComparison.Ordinal); // stripped (null), as for exporters
         Assert.Contains(world.FormA.ToString("D"), command.CommandPayloadJson, StringComparison.Ordinal);
         Assert.Equal(ResourceLifecycleStates.Active, Form(world.FormB).ResourceLifecycleState); // only the named form
+
+        // C16-AIR-16: the committed journal body carries the registry transition, so a replay or rebuild restores Archived, never Active.
+        var entry = world.Store.Journal.Single(e => e.SecurityCommandId == status.CommandId && e.JournalEventKind == "SecurityCommandCommitted");
+        using var body = System.Text.Json.JsonDocument.Parse(entry.JournalEventBodyJson);
+        var payload = body.RootElement.GetProperty("body").GetProperty("normalized_payload");
+        Assert.Equal(ResourceLifecycleStates.Active, payload.GetProperty("previous_resource_lifecycle_state").GetString());
+        Assert.Equal(ResourceLifecycleStates.Archived, payload.GetProperty("resource_lifecycle_state").GetString());
+        Assert.Equal(world.FormA, payload.GetProperty("form_definition_id").GetGuid());
     }
 
     [Fact]
