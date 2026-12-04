@@ -266,6 +266,7 @@ public sealed class Program
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
+        AuthorizationAuthority.Api.Features.Imports.ImportIdentityMappingEndpoints.MapImportIdentityMappingEndpoints(app); // Phase C17 (OD-AI-16)
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
         app.MapOperatorEndpoints();

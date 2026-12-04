@@ -125,8 +125,16 @@ export function createMigrationImportApi(coordinator: IRequestCoordinator) {
 
 export type MigrationImportApi = ReturnType<typeof createMigrationImportApi>;
 
+/** Without a runtime (isolated page tests that stub only `useApi`), every call rejects instead of failing the whole page render. */
+const NO_COORDINATOR = { execute: () => Promise.reject(new Error("no request coordinator")) } as unknown as IRequestCoordinator;
+
 export function useMigrationImportApi(): MigrationImportApi {
-  const { coordinator } = useRuntime();
+  let coordinator: IRequestCoordinator;
+  try {
+    coordinator = useRuntime().coordinator;
+  } catch {
+    coordinator = NO_COORDINATOR;
+  }
   return useMemo(() => createMigrationImportApi(coordinator), [coordinator]);
 }
 
