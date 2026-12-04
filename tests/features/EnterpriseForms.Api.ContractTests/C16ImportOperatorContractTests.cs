@@ -93,6 +93,7 @@ public sealed class C16ImportOperatorContractTests
         // The Authority has not answered the revocation and its expiry has not passed: nothing is released.
         world.Authority.Authorizations.Single(a => a.JobId == jobId).RevokedOn = null;
         world.Authority.FailNextRevoke = 1;
+        var ledgerBefore = world.Store.DuplicateKeys.Count(k => k.ImportJobId == jobId);
         var authority = new FakeOperatorAuthority(world, AuthorityImportOperatorActions.ReleaseImportSourceKeys, jobId);
         var refused = await Assert.ThrowsAsync<BusinessException>(() => Service(world, authority).ExecuteAsync(C13ImportWorld.As(SecondOperator), authority.ApprovalId, Ct));
         Assert.Equal(ImportErrorCodes.ReleaseEvidenceUnavailable, refused.ErrorCode);
@@ -103,7 +104,7 @@ public sealed class C16ImportOperatorContractTests
         var requestedOnly = new FakeOperatorAuthority(world, AuthorityImportOperatorActions.ReleaseImportSourceKeys, jobId, AuthorityImportOperatorApprovalStates.Requested);
         Assert.Equal(AuthorityImportOperatorErrorCodes.Conflict, (await Assert.ThrowsAsync<BusinessException>(() => Service(world, requestedOnly).ExecuteAsync(C13ImportWorld.As(Operator), requestedOnly.ApprovalId, Ct))).ErrorCode);
         Assert.Null(Job(world, jobId).LedgerReconciledOn);
-        Assert.Empty(world.Store.DuplicateKeys.Where(k => k.ImportJobId == jobId));
+        Assert.Equal(ledgerBefore, world.Store.DuplicateKeys.Count(k => k.ImportJobId == jobId));
     }
 
     [Fact]
