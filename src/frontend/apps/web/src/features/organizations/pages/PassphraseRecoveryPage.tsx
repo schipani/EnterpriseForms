@@ -83,7 +83,10 @@ export function PassphraseRecoveryPage() {
                 key: "actions",
                 header: t("organizations.recovery.columnActions"),
                 isActions: true,
-                render: (row) => (
+                // Review m-11: nobody decides their own request (the server refuses it too); the row says so instead of offering actions.
+                render: (row) => row.isCallerRequester ? (
+                  <span className="text-sm">{t("organizations.recovery.ownRequest")}</span>
+                ) : (
                   <div className="flex gap-2">
                     <Button size="sm" aria-label={t("organizations.recovery.approveLabel", { requester: row.requestedByDisplayName ?? "" })} onClick={() => setDecision({ item: row, kind: "approve" })}>
                       {t("organizations.recovery.approve")}

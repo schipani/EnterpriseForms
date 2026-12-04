@@ -27,12 +27,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     decided_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
                     recovery_decided_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     recovery_completion_deadline = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    recovery_completed_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    recovery_completed_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    recovery_request_idempotency_key = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    recovery_request_digest = table.Column<byte[]>(type: "bytea", nullable: true),
+                    last_decision_idempotency_key = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    last_decision_request_digest = table.Column<byte[]>(type: "bytea", nullable: true)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_record_challenge_recovery_requests", x => x.record_challenge_recovery_request_id);
-                    table.CheckConstraint("ck_record_challenge_recovery_decision", "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL)) AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id) AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL) AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired')) AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+                    table.CheckConstraint("ck_record_challenge_recovery_decision", "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL)) AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id) AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL) AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired', 'Withdrawn')) AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+                    table.CheckConstraint("ck_record_challenge_recovery_idempotency", "(recovery_request_idempotency_key IS NULL) = (recovery_request_digest IS NULL) AND (last_decision_idempotency_key IS NULL) = (last_decision_request_digest IS NULL) AND (recovery_request_digest IS NULL OR octet_length(recovery_request_digest) = 32) AND (last_decision_request_digest IS NULL OR octet_length(last_decision_request_digest) = 32)");
                     table.CheckConstraint("ck_record_challenge_recovery_reason", "char_length(recovery_request_reason) BETWEEN 10 AND 500");
                     table.CheckConstraint("ck_record_challenge_recovery_status", "recovery_status_name IN ('Requested', 'Approved', 'Rejected', 'Withdrawn', 'Expired', 'Completed')");
                     table.CheckConstraint("ck_record_challenge_recovery_times", "recovery_request_expires_on > recovery_requested_on");
@@ -92,6 +97,14 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                 columns: new[] { "organization_id", "recovery_status_name", "recovery_requested_on" });
 
             migrationBuilder.CreateIndex(
+                name: "uq_record_challenge_recovery_open",
+                schema: "authority",
+                table: "record_challenge_recovery_requests",
+                columns: new[] { "organization_id", "form_record_id" },
+                unique: true,
+                filter: "recovery_status_name IN ('Requested', 'Approved')");
+
+            migrationBuilder.CreateIndex(
                 name: "uq_record_security_policy_scope",
                 schema: "authority",
                 table: "record_security_policies",
@@ -135,7 +148,9 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                        OR NEW.requested_by_user_id IS DISTINCT FROM OLD.requested_by_user_id
                        OR NEW.recovery_request_reason IS DISTINCT FROM OLD.recovery_request_reason
                        OR NEW.recovery_requested_on IS DISTINCT FROM OLD.recovery_requested_on
-                       OR NEW.recovery_request_expires_on IS DISTINCT FROM OLD.recovery_request_expires_on THEN
+                       OR NEW.recovery_request_expires_on IS DISTINCT FROM OLD.recovery_request_expires_on
+                       OR NEW.recovery_request_idempotency_key IS DISTINCT FROM OLD.recovery_request_idempotency_key
+                       OR NEW.recovery_request_digest IS DISTINCT FROM OLD.recovery_request_digest THEN
                         RAISE EXCEPTION 'C15: a recovery request keeps its identity, requester, reason and times' USING ERRCODE = 'check_violation';
                     END IF;
                     IF NEW.recovery_status_name IS DISTINCT FROM OLD.recovery_status_name AND NOT (

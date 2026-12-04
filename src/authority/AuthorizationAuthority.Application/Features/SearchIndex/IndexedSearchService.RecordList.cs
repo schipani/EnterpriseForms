@@ -85,7 +85,11 @@ public sealed partial class IndexedSearchService
         {
             await using (var read = await reader.BeginAsync(organizationId, cancellationToken).ConfigureAwait(false))
             {
-                var facts = await read.ReadListingScopeAsync(Ids(discoverable), cancellationToken).ConfigureAwait(false);
+                // Phase C15 outstanding (OD-AI-3, review M-1): a Concealed record locked for the caller in the session named by the delegated
+                // session digest is not enumerated at all — no row, no total, no available form, no pending-creation id.
+                var discoverableIds = Ids(discoverable);
+                var concealed = await RecordChallenges.RecordChallengeGate.ConcealedLockedForActorAsync(scope, state, bound, discoverableIds, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
+                var facts = await read.ReadListingScopeAsync(concealed.Count == 0 ? discoverableIds : discoverableIds.Where(id => !concealed.Contains(id)).ToList(), cancellationToken).ConfigureAwait(false);
                 withoutContent = facts.Where(f => f.Record.CommittedContentRevision == 0).Select(f => f.Record.FormRecordId).Order().ToList();
                 var contentful = facts.Where(f => f.Record.CommittedContentRevision > 0).ToList();
 

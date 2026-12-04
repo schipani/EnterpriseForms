@@ -78,7 +78,8 @@ public sealed record RecordChallengeState(
     string? EffectiveChallengeRequirement = null,
     string? EffectiveDiscoveryMode = null,
     bool IsSetupRequired = false,
-    RecordChallengeRecoverySummary? RecoveryRequest = null);
+    RecordChallengeRecoverySummary? RecoveryRequest = null,
+    DateTimeOffset? CallerOwnUnlockExpiresOn = null);
 
 /// <summary>Phase C15 outstanding (OD-AI-5): the record's live recovery request (managers only).</summary>
 public sealed record RecordChallengeRecoverySummary(Guid RecordChallengeRecoveryRequestId, string RecoveryStatusName, DateTimeOffset RecoveryRequestExpiresOn, DateTimeOffset? RecoveryCompletionDeadline, bool IsCallerRequester);
@@ -133,12 +134,12 @@ public interface IRecordChallengeAuthority
 
     Task<OrganizationRecordSecurityPolicyState> UpdateOrganizationRecordSecurityPolicyAsync(DelegatedUserContext user, UpdateRecordSecurityPolicyCommand command, string idempotencyKey, CancellationToken cancellationToken);
 
-    Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, CancellationToken cancellationToken);
+    Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken);
 
     Task<RecordChallengeRecoveryRequestList> ListRecordChallengeRecoveryRequestsAsync(DelegatedUserContext user, Guid organizationId, string? status, CancellationToken cancellationToken);
 
     /// <param name="decision">approve, reject or withdraw.</param>
-    Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, CancellationToken cancellationToken);
+    Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken);
 }
 
 /// <summary>Phase C15 outstanding (OD-AI-1): a form's record security policy, the organization minimum and the effective values.</summary>

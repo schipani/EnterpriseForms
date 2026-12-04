@@ -267,6 +267,7 @@ public sealed class RecordChallengeService(
             // OD-AI-5: the approved recovery is used once; completion revokes every unlock and resets every attempt counter (below).
             recovery.RecoveryStatusName = RecordChallengeRecoveryStatuses.Completed;
             recovery.RecoveryCompletedOn = now;
+            RecordChallengeRecoveryRules.Require(recovery, RecordChallengeRecoveryStatuses.Approved);
             revocationReason = RecordUnlockRevocationReasons.RecoveryCompleted;
         }
 
@@ -499,11 +500,14 @@ public sealed class RecordChallengeService(
         var ownEnabled = challenge is { IsChallengeEnabled: true };
         var protectedByAncestor = !ownEnabled && (chain.IsIndeterminate || chain.NearestFirst.Any(c => c.FormRecordId != formRecordId));
         DateTimeOffset? unlockExpiresOn = null;
+        DateTimeOffset? ownUnlockExpiresOn = null;
         DateTimeOffset? lockedOutUntil = null;
         if (chain.NearestFirst.Count > 0)
         {
             var session = await RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, bound.Actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
             var unlocked = await RecordChallengeGate.ValidUnlocksAsync(scope, state, bound.AuthorityUserId, session, chain.NearestFirst, now, cancellationToken).ConfigureAwait(false);
+            // Review m-12: the caller's unlock of THIS record's own challenge (what Rotate and Disable require, OD-AI-4).
+            ownUnlockExpiresOn = ownEnabled && unlocked.TryGetValue(formRecordId, out var own) ? own : null;
             if (!chain.IsIndeterminate && chain.NearestFirst.All(c => unlocked.ContainsKey(c.FormRecordId)))
             {
                 unlockExpiresOn = chain.NearestFirst.Min(c => unlocked[c.FormRecordId]);
@@ -531,7 +535,7 @@ public sealed class RecordChallengeService(
 
         return new RecordChallengeState(state.OrganizationId, formRecordId, challenge?.IsChallengeEnabled ?? false, challenge?.ChallengeTypeName ?? RecordChallengeTypes.Passphrase,
             challenge?.ChallengePolicyVersion ?? 0, challenge?.UnlockLifetimeMinutes ?? DefaultUnlockLifetimeMinutes, manage, unlockExpiresOn, lockedOutUntil, protectedByAncestor,
-            protection.Requirement, protection.Discovery, protection.IsSetupRequired, recovery);
+            protection.Requirement, protection.Discovery, protection.IsSetupRequired, recovery, ownUnlockExpiresOn);
     }
 
     private static void Apply(RecordAccessChallenge challenge, ChallengeSecretHash hashed, int unlockLifetimeMinutes)
