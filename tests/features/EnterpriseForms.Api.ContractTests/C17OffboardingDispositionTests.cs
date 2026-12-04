@@ -17,24 +17,51 @@ public sealed class C17OffboardingDispositionTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task AnAuthorizedDispositionRunsAtOrganizationScopeAndReportsOnlyWhenComplete()
+    public async Task AnAuthorizedDispositionRunsTheRealEngineAtOrganizationScopeAndReportsOnlyWhenComplete()
     {
-        var authority = new FakeAuthority { Pending = [new(Case, Org, DateTimeOffset.UtcNow)] };
-        var engine = new FakeEngine { CompleteAfter = 2 };
-        var runner = new OffboardingDispositionRunner(authority, engine);
+        // C17 integration: the real retention purge engine (in-memory business store); the Authority answers for the case id only once two
+        // platform operators authorized its disposition (AuthorizationAuthority.Tests covers that acceptance on the Authority side).
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var archived = w.AddArchivedRecord(ageDays: 1);
+        var second = w.AddArchivedRecord(ageDays: 1);
+        var held = w.AddArchivedRecord(ageDays: 1);
+        var foreign = w.AddArchivedRecord(ageDays: 1, organization: C16RetentionWorld.OtherOrganization);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding"), Ct);
+        var authority = new FakeAuthority { Pending = [new(Case, org, DateTimeOffset.UtcNow)] };
+        var runner = new OffboardingDispositionRunner(authority, w.Engine);
 
+        // Not (yet) an Approved authorization at the Authority: nothing is disposed and nothing is reported.
+        var refused = await runner.RunOnceAsync(Ct);
+        Assert.Contains(nameof(AuthorityClientException), refused.FailureKinds);
+        Assert.Empty(authority.Reports);
+        Assert.Empty(w.Authority.PurgeCalls);
+        Assert.Equal("Archived", archived.RecordStatus);
+
+        // The Authority's answer for a case in the disposition-authorized stage: basis OrganizationOffboarding, proposed by the requesting
+        // owner, decided by the platform operator who completed the two-operator stage.
+        var now = DateTimeOffset.UtcNow;
+        w.Authority.Authorizations[Case] = new AuthorityRetentionPurgeAuthorization(Case, org, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('b', 64),
+            C16RetentionWorld.Owner, now, Guid.CreateVersion7(), now, now.AddDays(30));
+
+        // A partial run (one item per call) resumes by operation id and reports nothing until it is complete.
+        w.Options.ItemsPerCall = 1;
         var first = await runner.RunOnceAsync(Ct);
         Assert.Equal((1, 0, 1), (first.Pending, first.Reported, first.Resumable));
-        Assert.Empty(authority.Reports); // a partial run reports nothing
+        Assert.Empty(authority.Reports);
+        w.Options.ItemsPerCall = 200;
+        var last = await runner.RunOnceAsync(Ct);
+        Assert.Equal(1, last.Reported);
 
-        var second = await runner.RunOnceAsync(Ct);
-        Assert.Equal(1, second.Reported);
-        var request = Assert.Single(engine.Requests.Distinct());
-        Assert.Equal(new RetentionDispositionRequest(Org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), request);
+        // Organization scope, no retention period under offboarding, current holds observed, another organization untouched.
+        Assert.Equal(("Deleted", "Deleted", "Archived", "Archived"), (archived.RecordStatus, second.RecordStatus, held.RecordStatus, foreign.RecordStatus));
+        Assert.DoesNotContain(foreign.FormRecordId, w.Authority.PurgeCalls);
         var report = Assert.Single(authority.Reports);
         Assert.Equal(Case, report.CaseId);
         Assert.True(report.Command.IsComplete);
-        Assert.Equal(3, report.Command.Categories.Single(c => c.CategoryName == RetentionCategories.DeletedRecords).RetainedByLegalHoldCount);
+        var records = report.Command.Categories.Single(c => c.CategoryName == RetentionCategories.ArchivedRecords);
+        Assert.Equal((2, 1), (records.DeletedCount, records.RetainedByLegalHoldCount));
+        Assert.True(report.Command.Categories.Single(c => c.CategoryName == RetentionCategories.ImmutableSecurityEvidence).RetainedByImmutableAuditPolicyCount > 0);
     }
 
     [Fact]

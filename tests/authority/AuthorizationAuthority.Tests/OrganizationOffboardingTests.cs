@@ -611,6 +611,20 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.DisposeFieldHistoryAsync(caseId, new DisposeFieldHistoryRequest(org, record, Guid.CreateVersion7()), Guid.CreateVersion7(), Ct)));
     }
 
+    [Fact]
+    public async Task C17ChallengedRecordsTheGovernanceExportExcludedAreListedForManualReview()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob).ExcludedChallengedRecordCount = 2;
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        await StageAsync(caseId, OffboardingStages.Complete);
+
+        var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
+        var excluded = receipt.Classes.Single(c => c.ClassName == "GovernanceExportExcludedChallengedRecords");
+        Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 2, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"), (excluded.Status, excluded.RetainedCount!.Value, excluded.NoteCode));
+    }
+
     // ---- fakes ----
 
     private sealed record StoreSnapshot(string Cases, string Approvals, string Evidence, string Journal, string Head, string Organization);

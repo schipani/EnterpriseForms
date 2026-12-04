@@ -570,7 +570,11 @@ public sealed partial class OrganizationOffboardingService(
                 }
                 else if (next == OffboardingStages.Complete)
                 {
-                    receiptJson = ReceiptJsonFor(c.Case, c.State);
+                    // C17 integration: records the governance export excluded because a passphrase challenge locked them are listed for manual review.
+                    var excluded = c.Case.ExportJobId is { } exportJobId
+                        ? (await c.Scope.Exports.FindByJobAsync(c.Case.OrganizationId, exportJobId, cancellationToken).ConfigureAwait(false))?.ExcludedChallengedRecordCount ?? 0
+                        : 0;
+                    receiptJson = ReceiptJsonFor(c.Case, c.State, excluded);
                 }
 
                 break;
@@ -912,7 +916,7 @@ public sealed partial class OrganizationOffboardingService(
 
     private sealed record ReceiptClass(string ClassName, string Status, DateTimeOffset? ScheduledDeletionOn, string EvidenceSource, int? DeletedCount, int? RetainedCount, string? NoteCode);
 
-    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state)
+    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state, int excludedChallengedRecordCount)
     {
         var receipt = new
         {
@@ -937,7 +941,7 @@ public sealed partial class OrganizationOffboardingService(
                 revoked_export_authorization_count = c.RevokedExportAuthorizationCount,
             },
             disposition = new { authorized_on = c.DispositionAuthorizedOn, reported_on = c.DispositionReportedOn, outcome = c.OffboardingStateName },
-            classes = Classes(c),
+            classes = Classes(c, excludedChallengedRecordCount),
         };
         return CanonicalJson.Serialize(receipt);
     }
@@ -947,7 +951,7 @@ public sealed partial class OrganizationOffboardingService(
     /// immutable evidence and key versions are always retained; the export package is scheduled by its own expiry; backup expiry is
     /// configuration, and unconfigured is reported as such rather than invented.
     /// </summary>
-    private List<ReceiptClass> Classes(OrganizationOffboardingCase c)
+    private List<ReceiptClass> Classes(OrganizationOffboardingCase c, int excludedChallengedRecordCount)
     {
         var classes = new List<ReceiptClass>();
         foreach (var category in ReadReport(c.DispositionReportJson))
@@ -965,6 +969,13 @@ public sealed partial class OrganizationOffboardingService(
         classes.Add(new ReceiptClass("LedgerCheckpointReceipts", OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, null, "AuthorityPolicy", null, null, "IMMUTABLE_SECURITY_EVIDENCE"));
         classes.Add(new ReceiptClass("AccessRelationshipHistory", OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, null, "AuthorityPolicy", null, c.RemovedRelationshipCount, "REVOKED_RELATIONSHIPS_KEPT_AS_HISTORY"));
         classes.Add(new ReceiptClass("IntegrityAndEncryptionKeyVersions", OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, null, "AuthorityPolicy", null, null, "KEYS_NEVER_DELETED_BY_OFFBOARDING"));
+        if (excludedChallengedRecordCount > 0)
+        {
+            // Not in the portable export (challenge-locked records are never exported for governance): an exception for manual review.
+            classes.Add(new ReceiptClass("GovernanceExportExcludedChallengedRecords", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "ExportAuthorization", null,
+                excludedChallengedRecordCount, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"));
+        }
+
         classes.Add(new ReceiptClass("PortableExportPackage", OffboardingReceiptStatuses.ScheduledForDeletion, c.ExportArtifactExpiresOn, "ExportAuthorization", null, null, c.ExportArtifactExpiresOn is null ? "EXPORT_EXPIRY_UNKNOWN" : null));
         var backupExpiry = options.ProviderBackupRetentionDays is { } days && c.DispositionReportedOn is { } reported ? reported.AddDays(days) : (DateTimeOffset?)null;
         classes.Add(new ReceiptClass("ProviderBackups", OffboardingReceiptStatuses.ProviderBackupPendingExpiry, backupExpiry, "Configuration", null, null, backupExpiry is null ? "BACKUP_RETENTION_NOT_CONFIGURED" : null));
