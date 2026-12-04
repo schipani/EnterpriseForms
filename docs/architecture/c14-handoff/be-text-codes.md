@@ -278,6 +278,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_MAPPING_REQUIRED` | — | — | Map the source before the dry run | L-BE-TEXT (Imports) |
 | `IMPORT_NOTHING_TO_IMPORT` | — | — | The dry run found no item that can be imported | L-BE-TEXT (Imports) |
 | `IMPORT_NOT_CANCELLABLE` | — | — | The import has already ended | L-BE-TEXT (Imports) |
+| `IMPORT_NESTED_SECTION_UNSUPPORTED` | — | — | Entries of repeating sections nested in other entries cannot be imported | L-BE-TEXT (Imports) |
 | `IMPORT_NOT_FOUND` | — | — | Import not found | L-BE-TEXT (Imports) |
 | `IMPORT_OWNER_CLAIM_IGNORED` | — | — | Import owner claim ignored | L-BE-TEXT (Imports) |
 | `IMPORT_OWNER_CLAIM_MAPPING_REFUSED` | — | — | An owner, team, share, role or identifier column can only be marked Do not import | L-BE-TEXT (Imports) |
@@ -353,6 +354,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `NOTHING_TO_CHANGE` | — | There is nothing to change | L-BE-TEXT (SecurityOperations) |
 | `INVALID_REQUEST` | `NOT_A_FIELD_OF_SECTION` | fieldKey:key, groupKey:key | The field {fieldKey} is not part of the repeating section {groupKey} | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `NOT_A_REPEATING_SECTION` | groupKey:key | {groupKey} is not a repeating section of this form version | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NESTED_SECTION_OUTSIDE_ENTRY` | groupKey:key | The repeating section {groupKey} repeats inside the entries of another section; send its entries inside each parent entry | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NOT_A_NESTED_SECTION` | groupKey:key, parentGroupKey:key | {groupKey} is not a section that repeats inside {parentGroupKey} | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `NO_CHANGES_SUBMITTED` | — | Change at least one value or repeating section | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `ORGANIZATION_NAME_INVALID` | maxLength:number | An organization name of at most {maxLength} characters is required | L-BE-TEXT (Organizations) |
 | `INVALID_REQUEST` | `OWNER_CHANGE_KIND_INVALID` | — | This owner change is not supported | L-BE-TEXT (Identity) |
@@ -396,6 +399,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `VALUE_TOO_LONG` | fieldKey:key, maxLength:number | The value of {fieldKey} can have at most {maxLength} characters | L-BE-TEXT (FormRecords) |
 | `INVALID_TIME_ZONE` | — | — | The default time zone is not a supported IANA zone | L-BE-TEXT (Organizations, UserPreferences) |
 | `ITEM_IDENTITY_CHANGED` | — | — | Item identity changed | Authority pass-through (AuthorityErrorCodes) |
+| `GROUP_STRUCTURE_INVALID` | — | — | Group entries do not form a valid nesting | Authority pass-through (AuthorityErrorCodes) |
 | `ITEM_IDENTITY_REUSED` | — | — | Item identity reused | Authority pass-through (AuthorityErrorCodes) |
 | `KEY_UNAVAILABLE` | — | — | Organization integrity key unavailable | Authority pass-through (AuthorityErrorCodes) |
 | `KIND_NOT_RECONCILABLE` | — | — | The command kind is not reconcilable | Authority pass-through (AuthorityErrorCodes) |
@@ -542,6 +546,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RESTORE_SELECTION_INVALID` | — | — | The selection names fields, sections, entries or documents that are not part of this form and version | C16 L-REC (FormRecords) |
 | `RESTORE_UNSUPPORTED` | — | — | This version cannot be restored exactly | L-BE-TEXT (FormRecords) |
 | `RESTORE_UNSUPPORTED` | `SECTION_REMOVED_AND_CHANGED` | groupKey:key | The repeating section {groupKey} is no longer in the form and differs from this version, so the version cannot be restored exactly | L-BE-TEXT (FormRecords) |
+| `RESTORE_UNSUPPORTED` | `NESTED_SECTION_RESTORE_UNSUPPORTED` | groupKey:key | The repeating section {groupKey} has entries nested in other entries; such versions cannot be restored yet | L-BE-TEXT (FormRecords) |
 | `RESTORE_VALIDATION_FAILED` | — | — | The restored values would not pass the current form's rules (the rule's own reason is carried along) | L-BE-TEXT (FormRecords) |
 | `RETAINED_FIELD_APPROVALS_DISABLED` | — | — | Approvals of fields that are no longer in the form are disabled in this environment | Authority pass-through (AuthorityErrorCodes) |
 | `ROLE_ALREADY_HELD` | — | — | The person already has this role | Authority pass-through (AuthorityErrorCodes) |

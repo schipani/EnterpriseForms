@@ -88,8 +88,14 @@ export type PublishImpactNoticeResponse = S["PublishImpactNoticeResponse"];
 export type VersionBehavior = "Historical" | "Latest" | "Hybrid";
 /** Phase C9: a record projection read for display (`view`) or for the editor (`edit`). */
 export type RecordLayoutPurpose = "view" | "edit";
-export type GroupDefinitionResponse = S["GroupDefinitionResponse"];
-export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"];
+/** Phase C16: `parentGroupDefinitionId` (nested repeating sections) is declared here until the client is regenerated at integration. */
+export type GroupDefinitionResponse = S["GroupDefinitionResponse"] & { parentGroupDefinitionId?: string | null };
+export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"] & { parentGroupDefinitionId?: string | null };
+/** Phase C16: moves a field into or out of a repeating section's group (hand-written until the client is regenerated at integration). */
+export interface ChangeFieldGroupRequest {
+  groupDefinitionId: string | null;
+  expectedFieldRevision: number;
+}
 export type UpdateFieldDefinitionRequest = S["UpdateFieldDefinitionRequest"];
 export type FieldProtectionResponse = S["FieldProtectionResponse"];
 export type FieldSearchConfigurationResponse = S["FieldSearchConfigurationResponse"];
@@ -435,6 +441,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       versionBehaviorImpact: (formDefinitionId: string, target: VersionBehavior, signal?: AbortSignal) => read<VersionBehaviorImpactResponse>("forms.versionBehaviorImpact", { formDefinitionId }, { target }, "interactive-read", signal),
       addField: (formDefinitionId: string, request: AddFieldDefinitionRequest) => write<FieldDefinitionResponse>("POST", "forms.addField", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       createGroup: (formDefinitionId: string, request: CreateGroupDefinitionRequest) => write<GroupDefinitionResponse>("POST", "forms.createGroup", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
+      /** Phase C16: refused while the field holds any value or is in a published version (FIELD_SCOPE_CHANGE_REFUSED). */
+      changeFieldGroup: (formDefinitionId: string, fieldDefinitionId: string, request: ChangeFieldGroupRequest) => write<FieldDefinitionResponse>("PUT", "forms.changeFieldGroup", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       updateField: (formDefinitionId: string, fieldDefinitionId: string, request: UpdateFieldDefinitionRequest) => write<FieldDefinitionResponse>("PATCH", "forms.updateField", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       protection: (formDefinitionId: string, fieldDefinitionId: string, signal?: AbortSignal) => read<FieldProtectionResponse>("forms.protection", { formDefinitionId, fieldDefinitionId }, undefined, "interactive-read", signal),
       strengthenProtection: (formDefinitionId: string, fieldDefinitionId: string, request: StrengthenFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.strengthenProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),

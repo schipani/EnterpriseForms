@@ -41,6 +41,7 @@ export const ENDPOINTS = {
   "forms.archive": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/archive" },
   "forms.unarchive": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/unarchive" },
   "forms.changeFieldLifecycle": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/lifecycle" },
+  "forms.changeFieldGroup": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/group" },
   "forms.access": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/access" },
   "forms.protection": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection" },
   "forms.strengthenProtection": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection" },

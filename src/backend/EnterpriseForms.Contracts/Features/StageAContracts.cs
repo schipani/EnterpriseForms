@@ -25,13 +25,18 @@ public sealed record UpdateFormRecordRequest(long ExpectedContentRevision, IRead
 /// <summary>Values of one repeating section (Phase C3), keyed by the section's stable group key.</summary>
 public sealed record RecordGroupValuesRequest(string GroupKey, IReadOnlyList<RecordOccurrenceValuesRequest> Occurrences);
 
-/// <summary>One entry: its stable id (null for a new entry) and its values by field key (omitted keys of an existing entry are unchanged).</summary>
-public sealed record RecordOccurrenceValuesRequest(Guid? FormRecordGroupId, IReadOnlyDictionary<string, string> Values);
+/// <summary>
+/// One entry: its stable id (null for a new entry) and its values by field key (omitted keys of an existing entry are unchanged).
+/// <c>Groups</c> (Phase C16, nested repeating sections): the sections that repeat inside this entry, with the same complete-list
+/// semantics; a nested section is only ever sent inside its parent entry.
+/// </summary>
+public sealed record RecordOccurrenceValuesRequest(Guid? FormRecordGroupId, IReadOnlyDictionary<string, string> Values, IReadOnlyList<RecordGroupValuesRequest>? Groups = null);
 
 /// <summary>The entries of one repeating section in display order; each entry's values are the <see cref="FieldValueResponse"/> rows carrying its id.</summary>
 public sealed record RecordGroupResponse(Guid GroupDefinitionId, string GroupKey, IReadOnlyList<RecordOccurrenceResponse> Occurrences);
 
-public sealed record RecordOccurrenceResponse(Guid FormRecordGroupId, long GroupSortOrder);
+/// <summary><c>ParentFormRecordGroupId</c> (Phase C16): the entry this entry repeats inside (null for an entry of a record-level section).</summary>
+public sealed record RecordOccurrenceResponse(Guid FormRecordGroupId, long GroupSortOrder, Guid? ParentFormRecordGroupId = null);
 
 /// <summary>
 /// Phase C14b (additive, delta review m3): <c>CatalogIntegrityUnverifiedTypes</c> — catalogue types (<c>OrganizationCatalogTypeKeys</c>) whose

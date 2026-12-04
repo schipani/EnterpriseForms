@@ -72,10 +72,11 @@ public sealed record RenameFormDefinitionRequest(string FormDefinitionName, long
 public sealed record FieldDefinitionResponse(Guid FieldDefinitionId, string FieldKey, string FieldDisplayName, string FieldDescription, string FieldDataType, string FieldClassification, string LifecycleStatus, IReadOnlyList<FieldOptionResponse> Options, long FieldDefinitionRevision = 1, string FieldProtectionMode = "Standard", long ProtectionPolicyRevision = 1, string OptionSelectionMode = "Single", Guid? OptionListId = null, Guid? GroupDefinitionId = null);
 
 /// <summary>A repeating group of a form (Phase C3): its fields have one value per entry. Placed by a section with "Allow multiple entries".</summary>
-public sealed record GroupDefinitionResponse(Guid GroupDefinitionId, string GroupKey, string GroupDisplayName, string LifecycleStatus);
+/// <summary><c>ParentGroupDefinitionId</c> (Phase C16): the group whose entries this group repeats inside; null for a record-level group.</summary>
+public sealed record GroupDefinitionResponse(Guid GroupDefinitionId, string GroupKey, string GroupDisplayName, string LifecycleStatus, Guid? ParentGroupDefinitionId = null);
 
-/// <summary>Creates the stable group behind a section that allows multiple entries. The key is permanent.</summary>
-public sealed record CreateGroupDefinitionRequest(string GroupKey, string GroupDisplayName);
+/// <summary>Creates the stable group behind a section that allows multiple entries. The key and the parent group (C16 nesting, at most three levels) are permanent.</summary>
+public sealed record CreateGroupDefinitionRequest(string GroupKey, string GroupDisplayName, Guid? ParentGroupDefinitionId = null);
 
 /// <summary>
 /// Phase C14b (WP-0 §3.2, §3.6; OD-C14b-9 C): in a record's authorized view and edit projections, <c>AvailabilityStatus</c> is the option's
@@ -127,6 +128,12 @@ public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, st
 /// state what it believes they are: any value that differs from the stored identity is refused (the key and storage type are
 /// permanent; use a new field instead). Labels, help text and validation of a form version live in the layout draft.
 /// </summary>
+/// <summary>
+/// Phase C16: moves a field into a repeating section's group, into another group, or out to the record level (<c>GroupDefinitionId</c> null).
+/// Allowed only while the field holds no stored value and is not placed in any published version, so no value can change meaning.
+/// </summary>
+public sealed record ChangeFieldGroupRequest(Guid? GroupDefinitionId, long ExpectedFieldRevision);
+
 public sealed record UpdateFieldDefinitionRequest(string FieldDisplayName, string? FieldDescription, long ExpectedFieldRevision, string? FieldKey = null, string? FieldDataType = null);
 
 /// <summary>Delta of who may create records for a form (authority form_user edges). Independent of form versions.</summary>

@@ -27,6 +27,10 @@ Meanings use `{parameter}` placeholders.
 | `FIELD_PROTECTION_REQUIRED` | — | — | This field must stay encrypted | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_REVISION_CONFLICT` | — | — | The field was changed by someone else; reload and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_RETIRED` | — | — | A retired field is still placed in the draft; remove it from the layout or reinstate it before publishing (the field keys are in the problem's field list) | L-BE-FORMS (FormDesigner, Phase C16) |
+| `FIELD_SCOPE_CHANGE_REFUSED` | — | — | This field cannot move into or out of a section that allows multiple entries | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_SCOPE_CHANGE_REFUSED` | `FIELD_HAS_VALUES` | `fieldKey:key` | {fieldKey} already holds values, so it stays in its section | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_SCOPE_CHANGE_REFUSED` | `FIELD_IS_DOCUMENT` | `fieldKey:key` | Document fields cannot be placed in a section that allows multiple entries | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_SCOPE_CHANGE_REFUSED` | `FIELD_PUBLISHED` | `fieldKey:key`, `versionNumber:number` | {fieldKey} is part of published version {versionNumber}, so it stays in its section | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_TYPE_IMMUTABLE` | — | — | A field's data type never changes | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FORBIDDEN` | — | — | You do not have permission to do this | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FORM_DEFINITION_MODIFIED_CONCURRENTLY` | — | — | The form was changed by someone else; reload and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -71,6 +75,8 @@ Meanings use `{parameter}` placeholders.
 | `INVALID_REQUEST` | `FORM_ACCESS_CHANGE_INVALID` | `maxCount:number`, `maxLength:number`, `minLength:number` | Give 1 to {maxCount} access changes and a reason of {minLength} to {maxLength} characters | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `FORM_NAME_INVALID` | `maxLength:number` | The form name is required: at most {maxLength} characters, without control characters | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `GROUP_DEFINITION_INVALID` | `maxLength:number` | Give a snake_case group key and a display name of at most {maxLength} characters | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `GROUP_NOT_IN_FORM` | — | The repeating group does not belong to this form | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `GROUP_PARENT_NOT_IN_FORM` | — | The parent repeating group does not belong to this form | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `NAME_SOURCE_LANGUAGE_UNSUPPORTED` | — | The language of the form name must be one of the ten form languages | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `OPTIONS_INVALID` | `maxCount:number` | A dropdown needs 1 to {maxCount} options with unique snake_case keys and display texts | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `OPTIONS_NOT_DROPDOWN` | — | Only dropdown fields have options | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -149,6 +155,10 @@ Meanings use `{parameter}` placeholders.
 | `LAYOUT_INVALID` | `RELATIONSHIP_NOT_IN_FORM` | — | The layout places a related form list that does not belong to this form | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `REPEATING_SECTION_ELEMENT_NOT_ALLOWED` | `sectionKey:key` | Section {sectionKey} allows multiple entries; document collections and related form lists cannot be placed in it | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `REPEAT_GROUP_NOT_IN_FORM` | `sectionKey:key` | Section {sectionKey}: the repeating group does not belong to this form | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `GROUP_NESTING_CYCLE` | — | Repeating sections cannot repeat inside themselves | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `GROUP_NESTING_TOO_DEEP` | `maxDepth:number` | Repeating sections can be nested at most {maxDepth} levels deep | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `GROUP_PARENT_MISMATCH` | `sectionKey:key` | Section {sectionKey}: the section it repeats inside cannot change | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `GROUP_PARENT_NOT_PLACED` | `sectionKey:key` | Section {sectionKey} repeats inside a section that is not in this layout; place that section first | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `REPEAT_GROUP_PLACED_TWICE` | — | A repeating group can be placed by one section only | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `REPEAT_INVALID` | — | The multiple-entries settings are not valid | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `REPEAT_LIMITS_INVALID` | `maxCount:number` | A section allowing multiple entries needs 0 <= minimum <= maximum <= {maxCount} | L-BE-FORMS (FormDefinitions, FormDesigner) |

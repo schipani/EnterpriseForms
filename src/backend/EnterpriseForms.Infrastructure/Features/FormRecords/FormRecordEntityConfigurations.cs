@@ -216,9 +216,9 @@ public sealed class FormRecordGroupRevisionConfiguration : IEntityTypeConfigurat
         builder.MapSnakeCase("form_record_group_revisions");
         builder.HasKey(g => g.FormRecordGroupRevisionId);
         builder.Ignore(g => g.EntityKind).Ignore(g => g.ItemKindCode).Ignore(g => g.ItemId).Ignore(g => g.RowPrimaryKey);
-        // One copy of an occurrence per operation; one position per group and operation.
+        // One copy of an occurrence per operation; one position per group, parent entry (C16 nesting; NULL = record level) and operation.
         builder.HasIndex(g => new { g.ContentChangeOperationId, g.FormRecordId, g.FormRecordGroupId }).IsUnique().HasDatabaseName("uq_form_record_group_revisions_occurrence");
-        builder.HasIndex(g => new { g.ContentChangeOperationId, g.FormRecordId, g.GroupDefinitionId, g.GroupSortOrder }).IsUnique().HasDatabaseName("uq_form_record_group_revisions_position");
+        builder.HasIndex(g => new { g.ContentChangeOperationId, g.FormRecordId, g.GroupDefinitionId, g.ParentFormRecordGroupId, g.GroupSortOrder }).IsUnique().AreNullsDistinct(false).HasDatabaseName("uq_form_record_group_revisions_position");
         builder.HasIndex(g => new { g.FormRecordId, g.ContentChangeOperationId }).HasDatabaseName("ix_form_record_group_revisions_record_operation");
         builder.HasOne<FormRecord>().WithMany().HasForeignKey(g => g.FormRecordId).HasConstraintName("fk_form_record_group_revisions_record");
         builder.HasOne<GroupDefinition>().WithMany().HasForeignKey(g => g.GroupDefinitionId).HasConstraintName("fk_form_record_group_revisions_group");
@@ -228,7 +228,8 @@ public sealed class FormRecordGroupRevisionConfiguration : IEntityTypeConfigurat
             t.HasCheckConstraint("ck_form_record_group_revisions_signature_length", "octet_length(row_signature) = 32");
             t.HasCheckConstraint("ck_form_record_group_revisions_versions_positive", "row_revision >= 1 AND row_signature_key_version >= 1 AND row_signature_schema_version >= 1 AND content_revision >= 1");
             t.HasCheckConstraint("ck_form_record_group_revisions_sort_order", "group_sort_order >= 0");
-            t.HasCheckConstraint("ck_form_record_group_revisions_no_nesting", "parent_form_record_group_id IS NULL");
+            // Phase C16: nested entries name their parent entry (never themselves); the builder and the Authority check the chain.
+            t.HasCheckConstraint("ck_form_record_group_revisions_parent_not_self", "parent_form_record_group_id IS NULL OR parent_form_record_group_id <> form_record_group_id");
         });
     }
 }

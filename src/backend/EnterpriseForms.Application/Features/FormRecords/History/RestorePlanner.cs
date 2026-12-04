@@ -58,6 +58,9 @@ public static class RestorePlanner
 
         /// <summary>C14: the repeating section that makes the restore unsupported (its key, for the client's message).</summary>
         public string? UnsupportedGroupKey { get; init; }
+
+        /// <summary>Phase C16: the restore is unsupported because the record or the version has nested repeating-section entries.</summary>
+        public bool UnsupportedNestedSection { get; init; }
     }
 
     /// <summary>
@@ -219,6 +222,14 @@ public static class RestorePlanner
         }
 
         // ---- Repeating sections ----
+        // Phase C16: restoring a version with nested repeating sections (entries inside entries) is refused rather than approximated;
+        // the per-section writes below address record-level sections only. Values are never lost: nothing is written.
+        if (current.Occurrences.Concat(source.Occurrences).FirstOrDefault(o => o.ParentFormRecordGroupId is not null) is { } nestedEntry)
+        {
+            var nestedKey = groupById.TryGetValue(nestedEntry.GroupDefinitionId, out var nestedDefinition) ? nestedDefinition.GroupKey : nestedEntry.GroupDefinitionId.ToString("D");
+            return plan with { Unsupported = $"the repeating section '{nestedKey}' is nested in another section's entries; versions with nested entries cannot be restored yet", UnsupportedGroupKey = nestedKey, UnsupportedNestedSection = true };
+        }
+
         var groupIds = current.Occurrences.Select(o => o.GroupDefinitionId).Concat(source.Occurrences.Select(o => o.GroupDefinitionId)).Concat(placedGroups.Keys).Distinct()
             .OrderBy(id => groupById.TryGetValue(id, out var g) ? g.GroupKey : id.ToString("D"), StringComparer.Ordinal);
         foreach (var groupId in groupIds)

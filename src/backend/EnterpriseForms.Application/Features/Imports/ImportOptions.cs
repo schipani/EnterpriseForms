@@ -141,6 +141,9 @@ public static class ImportErrorCodes
     /// <summary>Phase C16 (R14): the organization's current MAC key version is no longer the one the approval was requested for.</summary>
     public const string MacKeyVersionChanged = "IMPORT_MAC_KEY_VERSION_CHANGED";
 
+    /// <summary>Phase C16: entries of a nested repeating section (inside another section's entries) cannot be imported in this version.</summary>
+    public const string NestedSectionUnsupported = "IMPORT_NESTED_SECTION_UNSUPPORTED";
+
     /// <summary>The business catalog no longer reproduces the approval (the job is Stale; AI review M1).</summary>
     public const string CatalogChanged = "IMPORT_CATALOG_CHANGED";
 

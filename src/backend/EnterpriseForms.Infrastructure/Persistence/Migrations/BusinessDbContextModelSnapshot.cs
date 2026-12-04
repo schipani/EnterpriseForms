@@ -2000,7 +2000,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("lifecycle_status");
 
+                    b.Property<Guid?>("ParentGroupDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_group_definition_id");
+
                     b.HasKey("GroupDefinitionId");
+
+                    b.HasIndex("ParentGroupDefinitionId")
+                        .HasDatabaseName("ix_group_definitions_parent");
 
                     b.HasIndex("FormDefinitionId", "GroupKey")
                         .IsUnique()
@@ -2009,6 +2016,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("group_definitions", null, t =>
                         {
                             t.HasCheckConstraint("ck_group_definitions_lifecycle", "lifecycle_status IN ('Available','Deprecated','Retired')");
+
+                            t.HasCheckConstraint("ck_group_definitions_parent_not_self", "parent_group_definition_id IS NULL OR parent_group_definition_id <> group_definition_id");
                         });
                 });
 
@@ -5017,13 +5026,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_occurrence");
 
-                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "GroupSortOrder")
+                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder")
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_position");
 
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder"), false);
+
                     b.ToTable("form_record_group_revisions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_form_record_group_revisions_no_nesting", "parent_form_record_group_id IS NULL");
+                            t.HasCheckConstraint("ck_form_record_group_revisions_parent_not_self", "parent_form_record_group_id IS NULL OR parent_form_record_group_id <> form_record_group_id");
 
                             t.HasCheckConstraint("ck_form_record_group_revisions_signature_length", "octet_length(row_signature) = 32");
 
@@ -21895,6 +21906,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_group_definitions_definition");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.GroupDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("ParentGroupDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_group_definitions_parent");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.OptionList", b =>

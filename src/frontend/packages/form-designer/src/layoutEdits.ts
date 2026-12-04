@@ -1,4 +1,4 @@
-import type { FormLayout, LayoutElement, LayoutRepeat, LayoutSection } from "@enterpriseforms/form-renderer";
+import { MAX_GROUP_DEPTH, type FormLayout, type LayoutElement, type LayoutRepeat, type LayoutSection } from "@enterpriseforms/form-renderer";
 import { t } from "./i18n";
 
 /**
@@ -77,6 +77,35 @@ export function moveElementTo(layout: FormLayout, key: string, targetSectionInde
  */
 export function sameScope(a: LayoutSection, b: LayoutSection): boolean {
   return (a.repeat?.groupDefinitionId ?? null) === (b.repeat?.groupDefinitionId ?? null);
+}
+
+/**
+ * Phase C16: nesting depth of the repeating group `groupDefinitionId` in this layout (a record-level section is 1; 0 when the
+ * group is not placed). A chain that loops counts as too deep, so it is never offered as a parent.
+ */
+export function groupDepth(layout: FormLayout, groupDefinitionId: string): number {
+  let depth = 0;
+  let current: string | undefined = groupDefinitionId;
+  while (current) {
+    const section = layout.sections.find((candidate) => candidate.repeat?.groupDefinitionId === current);
+    if (!section) {
+      return depth;
+    }
+    depth += 1;
+    if (depth > MAX_GROUP_DEPTH) {
+      return depth;
+    }
+    current = section.repeat?.parentGroupDefinitionId;
+  }
+  return depth;
+}
+
+/**
+ * Phase C16: sections a new repeating section at `sectionIndex` may repeat inside — other repeating sections whose depth leaves room
+ * for one more level (at most MAX_GROUP_DEPTH in all). The parent is fixed when the section is made repeating.
+ */
+export function nestingParentCandidates(layout: FormLayout, sectionIndex: number): LayoutSection[] {
+  return layout.sections.filter((candidate, index) => index !== sectionIndex && candidate.repeat !== undefined && groupDepth(layout, candidate.repeat.groupDefinitionId) < MAX_GROUP_DEPTH);
 }
 
 /**

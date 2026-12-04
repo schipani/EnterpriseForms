@@ -1,6 +1,6 @@
 import { Button, Checkbox, RequiredMarker, Select, StatusMessage, TextArea, TextInput, errorTextClass, formatNumberForInput, helpTextClass, legendClass, parseLocaleNumber, sameInvariantNumber, useFormatter, getActiveFormatter, instantToLocalDateTime, localDateTimeToInstant, zoneOffsetLabel } from "@enterpriseforms/ui";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
+import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, nestedSections, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
 import { t as tText, useText } from "./i18n";
 import { languageDirection } from "@enterpriseforms/i18n";
 import { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, asUiText, contentNode, interfaceAttributes, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
@@ -217,6 +217,10 @@ export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, e
         </div>
       ) : null}
       {layout.sections.map((section) => {
+        if (section.repeat?.parentGroupDefinitionId) {
+          // Phase C16: a nested repeating section is drawn inside each entry of its parent section.
+          return null;
+        }
         if (section.repeat) {
           const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId) ?? section.repeat.groupDefinitionId;
           return (
@@ -255,6 +259,8 @@ export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, e
               }}
               renderRelatedList={renderRelatedList}
               renderDocumentCollection={renderDocumentCollection}
+              infos={infos}
+              pathPrefix=""
             />
           );
         }
@@ -341,6 +347,8 @@ function RepeatingSectionView({
   onFieldChange,
   renderRelatedList,
   renderDocumentCollection,
+  infos,
+  pathPrefix,
 }: {
   layout: FormLayout;
   section: RepeatingSection;
@@ -359,8 +367,14 @@ function RepeatingSectionView({
   onFieldChange: (index: number, fieldKey: string, value: string) => void;
   renderRelatedList: FormRendererProps["renderRelatedList"];
   renderDocumentCollection: FormRendererProps["renderDocumentCollection"];
+  /** Group keys of the form (Phase C16: nested sections find their entries under their own key). */
+  infos: readonly GroupInfo[];
+  /** Phase C16: the error-key path of the parent entry (`people[1].`), empty for a record-level section. */
+  pathPrefix: string;
 }) {
   const { repeat } = section;
+  const nested = nestedSections(layout, repeat.groupDefinitionId);
+  const entryPath = (index: number) => `${pathPrefix}${groupKey}[${index + 1}].`;
   const { text, marks, t } = context;
   const shownTitle: ShownText = text.sectionTitle(section) ?? text.source(section.sectionKey);
   const headingId = useId();
@@ -375,7 +389,7 @@ function RepeatingSectionView({
   const canAdd = !readOnly && repeat.allowAdd && entries.length < repeat.maxOccurrences;
   const canRemove = !readOnly && repeat.allowRemove && entries.length > repeat.minOccurrences;
   const canReorder = !readOnly && repeat.allowReorder && entries.length > 1;
-  const sectionError = errorFor(errors, groupKey, groupKey, context);
+  const sectionError = errorFor(errors, pathPrefix + groupKey, groupKey, context);
   const description = text.sectionDescription(section);
   const count = { current: entries.length, count: repeat.maxOccurrences };
   // Accessible names are interface text with the section title embedded in its own language (M1): hidden labelling elements.
@@ -383,7 +397,7 @@ function RepeatingSectionView({
   const uiAttributes = interfaceAttributes(ui, text.region.lang);
   const said = (message: string) => withFragment(message, contentNode(shownTitle, ui));
   return (
-    <fieldset className="min-w-0 rounded-panel border border-line bg-surface p-5" data-repeating-section={groupKey} aria-describedby={sectionError ? `${headingId}-error` : undefined}>
+    <fieldset className="min-w-0 rounded-panel border border-line bg-surface p-5" data-repeating-section={groupKey} data-nesting-path={pathPrefix || undefined} aria-describedby={sectionError ? `${headingId}-error` : undefined}>
       <legend className="px-1 text-lg font-semibold">{marks.content(shownTitle)}</legend>
       {description ? <p className="mb-3 text-sm text-muted">{marks.content(description)}</p> : null}
       {!readOnly ? <p className="mb-3 text-sm text-muted">{marks.ui(repeat.minOccurrences > 0 ? t("formRenderer.entries.countWithMinimum", { ...count, minimum: repeat.minOccurrences }) : t("formRenderer.entries.countPlain", count))}</p> : null}
@@ -445,11 +459,41 @@ function RepeatingSectionView({
                 </div>
                 <div className={`grid ${gapClass[section.layout?.columnGap ?? "medium"]}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={active}>
                   {cells.map((cell) => (
-                    <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={entryFieldKeyOfCell(cell.element, byId, groupKey, index)}>
-                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errorFor(errors, occurrenceErrorKey(groupKey, index, key), key, context), (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection, context, entry.formRecordGroupId)}
+                    <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={entryFieldKeyOfCell(cell.element, byId, groupKey, index, pathPrefix)}>
+                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errorFor(errors, pathPrefix + occurrenceErrorKey(groupKey, index, key), key, context), (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection, context, entry.formRecordGroupId)}
                     </div>
                   ))}
                 </div>
+                {nested.map((child) => {
+                  const childKey = groupKeyFor(infos, child.repeat.groupDefinitionId) ?? child.repeat.groupDefinitionId;
+                  const children = entry.children ?? {};
+                  const setChildren = (next: GroupValueMap, message?: ReactNode) => onEntriesChange(entries.map((candidate, i) => (i === index ? { ...candidate, children: next } : candidate)), message);
+                  return (
+                    <div key={child.sectionKey} className="mt-3">
+                      <RepeatingSectionView
+                        layout={layout}
+                        section={child}
+                        groupKey={childKey}
+                        fields={fields}
+                        byId={byId}
+                        values={values}
+                        entries={children[childKey] ?? []}
+                        errors={errors}
+                        readOnly={readOnly}
+                        applyRules={applyRules}
+                        active={active}
+                        columns={columns}
+                        context={context}
+                        onEntriesChange={(childEntries, message) => setChildren({ ...children, [childKey]: childEntries }, message)}
+                        onFieldChange={(childIndex, fieldKey, value) => setChildren(changeInOccurrence(layout, child, fields, values, children, childKey, childIndex, fieldKey, value).groups)}
+                        renderRelatedList={renderRelatedList}
+                        renderDocumentCollection={renderDocumentCollection}
+                        infos={infos}
+                        pathPrefix={entryPath(index)}
+                      />
+                    </div>
+                  );
+                })}
               </section>
             </li>
           );
@@ -460,7 +504,7 @@ function RepeatingSectionView({
           <Button
             variant="secondary"
             onClick={() => {
-              const entry = newOccurrence(section, fields, context.catalog, values);
+              const entry = newOccurrence(section, fields, context.catalog, values, layout, infos);
               focusKey.current = entry.clientKey;
               onEntriesChange([...entries, entry], said(t("formRenderer.entries.added", { title: sentinel(), number: entries.length + 1 })));
             }}
@@ -771,9 +815,9 @@ function fieldKeyOfCell(element: LayoutElement, byId: ReadonlyMap<string, Render
   return element.kind === "field" ? byId.get(element.fieldDefinitionId)?.fieldKey : undefined;
 }
 
-function entryFieldKeyOfCell(element: LayoutElement, byId: ReadonlyMap<string, RendererField>, groupKey: string, index: number): string | undefined {
+function entryFieldKeyOfCell(element: LayoutElement, byId: ReadonlyMap<string, RendererField>, groupKey: string, index: number, pathPrefix = ""): string | undefined {
   const key = fieldKeyOfCell(element, byId);
-  return key ? occurrenceErrorKey(groupKey, index, key) : undefined;
+  return key ? pathPrefix + occurrenceErrorKey(groupKey, index, key) : undefined;
 }
 
 /**
