@@ -91,19 +91,28 @@ public static class ImportRules
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(forms);
+        var archived = false;
         foreach (var form in forms)
         {
             var resource = await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, form.FormDefinitionId, cancellationToken).ConfigureAwait(false);
-            if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
+            if (!ResourceLifecycleStates.IsLive(resource))
             {
                 throw AuthorityException.NotRegistered("form_definition is not an active registered resource of the organization");
             }
+
+            archived |= ResourceLifecycleStates.IsArchivedForm(resource);
         }
 
         // Permissions after registration (so a foreign or absent form id never reports a permission state), on every form.
         if (forms.Any(f => !CanImportRecords(graph, authorityUserId, f.FormDefinitionId) || !graph.CanCreateRecord(authorityUserId, f.FormDefinitionId)))
         {
             throw new AuthorityException(ImportErrorCodes.PermissionRequired, 403, false, "import_records and create_record are required on every form of the import");
+        }
+
+        if (archived)
+        {
+            // C16 (OD-AI-7): an archived form of the import takes no records (approval and every registration batch refuse).
+            throw SecurityCommands.CommandPlanner.FormArchived();
         }
 
         foreach (var form in forms)

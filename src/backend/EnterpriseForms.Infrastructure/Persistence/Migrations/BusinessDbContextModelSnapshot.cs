@@ -993,6 +993,87 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.Property<Guid>("FieldConceptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
+
+                    b.Property<string>("ConceptDataType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_data_type");
+
+                    b.Property<string>("ConceptDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("concept_description");
+
+                    b.Property<string>("ConceptDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("concept_display_name");
+
+                    b.Property<string>("ConceptKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("concept_key");
+
+                    b.Property<string>("ConceptLifecycleStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_lifecycle_status");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<long>("FieldConceptRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("field_concept_revision");
+
+                    b.Property<Guid>("ModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("FieldConceptId");
+
+                    b.HasIndex("TenantId", "ConceptKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_concepts_tenant_key");
+
+                    b.ToTable("field_concepts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_field_concepts_data_type", "concept_data_type IN ('String','Integer','Decimal','Date','DateTime','Boolean')");
+
+                            t.HasCheckConstraint("ck_field_concepts_key", "concept_key ~ '^[a-z][a-z0-9_]{0,63}$'");
+
+                            t.HasCheckConstraint("ck_field_concepts_lifecycle", "concept_lifecycle_status IN ('Active','Retired')");
+
+                            t.HasCheckConstraint("ck_field_concepts_revision_positive", "field_concept_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
                     b.Property<Guid>("FieldDefinitionId")
@@ -1013,6 +1094,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("field_classification");
+
+                    b.Property<Guid?>("FieldConceptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
 
                     b.Property<string>("FieldDataType")
                         .IsRequired()
@@ -1109,6 +1194,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnName("protection_policy_revision");
 
                     b.HasKey("FieldDefinitionId");
+
+                    b.HasIndex("FieldConceptId")
+                        .HasDatabaseName("ix_field_definitions_field_concept")
+                        .HasFilter("field_concept_id IS NOT NULL");
 
                     b.HasIndex("GroupDefinitionId");
 
@@ -2000,7 +2089,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("lifecycle_status");
 
+                    b.Property<Guid?>("ParentGroupDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_group_definition_id");
+
                     b.HasKey("GroupDefinitionId");
+
+                    b.HasIndex("ParentGroupDefinitionId")
+                        .HasDatabaseName("ix_group_definitions_parent");
 
                     b.HasIndex("FormDefinitionId", "GroupKey")
                         .IsUnique()
@@ -2009,6 +2105,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("group_definitions", null, t =>
                         {
                             t.HasCheckConstraint("ck_group_definitions_lifecycle", "lifecycle_status IN ('Available','Deprecated','Retired')");
+
+                            t.HasCheckConstraint("ck_group_definitions_parent_not_self", "parent_group_definition_id IS NULL OR parent_group_definition_id <> group_definition_id");
                         });
                 });
 
@@ -5017,13 +5115,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_occurrence");
 
-                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "GroupSortOrder")
+                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder")
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_position");
 
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder"), false);
+
                     b.ToTable("form_record_group_revisions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_form_record_group_revisions_no_nesting", "parent_form_record_group_id IS NULL");
+                            t.HasCheckConstraint("ck_form_record_group_revisions_parent_not_self", "parent_form_record_group_id IS NULL OR parent_form_record_group_id <> form_record_group_id");
 
                             t.HasCheckConstraint("ck_form_record_group_revisions_signature_length", "octet_length(row_signature) = 32");
 
@@ -5953,6 +6053,66 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_job_rows_outcome", "row_outcome_code IN ('Valid','Invalid','Excluded','Committed','RegisteredNotCommitted','NotStarted','DataError','ChangedOutsideImport')");
 
                             t.HasCheckConstraint("ck_import_job_rows_parent", "parent_item_path IS DISTINCT FROM item_path");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.Property<Guid>("RecordRegistrationAbandonmentCheckId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_registration_abandonment_check_id");
+
+                    b.Property<int>("AbandonmentCheckCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("abandonment_check_count");
+
+                    b.Property<DateTimeOffset>("AbandonmentCheckedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("abandonment_checked_on");
+
+                    b.Property<string>("AbandonmentOutcomeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("abandonment_outcome_name");
+
+                    b.Property<string>("AbandonmentReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("abandonment_reason_code");
+
+                    b.Property<Guid?>("AbandonmentSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("abandonment_security_command_id");
+
+                    b.Property<DateTimeOffset?>("BusinessCleanupCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("business_cleanup_completed_on");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RecordRegistrationAbandonmentCheckId");
+
+                    b.HasIndex("AbandonmentOutcomeName", "AbandonmentCheckedOn")
+                        .HasDatabaseName("ix_record_registration_abandonment_checks_outcome");
+
+                    b.HasIndex("TenantId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_registration_abandonment_checks_record");
+
+                    b.ToTable("record_registration_abandonment_checks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_cleanup", "business_cleanup_completed_on IS NULL OR abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned')");
+
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_outcome", "abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned','NotEligible') AND abandonment_check_count >= 1");
                         });
                 });
 
@@ -20381,6 +20541,503 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.LegalHold", b =>
+                {
+                    b.Property<Guid>("LegalHoldId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("legal_hold_id");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid?>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<string>("HoldReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("hold_reason_text");
+
+                    b.Property<long>("HoldRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("hold_revision");
+
+                    b.Property<string>("HoldScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("hold_scope_name");
+
+                    b.Property<string>("HoldStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("hold_status_name");
+
+                    b.Property<Guid>("PlacedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("placed_by_user_id");
+
+                    b.Property<DateTimeOffset>("PlacedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("placed_on");
+
+                    b.Property<string>("ReleaseReasonText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("release_reason_text");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_user_id");
+
+                    b.Property<DateTimeOffset?>("ReleasedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("LegalHoldId");
+
+                    b.HasIndex("FormDefinitionId");
+
+                    b.HasIndex("TenantId", "HoldStatusName")
+                        .HasDatabaseName("ix_legal_holds_status");
+
+                    b.ToTable("legal_holds", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legal_holds_reason", "char_length(hold_reason_text) BETWEEN 10 AND 500");
+
+                            t.HasCheckConstraint("ck_legal_holds_release", "(hold_status_name = 'Active') = (released_on IS NULL) AND (released_on IS NULL) = (released_by_user_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_legal_holds_scope", "(hold_scope_name = 'Organization' AND form_definition_id IS NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Form' AND form_definition_id IS NOT NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Record' AND form_record_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_legal_holds_status", "hold_status_name IN ('Active','Released')");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionDispositionItem", b =>
+                {
+                    b.Property<Guid>("RetentionDispositionItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_disposition_item_id");
+
+                    b.Property<Guid>("DisposedEntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposed_entity_id");
+
+                    b.Property<string>("DisposedEntityTypeName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("disposed_entity_type_name");
+
+                    b.Property<string>("DispositionOutcomeName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disposition_outcome_name");
+
+                    b.Property<string>("DispositionReasonCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("disposition_reason_code");
+
+                    b.Property<DateTimeOffset>("DispositionRecordedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposition_recorded_on");
+
+                    b.Property<string>("RetentionCategoryName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("retention_category_name");
+
+                    b.Property<Guid>("RetentionPurgeRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_run_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionDispositionItemId");
+
+                    b.HasIndex("TenantId", "DisposedEntityTypeName", "DisposedEntityId")
+                        .HasDatabaseName("ix_retention_disposition_items_entity");
+
+                    b.HasIndex("RetentionPurgeRunId", "RetentionCategoryName", "DisposedEntityTypeName", "DisposedEntityId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_disposition_items_item");
+
+                    b.ToTable("retention_disposition_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_disposition_items_outcome", "disposition_outcome_name IN ('Deleted','RetainedByLegalHold','RetainedByImmutableAuditPolicy','ExceptionRequiresManualReview')");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionItemAttempt", b =>
+                {
+                    b.Property<Guid>("RetentionItemAttemptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_item_attempt_id");
+
+                    b.Property<Guid>("DisposedEntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposed_entity_id");
+
+                    b.Property<int>("FailedAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_attempt_count");
+
+                    b.Property<DateTimeOffset>("LastFailedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failed_on");
+
+                    b.Property<string>("RetentionCategoryName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("retention_category_name");
+
+                    b.Property<Guid>("RetentionPurgeRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_run_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionItemAttemptId");
+
+                    b.HasIndex("RetentionPurgeRunId", "RetentionCategoryName", "DisposedEntityId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_item_attempts_item");
+
+                    b.ToTable("retention_item_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_item_attempts_count", "failed_attempt_count >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPolicy", b =>
+                {
+                    b.Property<Guid>("RetentionPolicyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_policy_id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<bool>("IsPolicyEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_policy_enabled");
+
+                    b.Property<Guid>("ModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_on");
+
+                    b.Property<long>("PolicyRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("policy_revision");
+
+                    b.Property<string>("RetentionCategoryName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("retention_category_name");
+
+                    b.Property<int>("RetentionPeriodDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("retention_period_days");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionPolicyId");
+
+                    b.HasIndex("TenantId", "RetentionCategoryName")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_policies_category");
+
+                    b.ToTable("retention_policies", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_policies_category", "retention_category_name IN ('DeletedRecords','ArchivedRecords','SoftDeletedAttachmentVersions','ImportJobMetadata','ExportJobMetadata','ResolvedAccessRequests','PreEncryptionPlaintextHistory')");
+
+                            t.HasCheckConstraint("ck_retention_policies_period", "retention_period_days BETWEEN 1 AND 36500");
+
+                            t.HasCheckConstraint("ck_retention_policies_revision", "policy_revision >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeApproval", b =>
+                {
+                    b.Property<Guid>("RetentionPurgeApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_approval_id");
+
+                    b.Property<string>("ApprovalDecisionName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("approval_decision_name");
+
+                    b.Property<string>("ApprovalReasonText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("approval_reason_text");
+
+                    b.Property<DateTimeOffset>("ApprovalRecordedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_recorded_on");
+
+                    b.Property<Guid>("ApproverUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approver_user_id");
+
+                    b.Property<Guid>("RetentionPurgeProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_proposal_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionPurgeApprovalId");
+
+                    b.HasIndex("ApproverUserId");
+
+                    b.HasIndex("RetentionPurgeProposalId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_purge_approvals_proposal");
+
+                    b.ToTable("retention_purge_approvals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_purge_approvals_decision", "approval_decision_name IN ('Approved','Rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeProposal", b =>
+                {
+                    b.Property<Guid>("RetentionPurgeProposalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_proposal_id");
+
+                    b.Property<string>("DispositionBasisName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disposition_basis_name");
+
+                    b.Property<int>("EstimatedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimated_item_count");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<string>("ProposalCutoffsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("proposal_cutoffs_json");
+
+                    b.Property<DateTimeOffset>("ProposalExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposal_expires_on");
+
+                    b.Property<DateTimeOffset>("ProposalModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposal_modified_on");
+
+                    b.Property<string>("ProposalReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("proposal_reason_text");
+
+                    b.Property<long>("ProposalRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("proposal_revision");
+
+                    b.Property<string>("ProposalScopeDigestHex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("proposal_scope_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<string>("ProposalScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("proposal_scope_name");
+
+                    b.Property<string>("ProposalStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("proposal_status_name");
+
+                    b.Property<Guid>("ProposedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposed_by_user_id");
+
+                    b.Property<DateTimeOffset>("ProposedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposed_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionPurgeProposalId");
+
+                    b.HasIndex("ProposedByUserId");
+
+                    b.HasIndex("TenantId", "ProposalStatusName")
+                        .HasDatabaseName("ix_retention_purge_proposals_status");
+
+                    b.ToTable("retention_purge_proposals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_purge_proposals_digest", "proposal_scope_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_retention_purge_proposals_reason", "char_length(proposal_reason_text) BETWEEN 10 AND 500");
+
+                            t.HasCheckConstraint("ck_retention_purge_proposals_scope", "(proposal_scope_name = 'Organization' AND form_definition_id IS NULL) OR (proposal_scope_name = 'Form' AND form_definition_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_retention_purge_proposals_status", "proposal_status_name IN ('Proposed','Approved','Rejected','Withdrawn','Expired')");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeRun", b =>
+                {
+                    b.Property<Guid>("RetentionPurgeRunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_run_id");
+
+                    b.Property<string>("DispositionBasisName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disposition_basis_name");
+
+                    b.Property<Guid>("DispositionOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposition_operation_id");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid?>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<string>("LastErrorCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("last_error_code");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<Guid?>("RetentionPurgeProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_proposal_id");
+
+                    b.Property<int>("RunAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("run_attempt_count");
+
+                    b.Property<string>("RunCategoryNamesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("run_category_names_json");
+
+                    b.Property<DateTimeOffset?>("RunCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("run_completed_on");
+
+                    b.Property<DateTimeOffset?>("RunLeaseExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("run_lease_expires_on");
+
+                    b.Property<string>("RunLeaseOwnerText")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("run_lease_owner_text");
+
+                    b.Property<DateTimeOffset>("RunQueuedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("run_queued_on");
+
+                    b.Property<string>("RunScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("run_scope_name");
+
+                    b.Property<DateTimeOffset?>("RunStartedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("run_started_on");
+
+                    b.Property<string>("RunStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("run_status_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionPurgeRunId");
+
+                    b.HasIndex("DispositionOperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_purge_runs_operation");
+
+                    b.HasIndex("RetentionPurgeProposalId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("RunStatusName", "RunQueuedOn")
+                        .HasDatabaseName("ix_retention_purge_runs_due");
+
+                    b.ToTable("retention_purge_runs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_purge_runs_attempts", "run_attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_retention_purge_runs_basis", "disposition_basis_name IN ('RetentionPolicy','OrganizationOffboarding')");
+
+                            t.HasCheckConstraint("ck_retention_purge_runs_status", "run_status_name IN ('Queued','Running','Completed','Failed')");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.RelatedForms.FormRecordRelationship", b =>
                 {
                     b.Property<Guid>("FormRecordRelationshipId")
@@ -21664,8 +22321,24 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_export_job_records_tenant");
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_concepts_tenant");
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", null)
+                        .WithMany()
+                        .HasForeignKey("FieldConceptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_definitions_field_concept");
+
                     b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
                         .WithMany()
                         .HasForeignKey("FormDefinitionId")
@@ -21835,6 +22508,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_group_definitions_definition");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.GroupDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("ParentGroupDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_group_definitions_parent");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.OptionList", b =>
@@ -22305,6 +22984,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_import_job_rows_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_registration_abandonment_checks_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
@@ -22784,6 +23473,102 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_time_zone_geographic_mappings_time_zone");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.LegalHold", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("FormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_legal_holds_form");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_legal_holds_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionDispositionItem", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeRun", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_disposition_items_run");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionItemAttempt", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeRun", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_item_attempts_run");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPolicy", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_policies_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeApproval", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApproverUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_approvals_approver");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeProposal", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_approvals_proposal");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeProposal", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ProposedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_proposals_proposer");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_proposals_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeRun", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeProposal", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_retention_purge_runs_proposal");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_runs_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.RelatedForms.FormRecordRelationship", b =>

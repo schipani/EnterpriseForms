@@ -362,6 +362,13 @@ internal sealed class C13ImportWorld
 
         public List<UserNotification> Notifications { get; } = [];
 
+        /// <summary>Phase C16 (OD-AI-10): nomination hints a test provides, the bookkeeping rows and child links (written directly).</summary>
+        public List<(Guid TenantId, Guid FormRecordId)> AbandonmentCandidates { get; } = [];
+
+        public List<RecordRegistrationAbandonmentCheck> AbandonmentChecks { get; } = [];
+
+        public List<EnterpriseForms.Domain.Features.RelatedForms.FormRecordRelationship> ChildLinks { get; } = [];
+
         /// <summary>Every IBusinessScope method name called (the no-write proof lists what the dry run touched).</summary>
         public List<string> Calls { get; } = [];
 
@@ -612,6 +619,15 @@ internal sealed class C13ImportWorld
                     nameof(IBusinessScope.GetImportPacingHorizonAsync) => Task.FromResult(Jobs.Where(j => j.TenantId == (Guid)args[0]! && j.PacingReservedUntil > (DateTimeOffset)args[1]!).Max(j => j.PacingReservedUntil)),
                     nameof(IBusinessScope.CountOpenImportJobsAsync) => Task.FromResult(Jobs.Count(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && ImportJobStates.IsOpen(j.ImportJobState))),
                     nameof(IBusinessScope.FindImportJobByIdempotencyKeyDigestAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.IdempotencyKeyDigest == (string)args[2]!) is { } k ? Track(k) : null),
+                    // Phase C16: the operator workflow reads a job of the organization whoever requested it, and the people directory.
+                    nameof(IBusinessScope.FindImportJobOfTenantAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.ImportJobId == (Guid)args[1]!) is { } o ? Track(o) : null),
+                    nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<EnterpriseForms.Domain.Features.Identity.User>()),
+                    nameof(IBusinessScope.GetRegistrationAbandonmentCandidatesAsync) => Task.FromResult(AbandonmentCandidates.Where(c => !AbandonmentChecks.Any(k => k.TenantId == c.TenantId && k.FormRecordId == c.FormRecordId
+                        && (k.AbandonmentOutcomeName != "NotEligible" || k.AbandonmentCheckedOn > (DateTimeOffset)args[1]!))).Take((int)args[2]!).ToList()),
+                    nameof(IBusinessScope.FindRegistrationAbandonmentCheckAsync) => Task.FromResult(AbandonmentChecks.FirstOrDefault(k => k.TenantId == (Guid)args[0]! && k.FormRecordId == (Guid)args[1]!)),
+                    nameof(IBusinessScope.AddRegistrationAbandonmentCheck) => Stage(AbandonmentChecks, (RecordRegistrationAbandonmentCheck)args[0]!),
+                    nameof(IBusinessScope.GetPendingAbandonmentCleanupsAsync) => Task.FromResult(AbandonmentChecks.Where(k => RecordRegistrationAbandonmentCheck.IsTerminal(k.AbandonmentOutcomeName) && k.BusinessCleanupCompletedOn == null).Take((int)args[0]!).ToList()),
+                    nameof(IBusinessScope.FindActiveChildLinkAsync) => Task.FromResult(ChildLinks.FirstOrDefault(l => l.ChildFormRecordId == (Guid)args[0]! && l.LinkLifecycleState == "Active")),
                     nameof(IBusinessScope.FindImportJobAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.ImportJobId == (Guid)args[2]!) is { } f ? Track(f) : null),
                     nameof(IBusinessScope.GetImportJobsOfRequesterAsync) => Task.FromResult(Jobs.Where(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]!)
                         .Where(j => args[2] is not DateTimeOffset before || j.CreatedOn < before || (j.CreatedOn == before && j.ImportJobId.CompareTo((Guid)args[3]!) < 0))

@@ -42,8 +42,15 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
 
     /// <param name="budget">The remaining execution budget (never more than the configured maximum).</param>
     /// <param name="catalogueIssued">Told the Authority snapshot id as soon as the catalogue exists (execution evidence, OD-8).</param>
-    public async Task<VerifiedScope> VerifyAsync(RequestContext context, Guid formDefinitionId, TimeSpan budget, Action<Guid>? catalogueIssued, CancellationToken cancellationToken)
+    public Task<VerifiedScope> VerifyAsync(RequestContext context, Guid formDefinitionId, TimeSpan budget, Action<Guid>? catalogueIssued, CancellationToken cancellationToken) =>
+        VerifyAsync(context, formDefinitionId, budget, catalogueIssued, limits.MaximumEligibleRecords, limits.MaximumVerifiedBytes, cancellationToken);
+
+    /// <param name="maximumRecords">Phase C16: the records still allowed in this search (a search across forms shares one record and byte budget).</param>
+    /// <param name="maximumBytes">Phase C16: the verified bytes still allowed in this search.</param>
+    public async Task<VerifiedScope> VerifyAsync(RequestContext context, Guid formDefinitionId, TimeSpan budget, Action<Guid>? catalogueIssued, int maximumRecords, long maximumBytes, CancellationToken cancellationToken)
     {
+        maximumRecords = Math.Clamp(maximumRecords, 1, limits.MaximumEligibleRecords);
+        maximumBytes = Math.Clamp(maximumBytes, 1, limits.MaximumVerifiedBytes);
         ArgumentNullException.ThrowIfNull(context);
         var started = clock.GetTimestamp();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -56,7 +63,7 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
         try
         {
             calls++;
-            var catalogue = await authority.IssueSearchCatalogueAsync(user, new SearchCatalogueRequest(context.OrganizationId, formDefinitionId, limits.MaximumEligibleRecords), deadline.Token).ConfigureAwait(false);
+            var catalogue = await authority.IssueSearchCatalogueAsync(user, new SearchCatalogueRequest(context.OrganizationId, formDefinitionId, maximumRecords), deadline.Token).ConfigureAwait(false);
             catalogueIssued?.Invoke(catalogue.SearchCatalogueSnapshotId);
             if (catalogue.Entries.Any(e => e.ContentHeadQuarantined || e.ResourceQuarantined))
             {
@@ -75,7 +82,7 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
                 {
                     var content = read[entry.FormRecordId];
                     bytes += content.Items.Sum(i => ((long)i.CanonicalBytesBase64.Length * 3 / 4) + ((long)i.RowSignatureBase64.Length * 3 / 4));
-                    if (bytes > limits.MaximumVerifiedBytes)
+                    if (bytes > maximumBytes)
                     {
                         throw SearchException.VerificationLimit("bytes");
                     }
@@ -106,6 +113,13 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
                         // excluded, never searched: its content is not readable now (as for the indexed search). Discovery already
                         // shows the record itself; nothing of its content, and no match or count, comes from it.
                         excludedLocked++;
+                        continue;
+                    }
+
+                    if (!result.Verified && result.FailureReasonCode == "RECORD_PURGED")
+                    {
+                        // Phase C16 (C16-AIR-05): content disposed by an approved retention purge between catalogue issuance and verification
+                        // has nothing to search; the record is outside the search scope (the Authority's next catalogue omits it).
                         continue;
                     }
 

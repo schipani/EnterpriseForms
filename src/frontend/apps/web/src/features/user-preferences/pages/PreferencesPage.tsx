@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
 import { UserLayout } from "../components/UserLayout";
+import { ThemePreferenceCard } from "../components/ThemePreferenceCard";
 import { RegionalPreferencesCard } from "../components/RegionalPreferencesCard";
 import { useText } from "../i18n";
 
@@ -78,6 +79,7 @@ export function TextSizePreferencePage() {
   return (
     <UserLayout title={t("userPreferences.pages.textSize.title")} lead={t("userPreferences.pages.textSize.lead")}>
       <TextSizeCard />
+      <ThemePreferenceCard />
     </UserLayout>
   );
 }

@@ -12,7 +12,7 @@ namespace EnterpriseForms.Application.Features.Dashboard;
 /// </summary>
 public sealed class DashboardHandler(IBusinessStore store, IAuthorizationAuthorityClient authority)
 {
-    public static readonly IReadOnlyList<string> CapabilityNames = ["records.discover", "forms.design", "organization.manage", "security.administer"];
+    public static readonly IReadOnlyList<string> CapabilityNames = ["records.discover", "forms.design", "organization.manage", "security.administer", "audit.view", "security.summary.view", "security.incidents.view"];
 
     public async Task<IReadOnlyList<string>> CapabilitiesAsync(RequestContext context, CancellationToken cancellationToken)
     {
@@ -23,6 +23,8 @@ public sealed class DashboardHandler(IBusinessStore store, IAuthorizationAuthori
             new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization),
             new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.AdministerSecurity),
             new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ViewAudit),
+            new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ViewSecuritySummary),
+            new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ViewSecurityIncidents),
         ], cancellationToken).ConfigureAwait(false);
         var capabilities = new List<string> { "records.discover" };
         if (decisions[0].Allowed)
@@ -45,6 +47,17 @@ public sealed class DashboardHandler(IBusinessStore store, IAuthorizationAuthori
         if (decisions[3].Allowed)
         {
             capabilities.Add("audit.view");
+        }
+
+        // Phase C16 (SD-2, SD-3): navigation only — the summary and incident reads are authorized again by the Authority on every request.
+        if (decisions[4].Allowed)
+        {
+            capabilities.Add("security.summary.view");
+        }
+
+        if (decisions[5].Allowed)
+        {
+            capabilities.Add("security.incidents.view");
         }
 
         return capabilities;

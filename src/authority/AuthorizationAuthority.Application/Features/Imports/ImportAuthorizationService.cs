@@ -373,7 +373,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         }
 
         var form = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormDefinition, request.FormDefinitionId, cancellationToken).ConfigureAwait(false);
-        if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active })
+        if (!ResourceLifecycleStates.IsLive(form)) // C16: the importers of an archived form stay readable
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "form definition not found");
         }
@@ -408,13 +408,22 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
+        var archived = false;
         foreach (var formId in forms)
         {
             var form = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormDefinition, formId, cancellationToken).ConfigureAwait(false);
-            if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active } || !ImportRules.CanImportRecords(graph, bound.AuthorityUserId, formId) || !graph.CanCreateRecord(bound.AuthorityUserId, formId))
+            if (!ResourceLifecycleStates.IsLive(form) || !ImportRules.CanImportRecords(graph, bound.AuthorityUserId, formId) || !graph.CanCreateRecord(bound.AuthorityUserId, formId))
             {
                 throw new AuthorityException(ImportErrorCodes.PermissionRequired, 403, false, "import_records and create_record are required on every form of the import");
             }
+
+            archived |= ResourceLifecycleStates.IsArchivedForm(form);
+        }
+
+        if (archived)
+        {
+            // C16 (OD-AI-7): told only to a caller holding both permissions on every form; nothing else is disclosed.
+            throw CommandPlanner.FormArchived();
         }
 
         var after = await scope.ReadOrganizationAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);

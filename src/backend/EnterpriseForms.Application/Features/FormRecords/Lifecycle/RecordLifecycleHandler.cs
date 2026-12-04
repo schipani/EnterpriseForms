@@ -104,7 +104,7 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
         AcceptedContentRevision accepted;
         try
         {
-            accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: catalogFence).ConfigureAwait(false);
+            accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: catalogFence, intent: new ContentOperationIntent(transition)).ConfigureAwait(false); // C16 AC-3: transition names are the intents
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "FIELD_PROTECTION_CHANGED")
         {

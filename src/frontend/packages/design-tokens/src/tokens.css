@@ -37,4 +37,40 @@
   --ui-chart-4: #eda100;  /* yellow */
   --ui-chart-neutral: #94a3b8;  /* "other"/inactive share; never a series identity on its own */
   --ui-chart-grid: #e2e8f0;     /* hairline gridlines and axes: recessive */
+
+  /* Status tones (StatusMessage, designer flags) and the label colour on a danger fill. Fixed product values per theme. */
+  --ui-danger-fg: #ffffff;
+  --ui-info-border: #1d4ed8;    --ui-info-bg: #eff6ff;    --ui-info-text: #1e3a8a;
+  --ui-success-border: #166534; --ui-success-bg: #f0fdf4; --ui-success-text: #14532d;
+  --ui-warning-border: #92400e; --ui-warning-bg: #fffbeb; --ui-warning-text: #78350f;
+  --ui-danger-border: #991b1b;  --ui-danger-bg: #fef2f2;  --ui-danger-surface-text: #7f1d1d;
+
+  color-scheme: light;
+}
+
+/* Dark theme (C16). Selected only by data-theme="dark" on the root element, which the theme manager sets from the user's
+   Light / Dark / System choice. Every pair is validated by validateThemePairs (contrast.test.ts reads this block), and organization
+   branding is applied in dark only when it passes against these values. */
+:root[data-theme="dark"] {
+  --ui-primary-bg: #f8fafc;
+  --ui-primary-fg: #111111;
+  --ui-secondary-bg: #111827;
+  --ui-secondary-fg: #f3f4f6;
+  --ui-secondary-border: #94a3b8;
+  --ui-page: #0b1220;
+  --ui-surface: #111827;
+  --ui-body-text: #f3f4f6;
+  --ui-muted-text: #cbd5e1;
+  --ui-border: #334155;
+  --ui-input-border: #94a3b8;
+  --ui-focus: #93c5fd;
+  --ui-danger-text: #fca5a5;
+  --ui-danger-fg: #111111;
+  --ui-info-border: #93c5fd;    --ui-info-bg: #172554;    --ui-info-text: #dbeafe;
+  --ui-success-border: #86efac; --ui-success-bg: #052e16; --ui-success-text: #dcfce7;
+  --ui-warning-border: #fcd34d; --ui-warning-bg: #422006; --ui-warning-text: #fef3c7;
+  --ui-danger-border: #fca5a5;  --ui-danger-bg: #450a0a;  --ui-danger-surface-text: #fee2e2;
+  --ui-chart-neutral: #64748b;
+  --ui-chart-grid: #334155;
+  color-scheme: dark;
 }

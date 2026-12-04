@@ -351,7 +351,9 @@ public sealed class SearchCatalogueService(IAuthorityStore store, ProjectionInte
                 }
 
                 var head = heads.GetValueOrDefault(entry.FormRecordId);
-                if ((head?.CommittedContentRevision ?? 0) != entry.CommittedContentRevision || head?.CommittedOperationId != entry.CommittedOperationId || (head?.ContentHeadQuarantined ?? false) != entry.ContentHeadQuarantined)
+                // Phase C16 (C16-AIR-05): a record purged after issuance leaves the catalogue, so the snapshot no longer describes it.
+                if ((head?.CommittedContentRevision ?? 0) != entry.CommittedContentRevision || head?.CommittedOperationId != entry.CommittedOperationId || (head?.ContentHeadQuarantined ?? false) != entry.ContentHeadQuarantined
+                    || head?.ContentHeadPurgedOn is not null)
                 {
                     reason = CatalogueInvalidationReasons.ContentChanged;
                     break;
@@ -380,7 +382,9 @@ public sealed class SearchCatalogueService(IAuthorityStore store, ProjectionInte
 
     private static List<SearchCatalogueSnapshotEntry> BuildEntries(Guid organizationId, List<AuthorityResource> resources, Dictionary<Guid, Domain.Features.Content.RecordContentHead> heads)
     {
-        return resources.OrderBy(r => r.ResourceEntityId).Select((r, index) =>
+        // Phase C16 (C16-AIR-05): a record whose content an approved retention purge disposed has nothing to search or migrate; it is not
+        // part of any catalogue (the Authority answers RECORD_PURGED for it), so searches of its form keep working.
+        return resources.Where(r => heads.GetValueOrDefault(r.ResourceEntityId)?.ContentHeadPurgedOn is null).OrderBy(r => r.ResourceEntityId).Select((r, index) =>
         {
             var head = heads.GetValueOrDefault(r.ResourceEntityId);
             return new SearchCatalogueSnapshotEntry

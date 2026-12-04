@@ -39,6 +39,8 @@ public sealed partial class EnvelopeRowFidelityTests
             "Transient decrypt input for the creation-idempotency sealed key (unsigned JSON, F-03), built inside the narrow fingerprint operation (E3-M2c R-M2c-1) with the fixed seal identity, envelope 1, schema 0 and no v2 column: never staged, signed or cloned; its v2 shape is an E3-M4 writer concern.",
         ["EnterpriseForms.Application.Features.Documents.Processing.DocumentProcessingService.ProcessAsync -> FileAttachmentVersion"] =
             "The processed (pre-commit) document version; its signed schema follows the envelope the encryption service produced (S-1).",
+        ["EnterpriseForms.Application.Features.FormRecords.History.RestoredDocumentWriter.WriteCoreAsync -> FileAttachmentVersion"] =
+            "Phase C16 AC-3 document restore: a verified historical version re-encrypted as a new processed (pre-commit) version, set exactly like processing; its signed schema follows the envelope the encryption service produced (S-1). Added at C16 integration after an AI review (not an independent review).",
     };
 
     /// <summary>Properties a clone deliberately does not copy: the per-operation binding the stager re-assigns, and a new storage key.</summary>

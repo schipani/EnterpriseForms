@@ -1,10 +1,10 @@
 import type { BrandingResponse } from "@enterpriseforms/api-client";
-import { defaultTheme, validateThemePairs, type OpaqueHex, type ThemeTokens } from "@enterpriseforms/design-tokens";
+import { darkTheme, defaultTheme, validateThemePairs, type OpaqueHex, type ThemeTokens } from "@enterpriseforms/design-tokens";
 
 /** Maps server branding to the validated token set; unknown tokens keep the approved default (ADR-PB-014). */
-export function themeFromBranding(branding: BrandingResponse): ThemeTokens {
+export function themeFromBranding(branding: BrandingResponse, base: ThemeTokens = defaultTheme): ThemeTokens {
   return {
-    ...defaultTheme,
+    ...base,
     primaryBackground: branding.primaryButtonBackgroundColor.toLowerCase() as OpaqueHex,
     primaryForeground: branding.primaryButtonForegroundColor.toLowerCase() as OpaqueHex,
     secondaryBackground: branding.secondaryButtonBackgroundColor.toLowerCase() as OpaqueHex,
@@ -18,9 +18,12 @@ export function themeFromBranding(branding: BrandingResponse): ThemeTokens {
  * re-validates and falls back to the approved default rather than painting an inaccessible pair.
  */
 export function applyBranding(branding: BrandingResponse | null, textScalePercent: number, root: HTMLElement = document.documentElement): { applied: boolean; failures: string[] } {
-  const theme = branding ? themeFromBranding(branding) : defaultTheme;
+  // C16: the branding colours are validated against the theme in effect (data-theme on the root); in the dark theme an organization
+  // pair that fails there (e.g. a near-black border) is not applied, and the approved dark default stays.
+  const base = root.dataset.theme === "dark" ? darkTheme : defaultTheme;
+  const theme = branding ? themeFromBranding(branding, base) : base;
   const failures = validateThemePairs(theme).map((failure) => failure.pair);
-  const effective = failures.length === 0 ? theme : defaultTheme;
+  const effective = failures.length === 0 ? theme : base;
   root.style.setProperty("--ui-primary-bg", effective.primaryBackground);
   root.style.setProperty("--ui-primary-fg", effective.primaryForeground);
   root.style.setProperty("--ui-secondary-bg", effective.secondaryBackground);

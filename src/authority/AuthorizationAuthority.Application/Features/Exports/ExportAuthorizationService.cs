@@ -402,7 +402,7 @@ public sealed partial class ExportAuthorizationService(
         if (request.ScopeKind == ExportScopeKinds.Form)
         {
             var form = await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, request.FormDefinitionId!.Value, cancellationToken).ConfigureAwait(false);
-            if (form is null || form.ResourceLifecycleState != ResourceLifecycleStates.Active)
+            if (!ResourceLifecycleStates.IsLive(form)) // C16: the records of an archived form stay exportable
             {
                 throw await RefuseAsync(NotAvailable()).ConfigureAwait(false);
             }

@@ -7,8 +7,10 @@ namespace EnterpriseForms.Worker.Features.Imports;
 /// Phase C13 WP3 (WP-0 §3.12): the import sweeper loop, hosted by the Worker (service identity; it makes no user decision). Expiry with
 /// Authority revocation (revoke only), the evidence-derived final report, and crypto-erasure of source parts, reports and the sealed seed.
 /// Logs counts and exception types only; no exception escapes the loop.
+/// <para>Phase C16 (OD-AI-10): after each import sweep, the registration abandonment sweep nominates stale registrations without accepted
+/// content to the Authority and frees the child-list slots of the ones it abandoned (counts only in the log).</para>
 /// </summary>
-public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, ImportOptions options, ILogger<ImportSweeperWorker> logger) : BackgroundService
+public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, RegistrationAbandonmentSweeper abandonment, ImportOptions options, ILogger<ImportSweeperWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -54,6 +56,25 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
 
             try
             {
+                var abandoned = await abandonment.SweepAsync(stoppingToken).ConfigureAwait(false);
+                if (abandoned.AnyActivity)
+                {
+                    LogAbandonment(logger, abandoned.NominatedRecords, abandoned.AbandonedRecords, abandoned.NotEligibleRecords, abandoned.AuthorityFailures, abandoned.CleanedUpRecords);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+#pragma warning disable CA1031 // As above: the abandonment sweep is retried at the next interval; the exception type only is logged.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LogLoopError(logger, ex.GetType().Name);
+            }
+
+            try
+            {
                 await Task.Delay(TimeSpan.FromSeconds(options.SweepIntervalSeconds), stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -78,6 +99,9 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: import job {ImportJobId} is still not reconciled in {SweepPhase} ({FailureKind}) after {AttemptCount} attempts.")]
     private static partial void LogRevocationNotConfirmed(ILogger logger, Guid importJobId, string sweepPhase, string failureKind, int attemptCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Registration abandonment sweep: {Nominated} nominated, {Abandoned} abandoned, {NotEligible} not eligible, {AuthorityFailures} Authority failures, {CleanedUp} list slots freed.")]
+    private static partial void LogAbandonment(ILogger logger, int nominated, int abandoned, int notEligible, int authorityFailures, int cleanedUp);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]
     private static partial void LogLoopError(ILogger logger, string exceptionType);

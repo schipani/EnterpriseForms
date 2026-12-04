@@ -41,6 +41,15 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
     /// <summary>E3-M2b-2: abort reason recorded on an operation whose verified staged bytes fail the registered-schema rule (S-9) at commit.</summary>
     public const string SignedSchemaInvalidAtCommitReason = "SIGNED_SCHEMA_INVALID_AT_COMMIT";
 
+    /// <summary>Phase C16 (OD-AI-10): the typed, final refusal of any content operation on an abandoned record registration.</summary>
+    private static void RequireNotAbandoned(Domain.Features.Organizations.AuthorityResource? resource)
+    {
+        if (resource is { ResourceLifecycleState: ResourceLifecycleStates.Abandoned })
+        {
+            throw new AuthorityException(AuthorityErrorCodes.RecordRegistrationAbandoned, 409, false, "this record registration was abandoned because it never received accepted content; create a new record");
+        }
+    }
+
     private static readonly TimeSpan OperationLifetime = TimeSpan.FromMinutes(10);
 
     private static readonly Dictionary<ManifestItemKind, string[]> AllowedEntityKinds = new()
@@ -124,6 +133,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         var resource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+        RequireNotAbandoned(resource); // Phase C16 (OD-AI-10): a resumed creation or import of an abandoned registration is refused
         if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
         {
             throw AuthorityException.NotRegistered("record is not registered");
@@ -136,6 +146,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, request.FormRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
                    ?? throw AuthorityException.NotRegistered("record has no content head");
+        RequireNotPurged(head); // Phase C16: a purged record accepts no content again
         if (head.ContentHeadQuarantined)
         {
             throw AuthorityException.Quarantined("record content is quarantined");
@@ -148,6 +159,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         {
             throw new AuthorityException(AuthorityErrorCodes.ContentRevisionConflict, 409, false, "expected content revision/root does not match the accepted head");
         }
+
+        // Phase C16 AC-3: the stated intent is known, and a restore names an accepted earlier version of this record below the head.
+        await RequireOperationIntentAsync(scope, state.OrganizationId, request, head, reprotection is not null, cancellationToken).ConfigureAwait(false);
 
         // Phase C14b (OD-C14b-4 A): the organization catalogue heads the write validated option availability against are still in force.
         var catalogFence = OrganizationCatalogs.OrganizationCatalogFence.Normalize(request.CatalogPolicyFence);
@@ -287,6 +301,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             OperationExpiresOn = clock.GetUtcNow().Add(OperationLifetime),
             ReprotectionCommandId = reprotection?.CommandId,
             CatalogPolicyFenceJson = OrganizationCatalogs.OrganizationCatalogFence.Serialize(catalogFence),
+            OperationIntentName = request.OperationIntent,
+            RestoredFromOperationId = request.RestoredFromOperationId,
 
             // E3-M2b-1 CARV: the rules applied above; immutable after this insert (database state guard).
             PrepareAcceptanceRuleVersion = ContentAcceptanceRules.CurrentVersion,
@@ -387,6 +403,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         {
             // Atomic cutover (Amendment A1 req. 7): a candidate prepared before a protection command became effective may not commit rows of the old form.
             var recordResource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+            RequireNotAbandoned(recordResource); // Phase C16 (OD-AI-10): an operation prepared before the abandonment never commits
             registeredFormDefinitionId = recordResource?.ParentResourceEntityId;
             await EnforceProtectionBarrierAsync(scope, state.OrganizationId, recordResource?.ParentResourceEntityId, request.StagedItems.Select(i => (i.ItemKind, (ReadOnlyMemory<byte>)Convert.FromBase64String(i.CanonicalBytesBase64))), cancellationToken).ConfigureAwait(false);
         }
@@ -397,6 +414,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, request.FormRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
                    ?? throw AuthorityException.NotRegistered("record has no content head");
+        RequireNotPurged(head); // Phase C16: a purged record accepts no content again
 
         if (operation.OperationStateName == ContentOperationStates.Committed)
         {
@@ -621,6 +639,21 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             newBindings = bindingsOfOperation;
         }
 
+        // Phase C16 (nested repeating groups): the group-entry tree rule is re-derived at Commit from the verified staged bytes of the
+        // complete manifest, so it holds for an operation prepared by a build that did not enforce it and needs no rule-version bump
+        // (as S-9, E3-M2b-2 D-2).
+        try
+        {
+            ContentItemIdentityRules.EnforceGroupTree(stagedDocuments);
+        }
+        catch (AuthorityException)
+        {
+            operation.OperationStateName = ContentOperationStates.Aborted;
+            operation.OperationQuarantineReasonCode = "GROUP_STRUCTURE_INVALID_AT_COMMIT";
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         var newIdentities = await ContentItemIdentityRules.BindAtCommitAsync(scope, state.OrganizationId, request.FormRecordId, operationId, stagedDocuments, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
 
         // C10 (review D-1): the attachment version and content rule, re-derived from the verified staged rows and the accepted evidence
@@ -761,8 +794,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             faultInjector.CrashIfArmed(FaultNames.CrashAfterSearchIndexDerivation);
         }
         // E3-M2e DK-8 (AM-3): the complete tuples of the New groups' bindings, always present from CARV 3 (empty when there are none).
+        // Phase C16 AC-3: body version 2 carries the operation's intent and restore source (null when none was stated).
         var checkpointBody = new ContentCheckpointBody(request.FormRecordId, head.CommittedContentRevision, operationId, Convert.ToHexStringLower(head.CommittedManifestRoot), Convert.ToHexStringLower(commit.ManifestLeafIndexDigest), commit.ManifestLeafCount, operation.CandidateKeyVersion, bound.AuthorityUserId, state.AuthorizationRevision, correlationId,
-            DataKeyLedgerRules.ArchiveTuples(newBindings));
+            DataKeyLedgerRules.ArchiveTuples(newBindings), ContentCheckpointBodies.CurrentVersion, operation.OperationIntentName, operation.RestoredFromOperationId);
         var journal = JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, "ContentHeadCommitted", checkpointBody, null, operationId, clock);
         scope.AddJournalEntry(journal);
         scope.AddContentCheckpoint(new ContentIntegrityCheckpoint
@@ -813,6 +847,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         var head = await scope.FindContentHeadAsync(organizationId, formRecordId, false, cancellationToken).ConfigureAwait(false)
                    ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         var resource = await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormRecord, formRecordId, cancellationToken).ConfigureAwait(false);
+        if (resource is { ResourceLifecycleState: ResourceLifecycleStates.Abandoned } && reprotection is null && actor is not null
+            && await scope.FindCommandAsync(resource.RegisteredBySecurityCommandId, cancellationToken).ConfigureAwait(false) is { } registering && registering.ActorIdentityBindingId == bound.Binding.IdentityBindingId)
+        {
+            // Phase C16 (OD-AI-10): only the person who registered it learns that their creation was abandoned (everyone else: 404).
+            RequireNotAbandoned(resource);
+        }
+
         if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
@@ -826,6 +867,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
             }
 
+            RequireNotPurged(head);
             return await ToRevisionAsync(scope, state, head, correlationId, cancellationToken).ConfigureAwait(false);
         }
 
@@ -841,6 +883,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
 
+        RequireNotPurged(head); // Phase C16: a discoverer learns the content was disposed by retention, never an integrity failure
         return await ToRevisionAsync(scope, state, head, correlationId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -893,6 +936,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
 
+        RequireNotPurged(head); // Phase C16: a purged record has no history to open
+
         // Phase C15: history is record content; a challenged record needs the reader's own unlock in the presented session.
         await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
 
@@ -939,9 +984,19 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 actorKind = actorUser is null ? ContentHistoryActorKinds.Unknown : ContentHistoryActorKinds.User;
             }
 
+            // Phase C16 AC-3: the recorded intent (an application statement) and the Authority-validated restore source with its revision.
+            var intent = consistent && actorKind == ContentHistoryActorKinds.User ? operation!.OperationIntentName : null;
+            var restoredFrom = intent is not null ? operation!.RestoredFromOperationId : null;
+            long? restoredFromRevision = null;
+            if (restoredFrom is { } sourceOperation)
+            {
+                restoredFromRevision = (await scope.FindManifestCommitByOperationAsync(state.OrganizationId, formRecordId, sourceOperation, cancellationToken).ConfigureAwait(false))?.CommittedContentRevision;
+            }
+
             entries.Add(new ContentHistoryEntry(commit.CommittedContentRevision, commit.CommittedOperationId, commit.ManifestCommittedOn, actorKind, actorUser,
                 consistent ? operation!.ReprotectionCommandId : null, commit.ManifestLeafCount, commit.RowSignatureKeyVersion,
-                key is not null && commit.RowSignatureKeyVersion >= key.MinimumVerificationKeyVersion, commit.CommittedOperationId == head.CommittedOperationId));
+                key is not null && commit.RowSignatureKeyVersion >= key.MinimumVerificationKeyVersion, commit.CommittedOperationId == head.CommittedOperationId,
+                intent, restoredFrom, restoredFromRevision));
         }
 
         var after = await scope.ReadOrganizationAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
@@ -1193,6 +1248,11 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, formRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
+        if (head?.ContentHeadPurgedOn is not null)
+        {
+            return Failed(NotInScope); // Phase C16: content disposed by retention is outside every workload population
+        }
+
         if (resource.ResourceLifecycleState == ResourceLifecycleStates.Quarantined || head?.ContentHeadQuarantined == true)
         {
             return Failed("QUARANTINED", head?.CommittedContentRevision ?? 0, head?.CommittedOperationId, at: head);
@@ -1290,6 +1350,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
         }
 
+        // Phase C16 (OD-AI-9): a record purged by an approved retention purge is reported as purged (its business rows are gone by
+        // design): nothing is verified, nothing is quarantined, nothing is released.
+        if (head.ContentHeadPurgedOn is not null)
+        {
+            return (new VerifyRecordProjectionResult(false, RetentionErrorCodes.RecordPurged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
+        }
+
         // Phase C15: after the caller's access was established, a challenged record releases nothing (no items, no readable or
         // downloadable subset) without the caller's own unlock in the presented session.
         await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
@@ -1352,7 +1419,33 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.KeyUnavailable, 503, false, "accepted key version is no longer verifiable");
         }
 
-        var failure = await VerifyStagedAgainstLeavesAsync(observedItems, expected.Select(l => (l.ManifestItemKey, l.ManifestItemKindCode, l.ManifestItemId, l.CanonicalPayloadDigest, l.RowSignature)).ToList(), state.OrganizationId, keyReference, verifiedRevision, verifiedOperationId, verifiedRoot, cancellationToken).ConfigureAwait(false);
+        // Phase C16 (DR-C7-4): in an earlier revision, value leaves of a field whose history an approved retention purge disposed may be
+        // absent; an absent disposed leaf is substituted by the Authority's own accepted leaf (digest and signature) so the root still
+        // proves every observed row. The current head is never covered. A present row is verified as before.
+        var disposedLeaves = new List<RecordManifestLeaf>();
+        var disposedFieldIds = new HashSet<Guid>();
+        if (verifiedRevision < head.CommittedContentRevision)
+        {
+            var disposedFields = await Retention.RetentionPurgeService.DisposedFieldsAtAsync(scope, state.OrganizationId, formRecordId, verifiedRevision, cancellationToken).ConfigureAwait(false);
+            if (disposedFields.Count > 0)
+            {
+                var observedKeys = observedItems.Select(i => (ToMerkleKind(i.ItemKind), i.ItemId)).ToHashSet();
+                var valueLeaves = expected.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection
+                    && !observedKeys.Contains(((MerkleItemKind)l.ManifestItemKindCode, l.ManifestItemId))).ToList();
+                var identities = (await scope.FindItemIdentitiesAsync(valueLeaves.Select(l => l.ManifestItemId).ToList(), cancellationToken).ConfigureAwait(false))
+                    .Where(i => i.OrganizationId == state.OrganizationId && i.FormRecordId == formRecordId).ToDictionary(i => i.ManifestItemId);
+                foreach (var leaf in valueLeaves)
+                {
+                    if (identities.TryGetValue(leaf.ManifestItemId, out var identity) && identity.BoundFieldDefinitionId is { } field && disposedFields.Contains(field))
+                    {
+                        disposedLeaves.Add(leaf);
+                        disposedFieldIds.Add(field); // C16-AIR-04: a restore must not treat these fields as "no value in this version"
+                    }
+                }
+            }
+        }
+
+        var failure = await VerifyStagedAgainstLeavesAsync(observedItems, expected.Select(l => (l.ManifestItemKey, l.ManifestItemKindCode, l.ManifestItemId, l.CanonicalPayloadDigest, l.RowSignature)).ToList(), state.OrganizationId, keyReference, verifiedRevision, verifiedOperationId, verifiedRoot, cancellationToken, disposedLeaves).ConfigureAwait(false);
         if (failure is not null)
         {
             // Tamper evidence: quarantine the record head and journal a minimal incident; never auto-repair or re-sign.
@@ -1396,7 +1489,25 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             authorized = requestedAction == RequestedAction.Edit ? editable : readable;
         }
 
-        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems), false);
+        var retentionDisposed = disposedLeaves.Count == 0 ? null : disposedLeaves.Select(l => new VerifiedProjectionItem((ManifestItemKind)l.ManifestItemKindCode, l.ManifestItemId)).ToList();
+        // C16-AIR-02: the record's Authority-recorded attachment-version disposals (the only source of "disposed by retention" for documents).
+        var disposedAttachments = await Retention.RetentionPurgeService.DisposedAttachmentVersionsAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        if (retentionDisposed is not null)
+        {
+            authorized = authorized.Where(a => !retentionDisposed.Contains(a)).ToList();
+        }
+
+        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed,
+            disposedAttachments.Count == 0 ? null : disposedAttachments, disposedFieldIds.Count == 0 ? null : disposedFieldIds.Order().ToList()), false);
+    }
+
+    /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>
+    private static void RequireNotPurged(RecordContentHead head)
+    {
+        if (head.ContentHeadPurgedOn is not null)
+        {
+            throw new AuthorityException(RetentionErrorCodes.RecordPurged, 410, false, "the record's content was disposed by retention");
+        }
     }
 
     private async Task<List<VerifiedProjectionItem>> CheckFieldLeavesAsync(VerifiedProjectionSnapshot snapshot, List<RecordManifestLeaf> fieldLeaves, string permission, string subject, CancellationToken cancellationToken)
@@ -1420,11 +1531,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         long revision,
         Guid operationId,
         byte[] expectedRoot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        List<RecordManifestLeaf>? disposedLeaves = null)
     {
-        if (observed.Count != expected.Count)
+        disposedLeaves ??= [];
+        if (observed.Count + disposedLeaves.Count != expected.Count)
         {
-            return observed.Count < expected.Count ? "MISSING_ITEM" : "EXTRA_ITEM";
+            return observed.Count + disposedLeaves.Count < expected.Count ? "MISSING_ITEM" : "EXTRA_ITEM";
         }
 
         var expectedByKey = expected.ToDictionary(e => Convert.ToHexStringLower(e.Key), StringComparer.Ordinal);
@@ -1492,6 +1605,18 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
 
             leaves.Add(new MerkleLeafInput(kind, item.ItemId, signature, digest, (ulong)revision, operationId));
+        }
+
+        foreach (var disposed in disposedLeaves)
+        {
+            // Phase C16: the accepted leaf stands in for a row disposed by retention (its key must not also have been observed).
+            var keyHex = Convert.ToHexStringLower(disposed.ManifestItemKey);
+            if (!seen.Add(keyHex))
+            {
+                return "DUPLICATE_ITEM";
+            }
+
+            leaves.Add(new MerkleLeafInput((MerkleItemKind)disposed.ManifestItemKindCode, disposed.ManifestItemId, disposed.RowSignature, disposed.CanonicalPayloadDigest, (ulong)revision, operationId));
         }
 
         var rebuilt = MerkleManifestV1.Build(leaves);
@@ -1972,8 +2097,49 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
     /// The <c>ContentHeadCommitted</c> body. E3-M2e (AM-3, DK-8): <see cref="NewDataKeyBindings"/> is present on every commit by a CARV 3 or
     /// later build; bodies written before carry no such field and hold no accepted v2 binding by construction (E3-M2d refused every v2 row).
     /// </summary>
+    /// <remarks>Phase C16 AC-3: version 2 adds <c>content_checkpoint_body_version</c> (2), <c>operation_intent</c> and
+    /// <c>restored_from_operation_id</c> (both nullable, always present); a body without the version is version 1 and carries neither
+    /// (<see cref="ContentCheckpointBodies"/> accepts both).</remarks>
     private sealed record ContentCheckpointBody(Guid FormRecordId, long CommittedContentRevision, Guid CommittedOperationId, string ManifestRootHex, string LeafIndexDigestHex, long LeafCount, int KeyVersion, Guid ActorUserId, long AuthorizationRevision, Guid CorrelationId,
-        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings);
+        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings, int ContentCheckpointBodyVersion, string? OperationIntent, Guid? RestoredFromOperationId);
+
+    /// <summary>
+    /// Phase C16 AC-3: a stated intent must be known and is for user operations only; <c>restored_from_operation_id</c> is required with
+    /// (and only with) the Restore intent and must be the committed operation of an accepted manifest commit of the same record whose
+    /// revision is below the current head. Nothing else about the intent is verifiable here: it remains the application's statement.
+    /// </summary>
+    private static async Task RequireOperationIntentAsync(IAuthorityScope scope, Guid organizationId, PrepareContentChangeRequest request, RecordContentHead head, bool reprotection, CancellationToken cancellationToken)
+    {
+        if (request.OperationIntent is null)
+        {
+            if (request.RestoredFromOperationId is not null)
+            {
+                throw AuthorityException.Invalid("restored_from_operation_id requires operation_intent Restore");
+            }
+
+            return;
+        }
+
+        if (reprotection || !ContentOperationIntents.All.Contains(request.OperationIntent))
+        {
+            throw AuthorityException.Invalid("operation_intent is not a known intent of a user operation");
+        }
+
+        var restore = string.Equals(request.OperationIntent, ContentOperationIntents.Restore, StringComparison.Ordinal);
+        if (restore != request.RestoredFromOperationId.HasValue)
+        {
+            throw AuthorityException.Invalid("operation_intent Restore requires restored_from_operation_id, and only Restore may carry one");
+        }
+
+        if (request.RestoredFromOperationId is { } source)
+        {
+            var commit = await scope.FindManifestCommitByOperationAsync(organizationId, request.FormRecordId, source, cancellationToken).ConfigureAwait(false);
+            if (commit is null || commit.CommittedOperationId != source || commit.CommittedContentRevision >= head.CommittedContentRevision)
+            {
+                throw AuthorityException.Invalid("restored_from_operation_id is not an accepted earlier version of this record");
+            }
+        }
+    }
 
     private sealed record IntegrityIncidentBody(Guid FormRecordId, long CommittedContentRevision, Guid? CommittedOperationId, string FailureReasonCode, Guid ObservedByUserId, Guid CorrelationId);
 

@@ -54,6 +54,7 @@ public sealed class C14TextAuditCoverageTests
         (Application.Features.Search.FieldSearch.FieldSearchHandler.ScopeVerifiedCode, "searchScope", "Complete: all {scopeRecordCount} records of this form that you can find were verified at one Authority snapshot"),
         (Application.Features.Search.FieldSearch.FieldSearchHandler.ScopeVerifiedIndexFallbackCode, "searchScope", "As FIELD_SEARCH_SCOPE_VERIFIED; the search index could not answer, so every record in scope was verified"),
         (Application.Features.Search.FieldSearch.FieldSearchHandler.ScopeIndexedCode, "searchScope", "Complete: all {scopeRecordCount} records of this form that you can find were searched at one Authority snapshot"),
+        (Application.Features.Search.CrossFormSearch.CrossFormSearchHandler.ScopeCrossFormVerifiedCode, "searchScope", "Complete: all {scopeRecordCount} records that you can find in the {searchedFormCount} forms you can search this way were verified at one Authority snapshot"),
         ("FORM_ACCESS_AUTHORITY_STATE", "formAccess", "Authorization Authority (independent desired state, projection applied)"),
         (RecordHistoryHandler.ActorNameKinds.Directory, "historyActorName", "The user's directory display name (user content, shown as given)"),
         (RecordHistoryHandler.ActorNameKinds.UnknownUser, "historyActorName", "Unknown user"),

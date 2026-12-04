@@ -92,10 +92,16 @@ public sealed record SecurityIncidentSummaryResponse(
 
 public sealed record SecurityIncidentOccurrenceResponse(Guid SecurityIncidentOccurrenceId, DateTimeOffset OccurrenceDetectedOn, string ObservedIncidentTypeName, string DetectionSourceName, string VerificationErrorCode, string? ObservedByDisplayName, Guid RequestCorrelationIdentifier, long? CommittedContentRevision);
 
-public sealed record SecurityIncidentNoteResponse(Guid SecurityIncidentNoteId, DateTimeOffset NoteCreatedOn, string AuthorDisplayName, string InvestigationNoteText);
+/// <param name="NoteJournaled">C16-AIR-13: the Authority's journal holds this note's id with the SHA-256 of exactly this text (null when the
+/// journaled history could not be read). False means the note in the application database has no matching journal entry.</param>
+public sealed record SecurityIncidentNoteResponse(Guid SecurityIncidentNoteId, DateTimeOffset NoteCreatedOn, string AuthorDisplayName, string InvestigationNoteText, bool? NoteJournaled = null);
 
 public sealed record SecurityIncidentInvestigatorResponse(Guid UserId, string DisplayName);
 
+/// <param name="CanManageIncident">Phase C16 (SD-3): the viewer may change status, investigator and notes (Security Administrator);
+/// Security Auditors read only.</param>
+/// <param name="JournaledDispositions">Phase C16 (SD-1): the Authority-journaled dispositions, newest first; empty when unavailable.</param>
+/// <param name="DispositionHistoryAvailable">False when the Authority could not be read (the triage copy is still shown).</param>
 public sealed record SecurityIncidentDetailResponse(
     SecurityIncidentListItemResponse Incident,
     string DetectionSourceName,
@@ -110,7 +116,10 @@ public sealed record SecurityIncidentDetailResponse(
     IReadOnlyList<AuditEventResponse> AuditTrail,
     IReadOnlyList<SecurityIncidentInvestigatorResponse> AssignableInvestigators,
     string EvidenceStatement,
-    string? EvidenceStatementCode = null);
+    string? EvidenceStatementCode = null,
+    bool CanManageIncident = false,
+    IReadOnlyList<SecurityIncidentDispositionResponse>? JournaledDispositions = null,
+    bool DispositionHistoryAvailable = false);
 
 /// <summary>
 /// Investigation change. Leave a member null to keep it; <c>ClearAssignment</c> removes the investigator. Resolved and

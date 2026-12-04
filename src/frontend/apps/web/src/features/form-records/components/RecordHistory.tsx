@@ -90,6 +90,16 @@ export function RecordHistory({ formRecordId }: { formRecordId: string }) {
               },
             ]}
           />
+          {rows.length > 1 ? (
+            <div className="mt-3">
+              {/* Phase C16 FR-C6-06: the previous version against the current one, changeable on the comparison page. */}
+              <Link to="/app/records/$formRecordId/compare" params={{ formRecordId }} search={{ from: Number(current) - 1, to: Number(current) }}>
+                <Button size="sm" variant="secondary">
+                  {t("formRecords.history.compare")}
+                </Button>
+              </Link>
+            </div>
+          ) : null}
           {history.hasNextPage ? (
             <div className="mt-3">
               <Button variant="secondary" size="sm" busy={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>

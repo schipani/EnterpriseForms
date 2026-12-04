@@ -1,6 +1,6 @@
 import type { FieldDefinitionResponse, GroupDefinitionResponse, RelationshipDefinitionResponse, StrengthenFieldProtectionRequest } from "@enterpriseforms/api-client";
-import { applyEditValues, elementKey, fieldCells, findElement, isEmptyRow, maxSpanAt, maxSpanFor, moveToNewRow, neighbourKey, placeAtCell, placedIds, refusalMessage, sameScope, sectionGrid, setSectionRepeat, setSpan, setStartOnNewRow, swapElements, toEditValues, updateElementByKey, updateSection, validateEditValues, type DesignerSelection, type FieldEditValues, type GridEditResult, type GridOperation } from "@enterpriseforms/form-designer";
-import { CONTROLS_BY_TYPE, REPEAT_CEILING, type DocumentElement, type FieldDataType, type FieldElement, type FormLayout, type LayoutElement, type LayoutRepeat, type RelatedElement } from "@enterpriseforms/form-renderer";
+import { applyEditValues, elementKey, fieldCells, findElement, isEmptyRow, maxSpanAt, maxSpanFor, moveToNewRow, neighbourKey, nestingParentCandidates, placeAtCell, placedIds, refusalMessage, sameScope, sectionGrid, setSectionRepeat, setSpan, setStartOnNewRow, swapElements, toEditValues, updateElementByKey, updateSection, validateEditValues, type DesignerSelection, type FieldEditValues, type GridEditResult, type GridOperation } from "@enterpriseforms/form-designer";
+import { CONTROLS_BY_TYPE, MAX_GROUP_DEPTH, REPEAT_CEILING, type DocumentElement, type FieldDataType, type FieldElement, type FormLayout, type LayoutElement, type LayoutRepeat, type RelatedElement } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Checkbox, errorTextClass, IconButton, Select, StatusMessage, Tabs, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState, type ReactNode } from "react";
 import { classificationLabel, CurrentProtectionSection } from "./FieldSecuritySection";
@@ -9,8 +9,11 @@ import { DependentChoices, RulesTab } from "./RulesTab";
 import { FieldSearchSection } from "../../search";
 import { ErrorPanel } from "../../support";
 import { t as textNow, useText, type DesignerPageText } from "../i18n";
+import { useText as useNestingText } from "../nesting/i18n";
 import { codeLabel, fieldTypeLabel, type PlainTextKey } from "./AddFieldDialog";
 import { fieldLifecycleLabel } from "./EditFieldDialog";
+import { FieldLifecycleSection } from "../lifecycle/FieldLifecycleSection";
+import { useText as useLifecycleText } from "../lifecycle/i18n";
 
 /** An exact desktop cell of a section (FD-01): a new or existing field placed here keeps this row and column. */
 export interface PlacementTarget {
@@ -51,7 +54,8 @@ export interface DesignerInspectorProps {
   /** Repeating groups of the form (Phase C3). */
   groups?: readonly GroupDefinitionResponse[] | undefined;
   /** "Allow multiple entries" on an empty section: creates a group (or reuses an unplaced one) and places it in the section. */
-  onEnableRepeat?: ((sectionIndex: number, existingGroupDefinitionId: string | null) => void) | undefined;
+  /** `parentGroupDefinitionId` (Phase C16): the group a new nested section repeats inside; null for a record-level section. */
+  onEnableRepeat?: ((sectionIndex: number, existingGroupDefinitionId: string | null, parentGroupDefinitionId?: string | null) => void) | undefined;
   enableRepeatPending?: boolean | undefined;
   enableRepeatError?: unknown;
 }
@@ -359,6 +363,8 @@ function QuickFieldProperties(props: DesignerInspectorProps & { element: FieldEl
         />
       ) : null}
       <ConfigureFieldButton onClick={() => props.onOpenConfig(key)} />
+      {/* Phase C16 (OD-AI-8): the field's lifecycle with Deprecate / Retire / Reinstate (each confirmed after its warning). */}
+      <FieldLifecycleSection formDefinitionId={props.formDefinitionId} field={field} canDesign={canDesign} placed />
     </div>
   );
 }
@@ -624,8 +630,13 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
   const section = layout.sections[sectionIndex]!;
   const repeat = section.repeat;
   const placedGroups = new Set(layout.sections.flatMap((candidate) => (candidate.repeat ? [candidate.repeat.groupDefinitionId] : [])));
-  const reusable = (props.groups ?? []).filter((group) => !placedGroups.has(group.groupDefinitionId));
+  // A group nested in another (C16) can be reused only while its parent section is placed.
+  const reusable = (props.groups ?? []).filter((group) => !placedGroups.has(group.groupDefinitionId) && (!group.parentGroupDefinitionId || placedGroups.has(group.parentGroupDefinitionId)));
   const [reuse, setReuse] = useState<string>("new");
+  const nestingText = useNestingText();
+  const nestingParents = nestingParentCandidates(layout, sectionIndex);
+  const [nestIn, setNestIn] = useState<string>("none");
+  const parentSection = repeat?.parentGroupDefinitionId ? layout.sections.find((candidate) => candidate.repeat?.groupDefinitionId === repeat.parentGroupDefinitionId) : undefined;
   const group = repeat ? props.groups?.find((candidate) => candidate.groupDefinitionId === repeat.groupDefinitionId) : undefined;
   const update = (patch: Partial<LayoutRepeat>) => repeat && onChange(setSectionRepeat(layout, sectionIndex, { ...repeat, ...patch }));
   const [minText, setMinText] = useState(String(repeat?.minOccurrences ?? 0));
@@ -657,7 +668,7 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
         }
         onCheckedChange={(checked) => {
           if (checked) {
-            props.onEnableRepeat?.(sectionIndex, reuse === "new" ? null : reuse);
+            props.onEnableRepeat?.(sectionIndex, reuse === "new" ? null : reuse, reuse === "new" && nestIn !== "none" ? nestIn : null);
           } else {
             onChange(setSectionRepeat(layout, sectionIndex, undefined));
           }
@@ -666,9 +677,20 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
       {!repeat && reusable.length > 0 && section.elements.length === 0 ? (
         <Select label={t("designer.inspector.entriesGroup")} value={reuse} disabled={!canDesign} options={[{ value: "new", label: t("designer.inspector.newGroup") }, ...reusable.map((candidate) => ({ value: candidate.groupDefinitionId, label: t("designer.inspector.existingGroup", { name: candidate.groupDisplayName }) }))]} onValueChange={setReuse} helpText={t("designer.inspector.reuseGroupHelp")} />
       ) : null}
+      {!repeat && reuse === "new" && nestingParents.length > 0 && section.elements.length === 0 ? (
+        <Select
+          label={nestingText("designerNesting.inspector.nestIn")}
+          value={nestIn}
+          disabled={!canDesign}
+          options={[{ value: "none", label: nestingText("designerNesting.inspector.nestNone") }, ...nestingParents.map((candidate) => ({ value: candidate.repeat!.groupDefinitionId, label: nestingText("designerNesting.inspector.nestEach", { name: candidate.title?.trim() || candidate.sectionKey }) }))]}
+          onValueChange={setNestIn}
+          helpText={nestingText("designerNesting.inspector.nestHelp", { depth: MAX_GROUP_DEPTH })}
+        />
+      ) : null}
       {props.enableRepeatError ? <ErrorPanel error={props.enableRepeatError} /> : null}
       {repeat ? (
         <>
+          {repeat.parentGroupDefinitionId ? <p className="text-xs text-muted">{nestingText("designerNesting.inspector.nestedIn", { name: parentSection?.title?.trim() || parentSection?.sectionKey || repeat.parentGroupDefinitionId })}</p> : null}
           {group ? (
             <p className="text-xs text-muted">
               {t("designer.inspector.groupKey")} <code>{group.groupKey}</code> {t("designer.inspector.groupKeyPermanent")}
@@ -702,8 +724,12 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
   const placed = placedIds(layout);
   // A section that allows multiple entries offers only its group's fields; every other section only record-level fields.
   const groupId = section.repeat?.groupDefinitionId ?? null;
+  // Phase C16 (OD-AI-8): retired fields are never offered; deprecated ones only when the designer asks for them (with a warning).
+  const lifecycleText = useLifecycleText();
+  const [showDeprecated, setShowDeprecated] = useState(false);
+  const hasDeprecated = fields.some((field) => field.lifecycleStatus === "Deprecated" && !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId);
   const options = [
-    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? t("designer.inspector.slotDocuments", { name: field.fieldDisplayName }) : t("designer.inspector.slotField", { name: field.fieldDisplayName, type: field.fieldDataType === "Option" ? t("designer.fields.dataType.Option") : fieldTypeLabel(t, field.fieldDataType) }) })),
+    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId && field.lifecycleStatus !== "Retired" && (showDeprecated || field.lifecycleStatus !== "Deprecated")).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? t("designer.inspector.slotDocuments", { name: field.fieldDisplayName }) : t("designer.inspector.slotField", { name: field.fieldDisplayName, type: field.fieldDataType === "Option" ? t("designer.fields.dataType.Option") : fieldTypeLabel(t, field.fieldDataType) }) })),
     ...(groupId ? [] : relationships.filter((relationship) => !placed.relationshipIds.has(relationship.formRelationshipDefinitionId)).map((relationship) => ({ value: `relationship:${relationship.formRelationshipDefinitionId}`, label: t("designer.inspector.slotRelated", { name: relationship.relationshipDisplayName }) }))),
   ];
   const [choice, setChoice] = useState<string | undefined>(undefined);
@@ -742,6 +768,23 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">{t("designer.inspector.slotLocation", { row: target.row, column: target.column, section: section.title ?? section.sectionKey })}</p>
       <Select label={t("designer.inspector.placeExisting")} value={choice} onValueChange={setChoice} options={options} placeholder={t(options.length === 0 ? "designer.inspector.everyFieldPlaced" : "designer.inspector.chooseField")} disabled={options.length === 0} />
+      {hasDeprecated ? (
+        <Checkbox
+          label={lifecycleText("formLifecycle.field.showDeprecated")}
+          checked={showDeprecated}
+          onCheckedChange={(checked) => {
+            setShowDeprecated(checked === true);
+            if (checked !== true && choice && fields.some((field) => `field:${field.fieldDefinitionId}` === choice && field.lifecycleStatus === "Deprecated")) {
+              setChoice(undefined);
+            }
+          }}
+        />
+      ) : null}
+      {choice && fields.some((field) => `field:${field.fieldDefinitionId}` === choice && field.lifecycleStatus === "Deprecated") ? (
+        <StatusMessage tone="warning" title={lifecycleText("formLifecycle.field.deprecatedChosenTitle")}>
+          {lifecycleText("formLifecycle.field.deprecatedChosen")}
+        </StatusMessage>
+      ) : null}
       <Select
         label={t("designer.inspector.width")}
         value={width}

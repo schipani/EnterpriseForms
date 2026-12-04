@@ -65,7 +65,13 @@ public sealed class ReadinessFailsClosedTests
         using var api = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Development");
-            b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["TrustAuthority:BaseAddress"] = "http://authority.test" }));
+            b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["TrustAuthority:BaseAddress"] = "http://authority.test",
+                // The in-process Authority host's first request can exceed the 2-second default while the whole contract project runs in
+                // parallel; this test is about a live Authority, the timeout itself is covered by the unreachable-Authority test.
+                ["TrustAuthority:ReadinessTimeoutSeconds"] = "30",
+            }));
             b.ConfigureServices(services =>
             {
                 services.AddHttpClient(TrustAuthorityReadinessProbe.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => authorityHandler);
@@ -78,7 +84,7 @@ public sealed class ReadinessFailsClosedTests
 
         using var client = api.CreateClient();
         var response = await client.GetAsync(new Uri("/health/ready", UriKind.Relative), TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
     }
 
     [Fact]

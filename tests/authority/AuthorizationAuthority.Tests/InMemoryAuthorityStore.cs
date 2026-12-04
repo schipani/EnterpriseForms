@@ -184,6 +184,50 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts { get; } = [];
 
+    /// <summary>Phase C16: retention purge authorizations and accepted content dispositions.</summary>
+    public List<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization> RetentionAuthorizations { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold> RetentionLegalHolds { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade> FieldProtectionFirstUpgrades { get; } = [];
+
+    private InMemoryRetentionStore? retention;
+
+    public IRetentionAuthorityStore RetentionStore => retention ??= new InMemoryRetentionStore(this);
+
+    private sealed class InMemoryRetentionStore(InMemoryAuthorityStore owner) : IRetentionAuthorityStore
+    {
+        public Task<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization?> FindAuthorizationAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RetentionAuthorizations.FirstOrDefault(a => a.OrganizationId == organizationId && a.RetentionPurgeAuthorizationId == retentionPurgeAuthorizationId));
+
+        public void AddAuthorization(AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization authorization) => owner.RetentionAuthorizations.Add(authorization);
+
+        public Task<List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>> GetDispositionsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.FormRecordId == formRecordId).ToList());
+
+        public void AddDisposition(AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition disposition) => owner.RecordContentDispositions.Add(disposition);
+
+        public Task<List<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RetentionLegalHolds.Where(h => h.OrganizationId == organizationId && (!activeOnly || h.HoldStatusName == AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHoldStates.Active)).ToList());
+
+        public void AddLegalHold(AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold hold) => owner.RetentionLegalHolds.Add(hold);
+
+        public Task<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade?> FindFirstProtectionUpgradeAsync(Guid organizationId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.FieldProtectionFirstUpgrades.FirstOrDefault(u => u.OrganizationId == organizationId && u.FieldDefinitionId == fieldDefinitionId));
+
+        public void AddFirstProtectionUpgrade(AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade upgrade)
+        {
+            if (owner.FieldProtectionFirstUpgrades.Any(u => u.OrganizationId == upgrade.OrganizationId && u.FieldDefinitionId == upgrade.FieldDefinitionId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_field_protection_first_upgrade_field");
+            }
+
+            owner.FieldProtectionFirstUpgrades.Add(upgrade);
+        }
+    }
+
     private InMemoryRecordChallengeStore? recordChallenges;
 
     public IRecordChallengeStore RecordChallengeStore => recordChallenges ??= new InMemoryRecordChallengeStore(this);
@@ -431,7 +475,28 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.Publications.Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == FormVersionPublicationStates.Registered)
                 .OrderByDescending(p => p.FormVersionNumber).FirstOrDefault());
+
+        public Task<ImportOperatorApproval?> FindOperatorApprovalAsync(Guid importOperatorApprovalId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportOperatorApprovals.FirstOrDefault(a => a.ImportOperatorApprovalId == importOperatorApprovalId));
+
+        public Task<List<ImportOperatorApproval>> GetOperatorApprovalsAsync(Guid organizationId, bool openOnly, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportOperatorApprovals.Where(a => a.OrganizationId == organizationId && (!openOnly || ImportOperatorApprovalStates.IsOpen(a.ApprovalStatusName)))
+                .OrderByDescending(a => a.ApprovalRequestedOn).Take(limit).ToList());
+
+        public void AddOperatorApproval(ImportOperatorApproval approval)
+        {
+            if (owner.ImportOperatorApprovals.Any(a => a.OrganizationId == approval.OrganizationId && a.OperatorActionName == approval.OperatorActionName && a.ImportJobId == approval.ImportJobId
+                                                       && ImportOperatorApprovalStates.IsOpen(a.ApprovalStatusName)))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_import_operator_approval_open");
+            }
+
+            owner.ImportOperatorApprovals.Add(approval);
+        }
     }
+
+    /// <summary>Phase C16: import operator approvals (tracked by reference; the open-approval unique key enforced on add).</summary>
+    public List<ImportOperatorApproval> ImportOperatorApprovals { get; } = [];
 
     private InMemorySearchAccessStore? searchAccess;
 
@@ -531,9 +596,29 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         }
     }
 
-    private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope
+    private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
         protected InMemoryAuthorityStore Store => s;
+
+        // Phase C16 (SD-1, PG-057): the same filters, order and limits as the PostgreSQL store.
+        public Task<List<SecurityJournalEntry>> GetJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, long? beforeStreamRevision, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind
+                    && (beforeStreamRevision is null || e.JournalStreamRevision < beforeStreamRevision))
+                .OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToList());
+
+        public Task<JournalKindTally> CountJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, CancellationToken cancellationToken)
+        {
+            var rows = s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind).ToList();
+            return Task.FromResult(new JournalKindTally(rows.Count, rows.Count == 0 ? null : rows.Max(e => e.JournalCreatedOn)));
+        }
+
+        public Task<List<SecurityJournalEntry>> GetIncidentDispositionEntriesAsync(Guid organizationId, string eventKind, Guid securityIncidentId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == JournalStreamNames.Audit && e.JournalEventKind == eventKind
+                    && e.JournalEventBodyJson.Contains(securityIncidentId.ToString("D"), StringComparison.Ordinal))
+                .OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToList());
+
+        public Task<int> CountQuarantinedContentHeadsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Heads.Count(h => h.OrganizationId == organizationId && h.ContentHeadQuarantined));
 
         // C8 M4-4 (AC-8.4): the same aggregates as the PostgreSQL store, over the in-memory lists.
         public Task<List<CommandStateTally>> CountCommandsByStateAsync(Guid organizationId, IReadOnlyCollection<string> states, CancellationToken cancellationToken) =>
@@ -559,6 +644,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IOrganizationCatalogStore OrganizationCatalogs => s.CatalogStore;
 
         public IRecordChallengeStore RecordChallenges => s.RecordChallengeStore;
+
+        public IRetentionAuthorityStore Retention => s.RetentionStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

@@ -165,6 +165,9 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     /// <summary>Phase C13 WP1: Authority-held import authorizations and their approved items (evidence, never security commands).</summary>
     public DbSet<ImportAuthorization> ImportAuthorizations => Set<ImportAuthorization>();
 
+    /// <summary>Phase C16: two-person import operator approvals.</summary>
+    public DbSet<ImportOperatorApproval> ImportOperatorApprovals => Set<ImportOperatorApproval>();
+
     public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
 
     /// <summary>Phase C14b: organization catalogue heads, their commands and the journalled body of every head revision.</summary>
@@ -180,6 +183,17 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock> RecordAccessUnlocks => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock>();
 
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>();
+
+    /// <summary>Phase C16 (OD-AI-9): two-person retention purge authorizations.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization> RetentionPurgeAuthorizations => Set<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization>();
+
+    /// <summary>Phase C16: accepted content dispositions (record purges and disposed field history).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions => Set<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>();
+
+    /// <summary>Phase C16 (C16-AIR-01): Authority-held legal holds.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold> RetentionLegalHolds => Set<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold>();
+
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade> FieldProtectionFirstUpgrades => Set<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade>();
 
     /// <summary>Phase C15 outstanding (OD-AI-1): organization and form record security minimums.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy> RecordSecurityPolicies => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>();

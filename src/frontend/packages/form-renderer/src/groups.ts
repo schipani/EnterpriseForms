@@ -18,11 +18,16 @@ export interface GroupInfo {
   groupKey: string;
 }
 
-/** One entry being edited: its stable server id (null until saved), a client key for rendering, and its values by field key. */
+/**
+ * One entry being edited: its stable server id (null until saved), a client key for rendering, and its values by field key.
+ * Phase C16: `children` holds the entries of the sections nested in this entry, by group key. A nested group that is absent
+ * (undefined) was not loaded and is omitted from the save payload, so the server keeps it unchanged.
+ */
 export interface OccurrenceState {
   formRecordGroupId: string | null;
   clientKey: string;
   values: ValueMap;
+  children?: GroupValueMap;
 }
 
 /** Entries per repeating section, by group key, in display order. */
@@ -42,6 +47,21 @@ export function repeatingSections(layout: FormLayout): RepeatingSection[] {
   return layout.sections.filter((section): section is RepeatingSection => section.repeat !== undefined);
 }
 
+/** Phase C16: repeating sections whose entries belong to the record itself (not nested in another section's entries). */
+export function recordLevelSections(layout: FormLayout): RepeatingSection[] {
+  return repeatingSections(layout).filter((section) => !section.repeat.parentGroupDefinitionId);
+}
+
+/** Phase C16: the repeating sections that repeat inside each entry of the group `parentGroupDefinitionId`. */
+export function nestedSections(layout: FormLayout, parentGroupDefinitionId: string): RepeatingSection[] {
+  return repeatingSections(layout).filter((section) => section.repeat.parentGroupDefinitionId === parentGroupDefinitionId);
+}
+
+/** The key a section's entries are stored under (the group key; the group id when the form's keys are not known, as in previews). */
+function keyOf(infos: readonly GroupInfo[], section: RepeatingSection): string {
+  return groupKeyFor(infos, section.repeat.groupDefinitionId) ?? section.repeat.groupDefinitionId;
+}
+
 export function groupKeyFor(groups: readonly GroupInfo[], groupDefinitionId: string): string | undefined {
   return groups.find((group) => group.groupDefinitionId === groupDefinitionId)?.groupKey;
 }
@@ -55,8 +75,11 @@ export function topLevelFieldElements(layout: FormLayout): FieldElement[] {
   return layout.sections.filter((section) => !section.repeat).flatMap(fieldElementsOf);
 }
 
-/** A new entry: each dropdown of the section starts with its default selection. */
-export function newOccurrence(section: LayoutSection, fields: readonly RendererField[], catalog?: RendererCatalog | undefined, topValues: ValueMap = {}): OccurrenceState {
+/**
+ * A new entry: each dropdown of the section starts with its default selection. With `layout` (Phase C16) the entry also starts
+ * with each nested section's minimum number of (new) entries.
+ */
+export function newOccurrence(section: LayoutSection, fields: readonly RendererField[], catalog?: RendererCatalog | undefined, topValues: ValueMap = {}, layout?: FormLayout, infos: readonly GroupInfo[] = []): OccurrenceState {
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
   const values: ValueMap = {};
   for (const element of fieldElementsOf(section)) {
@@ -74,31 +97,54 @@ export function newOccurrence(section: LayoutSection, fields: readonly RendererF
       }
     }
   }
-  return { formRecordGroupId: null, clientKey: newClientKey(), values };
+  const occurrence: OccurrenceState = { formRecordGroupId: null, clientKey: newClientKey(), values };
+  if (layout && section.repeat) {
+    const nested = nestedSections(layout, section.repeat.groupDefinitionId);
+    if (nested.length > 0) {
+      occurrence.children = Object.fromEntries(nested.map((child) => [keyOf(infos, child), Array.from({ length: child.repeat.minOccurrences }, () => newOccurrence(child, fields, catalog, topValues, layout, infos))]));
+    }
+  }
+  return occurrence;
 }
 
 /** Entries a new record starts with: each repeating section's minimum number of entries. */
 export function initialGroups(layout: FormLayout, fields: readonly RendererField[], groups: readonly GroupInfo[], catalog?: RendererCatalog | undefined, topValues: ValueMap = {}): GroupValueMap {
   const result: GroupValueMap = {};
-  for (const section of repeatingSections(layout)) {
+  for (const section of recordLevelSections(layout)) {
     const key = groupKeyFor(groups, section.repeat.groupDefinitionId);
     if (key) {
-      result[key] = Array.from({ length: section.repeat.minOccurrences }, () => newOccurrence(section, fields, catalog, topValues));
+      result[key] = Array.from({ length: section.repeat.minOccurrences }, () => newOccurrence(section, fields, catalog, topValues, layout, groups));
     }
   }
   return result;
 }
 
 /** Wire values of a record grouped into entries (the response lists each value with its entry id and each section's entries in order). */
-export function toGroupValueMap(values: ReadonlyArray<{ fieldKey: string; stringValue: string; formRecordGroupId?: string | null | undefined }>, groups: ReadonlyArray<{ groupKey: string; occurrences: ReadonlyArray<{ formRecordGroupId: string }> }> | null | undefined): GroupValueMap {
+export function toGroupValueMap(values: ReadonlyArray<{ fieldKey: string; stringValue: string; formRecordGroupId?: string | null | undefined }>, groups: ReadonlyArray<{ groupKey: string; occurrences: ReadonlyArray<{ formRecordGroupId: string; parentFormRecordGroupId?: string | null | undefined }> }> | null | undefined): GroupValueMap {
   const result: GroupValueMap = {};
   const byOccurrence = new Map<string, OccurrenceState>();
+  const nested: Array<{ groupKey: string; parent: string; state: OccurrenceState }> = [];
   for (const group of groups ?? []) {
-    result[group.groupKey] = group.occurrences.map((occurrence) => {
+    const own: OccurrenceState[] = [];
+    for (const occurrence of group.occurrences) {
       const state: OccurrenceState = { formRecordGroupId: occurrence.formRecordGroupId, clientKey: occurrence.formRecordGroupId, values: {} };
       byOccurrence.set(occurrence.formRecordGroupId, state);
-      return state;
-    });
+      if (occurrence.parentFormRecordGroupId) {
+        nested.push({ groupKey: group.groupKey, parent: occurrence.parentFormRecordGroupId, state });
+      } else {
+        own.push(state);
+      }
+    }
+    if (own.length > 0 || group.occurrences.length === 0) {
+      result[group.groupKey] = own;
+    }
+  }
+  // Phase C16: entries of nested sections go under their parent entry, in the order listed (the server orders them by position).
+  for (const { groupKey, parent, state } of nested) {
+    const owner = byOccurrence.get(parent);
+    if (owner) {
+      owner.children = { ...(owner.children ?? {}), [groupKey]: [...(owner.children?.[groupKey] ?? []), state] };
+    }
   }
   for (const value of values) {
     const state = value.formRecordGroupId ? byOccurrence.get(value.formRecordGroupId) : undefined;
@@ -139,37 +185,48 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
   const text = messageTextFor(layout, fields, language);
   const formatter = getActiveFormatter();
   const say = (key: "entriesMinimum" | "entriesMaximum", title: string, count: number) => validationText(text.displayLanguage, key, { title, count, countText: formatter.number(count) }).text;
-  for (const section of repeatingSections(layout)) {
-    const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
-    if (!groupKey) {
-      continue;
-    }
-    const entries = groups[groupKey] ?? [];
+  // Phase C16: nested sections are checked per parent entry; their keys carry the parent's path, e.g. people[1].phones[2].number.
+  // C16-AIR-15: a nested entry's scope is the record level plus its ancestor entries (as on the server), so its rules may read them.
+  const check = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[], prefix: string, scopeTop: ValueMap) => {
     const title = text.sectionTitle(section)?.text ?? groupKey;
     if (entries.length < section.repeat.minOccurrences) {
-      errors[groupKey] = say("entriesMinimum", title, section.repeat.minOccurrences);
+      errors[prefix + groupKey] = say("entriesMinimum", title, section.repeat.minOccurrences);
     } else if (entries.length > section.repeat.maxOccurrences) {
-      errors[groupKey] = say("entriesMaximum", title, section.repeat.maxOccurrences);
+      errors[prefix + groupKey] = say("entriesMaximum", title, section.repeat.maxOccurrences);
     }
     entries.forEach((entry, index) => {
-      const states = occurrenceRuleStates(layout, section, fields, topValues, entry, applyRules);
-      const scopeValues = occurrenceScopeValues(topValues, entry);
+      const states = occurrenceRuleStates(layout, section, fields, scopeTop, entry, applyRules);
+      const scopeValues = occurrenceScopeValues(scopeTop, entry);
       for (const element of fieldElementsOf(section)) {
         const field = byId.get(element.fieldDefinitionId);
         const requireMissing = scope === "create" || entry.formRecordGroupId === null || (field !== undefined && field.fieldKey in entry.values);
         const message = field ? validateElement(element, field, scopeValues, states.get(element.fieldDefinitionId), requireMissing, applyRules, byId, text) : undefined;
         if (message && field) {
-          errors[occurrenceErrorKey(groupKey, index, field.fieldKey)] = validationText(text.displayLanguage, "inEntry", { message, number: formatter.number(index + 1) }).text;
+          errors[prefix + occurrenceErrorKey(groupKey, index, field.fieldKey)] = validationText(text.displayLanguage, "inEntry", { message, number: formatter.number(index + 1) }).text;
+        }
+      }
+      for (const child of nestedSections(layout, section.repeat.groupDefinitionId)) {
+        const childKey = groupKeyFor(infos, child.repeat.groupDefinitionId);
+        const childEntries = childKey ? entry.children?.[childKey] : undefined;
+        if (childKey && childEntries) {
+          check(child, childKey, childEntries, `${prefix}${groupKey}[${index + 1}].`, scopeValues);
         }
       }
     });
+  };
+  for (const section of recordLevelSections(layout)) {
+    const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
+    if (groupKey) {
+      check(section, groupKey, groups[groupKey] ?? [], "", topValues);
+    }
   }
   return errors;
 }
 
 export interface RecordGroupPayload {
   groupKey: string;
-  occurrences: Array<{ formRecordGroupId: string | null; values: Record<string, string> }>;
+  /** `groups` (Phase C16): the complete entry lists of the sections nested in this entry; omitted when the entry has none loaded. */
+  occurrences: Array<{ formRecordGroupId: string | null; values: Record<string, string>; groups?: RecordGroupPayload[] }>;
 }
 
 /**
@@ -179,27 +236,36 @@ export interface RecordGroupPayload {
  */
 export function groupPayload(layout: FormLayout, fields: readonly RendererField[], topValues: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], applyRules = true): RecordGroupPayload[] {
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
-  const result: RecordGroupPayload[] = [];
-  for (const section of repeatingSections(layout)) {
-    const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
-    if (!groupKey) {
-      continue;
-    }
-    result.push({
-      groupKey,
-      occurrences: (groups[groupKey] ?? []).map((entry) => {
-        const states = occurrenceRuleStates(layout, section, fields, topValues, entry, applyRules);
-        const values: Record<string, string> = {};
-        for (const element of fieldElementsOf(section)) {
-          const field = byId.get(element.fieldDefinitionId);
-          const editable = field && !element.readOnly && element.showInForm !== false && states.get(element.fieldDefinitionId)?.visible !== false;
-          if (field && editable && (entry.formRecordGroupId === null ? (entry.values[field.fieldKey] ?? "") !== "" : field.fieldKey in entry.values)) {
-            values[field.fieldKey] = entry.values[field.fieldKey] ?? "";
-          }
+  // C16-AIR-15: nested entries are judged on the record level plus their ancestor entries, as the server evaluates them.
+  const build = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[], scopeTop: ValueMap): RecordGroupPayload => ({
+    groupKey,
+    occurrences: entries.map((entry) => {
+      const states = occurrenceRuleStates(layout, section, fields, scopeTop, entry, applyRules);
+      const values: Record<string, string> = {};
+      for (const element of fieldElementsOf(section)) {
+        const field = byId.get(element.fieldDefinitionId);
+        const editable = field && !element.readOnly && element.showInForm !== false && states.get(element.fieldDefinitionId)?.visible !== false;
+        if (field && editable && (entry.formRecordGroupId === null ? (entry.values[field.fieldKey] ?? "") !== "" : field.fieldKey in entry.values)) {
+          values[field.fieldKey] = entry.values[field.fieldKey] ?? "";
         }
-        return { formRecordGroupId: entry.formRecordGroupId, values };
-      }),
-    });
+      }
+      const nested: RecordGroupPayload[] = [];
+      for (const child of nestedSections(layout, section.repeat.groupDefinitionId)) {
+        const childKey = groupKeyFor(infos, child.repeat.groupDefinitionId);
+        const childEntries = childKey ? entry.children?.[childKey] : undefined;
+        if (childKey && childEntries) {
+          nested.push(build(child, childKey, childEntries, occurrenceScopeValues(scopeTop, entry)));
+        }
+      }
+      return nested.length > 0 ? { formRecordGroupId: entry.formRecordGroupId, values, groups: nested } : { formRecordGroupId: entry.formRecordGroupId, values };
+    }),
+  });
+  const result: RecordGroupPayload[] = [];
+  for (const section of recordLevelSections(layout)) {
+    const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
+    if (groupKey) {
+      result.push(build(section, groupKey, groups[groupKey] ?? [], topValues));
+    }
   }
   return result;
 }
@@ -215,23 +281,39 @@ export interface ChangeResult {
 export function changeTopLevel(layout: FormLayout, fields: readonly RendererField[], values: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], fieldKey: string, value: string): ChangeResult {
   const top = cascadeDependentClears(topLevelFieldElements(layout), fields, { ...values, [fieldKey]: value }, [fieldKey]);
   const cleared = [...top.clearedFieldKeys];
-  const nextGroups: GroupValueMap = { ...groups };
-  for (const section of repeatingSections(layout)) {
-    const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
-    if (!groupKey || !groups[groupKey]) {
-      continue;
-    }
-    nextGroups[groupKey] = groups[groupKey]!.map((entry, index) => {
-      const scoped = cascadeDependentClears(fieldElementsOf(section), fields, occurrenceScopeValues(top.values, entry), [fieldKey, ...top.clearedFieldKeys]);
-      if (scoped.clearedFieldKeys.length === 0) {
-        return entry;
+  // Entries (nested ones included, C16) clear selections that depend on the changed record-level field.
+  const visit = (sections: readonly RepeatingSection[], map: GroupValueMap, prefix: string): GroupValueMap => {
+    let changed = false;
+    const next: GroupValueMap = { ...map };
+    for (const section of sections) {
+      const groupKey = keyOf(infos, section);
+      const entries = map[groupKey];
+      if (!entries) {
+        continue;
       }
-      cleared.push(...scoped.clearedFieldKeys.map((key) => occurrenceErrorKey(groupKey, index, key)));
-      const ownKeys = new Set([...Object.keys(entry.values), ...scoped.clearedFieldKeys]);
-      return { ...entry, values: Object.fromEntries([...ownKeys].map((key) => [key, scoped.values[key] ?? ""])) };
-    });
-  }
-  return { values: top.values, groups: nextGroups, clearedFieldKeys: cleared };
+      next[groupKey] = entries.map((entry, index) => {
+        let current = entry;
+        const scoped = cascadeDependentClears(fieldElementsOf(section), fields, occurrenceScopeValues(top.values, entry), [fieldKey, ...top.clearedFieldKeys]);
+        if (scoped.clearedFieldKeys.length > 0) {
+          cleared.push(...scoped.clearedFieldKeys.map((key) => prefix + occurrenceErrorKey(groupKey, index, key)));
+          const ownKeys = new Set([...Object.keys(entry.values), ...scoped.clearedFieldKeys]);
+          current = { ...entry, values: Object.fromEntries([...ownKeys].map((key) => [key, scoped.values[key] ?? ""])) };
+        }
+        if (entry.children) {
+          const children = visit(nestedSections(layout, section.repeat.groupDefinitionId), entry.children, `${prefix}${groupKey}[${index + 1}].`);
+          if (children !== entry.children) {
+            current = { ...current, children };
+          }
+        }
+        if (current !== entry) {
+          changed = true;
+        }
+        return current;
+      });
+    }
+    return changed ? next : map;
+  };
+  return { values: top.values, groups: visit(recordLevelSections(layout), groups, ""), clearedFieldKeys: cleared };
 }
 
 /** A field inside one entry changed: clears dependent selections of that entry only. */

@@ -23,9 +23,18 @@ namespace AuthorizationAuthority.Application.Features.Content;
 /// group occurrence (<see cref="ReprotectionRules"/>); the anchor stated above (field and group occurrence) is unchanged, so this is
 /// continuity, not a move. Every other kind change (value or selection to attachment, group entry or header) stays refused, and the
 /// binding keeps the item's original kind code.</para>
+/// <para>Phase C16 (nested repeating groups): a group entry's anchor also holds its parent entry (<c>parent_form_record_group_id</c>,
+/// already a signed identity column of <c>form_record_groups</c> v1, recorded in the binding's group-occurrence slot, which was
+/// always empty for entries). Entries accepted before C16 have no parent, so their bindings are unchanged; a retained entry can
+/// never be moved to another parent entry. At Prepare the entries of a candidate must form a tree: every named parent is a
+/// group entry of the same candidate, no chain loops and none is deeper than <see cref="MaxGroupDepth"/>. The Merkle v1 leaf
+/// encoding is unchanged (the parent link is covered by the row digest it already commits to).</para>
 /// </summary>
 public static class ContentItemIdentityRules
 {
+    /// <summary>Phase C16: the deepest nesting of repeating-group entries (record level = 1), equal to the business layout limit.</summary>
+    public const int MaxGroupDepth = 3;
+
     /// <summary>The identity anchor of one item, from its signed canonical bytes.</summary>
     public sealed record ItemAnchor(byte KindCode, Guid? FieldDefinitionId, Guid? FormRecordGroupId, Guid? GroupDefinitionId, Guid? FormDefinitionId);
 
@@ -40,7 +49,7 @@ public static class ContentItemIdentityRules
         {
             ManifestItemKind.FieldValue or ManifestItemKind.FieldSelection => new ItemAnchor(IdentityClass((byte)kind), Required(Uuid(ContentDeltaRules.FieldColumn)), Uuid(ContentDeltaRules.GroupColumn), null, null),
             ManifestItemKind.Attachment => new ItemAnchor((byte)kind, Required(Uuid(ContentDeltaRules.FieldColumn)), null, null, null),
-            ManifestItemKind.RepeatedGroup => new ItemAnchor((byte)kind, null, null, Required(Uuid("group_definition_id")), null),
+            ManifestItemKind.RepeatedGroup => new ItemAnchor((byte)kind, null, Uuid(ParentGroupColumn), Required(Uuid("group_definition_id")), null),
             ManifestItemKind.RecordHeader => new ItemAnchor((byte)kind, null, null, null, Required(Uuid("form_definition_id"))),
             _ => throw AuthorityException.Invalid("UNSUPPORTED_SIGNED_SCHEMA: the item kind has no identity anchor"),
         };
@@ -62,6 +71,7 @@ public static class ContentItemIdentityRules
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        EnforceGroupTree(candidate);
         if (candidate.Select(c => c.ItemId).Distinct().Count() != candidate.Count)
         {
             throw Reused("ITEM_IDENTITY_DUPLICATE: one item id appears more than once in the candidate");
@@ -171,6 +181,44 @@ public static class ContentItemIdentityRules
 
         return added;
     }
+
+    /// <summary>
+    /// Phase C16: the group entries of a candidate form a tree. Each parent link names a group entry of the same candidate (so a
+    /// removed parent takes its nested entries with it), no chain loops, and no entry is deeper than <see cref="MaxGroupDepth"/>.
+    /// </summary>
+    public static void EnforceGroupTree(IReadOnlyList<(ManifestItemKind Kind, Guid ItemId, RowCanonicalDocument Document)> candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        var parentOf = new Dictionary<Guid, Guid?>();
+        foreach (var item in candidate.Where(c => c.Kind == ManifestItemKind.RepeatedGroup))
+        {
+            parentOf[item.ItemId] = item.Document.Column(ParentGroupColumn)?.AsUuid();
+        }
+
+        foreach (var entry in parentOf.Keys)
+        {
+            var depth = 1;
+            var current = entry;
+            while (parentOf[current] is { } parent)
+            {
+                if (!parentOf.ContainsKey(parent))
+                {
+                    throw Structure("GROUP_STRUCTURE_INVALID: a group entry names a parent entry that is not part of the candidate");
+                }
+
+                if (parent == entry || ++depth > MaxGroupDepth)
+                {
+                    throw Structure("GROUP_STRUCTURE_INVALID: group entries loop or are nested too deeply");
+                }
+
+                current = parent;
+            }
+        }
+    }
+
+    private const string ParentGroupColumn = "parent_form_record_group_id";
+
+    private static AuthorityException Structure(string detail) => new(AuthorityErrorCodes.GroupStructureInvalid, 422, false, detail);
 
     private static bool IsProtectionPair(RowCanonicalDocument existing, RowCanonicalDocument candidate) =>
         (existing.Header.EntityKind, candidate.Header.EntityKind) is (ReprotectionRules.OptionEntityKind, ReprotectionRules.EncryptedEntityKind)

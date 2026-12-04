@@ -1,4 +1,4 @@
-export { DesignerCanvas, canvasContentLanguage, columnDeltaForArrow, columnSlotFor, type DesignerCanvasProps, type DesignerRelationship, type DesignerSelection } from "./DesignerCanvas";
+export { DesignerCanvas, canvasContentLanguage, columnDeltaForArrow, columnSlotFor, type CrossScopeMoveRequest, type DesignerCanvasProps, type DesignerRelationship, type DesignerSelection } from "./DesignerCanvas";
 export { applyEditValues, locateField, toEditValues, validateEditValues, type FieldEditErrors, type FieldEditValues, type FieldLocation } from "./fieldEdit";
 export {
   addSection,
@@ -6,11 +6,13 @@ export {
   duplicateSection,
   elementKey,
   findElement,
+  groupDepth,
   insertElement,
   insertSection,
   moveElement,
   moveElementTo,
   moveSection,
+  nestingParentCandidates,
   newSectionKey,
   placedIds,
   removeElement,
@@ -50,6 +52,7 @@ export {
   refusalMessage,
   removeFromGrid,
   rowCount,
+  scopeChangeOf,
   sectionGrid,
   setSpan,
   setStartOnNewRow,

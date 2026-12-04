@@ -171,6 +171,12 @@ public static partial class CommandPlanner
                     throw AuthorityException.NotRegistered("the registered import record is not in the registry");
                 }
 
+                if (registered.ResourceLifecycleState == ResourceLifecycleStates.Abandoned)
+                {
+                    // Phase C16 (OD-AI-10): an abandoned import registration is never resumed.
+                    throw new AuthorityException(AuthorityErrorCodes.RecordRegistrationAbandoned, 409, false, "this imported record registration was abandoned");
+                }
+
                 continue;
             }
 

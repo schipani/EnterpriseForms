@@ -58,6 +58,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportOperatorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads
         // Phase C14b (L-BE-WRITE): the record, import and designer write paths and the record projections read effective option availability
@@ -70,6 +71,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IAuditAccessAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-2 (AC-8.3)
         services.AddSingleton<ISecurityCommandTimelineAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-3 (AC-8.2)
         services.AddSingleton<ISecurityOverviewAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-4 (AC-8.4/8.5)
+        services.AddSingleton<IIntegrityIncidentAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16 (SD-1)
         services.AddSingleton<IShareDetailsAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C10 M2 (WP-0 Section 3.5)
         services.AddSingleton<IRecordChallengeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C15 record access challenges
         services.AddSingleton<IOrganizationRosterAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
@@ -96,6 +98,9 @@ public static class BusinessInfrastructureRegistration
             [configuration["TrustAuthority:WorkloadSharedKeyBase64"], configuration["UserAuthentication:SharedKeyBase64"], configuration["TeamMembershipReconciler:SharedKeyBase64"]]));
         services.AddSingleton<FormDesignerHandlers>();
         services.AddSingleton<OptionListHandlers>();
+        // Phase C16: organization field concepts (FormDesigner) and the read port cross-form search uses (search never reads the store itself).
+        services.AddSingleton<EnterpriseForms.Application.Features.FormDesigner.FieldConcepts.FieldConceptHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Search.CrossFormSearch.IFieldConceptSearchSource>(sp => sp.GetRequiredService<EnterpriseForms.Application.Features.FormDesigner.FieldConcepts.FieldConceptHandlers>());
         services.AddSingleton<FormAccessHandlers>();
         services.AddSingleton<SecurityPolicyHandlers>();
         services.AddSingleton<SecurityAdministratorsHandlers>();
@@ -158,6 +163,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
+        EnterpriseForms.Infrastructure.Features.Organizations.Retention.RetentionRegistration.AddRetention(services, configuration); // Phase C16 (OD-AI-9)
 
         // Phase C13 WP2/WP3: personal import jobs (feature Imports). Bounds are validated at startup (WP-0 §3.11, §8, PB-09).
         var importOptions = configuration.GetSection(EnterpriseForms.Application.Features.Imports.ImportOptions.SectionName).Get<EnterpriseForms.Application.Features.Imports.ImportOptions>() ?? new EnterpriseForms.Application.Features.Imports.ImportOptions();
@@ -174,6 +180,9 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.ImportJobHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
+        // Phase C16: the import operator workflow (R4 release, R14 rotation) and the registration abandonment sweep (OD-AI-10).
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Operations.ImportOperatorService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.RegistrationAbandonmentSweeper>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
 
         AddDocumentProviders(services, configuration);

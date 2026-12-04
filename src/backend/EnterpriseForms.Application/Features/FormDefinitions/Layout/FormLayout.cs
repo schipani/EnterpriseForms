@@ -56,8 +56,11 @@ public sealed record ElementTranslation(LayoutText? Label, LayoutText? HelpText,
 /// <summary>
 /// "Allow multiple entries" (Phase C3): the section is the placement of a repeating group. Every field placed in it belongs to
 /// that group (permanently, <c>FieldDefinition.GroupDefinitionId</c>) and has one value per occurrence.
+/// <para>Phase C16 (additive, null-omitted so earlier layouts serialize byte for byte as before): <c>ParentGroupDefinitionId</c> —
+/// the section repeats inside each entry of the section that places that group (nested repeating sections, at most
+/// <see cref="GroupNesting.MaxDepth"/> levels). It mirrors the group definition's permanent parent; bounds apply per parent entry.</para>
 /// </summary>
-public sealed record LayoutRepeat(Guid GroupDefinitionId, int MinOccurrences, int MaxOccurrences, bool AllowAdd, bool AllowRemove, bool AllowReorder)
+public sealed record LayoutRepeat(Guid GroupDefinitionId, int MinOccurrences, int MaxOccurrences, bool AllowAdd, bool AllowRemove, bool AllowReorder, Guid? ParentGroupDefinitionId = null)
 {
     public const int CeilingOccurrences = 50;
 }
@@ -382,7 +385,7 @@ public static class FormLayoutCodec
                 title = s.Title,
                 description = s.Description,
                 translations = v3 ? Sorted(s.Translations, t => new { title = TextModel(t.Title), description = TextModel(t.Description) }) : null,
-                repeat = s.Repeat is null ? null : new { groupDefinitionId = s.Repeat.GroupDefinitionId, minOccurrences = s.Repeat.MinOccurrences, maxOccurrences = s.Repeat.MaxOccurrences, allowAdd = s.Repeat.AllowAdd, allowRemove = s.Repeat.AllowRemove, allowReorder = s.Repeat.AllowReorder },
+                repeat = s.Repeat is null ? null : new { groupDefinitionId = s.Repeat.GroupDefinitionId, minOccurrences = s.Repeat.MinOccurrences, maxOccurrences = s.Repeat.MaxOccurrences, allowAdd = s.Repeat.AllowAdd, allowRemove = s.Repeat.AllowRemove, allowReorder = s.Repeat.AllowReorder, parentGroupDefinitionId = s.Repeat.ParentGroupDefinitionId },
                 gridColumns = 4,
                 elements = s.Elements.Select(e => new
                 {
@@ -506,7 +509,8 @@ public static class FormLayoutCodec
             throw new BusinessException("LAYOUT_INVALID", 422, "when people cannot add entries, the section needs a minimum of at least one entry (that many are created with the record)") { Reason = ErrorReason.Of("REPEAT_MINIMUM_REQUIRED") };
         }
 
-        return new LayoutRepeat(RequiredGuid(repeat, "groupDefinitionId"), min, max, allowAdd, OptionalBool(repeat, "allowRemove") ?? true, OptionalBool(repeat, "allowReorder") ?? true);
+        Guid? parent = repeat.TryGetProperty("parentGroupDefinitionId", out var parentElement) && parentElement.ValueKind != JsonValueKind.Null ? RequiredGuid(repeat, "parentGroupDefinitionId") : null;
+        return new LayoutRepeat(RequiredGuid(repeat, "groupDefinitionId"), min, max, allowAdd, OptionalBool(repeat, "allowRemove") ?? true, OptionalBool(repeat, "allowReorder") ?? true, parent);
     }
 
     /// <summary>Phase C14b: the shape of a field's <c>optionDependency</c> (v3 only; semantics are validated at publish).</summary>

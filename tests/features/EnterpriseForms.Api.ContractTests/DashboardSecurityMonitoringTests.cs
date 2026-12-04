@@ -169,14 +169,15 @@ public sealed class DashboardSecurityMonitoringTests
     public async Task OnlySecurityAdministratorsCanListIncidentsAndOthersGetNoCounts()
     {
         var authority = new FakeAuthority { AdministerSecurity = false };
-        var handlers = new SecurityIncidentHandlers(new FakeIncidentStore([]).Proxy, authority.Proxy, Roster(), new TestProtector(), TimeProvider.System);
+        var handlers = new SecurityIncidentHandlers(new FakeIncidentStore([]).Proxy, authority.Proxy, Roster(), new TestProtector(), TimeProvider.System, new FakeJournal().Proxy);
         var list = await Assert.ThrowsAsync<BusinessException>(() => handlers.ListAsync(Context, SecurityIncidentHandlers.Normalize(null, null, null, null, null, null, null), null, CancellationToken.None));
         Assert.Equal(403, list.HttpStatusCode);
         var summary = await Assert.ThrowsAsync<BusinessException>(() => handlers.SummaryAsync(Context, 30, "America/Toronto", CancellationToken.None));
         Assert.Equal(403, summary.HttpStatusCode);
         var detail = await Assert.ThrowsAsync<BusinessException>(() => handlers.GetAsync(Context, Guid.CreateVersion7(), CancellationToken.None));
         Assert.Equal(403, detail.HttpStatusCode);
-        Assert.All(authority.Checks, c => Assert.Equal(ProtectedAction.AdministerSecurity, c));
+        // Phase C16 (SD-3): reads are decided by view_security_incidents, which a non-administrator without the auditor role lacks.
+        Assert.All(authority.Checks, c => Assert.Equal(ProtectedAction.ViewSecurityIncidents, c));
     }
 
     [Fact]
@@ -190,7 +191,7 @@ public sealed class DashboardSecurityMonitoringTests
         hidden.FormRecordId = hiddenRecord;
         hidden.LastDetectedOn = Now;
         var authority = new FakeAuthority { Discover = id => id == visibleRecord };
-        var handlers = new SecurityIncidentHandlers(new FakeIncidentStore([visible, hidden]).Proxy, authority.Proxy, Roster(), new TestProtector(), TimeProvider.System);
+        var handlers = new SecurityIncidentHandlers(new FakeIncidentStore([visible, hidden]).Proxy, authority.Proxy, Roster(), new TestProtector(), TimeProvider.System, new FakeJournal().Proxy);
 
         var page = await handlers.ListAsync(Context, SecurityIncidentHandlers.Normalize(null, null, null, null, null, null, null), null, CancellationToken.None);
         var shown = page.Items.Single(i => i.SecurityIncidentId == visible.SecurityIncidentId);
@@ -218,7 +219,7 @@ public sealed class DashboardSecurityMonitoringTests
             return incident;
         }).ToList();
         var store = new FakeIncidentStore(all);
-        var handlers = new SecurityIncidentHandlers(store.Proxy, new FakeAuthority().Proxy, Roster(), new TestProtector(), TimeProvider.System);
+        var handlers = new SecurityIncidentHandlers(store.Proxy, new FakeAuthority().Proxy, Roster(), new TestProtector(), TimeProvider.System, new FakeJournal().Proxy);
         var query = SecurityIncidentHandlers.Normalize(null, null, null, null, null, null, null);
 
         var first = await handlers.ListAsync(Context, query, null, CancellationToken.None);
@@ -366,6 +367,10 @@ public sealed class DashboardSecurityMonitoringTests
 
         public bool AdministerSecurity { get; init; } = true;
 
+        public bool Auditor { get; init; }
+
+        public bool Owner { get; init; }
+
         public Func<Guid, bool> Discover { get; init; } = _ => true;
 
         public Func<Guid, ProtectedAction, bool> FormAllowed { get; init; } = (_, _) => true;
@@ -379,7 +384,13 @@ public sealed class DashboardSecurityMonitoringTests
                 case nameof(IAuthorizationAuthorityClient.CheckPermissionAsync):
                     var request = (PermissionCheckRequest)args[1]!;
                     Checks.Add(request.RequestedAction);
-                    return Task.FromResult(new PermissionDecision(request.RequestedAction == ProtectedAction.AdministerSecurity && AdministerSecurity, null, 9, 9, null, Guid.Empty));
+                    return Task.FromResult(new PermissionDecision(request.RequestedAction switch
+                    {
+                        ProtectedAction.AdministerSecurity => AdministerSecurity,
+                        ProtectedAction.ViewSecurityIncidents => AdministerSecurity || Auditor, // Phase C16 SD-3 schema
+                        ProtectedAction.ViewSecuritySummary => AdministerSecurity || Owner, // Phase C16 SD-2 schema
+                        _ => false,
+                    }, null, 9, 9, null, Guid.Empty));
                 case nameof(IAuthorizationAuthorityClient.CheckPermissionsBatchAsync):
                     var requests = (IReadOnlyList<PermissionCheckRequest>)args[1]!;
                     return Task.FromResult<IReadOnlyList<PermissionDecision>>(requests.Select(r => new PermissionDecision(

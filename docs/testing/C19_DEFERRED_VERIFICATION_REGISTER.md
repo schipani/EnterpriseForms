@@ -40,6 +40,11 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C19-V-19 | C15 outstanding | Stage B: Required/setup-required, Concealed enumeration omission (lists, indexed My Records, V1 and indexed search counts, exports, related lists, My Access), unlock-before-rotate, two-person recovery with real sessions and the 30-minute window | PR #119 |
 | C19-V-20 | C15 outstanding | Real PostgreSQL: `record_security_policies` / `record_challenge_recovery_requests` CHECK, triggers and partial unique index (Approved→Withdrawn, lazy expiry); gate cost with Required policies at PB-09 volumes | PR #119 |
 | C19-V-21 | C15 outstanding | Browser, PB-14 and bilingual checks of the designer/organization policy cards, record security card states and the passphrase recovery page | PR #119 |
+| C19-V-22 | C16 | Stage B / real PostgreSQL: Authority form archive state and `ck_resource_lifecycle_state`; retention purge end to end (Authority-held scope and legal holds, worker credential, purge role grants, business freeze triggers, crash between Authority purge and row deletion, blob deletion); attachment-version and field-history disposal; AbandonRecordRegistration; import operator key release and MAC rotation; AC-3 body v2 archive delivery and replay; restore with selections and documents (re-encryption against Vault/Azurite); nested repeating groups create/edit with the migration applied | PR #120 |
+| C19-V-23 | C16 | Cross-form and concept search against real Authority/SpiceDB (protected mapped field never matched; Authority-listed candidate forms); search cost at the ceilings (PB-09) | PR #120 |
+| C19-V-24 | C16 | Security operations with real SpiceDB (`view_security_summary`, `view_security_incidents`, security auditor), journaled incident dispositions and notes, PG-057/PG-059 | PR #120 |
+| C19-V-25 | C16 | Browser, PB-14 (320/768/1440, 200 %/400 %, axe, NVDA/VoiceOver) and bilingual review of: PG-013, PG-014, PG-018, PG-062, PG-063, PG-064, PG-067, PG-057, PG-059, import operations, version comparison and restore selection, field lifecycle and archive dialogs, nested repeating sections, resize handle (Chromium, Firefox, WebKit, RTL), search concepts, dark mode on every screen | PR #120 |
+| C19-V-26 | C16 | Load-sensitive contract tests sweep (readiness probe, lockout timing and others) | PR #120 |
 
 ## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
 
@@ -67,3 +72,14 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C15-D-20 | Once any Required policy exists, content items without a resolvable record (pre-R-53 identity rows) are denied organization-wide; backfill or document | backlog |
 | C15-D-21 | Owner opening an access request by id for a Concealed record not unlocked gets 404 instead of the lock prompt (fails closed) | backlog |
 | C15-D-22 | Recovery decision replays return the current request state (not the original answer) and write the business audit event again | backlog |
+| C16-D-01 | Retention eligibility for import/export job metadata and resolved access requests is still selected in BusinessDb (scope, cut-offs and holds come from the Authority; no Authority facts exist for those categories) | backlog / PRD |
+| C16-D-02 | Retention-worker credential does not require mTLS outside Development/Test | PRD-3 |
+| C16-D-03 | Authority retention migration Down does not restore the previous authorization-update guard | backlog |
+| C16-D-04 | Rolling deployment order: deploy the Authority before the business API (nested-group commit rule; content acceptance rules version not bumped, Commit re-derives the rule) | release runbook |
+| C16-D-05 | Search request types remain hand-written in the web client (generated nullable/int64 shapes) | backlog |
+| C16-D-06 | Investigation notes stay plaintext administrative metadata with on-screen disclosure (SD-4, OD-AI-12); now journaled as digests | residual |
+| C16-D-07 | Purge does not list object storage; an object under a record's prefix that no business row names stays orphaned (storage interface has no listing) | backlog |
+| C16-D-08 | Purge request carries every attachment-version row and the Authority reads leaves per commit; may exceed request limits or hold the organization lock at PB-09 sizes | PB-09 / PRD-4 |
+| C16-D-09 | First-upgrade facts seeded from current registration time for fields re-published before the migration (pre-production data); retention-less scope silently ignores the fact | backlog |
+| C16-D-10 | Legal-hold release is a one-person act (step-up, journaled) while purge is two-person; offboarding-basis proposals gated only in C17 | residual |
+| C16-D-11 | Unsalted note/resolution digests allow confirming a guessed note (informational) | residual |

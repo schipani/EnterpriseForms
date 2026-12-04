@@ -183,6 +183,20 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
 
         public void AddOptionListItem(OptionListItem item) => context.OptionListItems.Add(item);
 
+        public Task<List<FieldConcept>> GetFieldConceptsAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            context.FieldConcepts.AsNoTracking().Where(c => c.TenantId == tenantId).OrderBy(c => c.ConceptDisplayName).ThenBy(c => c.ConceptKey).ToListAsync(cancellationToken);
+
+        public Task<FieldConcept?> FindFieldConceptAsync(Guid tenantId, Guid fieldConceptId, CancellationToken cancellationToken) =>
+            context.FieldConcepts.FirstOrDefaultAsync(c => c.TenantId == tenantId && c.FieldConceptId == fieldConceptId, cancellationToken);
+
+        public Task<List<FieldDefinition>> GetFieldsMappedToConceptsAsync(Guid tenantId, IReadOnlyCollection<Guid> fieldConceptIds, CancellationToken cancellationToken) =>
+            context.FieldDefinitions.AsNoTracking()
+                .Where(f => f.FieldConceptId != null && fieldConceptIds.Contains(f.FieldConceptId.Value)
+                            && context.FormDefinitions.Any(d => d.FormDefinitionId == f.FormDefinitionId && d.TenantId == tenantId))
+                .ToListAsync(cancellationToken);
+
+        public void AddFieldConcept(FieldConcept concept) => context.FieldConcepts.Add(concept);
+
         public Task<FormVersion?> FindFormVersionAsync(Guid formVersionId, CancellationToken cancellationToken) =>
             context.FormVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FormVersionId == formVersionId, cancellationToken);
 
@@ -975,6 +989,44 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
             context.SecurityIncidentNotes.AsNoTracking().Where(n => n.SecurityIncidentId == securityIncidentId)
                 .OrderBy(n => n.NoteCreatedOn).ThenBy(n => n.SecurityIncidentNoteId).ToListAsync(cancellationToken);
 
+        public async Task<List<(Guid CorrelationIdentifier, Guid SecurityIncidentId)>> FindSecurityIncidentsByCorrelationAsync(Guid tenantId, IReadOnlyCollection<Guid> correlationIdentifiers, CancellationToken cancellationToken)
+        {
+            if (correlationIdentifiers.Count == 0)
+            {
+                return [];
+            }
+
+            var ids = correlationIdentifiers.ToList();
+            var rows = await context.SecurityIncidentOccurrences.AsNoTracking().Where(o => o.TenantId == tenantId && ids.Contains(o.RequestCorrelationIdentifier))
+                .Select(o => new { o.RequestCorrelationIdentifier, o.SecurityIncidentId }).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+            return [.. rows.Select(r => (r.RequestCorrelationIdentifier, r.SecurityIncidentId))];
+        }
+
+        /// <summary>Phase C16 (PG-059): per-state aggregates of one queue, computed in SQL; no job payload, file or record id is read.</summary>
+        public async Task<List<JobQueueTally>> GetJobQueueTalliesAsync(Guid tenantId, string queueName, CancellationToken cancellationToken)
+        {
+            switch (queueName)
+            {
+                case JobQueueNames.Documents:
+                    var documents = await context.DocumentProcessingJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.JobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.JobCreatedOn), Retried = g.Count(j => j.AttemptCount > 1) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. documents.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, r.Retried))];
+                case JobQueueNames.Exports:
+                    var exports = await context.ExportJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.ExportJobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.CreatedOn) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. exports.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, null))];
+                case JobQueueNames.Imports:
+                    var imports = await context.ImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.ImportJobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.CreatedOn) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. imports.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, null))];
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(queueName), "unknown job queue");
+            }
+        }
+
         public Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken) =>
             lockForUpdate
                 ? context.RecordAccessRequests.FromSqlInterpolated($"SELECT * FROM record_access_requests WHERE tenant_id = {tenantId} AND record_access_request_id = {recordAccessRequestId} FOR UPDATE").AsTracking().FirstOrDefaultAsync(cancellationToken)
@@ -1260,6 +1312,45 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
                 .Where(j => !TerminalImportJobStates.Contains(j.ImportJobState) && j.DuplicateDetectionEnabled && j.AuthorityImportAuthorizationId != null
                             && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= now)
                 .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public Task<Domain.Features.Imports.ImportJob?> FindImportJobOfTenantAsync(Guid tenantId, Guid importJobId, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.ImportJobId == importJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetUnresolvedImportJobsAsync(Guid tenantId, int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsNoTracking()
+                .Where(j => j.TenantId == tenantId && TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null
+                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
+                .OrderByDescending(j => j.TerminalOn).ThenByDescending(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public async Task<List<(Guid TenantId, Guid FormRecordId)>> GetRegistrationAbandonmentCandidatesAsync(DateTimeOffset registeredBefore, DateTimeOffset recheckAfter, int limit, CancellationToken cancellationToken)
+        {
+            var checks = context.RecordRegistrationAbandonmentChecks.AsNoTracking();
+            var attempts = await context.FormRecordCreationAttempts.AsNoTracking()
+                .Where(a => a.CreatedOn < registeredBefore
+                            && !context.FormRecords.Any(r => r.TenantId == a.TenantId && r.FormRecordId == a.FormRecordId && r.AcceptedContentChangeOperationId != null)
+                            && !checks.Any(c => c.TenantId == a.TenantId && c.FormRecordId == a.FormRecordId
+                                                && (c.AbandonmentOutcomeName != "NotEligible" || c.AbandonmentCheckedOn > recheckAfter)))
+                .OrderBy(a => a.CreatedOn).Take(limit).Select(a => new { a.TenantId, a.FormRecordId }).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var rows = await (from r in context.ImportJobRows.AsNoTracking()
+                              join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
+                              where TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn < registeredBefore && r.TenantId == j.TenantId
+                                    && r.RowOutcomeCode == Domain.Features.Imports.ImportRowOutcomes.RegisteredNotCommitted && r.CreatedFormRecordId != null
+                                    && !checks.Any(c => c.TenantId == r.TenantId && c.FormRecordId == r.CreatedFormRecordId
+                                                        && (c.AbandonmentOutcomeName != "NotEligible" || c.AbandonmentCheckedOn > recheckAfter))
+                              orderby j.TerminalOn
+                              select new { r.TenantId, FormRecordId = r.CreatedFormRecordId!.Value }).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return [.. attempts.Select(a => (a.TenantId, a.FormRecordId)).Concat(rows.Select(r => (r.TenantId, r.FormRecordId))).Distinct().Take(limit)];
+        }
+
+        public Task<Domain.Features.Imports.RecordRegistrationAbandonmentCheck?> FindRegistrationAbandonmentCheckAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
+            context.RecordRegistrationAbandonmentChecks.AsTracking().FirstOrDefaultAsync(c => c.TenantId == tenantId && c.FormRecordId == formRecordId, cancellationToken);
+
+        public void AddRegistrationAbandonmentCheck(Domain.Features.Imports.RecordRegistrationAbandonmentCheck check) => context.RecordRegistrationAbandonmentChecks.Add(check);
+
+        public Task<List<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>> GetPendingAbandonmentCleanupsAsync(int limit, CancellationToken cancellationToken) =>
+            context.RecordRegistrationAbandonmentChecks.AsTracking()
+                .Where(c => (c.AbandonmentOutcomeName == "Abandoned" || c.AbandonmentOutcomeName == "AlreadyAbandoned") && c.BusinessCleanupCompletedOn == null)
+                .OrderBy(c => c.AbandonmentCheckedOn).Take(limit).ToListAsync(cancellationToken);
 
         private static readonly string[] NeverCommittedImportRowOutcomes = [.. Domain.Features.Imports.ImportRowOutcomes.NeverCommitted];
 
