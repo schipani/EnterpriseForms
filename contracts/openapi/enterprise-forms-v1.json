@@ -1018,8 +1018,17 @@
         "tags": [
           "FormDesigner"
         ],
-        "summary": "Forms the caller may design or use (authority-filtered; no other forms are disclosed).",
+        "summary": "Forms the caller may design or use (authority-filtered; no other forms are disclosed). Phase C16: archived forms are omitted unless includeArchived=true, and then listed only to callers with the design permission (lifecycleStatus Archived).",
         "operationId": "ListFormDefinitions",
+        "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -1030,6 +1039,170 @@
                   "items": {
                     "$ref": "#/components/schemas/FormDefinitionSummaryResponse"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/archive": {
+      "post": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Phase C16: archives a form through the Authority's ArchiveFormDefinition command (step-up): no new records (create, child create, import answer 409 FORM_ARCHIVED); existing records stay readable, editable and shareable; versions and permissions are unchanged. Requires the Authority design permission on the form (404 otherwise) and the organization owner (403 FORBIDDEN otherwise); 409 FORM_DEFINITION_MODIFIED_CONCURRENTLY when expectedFormDefinitionRevision is stale; 422 for a change reason outside 3-500 characters; audited (FORM_ARCHIVED). Re-sending when already archived changes nothing.",
+        "operationId": "ArchiveFormDefinition",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFormArchiveStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDefinitionDetailResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/unarchive": {
+      "post": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Phase C16: returns an archived form to use through the Authority's UnarchiveFormDefinition command (step-up). Same permissions, concurrency and reason rules as archive; audited (FORM_UNARCHIVED).",
+        "operationId": "UnarchiveFormDefinition",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFormArchiveStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDefinitionDetailResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1549,6 +1722,138 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateFieldDefinitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDefinitionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/lifecycle": {
+      "put": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Phase C16: sets a field's lifecycle to Available, Deprecated (still placeable, designers are warned) or Retired (publish refuses a layout that places it: 422 FIELD_RETIRED). Stored values, attachments and history are never touched and the key is never reused. Requires the Authority design permission on the form (404 otherwise); 409 FIELD_REVISION_CONFLICT when expectedFieldRevision is stale; 422 for an unknown status; audited (FIELD_DEPRECATED, FIELD_RETIRED, FIELD_REINSTATED).",
+        "operationId": "ChangeFieldLifecycle",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fieldDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFieldLifecycleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDefinitionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/group": {
+      "put": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Moves a field into or out of a repeating section (Phase C16); refused while the field holds any value or is in a published version.",
+        "operationId": "ChangeFieldGroup",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fieldDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFieldGroupRequest"
               }
             }
           },
@@ -2431,6 +2736,279 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OptionListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/field-concepts": {
+      "get": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "The organization's field concepts (organization designers; 403 otherwise). With formDefinitionId: also the concept of each field of that form, for designers of the form (404 otherwise). Concepts are search metadata only: they confer no search or read permission.",
+        "operationId": "GetFieldConcepts",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldConceptCatalogueResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Creates an organization field concept: permanent snake_case key, display name, optional description and a storage type (String, Integer, Decimal, Date, DateTime or Boolean). Organization designers only; audited (FIELD_CONCEPT_CHANGED).",
+        "operationId": "CreateFieldConcept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFieldConceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldConceptResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/field-concepts/{fieldConceptId}": {
+      "patch": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Renames, describes, retires or reactivates a concept (expected revision required; key and data type are permanent). A retired concept keeps its mappings and is not offered for search. Organization designers only; audited.",
+        "operationId": "UpdateFieldConcept",
+        "parameters": [
+          {
+            "name": "fieldConceptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFieldConceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldConceptResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/concept": {
+      "put": {
+        "tags": [
+          "FormDesigner"
+        ],
+        "summary": "Maps a field to an Active concept of the same storage type, or clears the mapping (fieldConceptId null). Designers of the form only (404 otherwise); expected field revision required (409 FIELD_REVISION_CONFLICT). A Confidential/Restricted or encrypted field is refused (422 FIELD_CONCEPT_NOT_COMPATIBLE, FIELD_CONCEPT_FIELD_PROTECTED), as is a type mismatch or a retired concept. Audited (FIELD_CONCEPT_CHANGED).",
+        "operationId": "SetFieldConcept",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fieldDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFieldConceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldConceptMappingResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -7942,6 +8520,88 @@
         }
       }
     },
+    "/api/v1/form-records/cross-form-search-capabilities": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Phase C16: whether search across forms can run (TRUSTED_SEARCH_NOT_ENABLED where trusted execution is off), the text length bounds of the all-text-fields mode and the organization's Active field concepts with the operators of their storage type. Which fields of which form take part is decided per search by the Authority's field approvals for the caller.",
+        "operationId": "GetCrossFormSearchCapabilities",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossFormSearchCapabilitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/cross-form-search": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Phase C16 (CLAUDE.md §11 #13 within ADR-PB-004): FreeText — a substring in any text field the Authority approved for the caller with contains; Concept — a typed condition on the fields mapped to a field concept that the Authority approved for the caller with that operator (OR within a form). Confidential, Restricted and encrypted fields never take part. Every form searched is verified completely at one Authority snapshot, all at one authorization revision (resultBasis VerifiedScan); otherwise a typed failure, never a partial result: SEARCH_VERIFICATION_LIMIT (limit_kind forms, fields, records, bytes or time), SEARCH_SNAPSHOT_CHANGED, SEARCH_VERIFICATION_UNAVAILABLE, SEARCH_REQUEST_INVALID, SEARCH_OPERATOR_NOT_SUPPORTED. Later pages: POST /field-search/page with the returned cursor.",
+        "operationId": "SearchFormRecordsAcrossForms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrossFormSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldSearchResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/form-definitions/{formDefinitionId}/field-search": {
       "get": {
         "tags": [
@@ -8464,6 +9124,53 @@
         }
       }
     },
+    "/api/v1/security/incidents/journal": {
+      "get": {
+        "tags": [
+          "SecurityOperations"
+        ],
+        "summary": "Phase C16 (SD-1): the Authorization Authority's journaled integrity failures (hash-chained, archived), newest first, linked to the triage incident of the same request when one exists. Includes detections made without a business request (census, index builds). Record identifiers only for discoverable records. Security Administrators and Security Auditors.",
+        "operationId": "ListJournalIntegrityIncidents",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalIntegrityIncidentPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/security/incidents/{securityIncidentId}": {
       "get": {
         "tags": [
@@ -8499,7 +9206,7 @@
         "tags": [
           "SecurityOperations"
         ],
-        "summary": "Change status or investigator (audited). 409 INCIDENT_MODIFIED_CONCURRENTLY when expectedIncidentRevision is stale. Closing never restores record visibility.",
+        "summary": "Change status or investigator (audited, Security Administrators). The Authority journals the disposition first (status, investigator, SHA-256 of the resolution text); 503 AUTHORITY_UNAVAILABLE and no change when it cannot. 409 INCIDENT_MODIFIED_CONCURRENTLY when expectedIncidentRevision is stale. Closing never restores record visibility.",
         "operationId": "UpdateSecurityIncident",
         "parameters": [
           {
@@ -8571,6 +9278,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SecurityIncidentDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/security/summary": {
+      "get": {
+        "tags": [
+          "SecurityOperations"
+        ],
+        "summary": "Phase C16 (SD-2): security incident counts for Organization Owners and Security Administrators (Authority view_security_summary). Counts only: no incident list, record identifier or investigator. Zero incidents is not evidence that data was verified.",
+        "operationId": "GetSecuritySummary",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecuritySummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/security/operations/{queue}": {
+      "get": {
+        "tags": [
+          "SecurityOperations"
+        ],
+        "summary": "Phase C16 (PG-059): one durable job queue of the organization (documents, exports or imports): per-state job counts, the age of the oldest job and, where kept, retried jobs. Read-only, Security Administrators only (403 SECURITY_ADMINISTRATION_FORBIDDEN otherwise); 404 for an unknown queue. No payload, file name, record id or error text.",
+        "operationId": "ReadJobQueue",
+        "parameters": [
+          {
+            "name": "queue",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueueResponse"
                 }
               }
             }
@@ -8812,7 +9571,7 @@
         "tags": [
           "Audit"
         ],
-        "summary": "PG-052 / AC-8.4 / AC-8.5: one Security Home section — gate, commands or archive (security overview) or coverage (field protection coverage). Authorized by the Authorization Authority from its committed state (Effective-edge rule, one read-only snapshot), so it is available while the organization gate is closed: gate, commands and coverage need Security Administrator; archive needs Security Administrator or Security Auditor. Counts, codes, kinds, revisions, times and identifiers only. Coverage staleness is an organization-wide comparison, not a per-form verification; this is operational information, not a compliance conclusion.",
+        "summary": "PG-052 / AC-8.4 / AC-8.5: one Security Home section — gate, commands, archive or trust (security overview; trust is Phase C16 PG-057: signing provider, key versions, quarantined-record and integrity-failure counts) or coverage (field protection coverage). Authorized by the Authorization Authority from its committed state (Effective-edge rule, one read-only snapshot), so it is available while the organization gate is closed: gate, commands, trust and coverage need Security Administrator; archive needs Security Administrator or Security Auditor. Counts, codes, kinds, revisions, times and identifiers only. Coverage staleness is an organization-wide comparison, not a per-form verification; this is operational information, not a compliance conclusion.",
         "operationId": "ReadSecurityOverviewSection",
         "parameters": [
           {
@@ -10486,6 +11245,448 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: ended imports of the organization that may still hold source keys (provisional outcomes, unreconciled duplicate ledger, reconciliation stopped on an integrity failure), the import operator approvals and the duplicate-ledger MAC key versions (never key material). Security Administrators and Organization Owners only (403).",
+        "operationId": "GetImportOperations",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperationsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/jobs/{importJobId}/release-requests": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16 (R4), step-up: requests a two-person release of an ended import's held source keys (reason 10..500 characters). A different Security Administrator or Organization Owner must approve; the release is then executed from the Authority's evidence only.",
+        "operationId": "RequestImportKeyRelease",
+        "parameters": [
+          {
+            "name": "importJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestImportKeyReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/mac-key-rotations": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16 (R14), step-up: requests a two-person rotation of the organization's duplicate-ledger MAC key, bound to the current version (reason 10..500 characters).",
+        "operationId": "RequestImportMacKeyRotation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestImportMacKeyRotationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up: a different Security Administrator or Organization Owner approves; the action is executed at once (release from the Authority's evidence; rotation by one idempotent insert of the next key version) and reported completed.",
+        "operationId": "ApproveImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/reject": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up: a different Security Administrator or Organization Owner rejects an import operator approval.",
+        "operationId": "RejectImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/withdraw": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the requester withdraws an open import operator approval.",
+        "operationId": "WithdrawImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/execute": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: executes an Approved, unexpired approval again after an interruption (the requester or the approver; idempotent).",
+        "operationId": "ExecuteImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12376,6 +13577,80 @@
           }
         }
       },
+      "ChangeFieldGroupRequest": {
+        "required": [
+          "groupDefinitionId",
+          "expectedFieldRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "groupDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expectedFieldRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ChangeFieldLifecycleRequest": {
+        "required": [
+          "lifecycleStatus",
+          "expectedFieldRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "lifecycleStatus": {
+            "type": "string"
+          },
+          "expectedFieldRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "changeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ChangeFormArchiveStateRequest": {
+        "required": [
+          "expectedFormDefinitionRevision",
+          "changeReason"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedFormDefinitionRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "changeReason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "ChangeVersionBehaviorRequest": {
         "required": [
           "versionBehavior",
@@ -12806,6 +14081,41 @@
           }
         }
       },
+      "CreateFieldConceptRequest": {
+        "required": [
+          "conceptKey",
+          "conceptDisplayName",
+          "conceptDescription",
+          "conceptDataType"
+        ],
+        "type": "object",
+        "properties": {
+          "conceptKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conceptDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conceptDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conceptDataType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreateFieldOptionRequest": {
         "required": [
           "optionKey",
@@ -12953,6 +14263,13 @@
           },
           "groupDisplayName": {
             "type": "string"
+          },
+          "parentGroupDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -13132,6 +14449,162 @@
         "properties": {
           "teamName": {
             "type": "string"
+          }
+        }
+      },
+      "CrossFormSearchCapabilitiesResponse": {
+        "required": [
+          "available",
+          "unavailableReasonCode",
+          "minimumTextLength",
+          "maximumTextLength",
+          "concepts"
+        ],
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "minimumTextLength": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maximumTextLength": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "concepts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrossFormSearchConceptResponse"
+            }
+          }
+        }
+      },
+      "CrossFormSearchConceptResponse": {
+        "required": [
+          "fieldConceptId",
+          "conceptDisplayName",
+          "conceptDataType",
+          "operators"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldConceptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conceptDisplayName": {
+            "type": "string"
+          },
+          "conceptDataType": {
+            "type": "string"
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CrossFormSearchRequest": {
+        "required": [
+          "searchMode"
+        ],
+        "type": "object",
+        "properties": {
+          "searchMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldConceptId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "operator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lowerBound": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "upperBound": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includeArchived": {
+            "type": "boolean",
+            "default": false
+          },
+          "includeChildren": {
+            "type": "boolean",
+            "default": false
+          },
+          "sortBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortDirection": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 25
           }
         }
       },
@@ -13710,6 +15183,15 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "DecideImportOperatorApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -14567,6 +16049,113 @@
             "items": {
               "$ref": "#/components/schemas/ExportSigningKeyResponse"
             }
+          }
+        }
+      },
+      "FieldConceptCatalogueResponse": {
+        "required": [
+          "concepts",
+          "canManage"
+        ],
+        "type": "object",
+        "properties": {
+          "concepts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldConceptResponse"
+            }
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "mappings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldConceptMappingResponse"
+            }
+          }
+        }
+      },
+      "FieldConceptMappingResponse": {
+        "required": [
+          "fieldDefinitionId",
+          "fieldConceptId",
+          "fieldDefinitionRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fieldConceptId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fieldDefinitionRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "FieldConceptResponse": {
+        "required": [
+          "fieldConceptId",
+          "conceptKey",
+          "conceptDisplayName",
+          "conceptDescription",
+          "conceptDataType",
+          "conceptLifecycleStatus",
+          "fieldConceptRevision",
+          "mappedFieldCount"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldConceptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conceptKey": {
+            "type": "string"
+          },
+          "conceptDisplayName": {
+            "type": "string"
+          },
+          "conceptDescription": {
+            "type": "string"
+          },
+          "conceptDataType": {
+            "type": "string"
+          },
+          "conceptLifecycleStatus": {
+            "type": "string"
+          },
+          "fieldConceptRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "mappedFieldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -16753,6 +18342,13 @@
           },
           "lifecycleStatus": {
             "type": "string"
+          },
+          "parentGroupDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -17154,6 +18750,187 @@
           }
         }
       },
+      "ImportMacKeyVersionResponse": {
+        "required": [
+          "macKeyVersion",
+          "macKeyCreatedOn",
+          "isCurrent"
+        ],
+        "type": "object",
+        "properties": {
+          "macKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "macKeyCreatedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ImportOperationsResponse": {
+        "required": [
+          "unresolvedJobs",
+          "approvals",
+          "currentMacKeyVersion",
+          "macKeyVersions"
+        ],
+        "type": "object",
+        "properties": {
+          "unresolvedJobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedImportJobResponse"
+            }
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportOperatorApprovalResponse"
+            }
+          },
+          "currentMacKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "macKeyVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportMacKeyVersionResponse"
+            }
+          }
+        }
+      },
+      "ImportOperatorApprovalResponse": {
+        "required": [
+          "importOperatorApprovalId",
+          "operatorActionName",
+          "importJobId",
+          "expectedMacKeyVersion",
+          "requestedByUserId",
+          "requestedByDisplayName",
+          "approvalRequestReason",
+          "approvalRequestedOn",
+          "approvalExpiresOn",
+          "approvalStatusName",
+          "decidedByUserId",
+          "decidedByDisplayName",
+          "approvalDecidedOn",
+          "approvalCompletedOn",
+          "completedMacKeyVersion",
+          "releasedLedgerEntryCount",
+          "isCallerRequester"
+        ],
+        "type": "object",
+        "properties": {
+          "importOperatorApprovalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operatorActionName": {
+            "type": "string"
+          },
+          "importJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expectedMacKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requestedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvalRequestReason": {
+            "type": "string"
+          },
+          "approvalRequestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvalExpiresOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvalStatusName": {
+            "type": "string"
+          },
+          "decidedByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "decidedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvalDecidedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approvalCompletedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedMacKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "releasedLedgerEntryCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isCallerRequester": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportParsingPresets": {
         "type": "object",
         "properties": {
@@ -17322,6 +19099,211 @@
           },
           "alreadyReceived": {
             "type": "boolean"
+          }
+        }
+      },
+      "JobQueueResponse": {
+        "required": [
+          "queueName",
+          "states",
+          "totalJobCount",
+          "computedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "queueName": {
+            "type": "string"
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobQueueStateResponse"
+            }
+          },
+          "totalJobCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "computedOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobQueueStateResponse": {
+        "required": [
+          "jobStateName",
+          "jobCount",
+          "oldestCreatedOn",
+          "oldestAgeSeconds",
+          "retriedJobCount"
+        ],
+        "type": "object",
+        "properties": {
+          "jobStateName": {
+            "type": "string"
+          },
+          "jobCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "oldestCreatedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldestAgeSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "retriedJobCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "JournalIntegrityIncidentPageResponse": {
+        "required": [
+          "items",
+          "totalIncidentCount",
+          "nextBeforeStreamRevision",
+          "contentIntegrityRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalIntegrityIncidentResponse"
+            }
+          },
+          "totalIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextBeforeStreamRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "contentIntegrityRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "JournalIntegrityIncidentResponse": {
+        "required": [
+          "journalStreamRevision",
+          "journalCreatedOn",
+          "failureReasonCode",
+          "observerKind",
+          "observedByWorkloadName",
+          "committedContentRevision",
+          "recordWithheld",
+          "formRecordId",
+          "recordReference",
+          "journalEntryDigestHex",
+          "archiveDeliveryState",
+          "triageIncidentId",
+          "triageIncidentReference"
+        ],
+        "type": "object",
+        "properties": {
+          "journalStreamRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "journalCreatedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failureReasonCode": {
+            "type": "string"
+          },
+          "observerKind": {
+            "type": "string"
+          },
+          "observedByWorkloadName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "committedContentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recordWithheld": {
+            "type": "boolean"
+          },
+          "formRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "journalEntryDigestHex": {
+            "type": "string"
+          },
+          "archiveDeliveryState": {
+            "type": "string"
+          },
+          "triageIncidentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "triageIncidentReference": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -20433,6 +22415,13 @@
               "string"
             ],
             "format": "int64"
+          },
+          "parentFormRecordGroupId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -20454,6 +22443,15 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
+            }
+          },
+          "groups": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RecordGroupValuesRequest"
             }
           }
         }
@@ -21536,6 +23534,36 @@
         "properties": {
           "requestReason": {
             "type": "string"
+          }
+        }
+      },
+      "RequestImportKeyReleaseRequest": {
+        "required": [
+          "approvalRequestReason"
+        ],
+        "type": "object",
+        "properties": {
+          "approvalRequestReason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "RequestImportMacKeyRotationRequest": {
+        "required": [
+          "approvalRequestReason"
+        ],
+        "type": "object",
+        "properties": {
+          "approvalRequestReason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -22868,6 +24896,92 @@
               "null",
               "string"
             ]
+          },
+          "canManageIncident": {
+            "type": "boolean",
+            "default": false
+          },
+          "journaledDispositions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SecurityIncidentDispositionResponse"
+            }
+          },
+          "dispositionHistoryAvailable": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "SecurityIncidentDispositionResponse": {
+        "required": [
+          "journalStreamRevision",
+          "recordedOn",
+          "incidentStatusName",
+          "assignedToUserId",
+          "assignedToDisplayName",
+          "resolutionDigestPresent",
+          "resolutionDigestMatchesCurrent",
+          "incidentRevision",
+          "actorDisplayName",
+          "journalEntryDigestHex",
+          "archiveDeliveryState"
+        ],
+        "type": "object",
+        "properties": {
+          "journalStreamRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recordedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "incidentStatusName": {
+            "type": "string"
+          },
+          "assignedToUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "assignedToDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolutionDigestPresent": {
+            "type": "boolean"
+          },
+          "resolutionDigestMatchesCurrent": {
+            "type": "boolean"
+          },
+          "incidentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "actorDisplayName": {
+            "type": "string"
+          },
+          "journalEntryDigestHex": {
+            "type": "string"
+          },
+          "archiveDeliveryState": {
+            "type": "string"
           }
         }
       },
@@ -23524,6 +25638,16 @@
                 "$ref": "#/components/schemas/SecurityCoverageResponse"
               }
             ]
+          },
+          "trust": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SecurityOverviewTrustResponse"
+              }
+            ]
           }
         }
       },
@@ -23544,6 +25668,147 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SecurityOverviewTrustResponse": {
+        "required": [
+          "signingProviderName",
+          "currentSigningKeyVersion",
+          "minimumVerificationKeyVersion",
+          "keyUsagePaused",
+          "quarantinedRecordCount",
+          "integrityIncidentCount",
+          "latestIntegrityIncidentOn",
+          "trustStatement"
+        ],
+        "type": "object",
+        "properties": {
+          "signingProviderName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentSigningKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "minimumVerificationKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "keyUsagePaused": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "quarantinedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "integrityIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "latestIntegrityIncidentOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "trustStatement": {
+            "type": "string"
+          }
+        }
+      },
+      "SecuritySummaryResponse": {
+        "required": [
+          "openIncidentCount",
+          "investigatingIncidentCount",
+          "activeCriticalIncidentCount",
+          "activeHighIncidentCount",
+          "confirmedIntegrityFailureCount",
+          "closedIncidentCount",
+          "computedOn",
+          "coverageStatementCode"
+        ],
+        "type": "object",
+        "properties": {
+          "openIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "investigatingIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeCriticalIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeHighIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "confirmedIntegrityFailureCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "closedIncidentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "computedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "coverageStatementCode": {
+            "type": "string"
           }
         }
       },
@@ -23608,6 +25873,30 @@
           },
           "identityProviderKind": {
             "type": "string"
+          }
+        }
+      },
+      "SetFieldConceptRequest": {
+        "required": [
+          "fieldConceptId",
+          "expectedFieldDefinitionRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldConceptId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expectedFieldDefinitionRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -24546,6 +26835,70 @@
           }
         }
       },
+      "UnresolvedImportJobResponse": {
+        "required": [
+          "importJobId",
+          "targetFormDefinitionId",
+          "importJobState",
+          "terminalOn",
+          "duplicateDetectionEnabled",
+          "outcomesProvisional",
+          "ledgerUnreconciled",
+          "reconciliationStopped",
+          "evidenceReconciliationAttemptCount",
+          "approvedKeyedItemCount"
+        ],
+        "type": "object",
+        "properties": {
+          "importJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetFormDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "importJobState": {
+            "type": "string"
+          },
+          "terminalOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "duplicateDetectionEnabled": {
+            "type": "boolean"
+          },
+          "outcomesProvisional": {
+            "type": "boolean"
+          },
+          "ledgerUnreconciled": {
+            "type": "boolean"
+          },
+          "reconciliationStopped": {
+            "type": "boolean"
+          },
+          "evidenceReconciliationAttemptCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvedKeyedItemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "UpdateBrandingRequest": {
         "required": [
           "expectedBrandingRevision",
@@ -24645,6 +26998,40 @@
               ],
               "format": "int64"
             }
+          }
+        }
+      },
+      "UpdateFieldConceptRequest": {
+        "required": [
+          "expectedFieldConceptRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedFieldConceptRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "conceptDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conceptDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conceptLifecycleStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
