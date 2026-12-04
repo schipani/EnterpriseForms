@@ -19,13 +19,21 @@ public static class RetentionPurgeGrants
         "form_record_revisions", "import_duplicate_keys", "import_job_rows", "import_job_parts", "import_jobs", "export_job_records", "export_job_parts", "export_jobs", "record_access_requests",
     ];
 
-    /// <summary>Grants the retention purge role (created by the cluster bootstrap with its own credential; never by a migration).</summary>
-    public static void Apply(DbContext context, string purgeRole)
+    /// <summary>
+    /// Grants the retention purge role (created by the cluster bootstrap with its own credential; never by a migration). Returns false, granting
+    /// nothing, when the role does not exist (a cluster initialized before Phase C16): purges then fail closed until an administrator creates it.
+    /// </summary>
+    public static bool Apply(DbContext context, string purgeRole)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (!System.Text.RegularExpressions.Regex.IsMatch(purgeRole, "^[a-z_][a-z0-9_]{0,62}$"))
         {
             throw new ArgumentException("purge role must be a plain lowercase identifier", nameof(purgeRole));
+        }
+
+        if (!context.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM pg_roles WHERE rolname = {purgeRole}").Any())
+        {
+            return false;
         }
 
         var statements = new List<string>
@@ -42,5 +50,7 @@ public static class RetentionPurgeGrants
             context.Database.ExecuteSqlRaw(statement);
 #pragma warning restore EF1002
         }
+
+        return true;
     }
 }

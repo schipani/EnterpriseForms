@@ -10,3 +10,14 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${BUSINESS_RUNTIME_USER};
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 EOSQL
+
+# Phase C16 (OD-AI-9, G08): the retention purge role, used only by the worker's purge connection. Same hardening as the runtime role; it
+# owns nothing and gets SELECT/DELETE on the disposable tables only, granted by the business migration (RetentionPurgeGrants). The runtime
+# role keeps no DELETE. Skipped when no purge user is configured (purges then fail closed).
+if [ -n "${BUSINESS_RETENTION_PURGE_USER:-}" ]; then
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+    CREATE ROLE ${BUSINESS_RETENTION_PURGE_USER} LOGIN PASSWORD '${BUSINESS_RETENTION_PURGE_PASSWORD}'
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+    GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${BUSINESS_RETENTION_PURGE_USER};
+EOSQL
+fi
