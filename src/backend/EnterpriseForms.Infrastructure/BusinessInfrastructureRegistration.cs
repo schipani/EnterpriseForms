@@ -174,6 +174,9 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.ImportJobHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
+        // Phase C16: the import operator workflow (R4 release, R14 rotation) and the registration abandonment sweep (OD-AI-10).
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Operations.ImportOperatorService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.RegistrationAbandonmentSweeper>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
 
         AddDocumentProviders(services, configuration);

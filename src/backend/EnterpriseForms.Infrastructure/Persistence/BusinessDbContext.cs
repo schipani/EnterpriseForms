@@ -126,6 +126,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<Domain.Features.Imports.ImportDuplicateMacKey> ImportDuplicateMacKeys => Set<Domain.Features.Imports.ImportDuplicateMacKey>();
 
+    public DbSet<Domain.Features.Imports.RecordRegistrationAbandonmentCheck> RecordRegistrationAbandonmentChecks => Set<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>();
+
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     public DbSet<OrganizationBranding> OrganizationBrandings => Set<OrganizationBranding>();

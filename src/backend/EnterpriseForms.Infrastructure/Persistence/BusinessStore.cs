@@ -1261,6 +1261,45 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
                             && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= now)
                 .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
 
+        public Task<Domain.Features.Imports.ImportJob?> FindImportJobOfTenantAsync(Guid tenantId, Guid importJobId, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.ImportJobId == importJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetUnresolvedImportJobsAsync(Guid tenantId, int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsNoTracking()
+                .Where(j => j.TenantId == tenantId && TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null
+                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
+                .OrderByDescending(j => j.TerminalOn).ThenByDescending(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public async Task<List<(Guid TenantId, Guid FormRecordId)>> GetRegistrationAbandonmentCandidatesAsync(DateTimeOffset registeredBefore, DateTimeOffset recheckAfter, int limit, CancellationToken cancellationToken)
+        {
+            var checks = context.RecordRegistrationAbandonmentChecks.AsNoTracking();
+            var attempts = await context.FormRecordCreationAttempts.AsNoTracking()
+                .Where(a => a.CreatedOn < registeredBefore
+                            && !context.FormRecords.Any(r => r.TenantId == a.TenantId && r.FormRecordId == a.FormRecordId && r.AcceptedContentChangeOperationId != null)
+                            && !checks.Any(c => c.TenantId == a.TenantId && c.FormRecordId == a.FormRecordId
+                                                && (c.AbandonmentOutcomeName != "NotEligible" || c.AbandonmentCheckedOn > recheckAfter)))
+                .OrderBy(a => a.CreatedOn).Take(limit).Select(a => new { a.TenantId, a.FormRecordId }).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var rows = await (from r in context.ImportJobRows.AsNoTracking()
+                              join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
+                              where TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn < registeredBefore && r.TenantId == j.TenantId
+                                    && r.RowOutcomeCode == Domain.Features.Imports.ImportRowOutcomes.RegisteredNotCommitted && r.CreatedFormRecordId != null
+                                    && !checks.Any(c => c.TenantId == r.TenantId && c.FormRecordId == r.CreatedFormRecordId
+                                                        && (c.AbandonmentOutcomeName != "NotEligible" || c.AbandonmentCheckedOn > recheckAfter))
+                              orderby j.TerminalOn
+                              select new { r.TenantId, FormRecordId = r.CreatedFormRecordId!.Value }).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return [.. attempts.Select(a => (a.TenantId, a.FormRecordId)).Concat(rows.Select(r => (r.TenantId, r.FormRecordId))).Distinct().Take(limit)];
+        }
+
+        public Task<Domain.Features.Imports.RecordRegistrationAbandonmentCheck?> FindRegistrationAbandonmentCheckAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
+            context.RecordRegistrationAbandonmentChecks.AsTracking().FirstOrDefaultAsync(c => c.TenantId == tenantId && c.FormRecordId == formRecordId, cancellationToken);
+
+        public void AddRegistrationAbandonmentCheck(Domain.Features.Imports.RecordRegistrationAbandonmentCheck check) => context.RecordRegistrationAbandonmentChecks.Add(check);
+
+        public Task<List<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>> GetPendingAbandonmentCleanupsAsync(int limit, CancellationToken cancellationToken) =>
+            context.RecordRegistrationAbandonmentChecks.AsTracking()
+                .Where(c => (c.AbandonmentOutcomeName == "Abandoned" || c.AbandonmentOutcomeName == "AlreadyAbandoned") && c.BusinessCleanupCompletedOn == null)
+                .OrderBy(c => c.AbandonmentCheckedOn).Take(limit).ToListAsync(cancellationToken);
+
         private static readonly string[] NeverCommittedImportRowOutcomes = [.. Domain.Features.Imports.ImportRowOutcomes.NeverCommitted];
 
         public async Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId,

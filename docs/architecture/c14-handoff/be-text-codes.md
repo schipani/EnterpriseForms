@@ -108,7 +108,15 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
+| `IMPORT_MAC_KEY_VERSION_CHANGED` | — | — | The duplicate-detection key changed since the rotation was requested. Request a new rotation. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_CONFLICT` | — | — | The operator approval is no longer open, or another one is already open. Reload and try again. | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_INVALID` | — | — | Give a reason of 10 to 500 characters | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED` | — | — | Only a Security Administrator or an Organization Owner can do this, and a different person must decide the request | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_NOT_FOUND` | — | — | The operator approval was not found | Authority pass-through (C16) |
+| `IMPORT_RELEASE_EVIDENCE_UNAVAILABLE` | — | — | The Authorization Authority has not yet confirmed that the import ended, or its evidence is incomplete. Try again later. | L-IMPREC (C16 Imports) |
+| `IMPORT_RELEASE_TENANT_MISMATCH` | — | — | The import's rows belong to another organization. Its source keys stay held. | L-IMPREC (C16 Imports) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
+| `RECORD_REGISTRATION_ABANDONED` | — | — | This record never received accepted content and its creation was abandoned. Create a new record. | Authority pass-through (C16) |
 | `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `IDEMPOTENCY_KEY_INVALID` | — | The request key is missing or too long | L-BE-CAT (C14b Organizations) |
@@ -730,6 +738,11 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `IMPORT_DUPLICATES_RESOLVED` | Import duplicates resolved | The importer chose explicitly how each duplicate collision group is handled. | L-BE-TEXT (Audit) |
 | `IMPORT_EXPIRED` | Import expired | The sweeper revoked an expired or abandoned import authorization. | L-BE-TEXT (Audit) |
 | `IMPORT_FAILED` | Import failed | The import stopped on a security, integrity, permission or Authority failure. | L-BE-TEXT (Audit) |
+| `IMPORT_MAC_KEY_ROTATED` | Import MAC key rotated | An approved rotation created the organization's next duplicate-ledger MAC key version and made it current; earlier versions are kept while ledger entries use them. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_APPROVED` | Import operator approval approved | A second Security Administrator or Organization Owner approved an import operator action. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_REJECTED` | Import operator approval rejected | A second Security Administrator or Organization Owner rejected an import operator action. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_REQUESTED` | Import operator approval requested | A Security Administrator or Organization Owner requested a two-person approval to release an ended import's source keys or to rotate the duplicate-ledger MAC key. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_WITHDRAWN` | Import operator approval withdrawn | The requester withdrew an import operator approval. | L-IMPREC (C16 Imports) |
 | `IMPORT_OUTCOMES_RECONCILED` | Import outcomes reconciled | An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards. | L-BE-TEXT (Audit) |
 | `IMPORT_PARTIALLY_COMPLETED` | Import partially completed | The import ended with per-item data errors or rejected documents (Authority evidence). | L-BE-TEXT (Audit) |
 | `IMPORT_PAUSED` | Import paused | Processing of an import paused (retryable). | L-BE-TEXT (Audit) |
@@ -739,6 +752,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `IMPORT_RESUMED` | Import resumed | Processing of an import resumed from its last committed item. | L-BE-TEXT (Audit) |
 | `IMPORT_RETRIED` | Import retried | A refused registration batch was retried under the next attempt number. | L-BE-TEXT (Audit) |
 | `IMPORT_SESSION_REBOUND` | Import session rebound | The import authorization was rebound to the importer's new session with step-up. | L-BE-TEXT (Audit) |
+| `IMPORT_SOURCE_KEYS_RELEASED` | Import source keys released | An approved operator release of an ended import was executed from the Authority's evidence only: ledger entries were written for the records the Authority shows imported, and the import no longer holds its source keys. | L-IMPREC (C16 Imports) |
 | `IMPORT_SOURCE_REJECTED` | Import source rejected | The import source was refused (scan, format or limit). | L-BE-TEXT (Audit) |
 | `IMPORT_SOURCE_UPLOADED` | Import source uploaded | The import source was uploaded, encrypted at rest and identified. | L-BE-TEXT (Audit) |
 | `IMPORT_STALE` | Import stale | The target form version or layout changed; the import needs a new dry run and approval. | L-BE-TEXT (Audit) |
@@ -775,6 +789,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_LIFECYCLE_DENIED` | Record status change refused | A record status change was refused. | L-BE-TEXT (Audit) |
 | `RECORD_OWNERSHIP_HISTORY_VIEWED` | Ownership history viewed | A record's ownership history was viewed. | L-BE-TEXT (Audit) |
 | `RECORD_OWNERSHIP_TRANSFERRED` | Record ownership transferred | The record's owner changed. | L-BE-TEXT (Audit) |
+| `RECORD_REGISTRATION_ABANDONED` | Record registration abandoned | The Authority abandoned a record registration that never received accepted content; its list slot was freed and a later resumption is refused. | L-IMPREC (C16 Imports) |
 | `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_SUBMITTED` | Record submitted | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNARCHIVED` | Record unarchived | The record's status changed. | L-BE-TEXT (Audit) |
@@ -849,6 +864,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `changedTranslationCount` | — | Count | Changed translations | L-BE-TEXT (Audit) |
 | `changes` | — | Count | Changes | L-BE-TEXT (Audit) |
 | `childFormDefinitionId` | — | Identifier | Child form | L-BE-TEXT (Audit) |
+| `childLinkRemoved` | — | Status | Child list slot freed | L-IMPREC (C16 Imports) |
 | `childOptionListId` | — | Identifier | Child list | L-BE-TEXT (Audit) |
 | `chunkCount` | — | Count | Chunks | L-BE-TEXT (Audit) |
 | `classification` | — | Code | Classification | L-BE-TEXT (Audit) |
@@ -857,6 +873,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `commandId` | — | Identifier | Authority command | L-BE-TEXT (Audit) |
 | `commandKind` | — | Code | Command kind | L-BE-TEXT (Audit) |
 | `committedItemCount` | — | Count | Committed items | L-BE-TEXT (Audit) |
+| `committedWithoutStoredKeyCount` | — | Count | Committed items without a stored key | L-IMPREC (C16 Imports) |
 | `complete` | — | Status | Complete projection | L-BE-TEXT (Audit) |
 | `completedRecordCount` | — | Count | Records completed | L-BE-TEXT (Audit) |
 | `compliantRecordCount` | — | Count | Compliant records | L-BE-TEXT (Audit) |
@@ -901,6 +918,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `errorItemCount` | — | Count | Items with errors | L-BE-TEXT (Audit) |
 | `excludedGroupCount` | — | Count | Groups excluded | L-BE-TEXT (Audit) |
 | `excludedItemCount` | — | Count | Excluded items | L-BE-TEXT (Audit) |
+| `expectedMacKeyVersion` | — | Count | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expectedRecordCount` | — | Count | Expected records | L-BE-TEXT (Audit) |
 | `explanationProvided` | — | Status | Explanation provided | L-BE-TEXT (Audit) |
 | `exportFormat` | — | Code | Format | L-BE-TEXT (Audit) |
@@ -929,6 +947,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `idempotencyKeyDigest` | — | Identifier | Idempotency key digest | L-BE-TEXT (Audit) |
 | `importAuthorizationId` | — | Identifier | Import authorization | L-BE-TEXT (Audit) |
 | `importJobId` | — | Identifier | Import job | L-BE-TEXT (Audit) |
+| `importOperatorApprovalId` | — | Identifier | Operator approval | L-IMPREC (C16 Imports) |
 | `importedGroupCount` | — | Count | Groups imported as new | L-BE-TEXT (Audit) |
 | `incidentStatus` | — | Status | Status | L-BE-TEXT (Audit) |
 | `incidentType` | — | Code | Incident type | L-BE-TEXT (Audit) |
@@ -945,6 +964,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `languagesRemoved` | — | Code | Languages removed | L-BE-TEXT (Audit) |
 | `lastErrorCode` | — | Code | Last error code | L-BE-TEXT (Audit) |
 | `lateCommitDetected` | — | Status | Late commit detected | L-BE-TEXT (Audit) |
+| `ledgerEntryCount` | — | Count | Ledger entries | L-IMPREC (C16 Imports) |
 | `logoSha256` | — | Identifier | Logo SHA-256 | L-BE-TEXT (Audit) |
 | `logoSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
 | `loosened` | — | Status | Loosened | L-BE-TEXT (Audit) |
@@ -955,12 +975,14 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `nameSourceLanguage` | — | Code | Name source language | L-BE-TEXT (Audit) |
 | `nameTranslationsRevision` | — | Count | Name translations revision | L-BE-TEXT (Audit) |
 | `newDisplayName` | — | Withheld DESIGN_LABEL | New field label | L-BE-TEXT (Audit) |
+| `newMacKeyVersion` | — | Count | New key version | L-IMPREC (C16 Imports) |
 | `notStartedItemCount` | — | Count | Not started | L-BE-TEXT (Audit) |
 | `noteLength` | — | Withheld FREE_TEXT | Note length | L-BE-TEXT (Audit) |
 | `numberFormat` | — | Status | Number format mode | L-BE-TEXT (Audit) |
 | `oldFormRemainingRecordCount` | — | Count | Records in the old form | L-BE-TEXT (Audit) |
 | `operationId` | — | Identifier | Content operation | L-BE-TEXT (Audit) |
 | `operationState` | — | Status | State | L-BE-TEXT (Audit) |
+| `operatorAction` | — | Code | Operator action | L-IMPREC (C16 Imports) |
 | `operators` | — | Code | Operators | L-BE-TEXT (Audit) |
 | `optionListId` | — | Identifier | Option list | L-BE-TEXT (Audit) |
 | `optionListRevision` | — | Count | Option list revision | L-BE-TEXT (Audit) |
@@ -996,6 +1018,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousMacKeyVersion` | — | Count | Previous key version | L-IMPREC (C16 Imports) |
 | `previousNameSourceLanguage` | — | Code | Previous name source language | L-BE-TEXT (Audit) |
 | `previousOperationState` | — | Status | Previous state | L-BE-TEXT (Audit) |
 | `previousSourceLanguage` | — | Code | Previous source language | L-BE-TEXT (Audit) |
@@ -1014,6 +1037,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `recipientTeamId` | — | Identifier | Recipient team | L-BE-TEXT (Audit) |
 | `recipientUserId` | — | Identifier | Recipient user | L-BE-TEXT (Audit) |
 | `reconciliationId` | — | Identifier | Reconciliation | L-BE-TEXT (Audit) |
+| `reconciliationStopped` | — | Status | Reconciliation had stopped | L-IMPREC (C16 Imports) |
 | `recordCount` | — | Count | Records | L-BE-TEXT (Audit) |
 | `recordSetDigest` | — | Identifier | Record-set digest | L-BE-TEXT (Audit) |
 | `recordShareId` | — | Identifier | Share | L-BE-TEXT (Audit) |
@@ -1286,6 +1310,13 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 
 | Value | Kind | English meaning | Owner lane |
 |---|---|---|---|
+| `ImportOperatorApprovalApproved` | timelineKind | Import operator approval approved | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalCompleted` | timelineKind | Import operator approval executed | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalRejected` | timelineKind | Import operator approval rejected | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalRequested` | timelineKind | Import operator approval requested | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalWithdrawn` | timelineKind | Import operator approval withdrawn | L-IMPREC (C16 Imports) |
+| `RecordRegistrationAbandoned` | timelineKind | Record registration abandoned | L-IMPREC (C16 Imports) |
+| `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
 | `actor_authority_user_id` | timelineDetailKey | Actor authority user id | L-BE-TEXT |
 | `added_exporters` | timelineDetailKey | Added exporters | L-BE-TEXT |
@@ -1295,6 +1326,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `alert_kind` | timelineDetailKey | Alert kind | L-BE-TEXT |
 | `alert_raised` | timelineDetailKey | Alert raised | L-BE-TEXT |
 | `approval_assurance` | timelineDetailKey | Approval assurance | L-BE-TEXT |
+| `approval_status` | timelineDetailKey | Approval status | L-IMPREC (C16 Imports) |
 | `approved_by_platform_operator_ids` | timelineDetailKey | Approved by platform operator ids | L-BE-TEXT |
 | `approved_item_count` | timelineDetailKey | Approved item count | L-BE-TEXT |
 | `approved_item_set_digest` | timelineDetailKey | Approved item set digest | L-BE-TEXT |
@@ -1312,11 +1344,13 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `command_kind` | timelineDetailKey | Command kind | L-BE-TEXT |
 | `command_state_at_commit` | timelineDetailKey | Command state at commit | L-BE-TEXT |
 | `committed_content_revision` | timelineDetailKey | Committed content revision | L-BE-TEXT |
+| `completed_mac_key_version` | timelineDetailKey | New MAC key version | L-IMPREC (C16 Imports) |
 | `condition_count` | timelineDetailKey | Condition count | L-BE-TEXT |
 | `content_change_operation_id` | timelineDetailKey | Content change operation id | L-BE-TEXT |
 | `content_integrity_revision` | timelineDetailKey | Content integrity revision | L-BE-TEXT |
 | `content_sha256` | timelineDetailKey | Content sha256 | L-BE-TEXT |
 | `correlation_id` | timelineDetailKey | Correlation id | L-BE-TEXT |
+| `decided_by_authority_user_id` | timelineDetailKey | Decided by authority user ID | L-IMPREC (C16 Imports) |
 | `declared_unavailable_user_ids` | timelineDetailKey | Declared unavailable user ids | L-BE-TEXT |
 | `delivery` | timelineDetailKey | Delivery | L-BE-TEXT |
 | `disclosed` | timelineDetailKey | Disclosed | L-BE-TEXT |
@@ -1329,6 +1363,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `evaluated_on` | timelineDetailKey | Evaluated on | L-BE-TEXT |
 | `evidence_database_time_utc` | timelineDetailKey | Evidence database time utc | L-BE-TEXT |
 | `executed_by_platform_operator_id` | timelineDetailKey | Executed by platform operator id | L-BE-TEXT |
+| `expected_mac_key_version` | timelineDetailKey | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expires_on` | timelineDetailKey | Expires on | L-BE-TEXT |
 | `expiry_changed` | timelineDetailKey | Expiry changed | L-BE-TEXT |
 | `expiry_extended` | timelineDetailKey | Expiry extended | L-BE-TEXT |
@@ -1357,6 +1392,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `import_authorization_id` | timelineDetailKey | Import authorization id | L-BE-TEXT |
 | `import_job_id` | timelineDetailKey | Import job id | L-BE-TEXT |
 | `import_operation` | timelineDetailKey | Import operation | L-BE-TEXT |
+| `import_operator_approval_id` | timelineDetailKey | Import operator approval ID | L-IMPREC (C16 Imports) |
 | `initial_owner_user_ids` | timelineDetailKey | Initial owner user ids | L-BE-TEXT |
 | `initial_role_name` | timelineDetailKey | Initial role name | L-BE-TEXT |
 | `initialized_by_platform_operator_id` | timelineDetailKey | Initialized by platform operator id | L-BE-TEXT |
@@ -1378,6 +1414,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `objected_by_authority_user_id` | timelineDetailKey | Objected by authority user id | L-BE-TEXT |
 | `operation_id` | timelineDetailKey | Operation id | L-BE-TEXT |
 | `operation_kind` | timelineDetailKey | Operation kind | L-BE-TEXT |
+| `operator_action` | timelineDetailKey | Operator action | L-IMPREC (C16 Imports) |
 | `operator_workload` | timelineDetailKey | Operator workload | L-BE-TEXT |
 | `operators` | timelineDetailKey | Operators | L-BE-TEXT |
 | `organization_onboarding_request_id` | timelineDetailKey | Organization onboarding request id | L-BE-TEXT |
@@ -1413,8 +1450,10 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `refusal_code` | timelineDetailKey | Refusal code | L-BE-TEXT |
 | `refusal_reason` | timelineDetailKey | Refusal reason | L-BE-TEXT |
 | `registered_item_count` | timelineDetailKey | Registered item count | L-BE-TEXT |
+| `registered_on` | timelineDetailKey | Registered on | L-IMPREC (C16 Imports) |
 | `rejection_reason` | timelineDetailKey | Rejection reason | L-BE-TEXT |
 | `related_records_included` | timelineDetailKey | Related records included | L-BE-TEXT |
+| `released_ledger_entry_count` | timelineDetailKey | Ledger entries written | L-IMPREC (C16 Imports) |
 | `removed_exporters` | timelineDetailKey | Removed exporters | L-BE-TEXT |
 | `removed_importers` | timelineDetailKey | Removed importers | L-BE-TEXT |
 | `removed_principals` | timelineDetailKey | Removed principals | L-BE-TEXT |

@@ -646,6 +646,31 @@ public interface IBusinessScope : IAsyncDisposable
     /// </summary>
     Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
 
+    /// <summary>Phase C16: one import job of the organization, whoever requested it (tracked; the operator workflow), or null.</summary>
+    Task<Domain.Features.Imports.ImportJob?> FindImportJobOfTenantAsync(Guid tenantId, Guid importJobId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (R4): the organization's approved, terminal import jobs whose outcomes are still provisional or whose duplicate ledger is not
+    /// reconciled (they may hold source keys), including those whose reconciliation stopped on an integrity failure; most recent end first.
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetUnresolvedImportJobsAsync(Guid tenantId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (OD-AI-10): record ids to nominate to the Authority's AbandonRecordRegistration (untrusted hints; the Authority decides): a
+    /// creation attempt older than <paramref name="registeredBefore"/> whose record has no projected accepted content, and an import row of a
+    /// terminal job that ended before it with the evidence-derived outcome RegisteredNotCommitted; excluding ids with a terminal check or a
+    /// check after <paramref name="recheckAfter"/>. Oldest first, across organizations (the Worker).
+    /// </summary>
+    Task<List<(Guid TenantId, Guid FormRecordId)>> GetRegistrationAbandonmentCandidatesAsync(DateTimeOffset registeredBefore, DateTimeOffset recheckAfter, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16: the abandonment bookkeeping row of one record (tracked), or null.</summary>
+    Task<Domain.Features.Imports.RecordRegistrationAbandonmentCheck?> FindRegistrationAbandonmentCheckAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken);
+
+    void AddRegistrationAbandonmentCheck(Domain.Features.Imports.RecordRegistrationAbandonmentCheck check);
+
+    /// <summary>Phase C16: abandoned records whose business cleanup (child-list slot, audit event) is not done yet (tracked).</summary>
+    Task<List<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>> GetPendingAbandonmentCleanupsAsync(int limit, CancellationToken cancellationToken);
+
     /// <summary>
     /// Duplicate-ledger review M2 (a), third AI review M-C: the rows of other import jobs of the organization than
     /// <paramref name="excludedImportJobId"/>, with duplicate detection, open or terminal without a reconciled ledger, of the form, whose stored
