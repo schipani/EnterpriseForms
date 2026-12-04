@@ -142,6 +142,19 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
 
+    /// <summary>Phase C16 (OD-AI-9, PG-067): retention policies, legal holds and the purge workflow (Organizations feature).</summary>
+    public DbSet<Domain.Features.Organizations.Retention.RetentionPolicy> RetentionPolicies => Set<Domain.Features.Organizations.Retention.RetentionPolicy>();
+
+    public DbSet<Domain.Features.Organizations.Retention.LegalHold> LegalHolds => Set<Domain.Features.Organizations.Retention.LegalHold>();
+
+    public DbSet<Domain.Features.Organizations.Retention.RetentionPurgeProposal> RetentionPurgeProposals => Set<Domain.Features.Organizations.Retention.RetentionPurgeProposal>();
+
+    public DbSet<Domain.Features.Organizations.Retention.RetentionPurgeApproval> RetentionPurgeApprovals => Set<Domain.Features.Organizations.Retention.RetentionPurgeApproval>();
+
+    public DbSet<Domain.Features.Organizations.Retention.RetentionPurgeRun> RetentionPurgeRuns => Set<Domain.Features.Organizations.Retention.RetentionPurgeRun>();
+
+    public DbSet<Domain.Features.Organizations.Retention.RetentionDispositionItem> RetentionDispositionItems => Set<Domain.Features.Organizations.Retention.RetentionDispositionItem>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

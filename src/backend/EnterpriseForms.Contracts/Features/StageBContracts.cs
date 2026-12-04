@@ -368,7 +368,11 @@ public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentCo
 /// <c>Projection</c> uses the current form layout and current field labels (labels are not part of the signed content); its
 /// values, documents and status are those of the version.
 /// </summary>
-public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision);
+public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision)
+{
+    /// <summary>Phase C16 (DR-C7-4): values of this earlier version disposed by an approved retention purge (shown as "disposed by retention", never as an integrity failure).</summary>
+    public int RetentionDisposedValueCount { get; init; }
+}
 
 /// <summary>
 /// Phase C6 M3: restore request. <c>SourceOperationId</c> is the operation the Authority's history lists for the version (the
@@ -511,9 +515,17 @@ public sealed record UploadSessionResponse(Guid UploadSessionId, Guid FormRecord
 
 public sealed record UploadChunkReceiptResponse(Guid UploadSessionId, int ChunkIndex, long ReceivedBytes, IReadOnlyList<int> ReceivedChunkIndexes, bool Complete);
 
-public sealed record DocumentSummaryResponse(Guid FileAttachmentId, Guid FieldDefinitionId, string OriginalFileName, int CurrentVersionNumber, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string AttachmentLifecycleState, DateTimeOffset UploadedOn, Guid UploadedByUserId, bool InAcceptedManifest);
+public sealed record DocumentSummaryResponse(Guid FileAttachmentId, Guid FieldDefinitionId, string OriginalFileName, int CurrentVersionNumber, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string AttachmentLifecycleState, DateTimeOffset UploadedOn, Guid UploadedByUserId, bool InAcceptedManifest)
+{
+    /// <summary>Phase C16 (OD-AI-9): this version's ciphertext was deleted by an approved retention purge (no download; not an integrity failure).</summary>
+    public bool IsDisposedByRetention { get; init; }
+}
 
-public sealed record DocumentVersionResponse(Guid FileAttachmentVersionId, int VersionNumber, string OriginalFileName, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string ScannerName, DateTimeOffset UploadedOn, Guid UploadedByUserId, string VersionState, long? ContentRevision);
+public sealed record DocumentVersionResponse(Guid FileAttachmentVersionId, int VersionNumber, string OriginalFileName, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string ScannerName, DateTimeOffset UploadedOn, Guid UploadedByUserId, string VersionState, long? ContentRevision)
+{
+    /// <summary>Phase C16 (OD-AI-9): this version's ciphertext was deleted by an approved retention purge (no download; not an integrity failure).</summary>
+    public bool IsDisposedByRetention { get; init; }
+}
 
 public sealed record DocumentDetailResponse(DocumentSummaryResponse Document, IReadOnlyList<DocumentVersionResponse> Versions);
 

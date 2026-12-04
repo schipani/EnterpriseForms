@@ -184,6 +184,12 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>();
 
+    /// <summary>Phase C16 (OD-AI-9): two-person retention purge authorizations.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization> RetentionPurgeAuthorizations => Set<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization>();
+
+    /// <summary>Phase C16: accepted content dispositions (record purges and disposed field history).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions => Set<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

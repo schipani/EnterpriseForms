@@ -1,0 +1,218 @@
+using System.Reflection;
+using EnterpriseForms.Application.Features.Organizations.Retention;
+using EnterpriseForms.Application.Features.Organizations.Retention.Ports;
+using EnterpriseForms.Domain.Features.Audit;
+using EnterpriseForms.Domain.Features.Organizations.Retention;
+
+namespace EnterpriseForms.Api.ContractTests;
+
+/// <summary>
+/// Phase C16: an in-memory <see cref="IRetentionStore"/> with the same candidate semantics as the PostgreSQL adapter for records, attachment
+/// versions and resolved access requests (other categories have no population here). Dispositions delete the rows and record the item in one
+/// step, exactly once per (run, category, entity) — the unique index of the real store is enforced.
+/// </summary>
+internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDispositionLookup
+{
+    public sealed record RecordRow(Guid FormRecordId, Guid TenantId, Guid FormDefinitionId, string RecordStatus, DateTimeOffset ModifiedOn)
+    {
+        public string RecordStatus { get; set; } = RecordStatus;
+
+        public Guid? ParentFormRecordId { get; init; }
+
+        /// <summary>Content rows (values, revisions, groups) of the record; cleared by a purge.</summary>
+        public int ContentRowCount { get; set; } = 5;
+    }
+
+    public sealed record VersionRow(Guid FileAttachmentVersionId, Guid FormRecordId, Guid TenantId, string StorageObjectKey, bool Current, DateTimeOffset ModifiedOn);
+
+    public sealed record AccessRequestRow(Guid RecordAccessRequestId, Guid FormRecordId, Guid TenantId, DateTimeOffset ResolvedOn);
+
+    public List<RecordRow> Records { get; } = [];
+
+    public List<VersionRow> Versions { get; } = [];
+
+    public List<AccessRequestRow> AccessRequests { get; } = [];
+
+    public List<RetentionPolicy> Policies { get; } = [];
+
+    public List<LegalHold> Holds { get; } = [];
+
+    public List<RetentionPurgeProposal> Proposals { get; } = [];
+
+    public List<RetentionPurgeApproval> Approvals { get; } = [];
+
+    public List<RetentionPurgeRun> Runs { get; } = [];
+
+    public List<RetentionDispositionItem> Items { get; } = [];
+
+    public List<AuditEvent> Audit { get; } = [];
+
+    /// <summary>Immutable evidence held outside the business tables the engine may touch (never decremented).</summary>
+    public int ImmutableAuditEventCount { get; set; } = 7;
+
+    private static T Clone<T>(T value) where T : class => (T)typeof(T).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(value, null)!;
+
+    public Task<List<RetentionPolicy>> GetPoliciesAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(Policies.Where(p => p.TenantId == tenantId).Select(Clone).ToList());
+
+    public Task<List<LegalHold>> GetHoldsAsync(Guid tenantId, bool activeOnly, CancellationToken cancellationToken) =>
+        Task.FromResult(Holds.Where(h => h.TenantId == tenantId && (!activeOnly || h.HoldStatusName == LegalHoldStates.Active)).Select(Clone).ToList());
+
+    public Task<List<RetentionPurgeProposal>> GetProposalsAsync(Guid tenantId, int limit, CancellationToken cancellationToken) => Task.FromResult(Proposals.Where(p => p.TenantId == tenantId).Select(Clone).ToList());
+
+    public Task<List<RetentionPurgeApproval>> GetApprovalsAsync(Guid tenantId, IReadOnlyCollection<Guid> proposalIds, CancellationToken cancellationToken) =>
+        Task.FromResult(Approvals.Where(a => a.TenantId == tenantId && proposalIds.Contains(a.RetentionPurgeProposalId)).ToList());
+
+    public Task<List<RetentionPurgeRun>> GetRunsAsync(Guid tenantId, int limit, CancellationToken cancellationToken) => Task.FromResult(Runs.Where(r => r.TenantId == tenantId).Select(Clone).ToList());
+
+    public Task<RetentionPurgeRun?> FindRunByOperationAsync(Guid dispositionOperationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Runs.Where(r => r.DispositionOperationId == dispositionOperationId).Select(Clone).FirstOrDefault());
+
+    public Task<List<(string Category, string Outcome, int Count)>> GetItemCountsAsync(Guid retentionPurgeRunId, CancellationToken cancellationToken) =>
+        Task.FromResult(Items.Where(i => i.RetentionPurgeRunId == retentionPurgeRunId).GroupBy(i => (i.RetentionCategoryName, i.DispositionOutcomeName)).Select(g => (g.Key.RetentionCategoryName, g.Key.DispositionOutcomeName, g.Count())).ToList());
+
+    public Task<List<RetentionDispositionItem>> GetItemsAsync(Guid tenantId, Guid retentionPurgeRunId, int limit, CancellationToken cancellationToken) =>
+        Task.FromResult(Items.Where(i => i.TenantId == tenantId && i.RetentionPurgeRunId == retentionPurgeRunId).Take(limit).ToList());
+
+    public Task<Dictionary<Guid, string>> GetUserDisplayNamesAsync(Guid tenantId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) => Task.FromResult(new Dictionary<Guid, string>());
+
+    public Task<Dictionary<Guid, string>> GetFormNamesAsync(Guid tenantId, IReadOnlyCollection<Guid> formDefinitionIds, CancellationToken cancellationToken) =>
+        Task.FromResult(formDefinitionIds.Where(f => Records.Any(r => r.TenantId == tenantId && r.FormDefinitionId == f)).ToDictionary(f => f, _ => "Form"));
+
+    public Task<bool> RecordExistsAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) => Task.FromResult(Records.Any(r => r.TenantId == tenantId && r.FormRecordId == formRecordId));
+
+    public Task<int> CountAuditEventsAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(ImmutableAuditEventCount + Audit.Count(a => a.TenantId == tenantId));
+
+    public Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken) =>
+        Task.FromResult(Items.Any(i => i.TenantId == tenantId && i.DisposedEntityId == fileAttachmentVersionId && i.DispositionOutcomeName == "Deleted"));
+
+    public Task SaveAsync(RetentionChangeSet change, CancellationToken cancellationToken)
+    {
+        foreach (var entity in change.Updated)
+        {
+            Replace(Policies, entity, (a, b) => a.RetentionPolicyId == b.RetentionPolicyId);
+            Replace(Holds, entity, (a, b) => a.LegalHoldId == b.LegalHoldId);
+            Replace(Proposals, entity, (a, b) => a.RetentionPurgeProposalId == b.RetentionPurgeProposalId);
+            Replace(Runs, entity, (a, b) => a.RetentionPurgeRunId == b.RetentionPurgeRunId);
+        }
+
+        foreach (var entity in change.Added)
+        {
+            switch (entity)
+            {
+                case RetentionPolicy p: Policies.Add(Clone(p)); break;
+                case LegalHold h: Holds.Add(Clone(h)); break;
+                case RetentionPurgeProposal p: Proposals.Add(Clone(p)); break;
+                case RetentionPurgeApproval a: Approvals.Add(a); break;
+                case RetentionPurgeRun r:
+                    if (Runs.Any(x => x.DispositionOperationId == r.DispositionOperationId))
+                    {
+                        throw new InvalidOperationException("duplicate disposition operation (unique index)");
+                    }
+
+                    Runs.Add(Clone(r));
+                    break;
+                case AuditEvent e: Audit.Add(e); break;
+                default: throw new NotSupportedException(entity.GetType().Name);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static void Replace<T>(List<T> list, object entity, Func<T, T, bool> same) where T : class
+    {
+        if (entity is T typed)
+        {
+            var index = list.FindIndex(x => same(x, typed));
+            list[index] = Clone(typed);
+        }
+    }
+
+    public Task<RetentionPurgeRun?> TryLeaseNextRunAsync(string leaseOwner, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        var run = Runs.Where(r => r.DispositionBasisName == "RetentionPolicy" && (r.RunStatusName == RetentionPurgeRunStates.Queued || (r.RunStatusName == RetentionPurgeRunStates.Running && (r.RunLeaseExpiresOn == null || r.RunLeaseExpiresOn < now))))
+            .OrderBy(r => r.RunQueuedOn).FirstOrDefault();
+        if (run is null)
+        {
+            return Task.FromResult<RetentionPurgeRun?>(null);
+        }
+
+        run.RunStatusName = RetentionPurgeRunStates.Running;
+        run.RunLeaseOwnerText = leaseOwner;
+        run.RunLeaseExpiresOn = leaseUntil;
+        run.RunStartedOn ??= now;
+        run.RunAttemptCount++;
+        return Task.FromResult<RetentionPurgeRun?>(Clone(run));
+    }
+
+    private bool Recorded(Guid runId, string category, Guid entity) => Items.Any(i => i.RetentionPurgeRunId == runId && i.RetentionCategoryName == category && i.DisposedEntityId == entity);
+
+    public Task<List<RetentionRecordCandidate>> GetRecordCandidatesAsync(RetentionCandidateFilter filter, bool archivedOnly, Guid runId, string category, int limit, CancellationToken cancellationToken) =>
+        Task.FromResult(Records.Where(r => r.TenantId == filter.TenantId && r.RecordStatus != "Deleted" && (archivedOnly ? r.RecordStatus == "Archived" : r.RecordStatus != "Archived")
+                && (filter.Cutoff is null || r.ModifiedOn < filter.Cutoff) && (filter.FormDefinitionId is null || r.FormDefinitionId == filter.FormDefinitionId)
+                && (filter.FormRecordId is null || r.FormRecordId == filter.FormRecordId) && !Recorded(runId, category, r.FormRecordId))
+            .OrderBy(r => r.FormRecordId).Take(limit)
+            .Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, Records.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != "Deleted"))).ToList());
+
+    public Task<List<RetentionAttachmentVersionCandidate>> GetAttachmentVersionCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) =>
+        Task.FromResult(Versions.Where(v => v.TenantId == filter.TenantId && !v.Current && (filter.Cutoff is null || v.ModifiedOn < filter.Cutoff)
+                && Records.Any(r => r.FormRecordId == v.FormRecordId && r.RecordStatus != "Deleted")
+                && !Items.Any(i => i.DisposedEntityId == v.FileAttachmentVersionId && (i.RetentionPurgeRunId == runId || i.DispositionOutcomeName == "Deleted")))
+            .Take(limit).Select(v => new RetentionAttachmentVersionCandidate(v.FileAttachmentVersionId, v.FormRecordId, Records.Single(r => r.FormRecordId == v.FormRecordId).FormDefinitionId, v.StorageObjectKey)).ToList());
+
+    public Task<List<RetentionJobCandidate>> GetImportJobCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionJobCandidate>());
+
+    public Task<List<RetentionJobCandidate>> GetExportJobCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionJobCandidate>());
+
+    public Task<List<RetentionAccessRequestCandidate>> GetAccessRequestCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) =>
+        Task.FromResult(AccessRequests.Where(q => q.TenantId == filter.TenantId && (filter.Cutoff is null || q.ResolvedOn < filter.Cutoff) && !Recorded(runId, "ResolvedAccessRequests", q.RecordAccessRequestId))
+            .Take(limit).Select(q => new RetentionAccessRequestCandidate(q.RecordAccessRequestId, q.FormRecordId, Records.Single(r => r.FormRecordId == q.FormRecordId).FormDefinitionId)).ToList());
+
+    public Task<List<RetentionPlaintextHistoryCandidate>> GetPlaintextHistoryCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionPlaintextHistoryCandidate>());
+
+    public Task<List<string>> GetRecordObjectKeysAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
+        Task.FromResult(Versions.Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId).Select(v => v.StorageObjectKey).ToList());
+
+    public Task DeleteRecordContentAsync(Guid tenantId, Guid formRecordId, RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        AddItem(item);
+        var record = Records.Single(r => r.TenantId == tenantId && r.FormRecordId == formRecordId);
+        record.ContentRowCount = 0;
+        record.RecordStatus = "Deleted";
+        Versions.RemoveAll(v => v.TenantId == tenantId && v.FormRecordId == formRecordId);
+        return Task.CompletedTask;
+    }
+
+    public Task DeletePlaintextHistoryAsync(Guid tenantId, Guid formRecordId, Guid fieldDefinitionId, long beforeContentRevision, RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        AddItem(item);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteImportJobMetadataAsync(Guid tenantId, Guid importJobId, RetentionDispositionItem item, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task DeleteExportJobMetadataAsync(Guid tenantId, Guid exportJobId, RetentionDispositionItem item, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task DeleteAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        AddItem(item);
+        AccessRequests.RemoveAll(q => q.TenantId == tenantId && q.RecordAccessRequestId == recordAccessRequestId);
+        return Task.CompletedTask;
+    }
+
+    public Task RecordItemAsync(RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        AddItem(item);
+        return Task.CompletedTask;
+    }
+
+    private void AddItem(RetentionDispositionItem item)
+    {
+        if (Recorded(item.RetentionPurgeRunId, item.RetentionCategoryName, item.DisposedEntityId))
+        {
+            throw new InvalidOperationException("duplicate disposition item (unique index)");
+        }
+
+        Items.Add(item);
+    }
+}

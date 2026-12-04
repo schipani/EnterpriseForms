@@ -88,4 +88,5 @@ export const en = {
   "documents.history.loading": "Loading versions",
   "documents.history.caption": "Document versions",
   "documents.history.download": "Download v{version}",
+  "documents.history.disposed": "Deleted under the retention policy",
 } as const satisfies Catalog;

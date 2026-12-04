@@ -1,4 +1,5 @@
 import type { Catalog } from "@enterpriseforms/i18n";
+import { retentionEn } from "./retention.en";
 
 /**
  * Interface text of the organizations feature (Phase C14 §3.1): the administration shell and its navigation, the overview,
@@ -476,4 +477,5 @@ export const en = {
   "organizations.setup.step.teams.help": "Create the teams that will own and share records.",
   "organizations.setup.step.people": "People",
   "organizations.setup.step.people.help": "Review who belongs to the organization.",
+  ...retentionEn,
 } as const satisfies Catalog;

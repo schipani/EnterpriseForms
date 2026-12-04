@@ -88,4 +88,5 @@ export const fr = {
   "documents.history.loading": "Chargement des versions",
   "documents.history.caption": "Versions du document",
   "documents.history.download": "Télécharger la v{version}",
+  "documents.history.disposed": "Supprimée conformément à la politique de conservation",
 } as const satisfies Translation<typeof en>;

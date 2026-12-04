@@ -834,6 +834,14 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `TEAM_RENAMED` | Team renamed | A team's display label changed; Authority membership is unchanged. | L-BE-TEXT (Audit) |
 | `USER_PREFERENCES_UPDATED` | Personal preferences changed | A member changed their regional preferences (modes only). | L-BE-TEXT (Audit) |
 | `USER_PROFILE_UPDATED` | Profile updated | A member's profile was updated. | L-BE-TEXT (Audit) |
+| `LEGAL_HOLD_PLACED` | Legal hold placed | A legal hold was placed; nothing in its scope can be purged while it is active. | L-RET (Audit) |
+| `LEGAL_HOLD_RELEASED` | Legal hold released | A legal hold was released. | L-RET (Audit) |
+| `RETENTION_POLICY_UPDATED` | Retention policy changed | An organization owner changed a retention period; nothing is deleted until a purge is proposed and approved. | L-RET (Audit) |
+| `RETENTION_PURGE_APPROVED` | Purge approved | A second administrator approved the retention purge with step-up; the worker disposes the eligible items. | L-RET (Audit) |
+| `RETENTION_PURGE_COMPLETED` | Purge completed | The retention worker finished a purge run; the disposition report lists each outcome. | L-RET (Audit) |
+| `RETENTION_PURGE_PROPOSED` | Purge proposed | An administrator proposed a retention purge; a different administrator must approve it. | L-RET (Audit) |
+| `RETENTION_PURGE_REJECTED` | Purge rejected | A second administrator rejected the retention purge; nothing was deleted. | L-RET (Audit) |
+| `RETENTION_PURGE_WITHDRAWN` | Purge withdrawn | The proposer withdrew the retention purge; nothing was deleted. | L-RET (Audit) |
 
 ## Audit metadata keys
 
@@ -1151,6 +1159,20 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `versionBehavior` | — | Code | New behaviour | L-BE-TEXT (Audit) |
 | `versionNumber` | — | Count | Version | L-BE-TEXT (Audit) |
 | `viewedContentRevision` | — | Count | Viewed revision | L-BE-TEXT (Audit) |
+| `categoryCount` | — | Count | Categories | L-RET (Audit) |
+| `deletedCount` | — | Count | Deleted | L-RET (Audit) |
+| `estimatedItemCount` | — | Count | Eligible items | L-RET (Audit) |
+| `holdScopeName` | — | Code | Hold scope | L-RET (Audit) |
+| `isPolicyEnabled` | — | Status | Policy enabled | L-RET (Audit) |
+| `legalHoldId` | — | Identifier | Legal hold | L-RET (Audit) |
+| `manualReviewCount` | — | Count | Needs manual review | L-RET (Audit) |
+| `policyRevision` | — | Count | Policy revision | L-RET (Audit) |
+| `proposalScopeName` | — | Code | Purge scope | L-RET (Audit) |
+| `retainedByLegalHoldCount` | — | Count | Retained by legal hold | L-RET (Audit) |
+| `retentionCategoryName` | — | Code | Retention category | L-RET (Audit) |
+| `retentionPeriodDays` | — | Count | Retention period (days) | L-RET (Audit) |
+| `retentionPurgeProposalId` | — | Identifier | Purge proposal | L-RET (Audit) |
+| `retentionPurgeRunId` | — | Identifier | Purge run | L-RET (Audit) |
 
 ## Audit and history presentation codes
 

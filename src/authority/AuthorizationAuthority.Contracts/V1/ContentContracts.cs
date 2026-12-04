@@ -170,4 +170,5 @@ public sealed record VerifyRecordProjectionResult(
     IReadOnlyList<VerifiedProjectionItem>? EditableItems = null,
     bool ContributorWritesEnabled = false,
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null,
-    IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null);
+    IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
+    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null);

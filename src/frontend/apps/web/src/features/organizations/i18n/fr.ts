@@ -1,4 +1,5 @@
 import type { Translation } from "@enterpriseforms/i18n";
+import { retentionFr } from "./retention.fr";
 import type { en } from "./en";
 
 /**
@@ -473,4 +474,5 @@ export const fr = {
   "organizations.setup.step.teams.help": "Créez les équipes qui seront propriétaires des fiches et qui les partageront.",
   "organizations.setup.step.people": "Personnes",
   "organizations.setup.step.people.help": "Examinez qui fait partie de l'organisation.",
+  ...retentionFr,
 } as const satisfies Translation<typeof en>;

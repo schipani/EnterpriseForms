@@ -261,6 +261,18 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_content_operation_intent() FROM PUBLIC;", intents, StringComparison.Ordinal);
         ids = ids.Take(ids.Count - 1).ToList();
 
+        // Phase C16: the retention purge authorizations, content dispositions and the purged-head column with their update guards (not
+        // SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204033737_AuthorityC16RetentionPurge", ids[^1]);
+        var retention = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033737_AuthorityC16RetentionPurge.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, retention, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", retention, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_record_content_head_purge", "guard_retention_purge_authorization_update" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", retention, StringComparison.Ordinal);
+        }
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C16: the import operator approvals with their update guard and the abandoned-registration guard (not SECURITY DEFINER); no
         // content acceptance floor.
         Assert.Equal("20261204033442_AuthorityC16ImportOperatorApprovals", ids[^1]);
