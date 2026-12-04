@@ -119,6 +119,26 @@ const enterpriseFormsPlugin = { rules: { "no-literal-interface-text": noLiteralI
 const transportMessage =
   "All server I/O goes through the app-shell request coordinator (ADR-PB-007). No raw fetch/axios in features or UI packages.";
 
+/**
+ * Shared-control consistency (docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md §8, owner assignment 2026-12-04): applications and the form
+ * renderer/designer packages build labelled
+ * controls from @enterpriseforms/ui (TextInput, TextArea, Select, SearchableSelect, Checkbox, RadioGroup, ToggleButtonGroup,
+ * FieldShell, FieldRow), never hand-styled native controls, the raw control classes or `items-end` rows. A genuine exception is
+ * marked with `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
+ */
+const controlStandard = "See docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md.";
+const sharedControlSyntax = [
+  { selector: "JSXOpeningElement[name.name=/^(select|textarea)$/]", message: `Use the shared Select / SearchableSelect / TextArea from @enterpriseforms/ui, not a native <select>/<textarea>. ${controlStandard}` },
+  { selector: "JSXOpeningElement[name.name='input']:not(:has(JSXAttribute[name.name='type'][value.value=/^(checkbox|radio|file|hidden)$/]))", message: `Use the shared TextInput (or FieldShell) from @enterpriseforms/ui, not a raw <input>; only visually hidden file inputs and checkbox/radio/hidden inputs are allowed. ${controlStandard}` },
+  { selector: "JSXAttribute[name.name='className'] Literal[value=/items-end/]", message: `Do not align fields or a field and a button with items-end: use FieldRow (items-start) and the field's actions slot; headings and toolbars use items-start or items-center. ${controlStandard}` },
+  { selector: "JSXAttribute[name.name='className'] TemplateElement[value.raw=/items-end/]", message: `Do not align fields or a field and a button with items-end: use FieldRow (items-start) and the field's actions slot; headings and toolbars use items-start or items-center. ${controlStandard}` },
+];
+const sharedControlImports = { name: "@enterpriseforms/ui", importNames: ["inputClass", "controlSurfaceClass"], message: `The raw control classes are internal to the shared components: use TextInput, TextArea, Select or FieldShell. ${controlStandard}` };
+const dateFormattingSyntax = [
+  { selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]", message: "Format dates and numbers with useFormatter()/getActiveFormatter() from @enterpriseforms/ui, never toLocale*String (C8 M3)." },
+  { selector: "MemberExpression[object.name='Intl'][property.name=/^(DateTimeFormat|NumberFormat)$/]", message: "Use the shared formatter in packages/ui/src/formatting.ts, never Intl.DateTimeFormat/NumberFormat directly (C8 M3)." },
+];
+
 export default tseslint.config(
   {
     ignores: ["**/dist/**", "**/node_modules/**", "packages/api-client/src/generated/**", "**/*.config.*"],
@@ -137,6 +157,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: [sharedControlImports],
           patterns: [
             { group: ["axios", "ky", "got", "node-fetch", "undici"], message: transportMessage },
             { group: ["**/features/*/internal/**", "**/features/*/internal"], message: "Cross-feature imports use the owning feature's index.ts public exports only (ADR-ARCH-001)." },
@@ -204,6 +225,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: [sharedControlImports],
           patterns: [
             { group: ["@enterpriseforms/api-client", "**/features/**", "**/apps/**"], message: "UI packages must not depend on business features or the API client." },
           ],
@@ -220,6 +242,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: [sharedControlImports],
           patterns: [
             { group: ["axios", "ky", "got", "node-fetch", "undici"], message: transportMessage },
             { group: ["@enterpriseforms/api-client", "@enterpriseforms/app-runtime", "@enterpriseforms/work-queue", "@enterpriseforms/upload-manager", "@enterpriseforms/form-designer", "@enterpriseforms/form-renderer", "**/apps/web/**"], message: "The Platform Console is a separate site: shared UI and design tokens only, never business packages." },
@@ -243,13 +266,25 @@ export default tseslint.config(
     // explicit > organization > browser per setting. Ad-hoc toLocale*String or Intl formatters would ignore the user's choices.
     files: ["apps/web/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
     ignores: ["packages/ui/src/formatting.ts", "**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        { selector: "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]", message: "Format dates and numbers with useFormatter()/getActiveFormatter() from @enterpriseforms/ui, never toLocale*String (C8 M3)." },
-        { selector: "MemberExpression[object.name='Intl'][property.name=/^(DateTimeFormat|NumberFormat)$/]", message: "Use the shared formatter in packages/ui/src/formatting.ts, never Intl.DateTimeFormat/NumberFormat directly (C8 M3)." },
-      ],
-    },
+    rules: { "no-restricted-syntax": ["error", ...dateFormattingSyntax] },
+  },
+  {
+    // Shared-control consistency (see sharedControlSyntax). Flat config replaces a rule's options per file, so the web app's entry
+    // repeats the C8 M3 formatting selectors above. The development-only gallery demonstrates raw states and is excluded.
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}", "apps/web/src/features/support/pages/GalleryPage.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...dateFormattingSyntax, ...sharedControlSyntax] },
+  },
+  {
+    files: ["apps/platform-console/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...sharedControlSyntax] },
+  },
+  {
+    // The form renderer and designer packages build on the same shared controls (they are not themselves the control library).
+    files: ["packages/form-renderer/src/**/*.{ts,tsx}", "packages/form-designer/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...dateFormattingSyntax, ...sharedControlSyntax] },
   },
   {
     // App shell composes feature public exports only.
@@ -258,6 +293,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: [sharedControlImports],
           patterns: [
             { group: ["**/features/*/{components,hooks,api,schemas,types,internal}/**"], message: "The app shell imports feature public entrypoints only." },
             // Phase C12: the same rule for the relative form the shell actually writes (`../features/<feature>/<folder>/…`, or deeper

@@ -3,8 +3,9 @@ import { OperationError } from "@enterpriseforms/app-runtime";
 import { parseLayout, sourceDigest, type FieldElement, type FormLayout } from "@enterpriseforms/form-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** PG-036 (Phase C14, L-PG036): model, completeness, save with the draft revision and conflict handling, name translations, D9-9a. */
 
@@ -136,6 +137,13 @@ describe("translation model", () => {
 });
 
 describe("PG-036 page", () => {
+  // The language pickers are the shared Radix Select: jsdom lacks the pointer-capture and scroll APIs it calls when it opens.
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => undefined;
+    Element.prototype.scrollIntoView ??= () => undefined;
+  });
+
   it("edits a translation in the target language (marked lang/dir) and saves it through the draft PUT with the draft revision", async () => {
     api.forms.saveDraft.mockImplementation((_id: string, request: { layoutJson: string }) => Promise.resolve({ result: { ...detail(parseLayout(request.layoutJson)).draft, draftRevision: 5, layoutJson: request.layoutJson } }));
     renderPage();
@@ -173,7 +181,12 @@ describe("PG-036 page", () => {
     const input = within((await screen.findByText("As on the document", { selector: "p[id$='-source']" })).closest("li")!).getByRole("textbox");
     fireEvent.change(input, { target: { value: "bad‮text" } });
     expect(screen.getByRole("button", { name: "Save translations" })).toBeDisabled();
-    expect(screen.getByText(/invisible formatting characters/)).toBeInTheDocument();
+    const problem = screen.getByText(/invisible formatting characters/);
+    // The shared TextInput keeps the source text first in the description and adds the problem message after it.
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    const describedBy = input.getAttribute("aria-describedby")!.split(" ");
+    expect(describedBy[0]).toMatch(/-source$/);
+    expect(describedBy).toContain(problem.id);
     const changed = screen.getByText("Given name", { selector: "p[id$='-source']" }).closest("li")!;
     expect(changed).toHaveAttribute("data-translation-state", "sourceChanged");
     fireEvent.click(within(changed).getByRole("button", { name: "Mark as reviewed" }));
@@ -183,8 +196,21 @@ describe("PG-036 page", () => {
   it("previews any of the ten languages, right-to-left for Arabic", async () => {
     const { container } = renderPage();
     await screen.findByText("As on the document", { selector: "p[id$='-source']" });
-    fireEvent.change(screen.getByLabelText("Preview language"), { target: { value: "ar" } });
+    const user = userEvent.setup();
+    const picker = screen.getByRole("combobox", { name: "Preview language" });
+    await user.click(picker);
+    // Every language is offered by its native name, marked with its own language and direction.
+    const arabic = await screen.findByRole("option", { name: "العربية" });
+    expect(arabic).toHaveAttribute("lang", "ar");
+    expect(arabic).toHaveAttribute("dir", "rtl");
+    await user.click(arabic);
     expect(container.querySelector("[data-translation-preview] [data-form-language]")).toHaveAttribute("dir", "rtl");
+    // The closed control shows the chosen native name in its own language and direction.
+    expect(within(picker).getByText("العربية").closest("[lang]")).toHaveAttribute("lang", "ar");
+    // Preview width is a named group of pressed-state buttons.
+    const width = screen.getByRole("group", { name: "Preview width" });
+    fireEvent.click(within(width).getByRole("button", { name: "Phone" }));
+    expect(within(width).getByRole("button", { name: "Phone" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("is read-only without design authority", async () => {

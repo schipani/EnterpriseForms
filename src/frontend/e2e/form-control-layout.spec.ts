@@ -143,4 +143,41 @@ test.describe("Form control layout standard", () => {
     await page.keyboard.press("Escape");
     await signOut(page);
   });
+
+  test("the translations page (PG-036) uses the shared controls: language and Show pickers share a top, carets sit inside the triggers, and the preview row aligns (owner assignment 2026-12-04)", async ({ page }) => {
+    await signIn(page, "designer");
+    await page.goto("/app/forms");
+    const design = await page.locator('a[href*="/design"]').first().getAttribute("href");
+    expect(design, "a form the designer can design").toBeTruthy();
+    await page.goto(design!.replace(/\/design(?:[?#].*)?$/, "/translations"));
+
+    // Source language (with help text below it), Translate into and Show: one items-start row of shared Select triggers.
+    const triggers = ["Source language", "Translate into", "Show"].map((name) => page.getByRole("combobox", { name, exact: true }));
+    await expect(triggers[0]!).toBeVisible({ timeout: 60_000 });
+    const boxes = await Promise.all(triggers.map(box));
+    for (let i = 1; i < boxes.length; i++) {
+      expect(Math.abs(boxes[i]!.y - boxes[0]!.y), `trigger ${i} top`).toBeLessThanOrEqual(TOLERANCE);
+      expect(Math.abs(boxes[i]!.height - boxes[0]!.height), `trigger ${i} height`).toBeLessThanOrEqual(TOLERANCE);
+    }
+    // The caret is the shared Select's icon, drawn inside its trigger (not a browser-native arrow).
+    for (const [i, trigger] of triggers.entries()) {
+      const caret = await box(trigger.locator("svg").first());
+      const outer = boxes[i]!;
+      expect(caret.x, `caret ${i} inside (start)`).toBeGreaterThanOrEqual(outer.x - TOLERANCE);
+      expect(caret.x + caret.width, `caret ${i} inside (end)`).toBeLessThanOrEqual(outer.x + outer.width + TOLERANCE);
+      expect(caret.y, `caret ${i} inside (top)`).toBeGreaterThanOrEqual(outer.y - TOLERANCE);
+      expect(bottom(caret), `caret ${i} inside (bottom)`).toBeLessThanOrEqual(bottom(outer) + TOLERANCE);
+    }
+
+    // Preview language and the Preview width buttons: one row, same top and the control height.
+    const previewLanguage = await box(page.getByRole("combobox", { name: "Preview language", exact: true }));
+    const width = page.getByRole("group", { name: "Preview width" });
+    const widthButtons = await Promise.all((await width.getByRole("button").all()).map(box));
+    expect(widthButtons.length).toBe(3);
+    for (const button of widthButtons) {
+      expect(Math.abs(button.y - previewLanguage.y), "Preview width button top").toBeLessThanOrEqual(TOLERANCE);
+      expect(Math.abs(button.height - previewLanguage.height), "Preview width button height").toBeLessThanOrEqual(TOLERANCE);
+    }
+    await signOut(page);
+  });
 });

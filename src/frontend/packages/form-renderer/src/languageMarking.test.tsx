@@ -163,8 +163,10 @@ describe("cleared announcement and the language selector", () => {
 
   it("marks the selector with the selected language (m8)", () => {
     render(<FormLanguageSelector offered={["en", "ar"]} value="ar" onChange={() => undefined} />);
-    const select = screen.getByLabelText("Form language");
-    expect(select).toHaveAttribute("lang", "ar");
-    expect(select).toHaveAttribute("dir", "rtl");
+    // The shared Select marks its closed control's shown value with the selected option's language and direction.
+    const select = screen.getByRole("combobox", { name: "Form language" });
+    const shown = within(select).getByText("العربية").closest("[lang]");
+    expect(shown).toHaveAttribute("lang", "ar");
+    expect(shown).toHaveAttribute("dir", "rtl");
   });
 });

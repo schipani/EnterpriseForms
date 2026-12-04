@@ -1155,6 +1155,19 @@ Portable exports use explicit approved scope, signed/verified manifests, field/c
 Require the acceptance matrix `docs/testing/PB13_DATA_LIFECYCLE_ACCEPTANCE_TESTS.csv`, PB-03 malicious-DB adversarial proof and PB-12 source/image-linked release evidence before any real tenant production onboarding. Deferred: advanced third-party connectors, ongoing two-way sync and bulk migration orchestration. This phase **must not delay or weaken the Stage A and Stage B proof gates**.
 
 
+## 4Z. Permanent UI development requirements (owner assignment 2026-12-04)
+
+1. Always inspect and reuse the existing shared UI components (`src/frontend/packages/ui`) before implementing a control.
+2. Do not independently style native controls when an established shared component exists.
+3. Do not duplicate component styling in individual pages.
+4. When a screen needs additional functionality, extend the shared component instead of working around it.
+5. Maintain consistent alignment, dimensions, spacing, typography, caret positioning and interaction states.
+6. Visually inspect the affected pages in the running application before declaring UI work complete.
+7. Functional and accessibility test results alone are not sufficient evidence of visual consistency.
+
+Standards: `docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md` and `docs/ui/UI_CONSISTENCY_STANDARD.md`; `src/frontend/eslint.config.js` enforces them in the applications (no native `<select>`/`<textarea>`, no unshared text `<input>`, no `items-end` rows, no raw control classes).
+
+
 ## 4Y. PB-14 — Required representative design and accessibility acceptance
 
 Follow ADR-PB-014. The first implemented UI release wave must provide an internal-only PG-069 component gallery with accessible control states, safe organization branding/token validation and three **functional** representative experiences: PG-006 role-specific dashboard, PG-016/017/018/019/020/021/010 Accused workspace with related forms and files, and PG-029/033/037 designer. The three flows use generated `/api/v1` clients, real Stage A-authorized projections, independently loading/refreshing cards and the PB-07 queue and upload manager. Synthetic previews are permitted only in the internal gallery and designer preview where explicitly bounded; not a substitute for real data authorization in the Accused workflow.

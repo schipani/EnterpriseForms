@@ -49,6 +49,7 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C19-V-28 | C17 | Real PostgreSQL: offboarding disposal SQL, purge-role grants (users, tenants, operational tables), case/grant/approval guard triggers beyond the replay test (`OffboardingReplayPostgresTests` ran on a disposable PostgreSQL 18 container) | PR (C17) |
 | C19-V-29 | C17 | Data-governance export generation and download through the real generator with the Authority (Stage B); full-generator migration round trip; cross-organization migration with target approval; identity mapping and owner transfers on real packages | PR (C17) |
 | C19-V-30 | C17 | Browser, PB-14 and bilingual review of PG-077 (owner offboarding), PG-078 (data-governance grants), PG-079 (Console offboarding cases), the Export Centre intent choice and the migration import flow | PR (C17) |
+| C19-V-31 | UI consistency | Browser runs after the shared-control correction: `c14-pg036-translations.spec.ts`, `c14b-languages.spec.ts`, `security-audit.spec.ts`, `c14-french-pages.spec.ts` from test 58 (incl. the keyboard form-language choice); PB-14 viewport/zoom and NVDA/VoiceOver of `ToggleButtonGroup` and `Select` language marking on PG-036, the designer and Security Home | UI consistency PR |
 
 ## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
 

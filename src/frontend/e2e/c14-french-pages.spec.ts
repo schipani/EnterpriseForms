@@ -235,12 +235,16 @@ test.describe("C14 English web application: keyboard operation of PG-036 and the
       const region = await openRecord(page, ids.record);
       await expectInterfaceLanguage(page, "en");
       await expect(region).toHaveAttribute("lang", "en");
-      const select = page.locator("[data-form-language-selector] select").first();
+      // The shared Select (combobox): Enter opens the list on the current language, ArrowDown moves to French, Enter chooses it.
+      const select = page.locator("[data-form-language-selector]").getByRole("combobox").first();
       await page.locator("main").focus().catch(() => undefined);
       await tabTo(page, select);
       await expect(select).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("option", { name: "English" })).toBeFocused();
       await page.keyboard.press("ArrowDown");
-      await expect(select).toHaveValue("fr");
+      await page.keyboard.press("Enter");
+      await expect(select).toHaveText(/Français/);
       await expect(formRegion(page)).toHaveAttribute("lang", "fr");
       await expect(page).toHaveURL(/[?&]formLang=fr(&|$)/);
       await expect(formRegion(page).getByText("Objet").first()).toBeVisible();

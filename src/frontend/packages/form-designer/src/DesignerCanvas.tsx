@@ -897,6 +897,7 @@ function InlineText({ label, initial, maxLength, selectAll, allowAngleBrackets, 
     }
   };
   return (
+    // eslint-disable-next-line no-restricted-syntax -- in-place rename of a canvas heading: an unlabelled-visually editor that takes the heading's own place and type, not a form field (no label/help/error row)
     <input
       ref={ref}
       aria-label={label}

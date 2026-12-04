@@ -1,6 +1,6 @@
-import { langAttributes, languageDirection, subscribeRenderedLanguage } from "@enterpriseforms/i18n";
-import { helpTextClass, inputClass, fieldLabelClass } from "@enterpriseforms/ui";
-import { useId, useMemo, useState, useSyncExternalStore } from "react";
+import { languageDirection, subscribeRenderedLanguage } from "@enterpriseforms/i18n";
+import { Select } from "@enterpriseforms/ui";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useText } from "./i18n";
 import type { FormLanguage, FormLayout } from "./layout";
 import { NATIVE_LANGUAGE_NAMES, currentPreferenceLanguage, defaultFormDisplayLanguage, isFormLanguage, offeredFormLanguages, sourceLanguageOf } from "./translations";
@@ -61,34 +61,25 @@ export function useFormDisplayLanguageState(layout: FormLayout | null | undefine
 }
 
 /**
- * The form display language selector (OD-C14-15 B): a labelled native `<select>` offering only the given languages (the
- * projection's), each named by its native name in its own `lang`/`dir`. Choosing a language re-renders presentation only —
+ * The form display language selector (OD-C14-15 B): the shared Select offering only the given languages (the projection's), each
+ * named by its native name in its own `lang`/`dir` (the closed control too). Choosing a language re-renders presentation only —
  * ids, stored values, rule outcomes, authorization and audit are unchanged. Nothing is rendered when there is nothing to choose.
  */
 export function FormLanguageSelector({ offered, value, onChange, showDescription = false, className = "" }: { offered: readonly string[]; value: string; onChange: (language: string) => void; showDescription?: boolean; className?: string }) {
   const t = useText();
-  const id = useId();
   const languages = offered.filter(isFormLanguage);
   if (languages.length < 2) {
     return null;
   }
   return (
-    <div className={`flex min-w-0 flex-col gap-1 ${className}`} data-form-language-selector>
-      <label htmlFor={id} className={fieldLabelClass}>
-        {t("formRenderer.language.label")}
-      </label>
-      <select id={id} className={`${inputClass} w-auto max-w-full`} {...langAttributes(languages.includes(value as FormLanguage) ? value : languages[0]!)} value={languages.includes(value as FormLanguage) ? value : languages[0]} onChange={(event) => onChange(event.target.value)} aria-describedby={showDescription ? `${id}-description` : undefined}>
-        {languages.map((code) => (
-          <option key={code} value={code} lang={code} dir={languageDirection(code)}>
-            {NATIVE_LANGUAGE_NAMES[code]}
-          </option>
-        ))}
-      </select>
-      {showDescription ? (
-        <p id={`${id}-description`} className={helpTextClass}>
-          {t("formRenderer.language.description")}
-        </p>
-      ) : null}
+    <div className={`min-w-0 max-w-sm ${className}`} data-form-language-selector>
+      <Select
+        label={t("formRenderer.language.label")}
+        helpText={showDescription ? t("formRenderer.language.description") : undefined}
+        value={languages.includes(value as FormLanguage) ? value : languages[0]}
+        onValueChange={onChange}
+        options={languages.map((code) => ({ value: code, label: NATIVE_LANGUAGE_NAMES[code], lang: code, dir: languageDirection(code) }))}
+      />
     </div>
   );
 }

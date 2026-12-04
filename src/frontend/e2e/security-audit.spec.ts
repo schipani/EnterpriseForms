@@ -455,7 +455,9 @@ async function changeAuditorRole(page: Page, action: "Make Security Auditor" | "
   await page.getByRole("menuitem", { name: new RegExp(`^${action}:`) }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: confirm })).toBeDisabled();
-  await dialog.getByRole("combobox", { name: /Reason/ }).selectOption({ label: reasonLabel });
+  // The reason is the shared Select (Radix combobox): open it and choose the option.
+  await dialog.getByRole("combobox", { name: /Reason/ }).click();
+  await page.getByRole("option", { name: reasonLabel, exact: true }).click();
   await dialog.getByRole("checkbox", { name: /development-only step-up/ }).check();
   await dialog.getByRole("button", { name: confirm }).click();
   await expect(dialog).toBeHidden({ timeout: 60_000 });

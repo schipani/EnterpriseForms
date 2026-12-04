@@ -196,22 +196,30 @@ test.describe("C14 form display language", () => {
     try {
       const page = clerk.page;
       const region = await openRecord(page, ids.bilingualRecord);
-      const select = page.locator("[data-form-language-selector] select").first();
+      // The shared Select (a combobox whose list opens in a portal).
+      const select = page.locator("[data-form-language-selector]").getByRole("combobox").first();
       await expect(select).toBeVisible();
+      await expect(select).toHaveText(/English/);
       // Source language plus the translated languages of this projection, in catalog order, each named in its own language.
-      expect(await select.locator("option").evaluateAll((options) => options.map((option) => [(option as HTMLOptionElement).value, option.getAttribute("lang"), option.getAttribute("dir")]))).toEqual([
-        ["en", "en", "ltr"],
-        ["fr", "fr", "ltr"],
-        ["ar", "ar", "rtl"],
+      await select.click();
+      await expect(page.getByRole("option")).toHaveCount(3);
+      expect(await page.getByRole("option").evaluateAll((options) => options.map((option) => [option.textContent, option.getAttribute("lang"), option.getAttribute("dir")]))).toEqual([
+        ["English", "en", "ltr"],
+        ["Français", "fr", "ltr"],
+        ["العربية", "ar", "rtl"],
       ]);
-      await expect(select).toHaveValue("en");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("option")).toHaveCount(0);
       const valuesBefore = await region.locator("[dir=auto], bdi").allTextContents();
 
-      // Keyboard only: Tab to the selector, then the arrow key changes the language.
+      // Keyboard only: Tab to the selector, open it, move to the next language and choose it.
       await page.locator("main").focus().catch(() => undefined);
       await tabTo(page, select);
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("option", { name: "English" })).toBeFocused();
       await page.keyboard.press("ArrowDown");
-      await expect(select).toHaveValue("fr");
+      await page.keyboard.press("Enter");
+      await expect(select).toHaveText(/Français/);
       await expect(region).toHaveAttribute("lang", "fr");
       await expect(page).toHaveURL(/[?&]formLang=fr(&|$)/);
       await expect(inRegion(page, "Prénom")).toBeVisible();

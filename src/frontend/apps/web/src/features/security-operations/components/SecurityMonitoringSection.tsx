@@ -31,20 +31,26 @@ export function SecurityMonitoringSection() {
   const kpi = (value: number | string | undefined) => (value === undefined ? "" : getActiveFormatter().number(value));
   return (
     <section aria-labelledby="security-monitoring-heading" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="security-monitoring-heading" className="text-lg font-semibold">
             {t("securityOperations.monitoring.title")}
           </h2>
           <p className="text-help text-muted">{t("securityOperations.monitoring.lead")}</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-44">
-            <Select label={t("securityOperations.monitoring.period")} value={period} options={periods} onValueChange={(value) => setPeriod(value as "7" | "30" | "90")} />
-          </div>
-          <Link to="/app/security/incidents" className="inline-flex min-h-control items-center underline underline-offset-4">
-            {t("securityOperations.common.allIncidents")}
-          </Link>
+        {/* The link belongs to the period control's row: the actions slot keeps it at control height beside the trigger. */}
+        <div className="w-full sm:w-auto sm:min-w-[22rem]">
+          <Select
+            label={t("securityOperations.monitoring.period")}
+            value={period}
+            options={periods}
+            onValueChange={(value) => setPeriod(value as "7" | "30" | "90")}
+            actions={
+              <Link to="/app/security/incidents" className="inline-flex min-h-control items-center underline underline-offset-4">
+                {t("securityOperations.common.allIncidents")}
+              </Link>
+            }
+          />
         </div>
       </div>
       {summary.isError ? <ErrorPanel error={summary.error} onRetry={() => void summary.refetch()} /> : null}

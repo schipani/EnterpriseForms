@@ -17,7 +17,9 @@ export interface FieldShellProps {
   actions?: ReactNode;
   /** Children receive the ids needed to wire aria attributes to the control. */
   children: (ids: { inputId: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
-  className?: string;
+  className?: string | undefined;
+  /** Id of the control (and the label's `for`); generated when omitted. */
+  id?: string | undefined;
 }
 
 /**
@@ -37,9 +39,9 @@ export function FieldLayoutProvider({ children }: { helpAfterControl?: boolean; 
  * Help text is never placed between the label and the control. `aria-describedby` ties help, note and error to the control
  * (WCAG 1.3.1 / 3.3.1); the error is announced when it appears.
  */
-export function FieldShell({ label, helpText, note, error, required, actions, children, className = "" }: FieldShellProps) {
+export function FieldShell({ label, helpText, note, error, required, actions, children, className = "", id: givenId }: FieldShellProps) {
   const id = useId();
-  const inputId = `${id}-input`;
+  const inputId = givenId ?? `${id}-input`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const noteId = `${id}-note`;
@@ -117,7 +119,7 @@ const controlSurfaceClass = "w-full rounded-control border border-input bg-surfa
 export const inputClass = `min-h-control ${controlSurfaceClass}`;
 const textAreaClass = `min-h-24 ${controlSurfaceClass}`;
 
-export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
+export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   label: ReactNode;
   helpText?: ReactNode | undefined;
   note?: ReactNode | undefined;
@@ -126,25 +128,30 @@ export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   actions?: ReactNode;
 }
 
-export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput({ label, helpText, note, error, required, actions, className = "", ...rest }, ref) {
+/** An `aria-describedby` given by the caller (for example the source text a translation input translates) comes first. */
+function mergeDescribedBy(own: string | undefined, given: string | undefined): string | undefined {
+  return [given, own].filter(Boolean).join(" ") || undefined;
+}
+
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput({ label, helpText, note, error, required, actions, className = "", id, "aria-describedby": givenDescribedBy, "aria-invalid": givenInvalid, ...rest }, ref) {
   return (
-    <FieldShell label={label} helpText={helpText} note={note} error={error} required={required} actions={actions} className={className}>
-      {({ inputId, describedBy, invalid }) => <input ref={ref} id={inputId} aria-describedby={describedBy} aria-invalid={invalid || undefined} aria-required={required || undefined} className={inputClass} {...rest} />}
+    <FieldShell id={id} label={label} helpText={helpText} note={note} error={error} required={required} actions={actions} className={className}>
+      {({ inputId, describedBy, invalid }) => <input ref={ref} id={inputId} aria-describedby={mergeDescribedBy(describedBy, givenDescribedBy)} aria-invalid={invalid || givenInvalid || undefined} aria-required={required || undefined} className={inputClass} {...rest} />}
     </FieldShell>
   );
 });
 
-export interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> {
+export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label: ReactNode;
   helpText?: ReactNode | undefined;
   note?: ReactNode | undefined;
   error?: ReactNode | undefined;
 }
 
-export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ label, helpText, note, error, required, className = "", rows = 4, ...rest }, ref) {
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ label, helpText, note, error, required, className = "", rows = 4, id, "aria-describedby": givenDescribedBy, "aria-invalid": givenInvalid, ...rest }, ref) {
   return (
-    <FieldShell label={label} helpText={helpText} note={note} error={error} required={required} className={className}>
-      {({ inputId, describedBy, invalid }) => <textarea ref={ref} id={inputId} rows={rows} aria-describedby={describedBy} aria-invalid={invalid || undefined} aria-required={required || undefined} className={textAreaClass} {...rest} />}
+    <FieldShell id={id} label={label} helpText={helpText} note={note} error={error} required={required} className={className}>
+      {({ inputId, describedBy, invalid }) => <textarea ref={ref} id={inputId} rows={rows} aria-describedby={mergeDescribedBy(describedBy, givenDescribedBy)} aria-invalid={invalid || givenInvalid || undefined} aria-required={required || undefined} className={textAreaClass} {...rest} />}
     </FieldShell>
   );
 });

@@ -369,6 +369,7 @@ function ProposalsCard({ proposals }: { proposals: RetentionPurgeProposalRespons
               isActions: true,
               render: (proposal) =>
                 proposal.proposalStatusName !== "Proposed" ? null : proposal.isCallerProposer ? (
+                  // eslint-disable-next-line no-restricted-syntax -- a table actions cell: end-aligns a note above its button (no field row)
                   <div className="flex flex-col items-end gap-1">
                     <span className="text-sm text-muted">{t("organizations.retention.proposals.yours")}</span>
                     <Button variant="secondary" busy={withdraw.isPending} onClick={() => withdraw.mutate(proposal.retentionPurgeProposalId)}>

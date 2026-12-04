@@ -1,6 +1,6 @@
 import type { MemberCommandRequest, OrganizationMemberResponse, OwnerProposalResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Button, Checkbox, Dialog, FieldShell, StatusMessage, TextArea, TextInput, getActiveFormatter, inputClass, useFormatter } from "@enterpriseforms/ui";
+import { Button, Checkbox, Dialog, Select, StatusMessage, TextArea, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -187,33 +187,18 @@ export function MemberChangeDialog({
     >
       {auditorAction ? (
         <>
-          <FieldShell
+          <Select
             label={text("identity.common.reason")}
             required
             helpText={text("identity.change.reasonChooseHelp")}
             error={reasonCodes.isError ? text("identity.change.reasonsLoadFailed") : reasonTouched && reasonCode === "" ? text("identity.change.reasonChooseMissing") : undefined}
-          >
-            {({ inputId, describedBy, invalid }) => (
-              <select
-                id={inputId}
-                aria-describedby={describedBy}
-                aria-invalid={invalid || undefined}
-                aria-required="true"
-                required
-                className={inputClass}
-                value={reasonCode}
-                onChange={(event) => setReasonCode(event.target.value)}
-                onBlur={() => setReasonTouched(true)}
-              >
-                <option value="">{text("identity.change.reasonSelect")}</option>
-                {reasonOptions.map((option) => (
-                  <option key={option.reasonCode} value={option.reasonCode}>
-                    {auditorReasonLabel(option)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FieldShell>
+            placeholder={text("identity.change.reasonSelect")}
+            value={reasonCode === "" ? undefined : reasonCode}
+            onValueChange={setReasonCode}
+            // The native select marked the choice visited on blur; the list closing is the equivalent moment.
+            onOpenChange={(open) => (open ? undefined : setReasonTouched(true))}
+            options={reasonOptions.map((option) => ({ value: option.reasonCode, label: auditorReasonLabel(option) }))}
+          />
           <TextArea
             label={text("identity.change.note")}
             value={note}

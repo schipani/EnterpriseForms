@@ -3,7 +3,7 @@ import { OperationError, useApi } from "@enterpriseforms/app-runtime";
 import { changeSourceLanguage, confirmTranslation, setTranslation, type LanguageCompleteness } from "@enterpriseforms/form-designer";
 import { FORM_LANGUAGES, FormRenderer, canonicalDraft, emptyLayout, initialValues, serializeLayout, sourceLanguageOf, translatableTexts, tryParseLayout, type Breakpoint, type FormLanguage, type FormLayout, type RendererField, type TranslatableText, type TranslationTextProblem, type ValueMap } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
-import { Badge, Button, Card, Dialog, LoadingBlock, StatusMessage, availabilityStatusText, errorTextClass, fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Dialog, FieldRow, LoadingBlock, Select, StatusMessage, TextArea, TextInput, ToggleButtonGroup, availabilityStatusText, errorTextClass, helpTextClass } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -68,7 +68,6 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
   const [pendingSource, setPendingSource] = useState<{ language: FormLanguage; removed: number } | null>(null);
   // A notice is kept as a key (and its parameters) and worded at display time, so it follows an interface-language change.
   const [notice, setNotice] = useState<{ key: "saved"; revision: string } | { key: "sourceChanged" } | null>(null);
-  const idPrefix = useId();
 
   useEffect(() => {
     if (!detail.data || layout) {
@@ -161,8 +160,8 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
 
       <Card title={t("translationEditor.page.title")}>
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-end gap-4">
-            <LanguageSelect id={`${idPrefix}-source`} label={t("translationEditor.language.source")} help={t("translationEditor.language.sourceHelp")} value={source} languages={FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === source)} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} disabled={!designer} onChange={(code) => {
+          <FieldRow columns={3}>
+            <LanguageSelect label={t("translationEditor.language.source")} help={t("translationEditor.language.sourceHelp")} value={source} languages={FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === source)} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} disabled={!designer} onChange={(code) => {
               const { removedTranslations } = changeSourceLanguage(layout, code, draftOptionSource(fields));
               if (removedTranslations > 0) {
                 setPendingSource({ language: code, removed: removedTranslations });
@@ -171,19 +170,19 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
                 setNotice({ key: "sourceChanged" });
               }
             }} />
-            <LanguageSelect id={`${idPrefix}-target`} label={t("translationEditor.language.target")} value={language} languages={FORM_LANGUAGES.filter((code) => code !== source && (!isDisabled(code) || code === language || (completeness.find((entry) => entry.language === code)?.translated ?? 0) > 0))} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} selectableDisabled onChange={setTarget} />
-            <div className="flex flex-col gap-1">
-              <label htmlFor={`${idPrefix}-filter`} className={fieldLabelClass}>
-                {t("translationEditor.filter.label")}
-              </label>
-              <select id={`${idPrefix}-filter`} className={`${inputClass} w-auto`} value={filter} onChange={(event) => setFilter(event.target.value as TranslationFilter)}>
-                <option value="all">{t("translationEditor.filter.all")}</option>
-                <option value="missing">{t("translationEditor.filter.missing")}</option>
-                <option value="sourceChanged">{t("translationEditor.filter.sourceChanged")}</option>
-                <option value="unverified">{t("translationEditor.filter.unverified")}</option>
-              </select>
-            </div>
-          </div>
+            <LanguageSelect label={t("translationEditor.language.target")} value={language} languages={FORM_LANGUAGES.filter((code) => code !== source && (!isDisabled(code) || code === language || (completeness.find((entry) => entry.language === code)?.translated ?? 0) > 0))} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} selectableDisabled onChange={setTarget} />
+            <Select
+              label={t("translationEditor.filter.label")}
+              value={filter}
+              onValueChange={(value) => setFilter(value as TranslationFilter)}
+              options={[
+                { value: "all", label: t("translationEditor.filter.all") },
+                { value: "missing", label: t("translationEditor.filter.missing") },
+                { value: "sourceChanged", label: t("translationEditor.filter.sourceChanged") },
+                { value: "unverified", label: t("translationEditor.filter.unverified") },
+              ]}
+            />
+          </FieldRow>
           {isDisabled(source) ? (
             <StatusMessage tone="info" announce={false}>
               {t("translationEditor.language.sourceDisabledNotice")}
@@ -281,27 +280,23 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
   );
 }
 
-/** A labelled select of form languages, each option named natively in its own `lang`/`dir`. */
-function LanguageSelect({ id, label, help, value, languages, disabled, disabledLanguages = [], selectableDisabled = false, onChange }: { id: string; label: string; help?: string; value: string; languages: readonly FormLanguage[]; disabled?: boolean; disabledLanguages?: readonly string[]; selectableDisabled?: boolean; onChange: (code: FormLanguage) => void }) {
+/** A labelled shared Select of form languages, each option named natively in its own `lang`/`dir` (AC-C14-26). */
+function LanguageSelect({ label, help, value, languages, disabled, disabledLanguages = [], selectableDisabled = false, onChange }: { label: string; help?: string; value: string; languages: readonly FormLanguage[]; disabled?: boolean; disabledLanguages?: readonly string[]; selectableDisabled?: boolean; onChange: (code: FormLanguage) => void }) {
   const t = useText();
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className={fieldLabelClass}>
-        {label}
-      </label>
-      <select id={id} className={`${inputClass} w-auto max-w-full`} value={value} disabled={disabled} aria-describedby={help ? `${id}-help` : undefined} onChange={(event) => onChange(event.target.value as FormLanguage)}>
-        {languages.map((code) => (
-          <option key={code} value={code} {...langAttributes(code)} disabled={disabledLanguages.includes(code) && !selectableDisabled && code !== value}>
-            {disabledLanguages.includes(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code)}
-          </option>
-        ))}
-      </select>
-      {help ? (
-        <p id={`${id}-help`} className={`m-0 ${helpTextClass}`}>
-          {help}
-        </p>
-      ) : null}
-    </div>
+    <Select
+      label={label}
+      helpText={help}
+      value={value}
+      disabled={disabled}
+      onValueChange={(code) => onChange(code as FormLanguage)}
+      options={languages.map((code) => ({
+        value: code,
+        label: disabledLanguages.includes(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code),
+        ...langAttributes(code),
+        disabled: disabledLanguages.includes(code) && !selectableDisabled && code !== value,
+      }))}
+    />
   );
 }
 
@@ -365,16 +360,21 @@ function TranslationRowEditor({ row, layout, language, sourceLanguage, problem, 
   const sourceAttributes = langAttributes(sourceLanguage);
   const targetAttributes = langAttributes(language);
   const multiline = text.maxLength > 200;
-  const describedBy = [`${id}-source`, row.state === "sourceChanged" || row.state === "unverified" ? `${id}-changed` : null, problem ? `${id}-problem` : null].filter(Boolean).join(" ");
+  // The shared control adds the problem message (its `error`) after these.
+  const describedBy = [`${id}-source`, row.state === "sourceChanged" || row.state === "unverified" ? `${id}-changed` : null].filter(Boolean).join(" ");
+  const inputLabel = (
+    <>
+      {t("translationEditor.row.inputLabel", { kind })} (<LanguageName code={language} />)
+    </>
+  );
   const inputProps = {
-    id: `${id}-input`,
-    className: multiline ? `${inputClass} min-h-20` : inputClass,
+    label: inputLabel,
     ...targetAttributes,
     value: row.value,
     maxLength: text.maxLength,
     readOnly: !canEdit,
-    "aria-describedby": describedBy,
-    "aria-invalid": problem ? true : undefined,
+    "aria-describedby": describedBy || undefined,
+    error: problem ? (problem === "tooLong" ? t("translationEditor.problem.tooLong", { maximum: text.maxLength }) : t(PROBLEM_MESSAGES[problem])) : undefined,
   };
   return (
     <li className="grid grid-cols-1 gap-3 rounded-control border border-line p-3 md:grid-cols-2" data-translation-row={text.key} data-translation-state={row.state}>
@@ -395,15 +395,7 @@ function TranslationRowEditor({ row, layout, language, sourceLanguage, problem, 
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={`${id}-input`} className={fieldLabelClass}>
-          {t("translationEditor.row.inputLabel", { kind })} (<LanguageName code={language} />)
-        </label>
-        {multiline ? <textarea {...inputProps} onChange={(event) => onChange(event.target.value)} /> : <input {...inputProps} onChange={(event) => onChange(event.target.value)} />}
-        {problem ? (
-          <p id={`${id}-problem`} className={`m-0 ${errorTextClass}`}>
-            {problem === "tooLong" ? t("translationEditor.problem.tooLong", { maximum: text.maxLength }) : t(PROBLEM_MESSAGES[problem])}
-          </p>
-        ) : null}
+        {multiline ? <TextArea {...inputProps} rows={3} onChange={(event) => onChange(event.target.value)} /> : <TextInput {...inputProps} onChange={(event) => onChange(event.target.value)} />}
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={row.state === "sourceChanged" || row.state === "unverified" ? "warning" : row.state === "missing" ? "neutral" : "success"}>{row.state === "sourceChanged" ? t("translationEditor.row.sourceChanged") : row.state === "missing" ? t("translationEditor.row.missing") : row.state === "unverified" ? t("translationEditor.row.unverified") : t("translationEditor.row.current")}</Badge>
           {row.state === "sourceChanged" || row.state === "unverified" ? (
@@ -432,7 +424,6 @@ const BREAKPOINTS: Breakpoint[] = ["phone", "tablet", "desktop"];
  */
 function TranslationPreview({ layout, fields, initialLanguage }: { layout: FormLayout; fields: readonly FieldDefinitionResponse[]; initialLanguage: FormLanguage }) {
   const t = useText();
-  const id = useId();
   const rendererFields = useMemo(() => rendererFieldsOf(fields), [fields]);
   const [language, setLanguage] = useState<FormLanguage | null>(null);
   const [breakpoint, setBreakpoint] = useState<Breakpoint>("desktop");
@@ -443,17 +434,10 @@ function TranslationPreview({ layout, fields, initialLanguage }: { layout: FormL
     <Card title={t("translationEditor.preview.title")}>
       <div className="flex flex-col gap-4" data-translation-preview>
         <p className="m-0 text-sm text-muted">{t("translationEditor.preview.note")}</p>
-        <div className="flex flex-wrap items-end gap-4">
-          <LanguageSelect id={`${id}-language`} label={t("translationEditor.preview.language")} value={shownLanguage} languages={FORM_LANGUAGES} onChange={setLanguage} />
-          <fieldset className="m-0 flex flex-wrap items-center gap-2 border-0 p-0">
-            <legend className={`${fieldLabelClass} mb-1`}>{t("translationEditor.preview.width")}</legend>
-            {BREAKPOINTS.map((candidate) => (
-              <Button key={candidate} size="sm" variant={candidate === breakpoint ? "primary" : "secondary"} aria-pressed={candidate === breakpoint} onClick={() => setBreakpoint(candidate)}>
-                {t(`translationEditor.preview.${candidate}`)}
-              </Button>
-            ))}
-          </fieldset>
-        </div>
+        <FieldRow columns={2}>
+          <LanguageSelect label={t("translationEditor.preview.language")} value={shownLanguage} languages={FORM_LANGUAGES} onChange={setLanguage} />
+          <ToggleButtonGroup legend={t("translationEditor.preview.width")} value={breakpoint} onValueChange={setBreakpoint} options={BREAKPOINTS.map((candidate) => ({ value: candidate, label: t(`translationEditor.preview.${candidate}`) }))} />
+        </FieldRow>
         <div className={`w-full ${width}`}>
           <FormRenderer layout={layout} fields={rendererFields} values={values} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} breakpoint={breakpoint} displayLanguage={shownLanguage} />
         </div>
