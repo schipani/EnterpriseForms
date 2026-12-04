@@ -723,11 +723,9 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             return new ImportKeyRelease(job.ImportJobId, job.CommittedItemCount, 0, 0, AlreadyResolved: true);
         }
 
-        var evidence = new List<AuthorityImportItemEvidence>();
-        if (ImportRevocations.MayHoldAuthorization(job))
-        {
-            evidence = await OperatorEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
-        }
+        // C16-AIR-11: the Authority is always asked by job; only its own "no authorization for this job" answer means empty evidence.
+        // Nothing in the business job row (authorization id, approval time, state) can make the release skip the Authority's evidence.
+        var evidence = await OperatorEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
 
         var ledgerEntries = 0;
         var withoutKey = 0;
@@ -745,6 +743,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             var now = clock.GetUtcNow();
+            // The recorded outcome counts are a business projection bound to the job's authorization (schema rule
+            // ck_import_jobs_outcome_evidence); the ledger below is staged from the Authority's evidence either way (C16-AIR-11).
             if (tracked.OutcomeEvidenceReadOn is null && tracked.AuthorityImportAuthorizationId is not null)
             {
                 var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, correctionOnly: true, now: now);

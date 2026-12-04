@@ -132,6 +132,9 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
     public Task<AuthorityFieldSearchCapabilities> GetFieldSearchCapabilitiesAsync(DelegatedUserContext user, FieldSearchCapabilitiesQuery query, CancellationToken cancellationToken) =>
         SendAsync<AuthorityFieldSearchCapabilities>(HttpMethod.Post, "internal/v1/field-search/capabilities", user, query, null, cancellationToken);
 
+    public Task<AuthoritySearchableForms> GetSearchableFormsAsync(DelegatedUserContext user, SearchableFormsQuery query, CancellationToken cancellationToken) =>
+        SendAsync<AuthoritySearchableForms>(HttpMethod.Post, "internal/v1/field-search/searchable-forms", user, query, null, cancellationToken);
+
     public Task<AuthorityAuditAccessDecision> AuthorizeAuditAccessAsync(DelegatedUserContext user, AuditAccessQuery query, CancellationToken cancellationToken) =>
         SendAsync<AuthorityAuditAccessDecision>(HttpMethod.Post, "internal/v1/organizations/audit/access", user, query, null, cancellationToken);
 

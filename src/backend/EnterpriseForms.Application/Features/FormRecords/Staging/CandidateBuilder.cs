@@ -466,18 +466,36 @@ public static class CandidateBuilder
 
         // Values of removed occurrences are not carried: they leave the next accepted revision (earlier revisions are untouched).
 
-        // Rule states of the candidate: the top level on top-level values, each occurrence on the top-level values plus its own.
+        // Rule states of the candidate: the top level on top-level values, each occurrence on the top-level values, then the values of its
+        // ancestor entries (outermost first, C16-AIR-15: a nested entry's rules may read its parent entries' fields, as in the renderer),
+        // then its own.
         var topStates = FormRules.Evaluate(layout, fieldById, top.Wire);
-        var scopeStates = new List<IReadOnlyDictionary<Guid, FieldRuleState>>(scopes.Count);
-        foreach (var (result, _, _) in scopes)
+        var scopeByOccurrence = scopes.ToDictionary(s => s.Occurrence.FormRecordGroupId);
+        Dictionary<Guid, string> ScopeValues(int index)
         {
-            var merged = new Dictionary<Guid, string>(top.Wire);
-            foreach (var (id, wire) in result.Wire)
+            var chain = new Stack<ScopeResult>();
+            chain.Push(scopes[index].Result);
+            for (var parent = scopes[index].Occurrence.ParentFormRecordGroupId; parent is { } parentId && scopeByOccurrence.TryGetValue(parentId, out var ancestor); parent = ancestor.Occurrence.ParentFormRecordGroupId)
             {
-                merged[id] = wire;
+                chain.Push(ancestor.Result);
             }
 
-            scopeStates.Add(FormRules.Evaluate(layout, fieldById, merged));
+            var merged = new Dictionary<Guid, string>(top.Wire);
+            foreach (var level in chain)
+            {
+                foreach (var (id, wire) in level.Wire)
+                {
+                    merged[id] = wire;
+                }
+            }
+
+            return merged;
+        }
+
+        var scopeStates = new List<IReadOnlyDictionary<Guid, FieldRuleState>>(scopes.Count);
+        for (var index = 0; index < scopes.Count; index++)
+        {
+            scopeStates.Add(FormRules.Evaluate(layout, fieldById, ScopeValues(index)));
         }
 
         // ---- OPT-4G1 (C-222): stored selections that are no longer available (CLAUDE.md §4G historical values and save blocking) ----
@@ -520,13 +538,7 @@ public static class CandidateBuilder
             for (var index = 0; index < scopes.Count; index++)
             {
                 var (result, occurrence, _) = scopes[index];
-                var merged = new Dictionary<Guid, string>(top.Wire);
-                foreach (var (id, wire) in result.Wire)
-                {
-                    merged[id] = wire;
-                }
-
-                EnforceRules(context, top, result, scopeStates[index], occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
+                EnforceRules(context, top, result, scopeStates[index], occurrence.GroupDefinitionId, ScopeValues(index), cleared, missing, dependencyErrors);
             }
 
             EnforceUnavailableOptions();

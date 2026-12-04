@@ -476,7 +476,7 @@ function RepeatingSectionView({
                         groupKey={childKey}
                         fields={fields}
                         byId={byId}
-                        values={values}
+                        values={scopeValues}
                         entries={children[childKey] ?? []}
                         errors={errors}
                         readOnly={readOnly}
@@ -485,7 +485,7 @@ function RepeatingSectionView({
                         columns={columns}
                         context={context}
                         onEntriesChange={(childEntries, message) => setChildren({ ...children, [childKey]: childEntries }, message)}
-                        onFieldChange={(childIndex, fieldKey, value) => setChildren(changeInOccurrence(layout, child, fields, values, children, childKey, childIndex, fieldKey, value).groups)}
+                        onFieldChange={(childIndex, fieldKey, value) => setChildren(changeInOccurrence(layout, child, fields, scopeValues, children, childKey, childIndex, fieldKey, value).groups)}
                         renderRelatedList={renderRelatedList}
                         renderDocumentCollection={renderDocumentCollection}
                         infos={infos}

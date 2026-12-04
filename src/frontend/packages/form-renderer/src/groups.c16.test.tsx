@@ -95,4 +95,22 @@ describe("nested repeating sections", () => {
     expect(current.people).toHaveLength(3);
     expect(current.people![2]!.children!.phones).toHaveLength(1);
   });
+
+  it("evaluates a nested entry's rules on its parent entry's values, as the server does (C16-AIR-15)", () => {
+    // Phones are required only for a person named Ada: the rule in the nested section reads the parent section's field.
+    const ruled: FormLayout = formLayoutSchema.parse({
+      ...layout,
+      sections: [
+        layout.sections[0],
+        { ...layout.sections[1], elements: [{ kind: "field", fieldDefinitionId: numberId, control: "text", label: "Number", requiredWhen: { op: "equals", fieldDefinitionId: nameId, value: "Ada" }, layout: placement }] },
+      ],
+    });
+    const groups: GroupValueMap = {
+      people: [
+        { formRecordGroupId: null, clientKey: "a", values: { person_name: "Ada" }, children: { phones: [{ formRecordGroupId: null, clientKey: "a1", values: {} }] } },
+        { formRecordGroupId: null, clientKey: "b", values: { person_name: "Bo" }, children: { phones: [{ formRecordGroupId: null, clientKey: "b1", values: {} }] } },
+      ],
+    };
+    expect(Object.keys(validateGroups(ruled, fields, {}, groups, infos))).toEqual(["people[1].phones[1].phone_number"]);
+  });
 });

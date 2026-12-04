@@ -162,7 +162,9 @@ public sealed class C16ImportOperatorContractTests
 
         Assert.Equal(3, first.NominatedRecords);
         Assert.Equal(1, first.AbandonedRecords);
-        Assert.Equal(2, authority.Requests.Count); // one call per organization, each naming only its own records
+        // One nomination per organization, each naming only its own records, then one confirming re-nomination of the abandoned id before
+        // its cleanup (C16-AIR-12: the business acts only on the Authority's own answer).
+        Assert.Equal(3, authority.Requests.Count);
         Assert.All(authority.Requests, r => Assert.All(r.FormRecordIds, id => Assert.Contains((r.OrganizationId, id), world.Store.AbandonmentCandidates)));
         Assert.Equal("Removed", world.Store.ChildLinks.Single(l => l.ChildFormRecordId == abandoned).LinkLifecycleState); // the slot is free
         Assert.Equal("Active", world.Store.ChildLinks.Single(l => l.ChildFormRecordId == refused).LinkLifecycleState); // a refusal frees nothing
@@ -175,6 +177,46 @@ public sealed class C16ImportOperatorContractTests
         Assert.Single(world.Store.Audit, e => e.EventAction == AuditActions.RecordRegistrationAbandoned);
         world.Clock.Advance(TimeSpan.FromHours(world.Options.RegistrationAbandonmentRecheckHours + 1));
         Assert.Equal(2, (await sweeper.SweepAsync(Ct)).NominatedRecords);
+    }
+
+    [Fact]
+    public async Task APlantedAbandonedCheckRowNeitherRemovesALiveChildLinkNorClaimsAnAbandonment()
+    {
+        // C16-AIR-12: a BusinessDb writer marks a live child record as abandoned; the Authority never abandoned it.
+        var world = new C13ImportWorld();
+        var live = Guid.CreateVersion7();
+        world.Store.ChildLinks.Add(new EnterpriseForms.Domain.Features.RelatedForms.FormRecordRelationship
+        {
+            FormRecordRelationshipId = Guid.CreateVersion7(), TenantId = C13ImportWorld.Organization, FormRelationshipDefinitionId = Guid.CreateVersion7(),
+            ParentFormRecordId = Guid.CreateVersion7(), ChildFormRecordId = live, LinkLifecycleState = "Active",
+        });
+        world.Store.AbandonmentChecks.Add(new RecordRegistrationAbandonmentCheck
+        {
+            RecordRegistrationAbandonmentCheckId = Guid.CreateVersion7(), TenantId = C13ImportWorld.Organization, FormRecordId = live, AbandonmentOutcomeName = AuthorityRecordRegistrationAbandonmentOutcomes.Abandoned,
+            AbandonmentReasonCode = "PLANTED", AbandonmentSecurityCommandId = Guid.CreateVersion7(), AbandonmentCheckedOn = world.Clock.GetUtcNow(), AbandonmentCheckCount = 1,
+        });
+
+        var authority = new AbandoningAuthority(Guid.CreateVersion7()); // abandons nothing that exists here
+        var result = await new Application.Features.Imports.Sweeping.RegistrationAbandonmentSweeper(world.Store, authority, world.Clock, world.Options).SweepAsync(Ct);
+
+        Assert.Equal(0, result.CleanedUpRecords);
+        Assert.Equal("Active", world.Store.ChildLinks.Single(l => l.ChildFormRecordId == live).LinkLifecycleState);
+        Assert.DoesNotContain(world.Store.Audit, e => e.EventAction == AuditActions.RecordRegistrationAbandoned);
+        Assert.Contains(authority.Requests, r => r.FormRecordIds.Contains(live)); // it was asked, not trusted
+        Assert.NotNull(world.Store.AbandonmentChecks.Single().BusinessCleanupCompletedOn); // closed, so it is not asked every sweep
+    }
+
+    [Fact]
+    public async Task AnOperatorWhoIsNeitherRequesterNorApproverCannotExecuteAnApprovedAction()
+    {
+        // C16-AIR-09: checked before anything runs, from the Authority's own approval record read as the caller.
+        var world = new C13ImportWorld();
+        await world.ImportCsvAsync(2, duplicates: true);
+        var authority = new FakeOperatorAuthority(world, AuthorityImportOperatorActions.RotateImportDuplicateMacKey, null, expectedMacKeyVersion: 1, callerIsParty: false);
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => Service(world, authority).ExecuteAsync(C13ImportWorld.As(Guid.CreateVersion7()), authority.ApprovalId, Ct));
+        Assert.Equal(AuthorityImportOperatorErrorCodes.NotAllowed, refused.ErrorCode);
+        Assert.Equal([1], world.Store.MacKeys.Select(k => k.DuplicateMacKeyVersion)); // nothing rotated
+        Assert.Null(authority.Completion);
     }
 
     /// <summary>The Authority's abandonment answer: only <paramref name="abandon"/> is abandoned; everything else is not eligible.</summary>
@@ -209,7 +251,7 @@ public sealed class C16ImportOperatorContractTests
     /// The Authority's operator approval port as the business sees it: one approval of the given action, decided by another person; the
     /// role, step-up and two-person checks themselves are the Authority's (covered by the Authority's C16ImportOperatorTests).
     /// </summary>
-    private sealed class FakeOperatorAuthority(C13ImportWorld world, string action, Guid? jobId, string status = AuthorityImportOperatorApprovalStates.Approved, int? expectedMacKeyVersion = null, DateTimeOffset? decidedOn = null)
+    private sealed class FakeOperatorAuthority(C13ImportWorld world, string action, Guid? jobId, string status = AuthorityImportOperatorApprovalStates.Approved, int? expectedMacKeyVersion = null, DateTimeOffset? decidedOn = null, bool callerIsParty = true)
         : IImportOperatorAuthority
     {
         public Guid ApprovalId { get; } = Guid.CreateVersion7();
@@ -220,7 +262,7 @@ public sealed class C16ImportOperatorContractTests
 
         private AuthorityImportOperatorApproval State() => new(ApprovalId, action, jobId, expectedMacKeyVersion, Operator, "results never confirmed after an outage", world.Clock.GetUtcNow().AddMinutes(-5),
             world.Clock.GetUtcNow().AddHours(23), Status, Status == AuthorityImportOperatorApprovalStates.Requested ? null : SecondOperator, decidedOn ?? world.Clock.GetUtcNow().AddMinutes(-1), null,
-            Completion?.CompletedMacKeyVersion, Completion?.ReleasedLedgerEntryCount, false, Guid.CreateVersion7());
+            Completion?.CompletedMacKeyVersion, Completion?.ReleasedLedgerEntryCount, false, Guid.CreateVersion7(), IsCallerDecider: callerIsParty); // the tests act as the approver
 
         public Task<AuthorityImportOperatorApproval> ApproveAsync(DelegatedUserContext user, Guid importOperatorApprovalId, AuthorityDecideImportOperatorApprovalRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(State());

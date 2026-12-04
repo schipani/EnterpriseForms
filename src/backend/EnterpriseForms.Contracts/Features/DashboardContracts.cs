@@ -92,7 +92,9 @@ public sealed record SecurityIncidentSummaryResponse(
 
 public sealed record SecurityIncidentOccurrenceResponse(Guid SecurityIncidentOccurrenceId, DateTimeOffset OccurrenceDetectedOn, string ObservedIncidentTypeName, string DetectionSourceName, string VerificationErrorCode, string? ObservedByDisplayName, Guid RequestCorrelationIdentifier, long? CommittedContentRevision);
 
-public sealed record SecurityIncidentNoteResponse(Guid SecurityIncidentNoteId, DateTimeOffset NoteCreatedOn, string AuthorDisplayName, string InvestigationNoteText);
+/// <param name="NoteJournaled">C16-AIR-13: the Authority's journal holds this note's id with the SHA-256 of exactly this text (null when the
+/// journaled history could not be read). False means the note in the application database has no matching journal entry.</param>
+public sealed record SecurityIncidentNoteResponse(Guid SecurityIncidentNoteId, DateTimeOffset NoteCreatedOn, string AuthorDisplayName, string InvestigationNoteText, bool? NoteJournaled = null);
 
 public sealed record SecurityIncidentInvestigatorResponse(Guid UserId, string DisplayName);
 

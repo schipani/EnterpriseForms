@@ -37,7 +37,8 @@ public sealed record ImportOperatorApprovalState(
     int? CompletedMacKeyVersion,
     int? ReleasedLedgerEntryCount,
     bool IsCallerRequester,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    bool IsCallerDecider = false);
 
 public sealed record ImportOperatorApprovalList(IReadOnlyList<ImportOperatorApprovalState> Items, bool CanRequestAndDecide, Guid CorrelationId);
 
