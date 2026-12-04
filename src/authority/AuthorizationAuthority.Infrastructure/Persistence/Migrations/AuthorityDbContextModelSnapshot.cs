@@ -1868,6 +1868,99 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>
+                {
+                    b.Property<Guid>("ImportOperatorApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_operator_approval_id");
+
+                    b.Property<DateTimeOffset?>("ApprovalCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_completed_on");
+
+                    b.Property<DateTimeOffset?>("ApprovalDecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_decided_on");
+
+                    b.Property<DateTimeOffset>("ApprovalExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_expires_on");
+
+                    b.Property<string>("ApprovalRequestReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("approval_request_reason");
+
+                    b.Property<DateTimeOffset>("ApprovalRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_requested_on");
+
+                    b.Property<string>("ApprovalStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("approval_status_name");
+
+                    b.Property<int?>("CompletedMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_mac_key_version");
+
+                    b.Property<Guid?>("DecidedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_authority_user_id");
+
+                    b.Property<int?>("ExpectedMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("expected_mac_key_version");
+
+                    b.Property<Guid?>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<string>("OperatorActionName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("operator_action_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int?>("ReleasedLedgerEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("released_ledger_entry_count");
+
+                    b.Property<Guid>("RequestedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_authority_user_id");
+
+                    b.HasKey("ImportOperatorApprovalId");
+
+                    b.HasIndex("OrganizationId", "ApprovalRequestedOn")
+                        .HasDatabaseName("ix_import_operator_approval_org");
+
+                    b.HasIndex("OrganizationId", "OperatorActionName", "ImportJobId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_operator_approval_open")
+                        .HasFilter("approval_status_name IN ('Requested','Approved')");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "OperatorActionName", "ImportJobId"), false);
+
+                    b.ToTable("import_operator_approvals", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_operator_approval_action", "(operator_action_name = 'ReleaseImportSourceKeys' AND import_job_id IS NOT NULL AND expected_mac_key_version IS NULL AND completed_mac_key_version IS NULL) OR (operator_action_name = 'RotateImportDuplicateMacKey' AND import_job_id IS NULL AND expected_mac_key_version >= 0 AND released_ledger_entry_count IS NULL)");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_decision", "decided_by_authority_user_id IS DISTINCT FROM requested_by_authority_user_id AND (approval_status_name NOT IN ('Approved','Rejected','Completed') OR (decided_by_authority_user_id IS NOT NULL AND approval_decided_on IS NOT NULL)) AND (approval_completed_on IS NULL) = (approval_status_name <> 'Completed')");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_reason", "char_length(approval_request_reason) BETWEEN 10 AND 500 AND approval_expires_on > approval_requested_on");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_status", "approval_status_name IN ('Requested','Approved','Rejected','Withdrawn','Completed','Expired')");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>
                 {
                     b.Property<Guid>("SecurityJournalEntryId")
@@ -2345,7 +2438,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("authority_resources", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated'))");
+                            t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated')) OR (resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')");
                         });
                 });
 
@@ -6671,6 +6764,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RegisteredBySecurityCommandId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_import_authorization_item_registered_command");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_operator_approval_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>

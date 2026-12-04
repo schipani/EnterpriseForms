@@ -39,4 +39,21 @@ internal sealed class ImportAuthorizationStore(AuthorityDbContext context) : IIm
         context.FormVersionPublications.AsNoTracking()
             .Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == FormVersionPublicationStates.Registered)
             .OrderByDescending(p => p.FormVersionNumber).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<ImportOperatorApproval?> FindOperatorApprovalAsync(Guid importOperatorApprovalId, CancellationToken cancellationToken) =>
+        context.ImportOperatorApprovals.Local.FirstOrDefault(a => a.ImportOperatorApprovalId == importOperatorApprovalId)
+        ?? await context.ImportOperatorApprovals.AsTracking().FirstOrDefaultAsync(a => a.ImportOperatorApprovalId == importOperatorApprovalId, cancellationToken).ConfigureAwait(false);
+
+    public Task<List<ImportOperatorApproval>> GetOperatorApprovalsAsync(Guid organizationId, bool openOnly, int limit, CancellationToken cancellationToken)
+    {
+        var query = context.ImportOperatorApprovals.AsTracking().Where(a => a.OrganizationId == organizationId);
+        if (openOnly)
+        {
+            query = query.Where(a => a.ApprovalStatusName == ImportOperatorApprovalStates.Requested || a.ApprovalStatusName == ImportOperatorApprovalStates.Approved);
+        }
+
+        return query.OrderByDescending(a => a.ApprovalRequestedOn).ThenByDescending(a => a.ImportOperatorApprovalId).Take(limit).ToListAsync(cancellationToken);
+    }
+
+    public void AddOperatorApproval(ImportOperatorApproval approval) => context.ImportOperatorApprovals.Add(approval);
 }

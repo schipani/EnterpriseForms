@@ -34,6 +34,13 @@ public static class ResourceLifecycleStates
     /// <summary>C10 M1-WP1: a share invalidated due to upstream revocation, narrowing, path loss or migration. Terminal state.</summary>
     public const string Invalidated = "Invalidated";
 
+    /// <summary>
+    /// Phase C16 (OD-AI-10, DR-C7-1): a form_record registration that never received accepted content (revision 0) and was abandoned by
+    /// the <c>AbandonRecordRegistration</c> transition. Terminal: excluded from every catalogue and permission; a later resumption of the
+    /// same creation or import is refused with <c>RECORD_REGISTRATION_ABANDONED</c>.
+    /// </summary>
+    public const string Abandoned = "Abandoned";
+
     /// <summary>C10 M1-WP1: terminal states for shares that cannot transition back to Active.</summary>
     public static readonly IReadOnlySet<string> TerminalShareStates = new HashSet<string> { Expired, Invalidated };
 }

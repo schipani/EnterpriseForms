@@ -869,6 +869,37 @@
         }
       }
     },
+    "/internal/v1/record-registrations/abandon": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16 (OD-AI-10): the business workload alone nominates up to 100 record ids; the Authority abandons only Active form_record registrations without accepted content (revision 0), registered at least Imports:RegistrationAbandonmentMinimumAgeHours ago, without children or shares, and (import-registered) whose import authorization is revoked or expired. One AbandonRecordRegistration security command per record (edges removed, registry Abandoned, journal RecordRegistrationAbandoned); later content Prepare/Commit 409 RECORD_REGISTRATION_ABANDONED. Idempotent per record.",
+        "operationId": "AbandonRecordRegistrations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbandonRecordRegistrationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbandonRecordRegistrationsResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/search/indexed-records": {
       "post": {
         "tags": [
@@ -2137,6 +2168,278 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportEvidence"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A Security Administrator or Organization Owner requests a two-person approval: ReleaseImportSourceKeys (an import job) or RotateImportDuplicateMacKey (the current MAC key version). Reason 10..500 characters. One open approval per action and job (409 IMPORT_OPERATOR_APPROVAL_CONFLICT). Expires 24 h after the request. Journal ImportOperatorApprovalRequested.",
+        "operationId": "RequestImportOperatorApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/list": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the organization's import operator approvals (open only by default; newest first, at most 200), for Security Administrators and Organization Owners only (403). Records nothing.",
+        "operationId": "ListImportOperatorApprovals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportOperatorApprovalsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/state": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: one approval (404 for another organization's or none). Security Administrators and Organization Owners only. Records nothing.",
+        "operationId": "GetImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A different Security Administrator or Organization Owner approves a Requested, unexpired approval (the requester: 403 IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED). Journal ImportOperatorApprovalApproved.",
+        "operationId": "ApproveImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/reject": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A different Security Administrator or Organization Owner rejects a Requested approval. Journal ImportOperatorApprovalRejected.",
+        "operationId": "RejectImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/withdraw": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the requester withdraws an open approval. Journal ImportOperatorApprovalWithdrawn.",
+        "operationId": "WithdrawImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/complete": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the business reports the execution of an Approved, unexpired approval (requester or approver; counts only). Idempotent. Journal ImportOperatorApprovalCompleted.",
+        "operationId": "CompleteImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
                 }
               }
             }
@@ -4897,6 +5200,34 @@
   },
   "components": {
     "schemas": {
+      "AbandonedRecordRegistration": {
+        "required": [
+          "form_record_id",
+          "outcome_name",
+          "reason_code",
+          "security_command_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome_name": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "security_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "AbandonOrganizationCatalogCommandRequest": {
         "required": [
           "organization_id",
@@ -4910,6 +5241,45 @@
           },
           "reason_code": {
             "type": "string"
+          }
+        }
+      },
+      "AbandonRecordRegistrationsRequest": {
+        "required": [
+          "organization_id",
+          "form_record_ids"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "AbandonRecordRegistrationsResult": {
+        "required": [
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbandonedRecordRegistration"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -5768,6 +6138,38 @@
           }
         }
       },
+      "CompleteImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id",
+          "completed_mac_key_version",
+          "released_ledger_entry_count"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "released_ledger_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ConfigureRecordChallengeRequest": {
         "required": [
           "organization_id",
@@ -6077,6 +6479,24 @@
             "format": "date-time"
           },
           "replaced_session_digest_base64": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DecideImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
             "type": [
               "null",
               "string"
@@ -7957,6 +8377,155 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "ImportOperatorApprovalList": {
+        "required": [
+          "items",
+          "can_request_and_decide",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportOperatorApprovalState"
+            }
+          },
+          "can_request_and_decide": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportOperatorApprovalsQuery": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "open_only": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "ImportOperatorApprovalState": {
+        "required": [
+          "import_operator_approval_id",
+          "operator_action_name",
+          "import_job_id",
+          "expected_mac_key_version",
+          "requested_by_user_id",
+          "approval_request_reason",
+          "approval_requested_on",
+          "approval_expires_on",
+          "approval_status_name",
+          "decided_by_user_id",
+          "approval_decided_on",
+          "approval_completed_on",
+          "completed_mac_key_version",
+          "released_ledger_entry_count",
+          "is_caller_requester",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "import_operator_approval_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operator_action_name": {
+            "type": "string"
+          },
+          "import_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expected_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approval_request_reason": {
+            "type": "string"
+          },
+          "approval_requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_status_name": {
+            "type": "string"
+          },
+          "decided_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "approval_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approval_completed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completed_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "released_ledger_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "is_caller_requester": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -15136,6 +15705,50 @@
           "ManageOrganizationCatalog",
           "ManageOrganizationLocalization"
         ]
+      },
+      "RequestImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id",
+          "operator_action_name",
+          "import_job_id",
+          "expected_mac_key_version",
+          "approval_request_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operator_action_name": {
+            "type": "string"
+          },
+          "import_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expected_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approval_request_reason": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "ResourceKind": {
         "enum": [

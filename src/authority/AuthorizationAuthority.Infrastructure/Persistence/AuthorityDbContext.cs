@@ -165,6 +165,9 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     /// <summary>Phase C13 WP1: Authority-held import authorizations and their approved items (evidence, never security commands).</summary>
     public DbSet<ImportAuthorization> ImportAuthorizations => Set<ImportAuthorization>();
 
+    /// <summary>Phase C16: two-person import operator approvals.</summary>
+    public DbSet<ImportOperatorApproval> ImportOperatorApprovals => Set<ImportOperatorApproval>();
+
     public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
 
     /// <summary>Phase C14b: organization catalogue heads, their commands and the journalled body of every head revision.</summary>

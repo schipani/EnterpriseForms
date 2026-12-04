@@ -41,6 +41,15 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
     /// <summary>E3-M2b-2: abort reason recorded on an operation whose verified staged bytes fail the registered-schema rule (S-9) at commit.</summary>
     public const string SignedSchemaInvalidAtCommitReason = "SIGNED_SCHEMA_INVALID_AT_COMMIT";
 
+    /// <summary>Phase C16 (OD-AI-10): the typed, final refusal of any content operation on an abandoned record registration.</summary>
+    private static void RequireNotAbandoned(Domain.Features.Organizations.AuthorityResource? resource)
+    {
+        if (resource is { ResourceLifecycleState: ResourceLifecycleStates.Abandoned })
+        {
+            throw new AuthorityException(AuthorityErrorCodes.RecordRegistrationAbandoned, 409, false, "this record registration was abandoned because it never received accepted content; create a new record");
+        }
+    }
+
     private static readonly TimeSpan OperationLifetime = TimeSpan.FromMinutes(10);
 
     private static readonly Dictionary<ManifestItemKind, string[]> AllowedEntityKinds = new()
@@ -124,6 +133,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         var resource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+        RequireNotAbandoned(resource); // Phase C16 (OD-AI-10): a resumed creation or import of an abandoned registration is refused
         if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
         {
             throw AuthorityException.NotRegistered("record is not registered");
@@ -387,6 +397,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         {
             // Atomic cutover (Amendment A1 req. 7): a candidate prepared before a protection command became effective may not commit rows of the old form.
             var recordResource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+            RequireNotAbandoned(recordResource); // Phase C16 (OD-AI-10): an operation prepared before the abandonment never commits
             registeredFormDefinitionId = recordResource?.ParentResourceEntityId;
             await EnforceProtectionBarrierAsync(scope, state.OrganizationId, recordResource?.ParentResourceEntityId, request.StagedItems.Select(i => (i.ItemKind, (ReadOnlyMemory<byte>)Convert.FromBase64String(i.CanonicalBytesBase64))), cancellationToken).ConfigureAwait(false);
         }
@@ -813,6 +824,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         var head = await scope.FindContentHeadAsync(organizationId, formRecordId, false, cancellationToken).ConfigureAwait(false)
                    ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         var resource = await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormRecord, formRecordId, cancellationToken).ConfigureAwait(false);
+        if (resource is { ResourceLifecycleState: ResourceLifecycleStates.Abandoned } && reprotection is null && actor is not null
+            && await scope.FindCommandAsync(resource.RegisteredBySecurityCommandId, cancellationToken).ConfigureAwait(false) is { } registering && registering.ActorIdentityBindingId == bound.Binding.IdentityBindingId)
+        {
+            // Phase C16 (OD-AI-10): only the person who registered it learns that their creation was abandoned (everyone else: 404).
+            RequireNotAbandoned(resource);
+        }
+
         if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);

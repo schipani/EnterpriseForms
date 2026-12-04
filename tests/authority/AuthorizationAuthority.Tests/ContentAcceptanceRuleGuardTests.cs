@@ -242,6 +242,19 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C16: the import operator approvals with their update guard and the abandoned-registration guard (not SECURITY DEFINER); no
+        // content acceptance floor.
+        Assert.Equal("20261204033442_AuthorityC16ImportOperatorApprovals", ids[^1]);
+        var operatorApprovals = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033442_AuthorityC16ImportOperatorApprovals.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, operatorApprovals, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", operatorApprovals, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_import_operator_approval_update", "guard_abandoned_record_registration" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", operatorApprovals, StringComparison.Ordinal);
+        }
+
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content
         // acceptance floor.
         Assert.Equal("20261203220824_AuthorityC15RecordAccessChallenges", ids[^1]);
