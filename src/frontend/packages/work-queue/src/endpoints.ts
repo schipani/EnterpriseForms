@@ -86,6 +86,7 @@ export const ENDPOINTS = {
   "records.versions": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions" },
   "records.version": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}" },
   "records.restorePreview": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}/restore-preview" },
+  "records.restorePreviewSelection": { method: "POST", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}/restore-preview" },
   "records.restore": { method: "POST", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}/restore" },
   "records.create": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/records" },
   "records.get": { method: "GET", path: "/api/v1/form-records/{formRecordId}" },

@@ -92,10 +92,14 @@ export function canConfirmRestore(preview: Pick<RestorePreviewResponse, "canRest
 }
 
 /** What a restore never brings back, always shown so nobody expects it to. */
-export function exclusions(preview: Pick<RestorePreviewResponse, "unchangedDocumentCount" | "formHasRelatedRecords">): string[] {
+export function exclusions(preview: Pick<RestorePreviewResponse, "unchangedDocumentCount" | "formHasRelatedRecords"> & Partial<Pick<RestorePreviewResponse, "documents">>): string[] {
   const count = Number(preview.unchangedDocumentCount);
+  // Phase C16 FR-C6-05: when documents of the version can be restored, they are chosen above; the rest stay as they are.
+  const documents = restorableDocuments({ documents: preview.documents ?? null }).length > 0
+    ? t("formRecords.restore.exclusion.documentsSelectable")
+    : count > 0 ? t("formRecords.restore.exclusion.documents", { count }) : t("formRecords.restore.exclusion.noDocuments");
   return [
-    count > 0 ? t("formRecords.restore.exclusion.documents", { count }) : t("formRecords.restore.exclusion.noDocuments"),
+    documents,
     preview.formHasRelatedRecords ? t("formRecords.restore.exclusion.relatedOwnHistory") : t("formRecords.restore.exclusion.related"),
     t("formRecords.restore.exclusion.sharing"),
     t("formRecords.restore.exclusion.status"),
@@ -223,5 +227,49 @@ export function documentBlockedText(code: string | null | undefined): string {
       return t("formRecords.restore.documentBlocked.FILE_COUNT_EXCEEDED");
     default:
       return t("formRecords.restore.documentBlocked.other");
+  }
+}
+
+export interface RestoreFieldGroup {
+  /** The layout section key, or null for changed fields the current form no longer places. */
+  sectionKey: string | null;
+  title: string;
+  fieldKeys: string[];
+}
+
+/**
+ * Phase C16 FR-C6-02: the changed top-level fields grouped by the current form's (non-repeating) sections, so a whole section can be
+ * chosen at once; changed fields that are no longer placed form their own group.
+ */
+export function fieldGroups(layout: { sections: ReadonlyArray<{ sectionKey: string; title?: string | undefined; repeat?: unknown; elements: ReadonlyArray<{ fieldDefinitionId?: string | undefined }> }> } | null, fields: readonly Pick<FieldDefinitionResponse, "fieldDefinitionId" | "fieldKey">[], preview: Pick<RestorePreviewResponse, "fields">): RestoreFieldGroup[] {
+  const keyById = new Map(fields.map((field) => [field.fieldDefinitionId, field.fieldKey]));
+  const changed = new Set(topLevelChanges(preview).map((field) => field.fieldKey));
+  const groups: RestoreFieldGroup[] = [];
+  const placed = new Set<string>();
+  for (const section of layout?.sections ?? []) {
+    if (section.repeat) {
+      continue;
+    }
+    const keys = section.elements.map((element) => (element.fieldDefinitionId ? keyById.get(element.fieldDefinitionId) : undefined)).filter((key): key is string => key !== undefined && changed.has(key));
+    keys.forEach((key) => placed.add(key));
+    if (keys.length > 0) {
+      groups.push({ sectionKey: section.sectionKey, title: section.title ?? section.sectionKey, fieldKeys: keys });
+    }
+  }
+  const others = [...changed].filter((key) => !placed.has(key));
+  if (others.length > 0) {
+    groups.push({ sectionKey: null, title: "", fieldKeys: others });
+  }
+  return groups;
+}
+
+export function entryChangeLabel(change: string): string {
+  switch (change) {
+    case "Added":
+      return t("formRecords.restore.entryChange.Added");
+    case "Changed":
+      return t("formRecords.restore.entryChange.Changed");
+    default:
+      return t("formRecords.restore.entryChange.Unchanged");
   }
 }

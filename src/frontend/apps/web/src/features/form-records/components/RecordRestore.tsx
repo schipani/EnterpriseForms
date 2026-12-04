@@ -3,12 +3,33 @@ import { errorReasonText, presentError, useApi } from "@enterpriseforms/app-runt
 import type { RecordProjectionResponse, RecordRestoreResponse, RecordVersionItemResponse, RestorePreviewResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Checkbox, DataTable, Dialog, LoadingBlock, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { lookup, t as text, useText } from "../i18n";
 import { actorText, changeText } from "./historyModel";
 import { formatDateTime } from "./recordList";
-import { RESTORE_REASON_MAX_LENGTH, canConfirmRestore, changeLabel, changedFields, displayValue, exclusions, needsPlaintextAcknowledgement, restoreEligibility } from "./restoreModel";
+import { parseProjectionLayout } from "./recordModel";
+import {
+  RESTORE_REASON_MAX_LENGTH,
+  canConfirmRestore,
+  changeLabel,
+  changedFields,
+  changedSections,
+  displayValue,
+  documentBlockedText,
+  documentChangeLabel,
+  entryChangeLabel,
+  exclusions,
+  fieldGroups,
+  initialSelection,
+  needsPlaintextAcknowledgement,
+  restoreEligibility,
+  selectionIsEmpty,
+  selectionOffered,
+  selectionPayload,
+  toggled,
+  type RestoreSelectionState,
+} from "./restoreModel";
 
 /**
  * Phase C6 M3 — "Restore this version". Shown to the owner of a Draft record viewing an earlier version. The dialog loads a
@@ -66,6 +87,24 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
     staleTime: 0,
     gcTime: 0,
   });
+  // Phase C16 FR-C6-02 / FR-C6-05: the person's selection (everything that changes, at first). A selection other than the whole
+  // version is previewed again by the server, which decides validation, acknowledgement and whether it can be restored.
+  const [selection, setSelection] = useState<RestoreSelectionState | null>(null);
+  useEffect(() => {
+    if (preview.data) {
+      setSelection(initialSelection(preview.data));
+    }
+  }, [preview.data]);
+  const payload = preview.data && selection ? selectionPayload(selection, preview.data) : null;
+  const nothingSelected = selection !== null && selectionIsEmpty(selection);
+  const selectionPreview = useQuery<RestorePreviewResponse>({
+    queryKey: ["records", "restore-preview", formRecordId, revision, "selection", JSON.stringify(payload)],
+    queryFn: () => api.records.restorePreviewSelection(formRecordId, revision, { selection: payload }).then((r) => r.result),
+    enabled: payload !== null && !nothingSelected,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
   const mutation = useMutation({
     mutationFn: (data: RestorePreviewResponse) =>
       api.records
@@ -76,6 +115,7 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
           acknowledgePlaintext: acknowledged,
           // Phase C9 (D9-5): the edit layout this preview was validated against must still be the record's edit layout.
           expectedLayoutVersionId: data.layoutVersionId ?? null,
+          selection: payload,
         })
         .then((r) => r.result),
     onSuccess: async (result) => {
@@ -85,9 +125,13 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
     },
   });
 
-  const data = preview.data;
+  const full = preview.data;
+  // The decisions (blocked, validation, acknowledgement) are those of the selection; the tables show the whole version.
+  const data = payload === null ? full : selectionPreview.data;
+  const offered = full ? selectionOffered(full) : false;
+  const layout = useMemo(() => parseProjectionLayout(projection).layout, [projection]);
   const reasonMissing = attempted && reason.trim().length === 0;
-  const confirmable = data ? canConfirmRestore(data, reason, acknowledged) : false;
+  const confirmable = data && !nothingSelected ? canConfirmRestore(data, reason, acknowledged) : false;
   const fieldsByKey = new Map(projection.fields.map((field) => [field.fieldKey, field]));
   const presented = mutation.isError ? presentError(mutation.error) : null;
   const stale = presented?.code === "CONTENT_REVISION_CONFLICT" || presented?.code === "PRECONDITION_FAILED" || presented?.code === "VERSION_CHANGED" || presented?.code === "EDIT_LAYOUT_CHANGED";
@@ -105,7 +149,7 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
           <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
             {t("formRecords.common.cancel")}
           </Button>
-          {data?.canRestore ? (
+          {data?.canRestore && !nothingSelected ? (
             <Button
               icon={ActionIcons.restoreVersion}
               busy={mutation.isPending}
@@ -125,25 +169,28 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
     >
       {preview.isPending ? <LoadingBlock label={t("formRecords.restore.checking", { version: String(revision) })} /> : null}
       {preview.isError ? <PreviewError error={preview.error} onRetry={() => void preview.refetch()} /> : null}
-      {data ? (
+      {full ? (
         <div className="flex flex-col gap-4">
           <section aria-labelledby="restore-version-heading" className="rounded-control border border-line bg-page px-4 py-3">
             <h3 id="restore-version-heading" className="font-semibold">
               {t("formRecords.restore.versionHeading", { version: String(revision) })}
             </h3>
             <p className="text-sm">
-              {t("formRecords.restore.savedBy", { time: formatDateTime(data.version.acceptedOn), actor: actorText(data.version) })}
+              {t("formRecords.restore.savedBy", { time: formatDateTime(full.version.acceptedOn), actor: actorText(full.version) })}
               {(() => {
-                const change = changeText(data.version);
+                const change = changeText(full.version);
                 return ` · ${change.note ? t("formRecords.version.changeWithNote", { change: change.text, note: change.note }) : change.text}`;
               })()}
             </p>
             <p className="text-sm text-muted">
-              {t("formRecords.restore.authorityNote", { current: String(data.currentContentRevision), next: String(Number(data.currentContentRevision) + 1) })}
+              {t("formRecords.restore.authorityNote", { current: String(full.currentContentRevision), next: String(Number(full.currentContentRevision) + 1) })}
             </p>
           </section>
 
-          {!data.canRestore ? (
+          {nothingSelected ? <StatusMessage tone="info" title={t("formRecords.restore.nothingSelected")} /> : null}
+          {payload !== null && selectionPreview.isFetching ? <LoadingBlock label={t("formRecords.restore.checkingSelection")} /> : null}
+          {payload !== null && selectionPreview.isError ? <PreviewError error={selectionPreview.error} onRetry={() => void selectionPreview.refetch()} /> : null}
+          {data && !data.canRestore && !nothingSelected ? (
             <StatusMessage tone={data.blockedReasonCode === "RESTORE_NO_CHANGES" ? "info" : "warning"} title={blockedTitle(data.blockedReasonCode)}>
               <BlockedBody data={data} />
               {data.validation && data.validation.fieldKeys.length > 0 ? (
@@ -153,16 +200,21 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
                   ))}
                 </ul>
               ) : null}
+              {offered && data.blockedReasonCode !== "RESTORE_NO_CHANGES" ? <p className="mt-2">{t("formRecords.restore.selectionBlockedHint")}</p> : null}
             </StatusMessage>
           ) : null}
 
-          <ComparisonTable data={data} fieldsByKey={fieldsByKey} />
+          {offered && selection ? (
+            <SelectionPanel data={full} selection={selection} onChange={setSelection} groups={fieldGroups(layout, projection.fields, full)} fieldsByKey={fieldsByKey} disabled={mutation.isPending} />
+          ) : null}
 
-          {data.sections.length > 0 ? (
+          <ComparisonTable data={full} fieldsByKey={fieldsByKey} />
+
+          {full.sections.length > 0 ? (
             <DataTable
               caption={t("formRecords.restore.sectionsCaption")}
               rowKey={(row) => row.groupKey}
-              rows={data.sections}
+              rows={full.sections}
               columns={[
                 { key: "section", header: t("formRecords.restore.section"), isRowHeader: true, render: (row) => <span><bdi dir="auto">{row.label}</bdi>{row.inCurrentForm ? null : <> <Badge tone="warning">{t("formRecords.restore.noLongerInForm")}</Badge></>}</span> },
                 { key: "current", header: t("formRecords.restore.entriesNow"), render: (row) => String(row.currentEntryCount) },
@@ -177,13 +229,13 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
               {t("formRecords.restore.notRestored")}
             </h3>
             <ul className="mt-1 list-disc pl-5 text-sm">
-              {exclusions(data).map((line) => (
+              {exclusions(full).map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
           </section>
 
-          {data.canRestore ? (
+          {data?.canRestore && !nothingSelected ? (
             <>
               {needsPlaintextAcknowledgement(data) ? (
                 <StatusMessage tone="warning" title={t("formRecords.restore.plaintextTitle")}>
@@ -272,6 +324,117 @@ function ComparisonTable({ data, fieldsByKey }: { data: RestorePreviewResponse; 
         ]}
       />
       {unchanged > 0 ? <p className="text-sm text-muted">{t("formRecords.restore.unchangedOthers", { count: unchanged })}</p> : null}
+    </section>
+  );
+}
+
+/**
+ * Phase C16 FR-C6-02 / FR-C6-05 — choose what to restore: changed fields (one by one, or every changed field of a form section),
+ * changed repeating sections and their entries, and the version's documents that can be restored. Clearing an item keeps it as it
+ * is now. The server validates the selection again and restores nothing else.
+ */
+function SelectionPanel({ data, selection, onChange, groups, fieldsByKey, disabled }: { data: RestorePreviewResponse; selection: RestoreSelectionState; onChange: (next: RestoreSelectionState) => void; groups: ReturnType<typeof fieldGroups>; fieldsByKey: Map<string, RecordProjectionResponse["fields"][number]>; disabled: boolean }) {
+  const t = useText();
+  const sections = changedSections(data);
+  const documents = (data.documents ?? []).filter((document) => document.change !== "Unchanged");
+  const fieldLabel = (key: string) => data.fields.find((field) => field.fieldKey === key && !field.sectionPath)?.label ?? fieldsByKey.get(key)?.fieldDisplayName ?? key;
+  return (
+    <section aria-labelledby="restore-select-heading" className="flex flex-col gap-3 rounded-control border border-line px-4 py-3">
+      <h3 id="restore-select-heading" className="font-semibold">
+        {t("formRecords.restore.selectHeading")}
+      </h3>
+      <p className="text-sm text-muted">{t("formRecords.restore.selectIntro")}</p>
+      {groups.map((group) => {
+        const title = group.sectionKey === null ? t("formRecords.restore.otherFields") : group.title;
+        const all = group.fieldKeys.every((key) => selection.fieldKeys.includes(key));
+        return (
+          <fieldset key={group.sectionKey ?? "other"} className="flex flex-col gap-1">
+            <legend className="font-medium">
+              <bdi dir="auto">{title}</bdi>
+            </legend>
+            {group.fieldKeys.length > 1 ? (
+              <Checkbox
+                label={t("formRecords.restore.selectSection", { section: title })}
+                checked={all}
+                disabled={disabled}
+                onCheckedChange={(on) => onChange({ ...selection, fieldKeys: group.fieldKeys.reduce((keys, key) => toggled(keys, key, on), selection.fieldKeys) })}
+              />
+            ) : null}
+            <div className={group.fieldKeys.length > 1 ? "flex flex-col gap-1 pl-6" : "flex flex-col gap-1"}>
+              {group.fieldKeys.map((key) => (
+                <Checkbox key={key} label={<bdi dir="auto">{fieldLabel(key)}</bdi>} checked={selection.fieldKeys.includes(key)} disabled={disabled} onCheckedChange={(on) => onChange({ ...selection, fieldKeys: toggled(selection.fieldKeys, key, on) })} />
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+      {sections.map((section) => {
+        const on = selection.groupKeys.includes(section.groupKey);
+        return (
+          <fieldset key={section.groupKey} className="flex flex-col gap-1">
+            <legend className="font-medium">
+              <bdi dir="auto">{section.label}</bdi>
+            </legend>
+            <Checkbox label={t("formRecords.restore.restoreSection", { section: section.label })} checked={on} disabled={disabled || !section.inCurrentForm} onCheckedChange={(checked) => onChange({ ...selection, groupKeys: toggled(selection.groupKeys, section.groupKey, checked) })} />
+            {on && (section.entries ?? []).length > 1 ? (
+              <div className="flex flex-col gap-1 pl-6">
+                {(section.entries ?? []).map((entry) => (
+                  <Checkbox
+                    key={entry.formRecordGroupId}
+                    label={
+                      <span>
+                        {t("formRecords.restore.entryLabel", { position: String(entry.position) })} <span className="text-muted">({entryChangeLabel(entry.change)})</span>
+                      </span>
+                    }
+                    checked={!selection.excludedEntryIds.includes(entry.formRecordGroupId)}
+                    disabled={disabled}
+                    onCheckedChange={(checked) => onChange({ ...selection, excludedEntryIds: toggled(selection.excludedEntryIds, entry.formRecordGroupId, !checked) })}
+                  />
+                ))}
+                <p className="text-sm text-muted">{t("formRecords.restore.entriesNote")}</p>
+              </div>
+            ) : null}
+          </fieldset>
+        );
+      })}
+      {documents.length > 0 ? (
+        <section aria-labelledby="restore-documents-heading" className="flex flex-col gap-2">
+          <h4 id="restore-documents-heading" className="font-medium">
+            {t("formRecords.restore.documentsHeading")}
+          </h4>
+          <p className="text-sm text-muted">{t("formRecords.restore.documentsIntro")}</p>
+          <DataTable
+            caption={t("formRecords.restore.documentsCaption")}
+            rowKey={(row) => row.fileAttachmentId}
+            rows={documents}
+            columns={[
+              {
+                key: "restore",
+                header: t("formRecords.restore.restoreColumn"),
+                render: (row) =>
+                  row.restorable ? (
+                    <Checkbox
+                      label={<span className="sr-only">{t("formRecords.restore.restoreDocument", { fileName: row.fileName })}</span>}
+                      checked={selection.documentIds.includes(row.fileAttachmentId)}
+                      disabled={disabled}
+                      onCheckedChange={(checked) => onChange({ ...selection, documentIds: toggled(selection.documentIds, row.fileAttachmentId, checked) })}
+                    />
+                  ) : null,
+              },
+              { key: "file", header: t("formRecords.restore.documentFile"), isRowHeader: true, render: (row) => <UserValue className="break-words">{row.fileName}</UserValue> },
+              {
+                key: "version",
+                header: t("formRecords.restore.documentVersion"),
+                render: (row) =>
+                  row.currentVersionNumber === null || row.currentVersionNumber === undefined
+                    ? t("formRecords.restore.documentVersionRemoved", { restored: String(row.restoredVersionNumber) })
+                    : t("formRecords.restore.documentVersions", { restored: String(row.restoredVersionNumber), current: String(row.currentVersionNumber) }),
+              },
+              { key: "change", header: t("formRecords.restore.change"), render: (row) => (row.restorable ? documentChangeLabel(row.change) : documentBlockedText(row.blockedCode)) },
+            ]}
+          />
+        </section>
+      ) : null}
     </section>
   );
 }

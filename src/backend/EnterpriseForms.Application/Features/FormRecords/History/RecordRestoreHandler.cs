@@ -63,21 +63,17 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             blocked = "This version can't be restored exactly: " + plan.Unsupported + ".";
             blockedReason = ErrorReason.Of("SECTION_REMOVED_AND_CHANGED").Key("groupKey", plan.UnsupportedGroupKey);
         }
-        else if (!loaded.HasChanges)
-        {
-            blockedCode = "RESTORE_NO_CHANGES";
-            blocked = "This version has the same values as the current record; restoring it would change nothing.";
-        }
         else if (loaded.Documents.BlockedSelections.Count > 0)
         {
             blockedCode = "RESTORE_DOCUMENT_NOT_RESTORABLE";
             blocked = "A selected document of this version cannot be restored.";
         }
-        else if (!plan.HasChanges)
+        else if (!loaded.HasChanges)
         {
-            // Documents only: nothing to validate (document versions are checked per document above).
+            blockedCode = "RESTORE_NO_CHANGES";
+            blocked = "This version has the same values as the current record; restoring it would change nothing.";
         }
-        else
+        else if (plan.HasChanges) // documents only: nothing to validate (each document was checked by the document plan)
         {
             // Dry run of the exact write the restore would make (nothing is staged): current form rules, all-or-nothing.
             try
@@ -136,12 +132,11 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             throw new BusinessException("RESTORE_UNSUPPORTED", 422, plan.Unsupported);
         }
 
+        loaded.Documents.RequireRestorable();
         if (!loaded.HasChanges)
         {
             throw new BusinessException("RESTORE_NO_CHANGES", 422, "this version has the same values as the current record");
         }
-
-        loaded.Documents.RequireRestorable();
 
         if (plan.PlaintextAcknowledgementFieldKeys.Count > 0 && !request.AcknowledgePlaintext)
         {

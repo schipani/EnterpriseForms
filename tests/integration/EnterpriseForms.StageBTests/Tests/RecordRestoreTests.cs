@@ -111,7 +111,8 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         Assert.Equal(commitsBefore + "," + (head + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), Commits(record));
         var versions = (await fixture.Api.GetAsync($"/api/v1/form-records/{record:D}/versions", s.Token(s.Clerk))).Root.GetProperty("versions").EnumerateArray().ToList();
         Assert.Equal(head + 1, versions.Count);
-        Assert.Equal(("Restored version 1", "ActivityLog", true), (versions[^1].GetProperty("actionLabel").GetString(), versions[^1].GetProperty("actionSource").GetString(), versions[^1].GetProperty("isCurrent").GetBoolean()));
+        Assert.Equal(("Restored version 1", "RecordedIntent", true), // C16 AC-3: Authority-recorded intent, Authority-validated source
+             (versions[^1].GetProperty("actionLabel").GetString(), versions[^1].GetProperty("actionSource").GetString(), versions[^1].GetProperty("isCurrent").GetBoolean()));
         Assert.Equal("Blake", Values((await fixture.Api.GetAsync($"/api/v1/form-records/{record:D}/versions/{head}", s.Token(s.Clerk))).Root.GetProperty("projection"))["given_name"]); // the replaced version is unchanged
 
         // The reason is in the activity log (never values).

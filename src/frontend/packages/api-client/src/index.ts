@@ -211,6 +211,10 @@ export type RestoreFieldChangeResponse = S["RestoreFieldChangeResponse"];
 export type RestoreSectionChangeResponse = S["RestoreSectionChangeResponse"];
 export type RestoreValidationResponse = S["RestoreValidationResponse"];
 export type RecordRestoreRequest = S["RecordRestoreRequest"];
+export type RestoreSelectionRequest = S["RestoreSelectionRequest"];
+export type RestorePreviewRequest = S["RestorePreviewRequest"];
+export type RestoreDocumentChangeResponse = S["RestoreDocumentChangeResponse"];
+export type RestoreEntryChangeResponse = S["RestoreEntryChangeResponse"];
 export type RecordRestoreResponse = S["RecordRestoreResponse"];
 export type RecordProjectionResponse = S["RecordProjectionResponse"];
 export type FormRecordResponse = S["FormRecordResponse"];
@@ -484,6 +488,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       version: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RecordVersionViewResponse>("records.version", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
       /** Phase C6 M3: what restoring a version would change (owner only, nothing written). */
       restorePreview: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RestorePreviewResponse>("records.restorePreview", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
+      /** Phase C16: the restore preview of a selection (a POST so the selection stays out of URLs; changes nothing, not idempotency-keyed). */
+      restorePreviewSelection: (formRecordId: string, contentRevision: number, request: RestorePreviewRequest) => write<RestorePreviewResponse>("POST", "records.restorePreviewSelection", { formRecordId, contentRevision: String(contentRevision) }, request, { lane: "interactive-read" }),
       /** Phase C6 M3: restores a version as a new revision; If-Match carries the reviewed head, retries reuse the idempotency key. */
       restore: (formRecordId: string, contentRevision: number, request: RecordRestoreRequest) => write<RecordRestoreResponse>("POST", "records.restore", { formRecordId, contentRevision: String(contentRevision) }, request, { idempotent: true, resourceKey: `record:${formRecordId}`, expectedRevision: String(request.expectedCurrentContentRevision) }),
       create: (formDefinitionId: string, request: CreateFormRecordRequest) => write<FormRecordResponse>("POST", "records.create", { formDefinitionId }, request, { idempotent: true }),
