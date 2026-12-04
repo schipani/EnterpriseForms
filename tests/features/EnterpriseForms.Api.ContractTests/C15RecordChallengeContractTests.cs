@@ -203,14 +203,18 @@ public sealed class C15RecordChallengeContractTests : IDisposable
     public async Task ALockoutIs429WithRetryAfterAndTheLockoutEndAsAReasonParameter()
     {
         var session = SessionTestSupport.Issue(api, sessions);
-        var until = DateTimeOffset.UtcNow.AddSeconds(119.2);
+        var before = DateTimeOffset.UtcNow;
+        var until = before.AddSeconds(119.2);
         authority.Refusal = new AuthorityClientException("RECORD_CHALLENGE_LOCKED", 429, false, "locked") { LockedOutUntil = until };
 
         var response = await SendAsync("POST", $"/api/v1/form-records/{Record:D}/challenge/verify", session, new { challengeSecret = Secret });
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.Equal("RECORD_CHALLENGE_LOCKED", await TitleAsync(response));
-        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(110), TimeSpan.FromSeconds(120));
+        // Retry-After is the whole seconds left until the lockout ends, measured against the clock while the request ran (the contract
+        // project runs in parallel, so the request itself can take several seconds).
+        var after = DateTimeOffset.UtcNow;
+        Assert.InRange(response.Headers.RetryAfter!.Delta!.Value, until - after - TimeSpan.FromSeconds(1), until - before + TimeSpan.FromSeconds(1));
         var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
         Assert.Equal("RECORD_CHALLENGE_LOCKED_UNTIL", problem.GetProperty("reason").GetString());
         Assert.Equal(until.ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", System.Globalization.CultureInfo.InvariantCulture), problem.GetProperty("reason_parameters").GetProperty("lockedOutUntil").GetString());
