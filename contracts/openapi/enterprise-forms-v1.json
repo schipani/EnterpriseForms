@@ -14215,6 +14215,9 @@
           },
           "inAcceptedManifest": {
             "type": "boolean"
+          },
+          "isDisposedByRetention": {
+            "type": "boolean"
           }
         }
       },
@@ -14285,6 +14288,9 @@
               "string"
             ],
             "format": "int64"
+          },
+          "isDisposedByRetention": {
+            "type": "boolean"
           }
         }
       },

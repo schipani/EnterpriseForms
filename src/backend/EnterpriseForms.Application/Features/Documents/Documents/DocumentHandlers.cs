@@ -57,10 +57,26 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
                   ?? group.OrderByDescending(v => v.ContentChangeOperationId != Guid.Empty).ThenByDescending(v => v.ContentRevision).ThenBy(v => v.FileAttachmentVersionId).First());
         }
 
+        // Phase C16 (OD-AI-9): earlier versions whose ciphertext an approved retention purge deleted are marked, never offered for download.
+        var disposed = new HashSet<Guid>();
+        if (retention is not null)
+        {
+            foreach (var v in history.Where(v => v.VersionNumber != current.VersionNumber))
+            {
+                if (await retention.IsAttachmentVersionDisposedAsync(v.TenantId, v.FileAttachmentVersionId, cancellationToken).ConfigureAwait(false))
+                {
+                    disposed.Add(v.FileAttachmentVersionId);
+                }
+            }
+        }
+
         var listed = history
             .OrderByDescending(v => v.VersionNumber)
             .Select(v => new DocumentVersionResponse(v.FileAttachmentVersionId, v.VersionNumber, v.OriginalFileName, v.DetectedContentType, v.PlaintextSizeBytes, v.ScanVerdict, v.ScannerName, v.UploadedOn, v.UploadedByUserId,
-                v.VersionNumber == current.VersionNumber ? "Current" : v.ContentChangeOperationId == Guid.Empty ? "Processed" : "Superseded", v.ContentChangeOperationId == Guid.Empty ? null : v.ContentRevision))
+                v.VersionNumber == current.VersionNumber ? "Current" : v.ContentChangeOperationId == Guid.Empty ? "Processed" : "Superseded", v.ContentChangeOperationId == Guid.Empty ? null : v.ContentRevision)
+            {
+                IsDisposedByRetention = disposed.Contains(v.FileAttachmentVersionId),
+            })
             .ToList();
         return new DocumentDetailResponse(Summary(current, "Ready"), listed);
     }

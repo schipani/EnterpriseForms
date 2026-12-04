@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,9 +15,11 @@ const organization = {
   retentionRunReport: vi.fn(),
 };
 
+const forms = { list: vi.fn() };
+
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
-  useApi: () => ({ organization }),
+  useApi: () => ({ organization, forms }),
   useSession: () => ({ hasCapability: (c: string) => c === "security.administer" }),
 }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a> }));
@@ -66,6 +68,7 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView ??= () => undefined;
 });
 
 describe("RetentionPage", () => {
@@ -98,5 +101,33 @@ describe("RetentionPage", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: /development-only step-up/ }));
     await user.click(approve);
     expect(organization.decideRetentionPurge).toHaveBeenCalledWith("p-1", { approve: true, decisionReasonText: null, useDevelopmentStepUp: true });
+  });
+});
+
+describe("RetentionPage legal hold form", () => {
+  it("picks a form from the forms list and validates a record identifier before placing a hold", async () => {
+    const user = userEvent.setup();
+    organization.retention.mockResolvedValue({ result: overview([]) });
+    renderPage();
+    await screen.findByText("No legal holds.");
+    const place = screen.getByRole("button", { name: "Place a legal hold" });
+    forms.list.mockResolvedValue({ result: [{ formDefinitionId: "f-1", formDefinitionName: "Inspection" }] });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Scope" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "One form's records" }));
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: /^Form/ }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Inspection" }));
+    expect(forms.list).toHaveBeenCalled();
+
+
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Scope" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "One record" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason \(matter or reference\)/ }), "Litigation matter 2026-114");
+    const recordField = screen.getByRole("textbox", { name: /Record identifier/ });
+    await user.type(recordField, "REC-1234");
+    expect(screen.getByText(/Enter a record identifier in the format/)).toBeInTheDocument();
+    expect(place).toBeDisabled();
+    await user.clear(recordField);
+    await user.type(recordField, "0193a2b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b");
+    expect(place).toBeEnabled();
   });
 });
