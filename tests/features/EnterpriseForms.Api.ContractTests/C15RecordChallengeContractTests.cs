@@ -344,7 +344,9 @@ public sealed class C15RecordChallengeContractTests : IDisposable
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal((false, true), (body.GetProperty("isChallengeEnabled").GetBoolean(), body.GetProperty("isProtectedByAncestor").GetBoolean()));
         // A boolean only: no ancestor identity is ever part of the response.
-        Assert.Equal(["callerLockedOutUntil", "callerUnlockExpiresOn", "canManageChallenge", "challengePolicyVersion", "challengeTypeName", "formRecordId", "isChallengeEnabled", "isProtectedByAncestor", "organizationId", "unlockLifetimeMinutes"],
+        // Phase C15 outstanding adds the effective policy, the setup flag and the (manager-only) recovery summary: still no ancestor identity.
+        Assert.Equal(["callerLockedOutUntil", "callerUnlockExpiresOn", "canManageChallenge", "challengePolicyVersion", "challengeTypeName", "effectiveChallengeRequirement", "effectiveDiscoveryMode", "formRecordId",
+                "isChallengeEnabled", "isProtectedByAncestor", "isSetupRequired", "organizationId", "recoveryRequest", "unlockLifetimeMinutes"],
             body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
