@@ -35,7 +35,7 @@ export function FieldLifecycleSection({ formDefinitionId, field, canDesign, plac
   const [pending, setPending] = useState<FieldLifecycleStatus | null>(null);
   const [reason, setReason] = useState("");
   const change = useMutation({
-    mutationFn: (target: FieldLifecycleStatus) => api.changeFieldLifecycle(formDefinitionId, field.fieldDefinitionId, { lifecycleStatus: target, expectedFieldRevision: field.fieldDefinitionRevision, changeReason: reason.trim() || null }),
+    mutationFn: (target: FieldLifecycleStatus) => api.changeFieldLifecycle(formDefinitionId, field.fieldDefinitionId, { lifecycleStatus: target, expectedFieldRevision: Number(field.fieldDefinitionRevision), changeReason: reason.trim() || null }),
     onSuccess: async () => {
       setPending(null);
       setReason("");

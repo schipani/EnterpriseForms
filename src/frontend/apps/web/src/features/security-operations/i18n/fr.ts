@@ -108,6 +108,8 @@ export const fr = {
   "securityOperations.commandKind.UpdateRecordExporters": "Modifier les personnes autorisées à exporter",
   "securityOperations.commandKind.UpdateRecordImporters": "Modifier les personnes autorisées à importer",
   "securityOperations.commandKind.RegisterImportedRecords": "Inscrire des fiches importées",
+  "securityOperations.commandKind.ArchiveFormDefinition": "Archiver le formulaire",
+  "securityOperations.commandKind.UnarchiveFormDefinition": "Désarchiver le formulaire",
 
   // Archive widget
   "securityOperations.archive.title": "Livraison aux archives",

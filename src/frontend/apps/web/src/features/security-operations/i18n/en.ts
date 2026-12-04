@@ -107,6 +107,8 @@ export const en = {
   "securityOperations.commandKind.UpdateRecordExporters": "Update record exporters",
   "securityOperations.commandKind.UpdateRecordImporters": "Update record importers",
   "securityOperations.commandKind.RegisterImportedRecords": "Register imported records",
+  "securityOperations.commandKind.ArchiveFormDefinition": "Archive form",
+  "securityOperations.commandKind.UnarchiveFormDefinition": "Unarchive form",
 
   // Archive widget
   "securityOperations.archive.title": "Archive delivery",

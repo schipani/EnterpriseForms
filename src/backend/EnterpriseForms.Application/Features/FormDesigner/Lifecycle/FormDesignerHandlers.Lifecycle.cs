@@ -162,7 +162,6 @@ public sealed partial class FormDesignerHandlers
         {
             throw new BusinessException("FIELD_RETIRED", 422, $"retired fields cannot be published in a new version; remove or reinstate: {string.Join(", ", retired)}")
             {
-                Reason = ErrorReason.Of("FIELD_RETIRED_IN_LAYOUT").Number("count", retired.Count),
                 FieldKeys = retired,
             };
         }

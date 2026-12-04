@@ -210,6 +210,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `FORBIDDEN` | — | — | You do not have permission for this action | L-BE-TEXT (framework); L-BE-TEXT (Common, Documents, FormDefinitions, FormDesigner, FormRecords, Identity, Imports, Organizations, Search, SecurityOperations); Authority pass-through (AuthorityErrorCodes) |
 | `FORM_NOT_IMPORTABLE` | — | — | Form not importable | L-BE-TEXT (Imports) |
 | `FORM_NOT_PUBLISHED` | — | — | The form has no published version | L-BE-TEXT (FormRecords, Imports) |
+| `FORM_ARCHIVED` | — | — | The form is archived; no new records can be created from it until it is unarchived | L-BE-TEXT (Phase C16 Common/Authority, FormRecords, Imports); Authority pass-through (C16) |
+| `FORM_LIFECYCLE_UNCHANGED` | — | — | The form is already archived, or already in use | Authority pass-through (C16) |
 | `FORM_PUBLICATION_ABANDONMENT_UNVERIFIED` | — | — | Form publication abandonment unverified | Authority pass-through (AuthorityErrorCodes) |
 | `FORM_PUBLICATION_NOT_PENDING` | — | — | This publication is not the form's pending publication | Authority pass-through (AuthorityErrorCodes) |
 | `FORM_PUBLICATION_PENDING` | — | — | Form publication pending | Authority pass-through (AuthorityErrorCodes) |
@@ -693,6 +695,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `EXPORT_REQUESTED` | Export requested | An export of the caller's authorized projection was authorized by the Authority and queued. | L-BE-TEXT (Audit) |
 | `FIELD_CONFIGURATION_CHANGED` | Field settings changed | A field's catalog settings changed; its identity, key and type are unchanged. | L-BE-TEXT (Audit) |
 | `FIELD_DECLASSIFIED` | Field declassified | A field was declassified by an organization administrator; it stays encrypted until a distinct administrator releases it. | L-BE-TEXT (Audit) |
+| `FIELD_DEPRECATED` | Field deprecated | A field was marked deprecated: it can still be placed but designers are warned; stored values are unchanged. | L-LIFE (C16 Audit) |
 | `FIELD_OPTIONS_CHANGED` | Field options changed | A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_DOWNGRADED` | Field encryption released | A field was released from application encryption; a decryption migration was queued. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_DOWNGRADE_CANCELLED` | Encryption release cancelled | An encryption release was cancelled; values already decrypted are re-encrypted by a rollback migration. | L-BE-TEXT (Audit) |
@@ -704,6 +707,8 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `FIELD_PROTECTION_RECONCILIATION_ATTESTED` | Protection reconciliation finished | The Authority's reconciliation of a field finished; see the state for whether completion was attested (current versions only). | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_RECONCILIATION_REQUESTED` | Protection reconciliation requested | A reconciliation of the field against the Authority's complete record population was queued. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_STRENGTHENED` | Field protection strengthened | A field's classification or protection was strengthened (audited migration). | L-BE-TEXT (Audit) |
+| `FIELD_REINSTATED` | Field reinstated | A deprecated or retired field was made available again. | L-LIFE (C16 Audit) |
+| `FIELD_RETIRED` | Field retired | A field was retired: new versions cannot place it; stored values, attachments and history are kept and its key is never reused. | L-LIFE (C16 Audit) |
 | `FIELD_SEARCHERS_CHANGED` | Field search access changed | Who may search the form's fields changed. | L-BE-TEXT (Audit) |
 | `FIELD_SEARCH_APPROVED` | Field search approved | Plaintext value search was approved for a field. | L-BE-TEXT (Audit) |
 | `FIELD_SEARCH_WITHDRAWN` | Field search withdrawn | A plaintext value search approval was withdrawn for a field. | L-BE-TEXT (Audit) |
@@ -711,11 +716,13 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `FIELD_VALUES_REPROTECTED` | Field values encrypted | Plaintext values of a field were re-sealed as ciphertext in a new accepted content revision. | L-BE-TEXT (Audit) |
 | `FORM_ACCESS_GRANTED` | Form access granted | A user or team may now create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
 | `FORM_ACCESS_REVOKED` | Form access revoked | A user or team may no longer create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
+| `FORM_ARCHIVED` | Form archived | The form was archived through the Authorization Authority: it takes no new records; existing records, versions and permissions are unchanged. | L-LIFE (C16 Audit) |
 | `FORM_CREATED` | Form created | A form definition was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `FORM_DEFINITION_TRANSLATIONS_UPDATED` | Form name translations changed | The translations of the form's name and description changed; no translated text is recorded. | L-BE-TEXT (Audit) |
 | `FORM_DRAFT_UPDATED` | Form draft changed | The form's draft changed (layout saved, restored from a version, a field, repeating group or related list defined). | L-BE-TEXT (Audit) |
 | `FORM_RENAMED` | Form renamed | The form's display name changed; identity, versions, records and permissions are unchanged. | L-BE-TEXT (Audit) |
 | `FORM_TRANSLATIONS_PUBLISHED` | Form translations published | A published form version's translations or source language changed; no translated text is recorded. | L-BE-TEXT (Audit) |
+| `FORM_UNARCHIVED` | Form unarchived | The form was returned to use through the Authorization Authority; records can be created again. | L-LIFE (C16 Audit) |
 | `FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED` | Unpublished version withdrawn from the Authority | A version staged with the Authorization Authority was never published, so it was withdrawn; nothing was registered. | L-BE-TEXT (Audit) |
 | `FORM_VERSION_AUTHORITY_REGISTERED` | Form version registered | A published form version was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `FORM_VERSION_AUTHORITY_REGISTRATION_FAILED` | Form version registration failed | A published form version could not be registered with the Authorization Authority; field search on the form stays unavailable until it is. | L-BE-TEXT (Audit) |
@@ -945,6 +952,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `languagesRemoved` | — | Code | Languages removed | L-BE-TEXT (Audit) |
 | `lastErrorCode` | — | Code | Last error code | L-BE-TEXT (Audit) |
 | `lateCommitDetected` | — | Status | Late commit detected | L-BE-TEXT (Audit) |
+| `lifecycleStatus` | — | Code | New lifecycle | L-LIFE (C16 Audit) |
 | `logoSha256` | — | Identifier | Logo SHA-256 | L-BE-TEXT (Audit) |
 | `logoSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
 | `loosened` | — | Status | Loosened | L-BE-TEXT (Audit) |
@@ -996,6 +1004,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousLifecycleStatus` | — | Code | Previous lifecycle | L-LIFE (C16 Audit) |
 | `previousNameSourceLanguage` | — | Code | Previous name source language | L-BE-TEXT (Audit) |
 | `previousOperationState` | — | Status | Previous state | L-BE-TEXT (Audit) |
 | `previousSourceLanguage` | — | Code | Previous source language | L-BE-TEXT (Audit) |

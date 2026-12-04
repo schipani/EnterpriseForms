@@ -14,6 +14,7 @@ import { AddFieldDialog, codeLabel, fieldTypeLabel, toKey, type PlainTextKey } f
 import { AuthorityRegistrationNotice, authorityRegistrationKey } from "../components/AuthorityRegistrationNotice";
 import { DesignerInspector, newElementFor, type DesignerInspectorProps, type PlacementTarget } from "../components/DesignerInspector";
 import { EditFieldDialog, fieldLifecycleLabel, type FieldEditSubmission } from "../components/EditFieldDialog";
+import { fieldLifecycleTone } from "../lifecycle/FieldLifecycleSection";
 import { FieldConfigModal } from "../components/FieldConfigModal";
 import { OptionListsDialog } from "../components/OptionListsDialog";
 import { FormAccessPanel } from "../components/FormAccessPanel";
@@ -773,7 +774,7 @@ export function DesignerPage() {
             },
           },
           { key: "options", header: t("designer.fields.colOptions"), render: (row) => (row.options.length === 0 ? "" : row.options.map((option) => (option.isActive ? option.optionDisplayText : t("designer.fields.inactiveOption", { option: option.optionDisplayText }))).join(", ")) },
-          { key: "status", header: t("designer.fields.colStatus"), render: (row) => <Badge tone="neutral">{fieldLifecycleLabel(t, row.lifecycleStatus)}</Badge> },
+          { key: "status", header: t("designer.fields.colStatus"), render: (row) => <Badge tone={fieldLifecycleTone(row.lifecycleStatus)}>{fieldLifecycleLabel(t, row.lifecycleStatus)}</Badge> },
           {
             key: "actions",
             header: t("designer.fields.colActions"),

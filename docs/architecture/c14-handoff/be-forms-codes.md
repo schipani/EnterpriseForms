@@ -26,6 +26,7 @@ Meanings use `{parameter}` placeholders.
 | `FIELD_PROTECTION_DOWNGRADE_REFUSED` | — | — | The Authority refused to remove this field's encryption | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_PROTECTION_REQUIRED` | — | — | This field must stay encrypted | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_REVISION_CONFLICT` | — | — | The field was changed by someone else; reload and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_RETIRED` | — | — | A retired field is still placed in the draft; remove it from the layout or reinstate it before publishing (the field keys are in the problem's field list) | L-BE-FORMS (FormDesigner, Phase C16) |
 | `FIELD_TYPE_IMMUTABLE` | — | — | A field's data type never changes | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FORBIDDEN` | — | — | You do not have permission to do this | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FORM_DEFINITION_MODIFIED_CONCURRENTLY` | — | — | The form was changed by someone else; reload and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -94,6 +95,7 @@ Meanings use `{parameter}` placeholders.
 | `INVALID_REQUEST` | `TRANSLATION_LANGUAGE_UNSUPPORTED` | — | A translation language must be one of the ten form languages | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `TRANSLATION_TOO_MANY` | `maxCount:number` | Give at most {maxCount} translations, one per language | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `VERSION_BEHAVIOR_UNKNOWN` | — | The version behaviour must be Historical, Latest or Hybrid | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_LIFECYCLE_UNKNOWN` | — | The field lifecycle must be Available, Deprecated or Retired | L-BE-FORMS (FormDesigner, Phase C16) |
 | `INVALID_REQUEST` | `VERSION_REFERENCE_INVALID` | `property:key` | The {property} reference must be a version id or "draft" | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `BEHAVIOUR_ON_NON_FIELD` | — | Rules, read-only and "show in form" apply to fields only | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `BOOLEAN_EXPECTED` | `property:key` | The layout setting {property} must be true or false | L-BE-FORMS (FormDefinitions, FormDesigner) |
