@@ -190,6 +190,9 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     /// <summary>Phase C16: accepted content dispositions (record purges and disposed field history).</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions => Set<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>();
 
+    /// <summary>Phase C16 (C16-AIR-01): Authority-held legal holds.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold> RetentionLegalHolds => Set<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold>();
+
     /// <summary>Phase C15 outstanding (OD-AI-1): organization and form record security minimums.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy> RecordSecurityPolicies => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>();
 

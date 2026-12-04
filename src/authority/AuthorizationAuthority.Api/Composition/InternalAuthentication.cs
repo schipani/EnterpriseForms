@@ -57,6 +57,15 @@ public static class InternalAuthentication
     public const string SearchIndexBuilderPolicy = "SearchIndexBuilderCaller";
     public const string SearchIndexBuilderRole = "search-index-builder";
 
+    /// <summary>
+    /// Phase C16 (C16-AIR-01): the business Worker's retention purge workload. Its own credential, scheme and role; it alone satisfies the
+    /// retention disposition routes (record purge, field history, attachment versions, authorization read). The business API's workload
+    /// credential never does. Unconfigured => no scheme is registered and the policy denies everything (purges fail closed).
+    /// </summary>
+    public const string RetentionWorkerScheme = "RetentionWorker";
+    public const string RetentionWorkerPolicy = "RetentionWorkerCaller";
+    public const string RetentionWorkerRole = "business-retention-worker";
+
     /// <summary>The signed-in Platform Operator, asserted by the Platform Console with its own key (never the business user-assertion key).</summary>
     public const string OperatorAssertionHeader = "X-Platform-Operator-Assertion";
     public const string UserAssertionHeader = "X-Delegated-User-Assertion";
@@ -86,6 +95,12 @@ public static class InternalAuthentication
         if (reconcilerConfigured)
         {
             authentication.AddJwtBearer(ReconcilerScheme, options => Configure(options, identity.Reconciler));
+        }
+
+        var retentionConfigured = identity.RetentionWorker.IsConfigured;
+        if (retentionConfigured)
+        {
+            authentication.AddJwtBearer(RetentionWorkerScheme, options => Configure(options, identity.RetentionWorker));
         }
 
         var builderConfigured = identity.SearchIndexBuilder.IsConfigured;
@@ -124,6 +139,18 @@ public static class InternalAuthentication
                 else
                 {
                     // No reconciler credential in this deployment: nothing can ever satisfy the policy.
+                    policy.AddAuthenticationSchemes(WorkloadScheme).RequireAssertion(_ => false);
+                }
+            })
+            .AddPolicy(RetentionWorkerPolicy, policy =>
+            {
+                if (retentionConfigured)
+                {
+                    policy.AddAuthenticationSchemes(RetentionWorkerScheme).RequireAuthenticatedUser().RequireClaim("workload_role", RetentionWorkerRole);
+                }
+                else
+                {
+                    // No retention worker credential in this deployment: nothing can ever satisfy the policy.
                     policy.AddAuthenticationSchemes(WorkloadScheme).RequireAssertion(_ => false);
                 }
             })
@@ -258,6 +285,9 @@ public sealed class IdentityOptions
 
     /// <summary>Optional (IX-2): the search-index builder workload credential; absent => the builder plane is unreachable.</summary>
     public CredentialOptions SearchIndexBuilder { get; set; } = new();
+
+    /// <summary>Phase C16 (C16-AIR-01): the business Worker's retention purge credential.</summary>
+    public CredentialOptions RetentionWorker { get; set; } = new();
 
     /// <summary>Optional (C8 M2): the Platform Console workload credential; absent => the platform plane is unreachable.</summary>
     public CredentialOptions PlatformConsole { get; set; } = new();

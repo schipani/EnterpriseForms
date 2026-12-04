@@ -220,6 +220,10 @@ public static partial class SecurityCommandTimelineCatalog
         ["ImportOperatorApprovalApproved"] = ImportOperatorApprovalRule(),
         ["ImportOperatorApprovalRejected"] = ImportOperatorApprovalRule(),
         ["ImportOperatorApprovalWithdrawn"] = ImportOperatorApprovalRule(),
+
+        // Phase C16 (C16-AIR-01): Authority-held legal holds. Identifiers, scope and state only; never the reason text.
+        ["RetentionLegalHoldPlaced"] = Rule(Id("retention_legal_hold_id"), Code("hold_scope_name"), Id("form_definition_id"), Id("form_record_id"), Code("hold_status_name"), Id("authority_user_id"), Id("correlation_id")),
+        ["RetentionLegalHoldReleased"] = Rule(Id("retention_legal_hold_id"), Code("hold_scope_name"), Id("form_definition_id"), Id("form_record_id"), Code("hold_status_name"), Id("authority_user_id"), Id("correlation_id")),
         ["ImportOperatorApprovalCompleted"] = ImportOperatorApprovalRule(),
 
         // Phase C16 (OD-AI-10): a record registration without accepted content was abandoned.

@@ -20,8 +20,17 @@ public static class RetentionRegistration
         services.AddSingleton(new RetentionPurgeConnection(configuration.GetConnectionString("BusinessRetentionPurge")));
         services.AddSingleton<RetentionStore>();
         services.AddSingleton<IRetentionStore>(sp => sp.GetRequiredService<RetentionStore>());
-        services.AddSingleton<IRetentionDispositionLookup>(sp => sp.GetRequiredService<RetentionStore>());
         services.AddSingleton<IRetentionAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
+        // C16-AIR-01: the retention worker's own credential (configured in the Worker only; refused when partial).
+        var worker = configuration.GetSection(RetentionWorkerOptions.SectionName).Get<RetentionWorkerOptions>() ?? new RetentionWorkerOptions();
+        if (worker.IsPartlyConfigured)
+        {
+            throw new InvalidOperationException("RetentionWorker must be configured completely (issuer, audience, at least a 256-bit key) or not at all.");
+        }
+
+        services.Configure<RetentionWorkerOptions>(configuration.GetSection(RetentionWorkerOptions.SectionName));
+        services.AddHttpClient(RetentionWorkerHttpClient.HttpClientName);
+        services.AddSingleton<IRetentionWorkerAuthority, RetentionWorkerHttpClient>();
         services.AddSingleton<RetentionDispositionService>();
         services.AddSingleton<IRetentionDispositionService>(sp => sp.GetRequiredService<RetentionDispositionService>());
         services.AddSingleton<RetentionHandlers>();

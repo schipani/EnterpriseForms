@@ -198,7 +198,10 @@ public sealed record VerifiedProjectionItem(ManifestItemKind ItemKind, Guid Item
 public sealed record VerifyRecordProjectionResult(bool Verified, string? FailureReasonCode, long CommittedContentRevision, Guid? CommittedOperationId, long AuthorizationRevision, IReadOnlyList<VerifiedProjectionItem> AuthorizedItems, bool IsCompleteProjection, Guid CorrelationId,
     IReadOnlyList<VerifiedProjectionItem>? ReadableItems = null, IReadOnlyList<VerifiedProjectionItem>? EditableItems = null, bool ContributorWritesEnabled = false,
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null, IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
-    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null);
+    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null, IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null);
+
+/// <summary>Phase C16 (C16-AIR-02): an attachment version whose ciphertext an approved retention purge disposed (Authority-recorded).</summary>
+public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);
 
 public sealed record FormAccessSubjectState(string SubjectKind, Guid SubjectId);
 

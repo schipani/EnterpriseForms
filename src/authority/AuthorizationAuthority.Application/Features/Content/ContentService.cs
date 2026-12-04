@@ -1483,12 +1483,15 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         var retentionDisposed = disposedLeaves.Count == 0 ? null : disposedLeaves.Select(l => new VerifiedProjectionItem((ManifestItemKind)l.ManifestItemKindCode, l.ManifestItemId)).ToList();
+        // C16-AIR-02: the record's Authority-recorded attachment-version disposals (the only source of "disposed by retention" for documents).
+        var disposedAttachments = await Retention.RetentionPurgeService.DisposedAttachmentVersionsAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
         if (retentionDisposed is not null)
         {
             authorized = authorized.Where(a => !retentionDisposed.Contains(a)).ToList();
         }
 
-        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed), false);
+        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed,
+            disposedAttachments.Count == 0 ? null : disposedAttachments), false);
     }
 
     /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>

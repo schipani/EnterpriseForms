@@ -2,8 +2,9 @@ using EnterpriseForms.Application.Common.Authority;
 
 namespace EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 
-// Phase C16 (OD-AI-9): the business port to the Authority retention routes (private contract, snake_case). Proposal, decision and
-// withdrawal carry the delegated user; dispositions are workload-only (the retention worker) and need an Approved authorization.
+// Phase C16 (OD-AI-9; C16-AIR-01): the business ports to the Authority retention routes (private contract, snake_case). Proposal, decision,
+// withdrawal and legal holds carry the delegated user (IRetentionAuthority). Dispositions and the authorization read are the retention
+// worker's own workload identity (IRetentionWorkerAuthority); the business API's workload credential cannot call them.
 
 public static class AuthorityRetentionErrorCodes
 {
@@ -12,8 +13,13 @@ public static class AuthorityRetentionErrorCodes
     public const string PermissionRequired = "RETENTION_PURGE_PERMISSION_REQUIRED";
     public const string AuthorizationConflict = "RETENTION_PURGE_AUTHORIZATION_CONFLICT";
     public const string RecordQuarantined = "RETENTION_RECORD_QUARANTINED";
+    public const string LegalHoldActive = "RETENTION_LEGAL_HOLD_ACTIVE";
+    public const string OutOfScope = "RETENTION_OUT_OF_SCOPE";
+    public const string NotEligible = "RETENTION_NOT_ELIGIBLE";
+    public const string HeadChanged = "RETENTION_HEAD_CHANGED";
 }
 
+/// <summary>The Authority's purge authorization, including the approved scope it holds (scope kind, form, categories, cut-offs).</summary>
 public sealed record AuthorityRetentionPurgeAuthorization(
     Guid RetentionPurgeAuthorizationId,
     Guid OrganizationId,
@@ -24,26 +30,69 @@ public sealed record AuthorityRetentionPurgeAuthorization(
     DateTimeOffset AuthorizationProposedOn,
     Guid? DecidedByAuthorityUserId,
     DateTimeOffset? AuthorizationDecidedOn,
-    DateTimeOffset AuthorizationExpiresOn);
+    DateTimeOffset AuthorizationExpiresOn,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<string> CategoryNames,
+    IReadOnlyList<AuthorityRetentionCutoff> Cutoffs);
+
+/// <summary>The eligibility cut-off of one authorized category.</summary>
+public sealed record AuthorityRetentionCutoff(string CategoryName, DateTimeOffset CutoffOn);
+
+/// <summary>The structured scope the Authority holds and checks every disposition against.</summary>
+public sealed record AuthorityRetentionScope(string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames, IReadOnlyList<AuthorityRetentionCutoff> Cutoffs);
 
 public sealed record AuthorityPurgeRecordResult(Guid FormRecordId, bool AlreadyPurged, long PurgedContentRevision, DateTimeOffset ContentPurgedOn);
 
 public sealed record AuthorityDisposeFieldHistoryResult(Guid FormRecordId, Guid FieldDefinitionId, long DisposedBeforeContentRevision, Guid? CurrentCommittedOperationId, bool AlreadyDisposed);
 
+public sealed record AuthorityDisposeAttachmentVersionResult(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, bool AlreadyDisposed);
+
+public sealed record AuthorityRetentionLegalHold(
+    Guid RetentionLegalHoldId,
+    Guid OrganizationId,
+    string HoldScopeName,
+    Guid? FormDefinitionId,
+    Guid? FormRecordId,
+    string HoldStatusName,
+    Guid PlacedByAuthorityUserId,
+    DateTimeOffset HoldPlacedOn,
+    Guid? ReleasedByAuthorityUserId,
+    DateTimeOffset? HoldReleasedOn);
+
+/// <summary>User-plane retention routes (delegated user; the Authority decides permission, the two-person rule and step-up).</summary>
 public interface IRetentionAuthority
 {
-    Task<AuthorityRetentionPurgeAuthorization> ProposeRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, string dispositionBasis, string scopeDigestHex, CancellationToken cancellationToken);
+    Task<AuthorityRetentionPurgeAuthorization> ProposeRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, string dispositionBasis, string scopeDigestHex,
+        AuthorityRetentionScope scope, CancellationToken cancellationToken);
 
     Task<AuthorityRetentionPurgeAuthorization> DecideRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, bool approve, string? stepUpEvidence, CancellationToken cancellationToken);
 
     Task<AuthorityRetentionPurgeAuthorization> WithdrawRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken);
 
-    /// <summary>Workload (no user): the authorization state.</summary>
-    Task<AuthorityRetentionPurgeAuthorization> GetRetentionPurgeAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken);
+    Task<AuthorityRetentionLegalHold> PlaceRetentionLegalHoldAsync(DelegatedUserContext user, Guid organizationId, Guid retentionLegalHoldId, string holdScopeName, Guid? formDefinitionId, Guid? formRecordId,
+        string? stepUpEvidence, CancellationToken cancellationToken);
 
-    /// <summary>Workload (no user): marks the record's content purged (idempotent).</summary>
-    Task<AuthorityPurgeRecordResult> PurgeRecordContentAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, CancellationToken cancellationToken);
+    Task<AuthorityRetentionLegalHold> ReleaseRetentionLegalHoldAsync(DelegatedUserContext user, Guid organizationId, Guid retentionLegalHoldId, string? stepUpEvidence, CancellationToken cancellationToken);
+}
 
-    /// <summary>Workload (no user): records the field's disposed history (idempotent).</summary>
-    Task<AuthorityDisposeFieldHistoryResult> DisposeFieldHistoryAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fieldDefinitionId, CancellationToken cancellationToken);
+/// <summary>Worker-plane retention routes (the retention worker credential; no user).</summary>
+public interface IRetentionWorkerAuthority
+{
+    /// <summary>The authorization state and its Authority-held approved scope.</summary>
+    Task<AuthorityRetentionPurgeAuthorization> GetRetentionPurgeAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken);
+
+    /// <summary>The organization's Active Authority-held legal holds.</summary>
+    Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken);
+
+    /// <summary>Purges the record's content after verifying <paramref name="observedItems"/> against the accepted head (idempotent).</summary>
+    Task<AuthorityPurgeRecordResult> PurgeRecordContentAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, string categoryName, Guid expectedCommittedOperationId,
+        IReadOnlyList<StagedContentItem> observedItems, CancellationToken cancellationToken);
+
+    /// <summary>Records the field's disposed pre-upgrade history (idempotent).</summary>
+    Task<AuthorityDisposeFieldHistoryResult> DisposeFieldHistoryAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fieldDefinitionId, CancellationToken cancellationToken);
+
+    /// <summary>Records the disposal of one attachment version that left the record (never a current version) (idempotent).</summary>
+    Task<AuthorityDisposeAttachmentVersionResult> DisposeAttachmentVersionAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fileAttachmentId, int attachmentVersionNumber,
+        CancellationToken cancellationToken);
 }

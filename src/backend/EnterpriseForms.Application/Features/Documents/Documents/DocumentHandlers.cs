@@ -16,8 +16,7 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 namespace EnterpriseForms.Application.Features.Documents.Documents;
 
 /// <summary>Authorized document projection, version history, download (server-side decrypt) and removal (new content revision without the leaf).</summary>
-public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions,
-    Organizations.Retention.Ports.IRetentionDispositionLookup? retention = null)
+public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions)
 {
     public async Task<IReadOnlyList<DocumentSummaryResponse>> ListAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
     {
@@ -57,25 +56,14 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
                   ?? group.OrderByDescending(v => v.ContentChangeOperationId != Guid.Empty).ThenByDescending(v => v.ContentRevision).ThenBy(v => v.FileAttachmentVersionId).First());
         }
 
-        // Phase C16 (OD-AI-9): earlier versions whose ciphertext an approved retention purge deleted are marked, never offered for download.
-        var disposed = new HashSet<Guid>();
-        if (retention is not null)
-        {
-            foreach (var v in history.Where(v => v.VersionNumber != current.VersionNumber))
-            {
-                if (await retention.IsAttachmentVersionDisposedAsync(v.TenantId, v.FileAttachmentVersionId, cancellationToken).ConfigureAwait(false))
-                {
-                    disposed.Add(v.FileAttachmentVersionId);
-                }
-            }
-        }
-
+        // Phase C16 (C16-AIR-02): versions whose ciphertext an approved retention purge disposed, as the Authority recorded them (never business rows).
+        var disposed = (verified.Verification.RetentionDisposedAttachmentVersions ?? []).Where(d => d.FileAttachmentId == fileAttachmentId).Select(d => d.AttachmentVersionNumber).ToHashSet();
         var listed = history
             .OrderByDescending(v => v.VersionNumber)
             .Select(v => new DocumentVersionResponse(v.FileAttachmentVersionId, v.VersionNumber, v.OriginalFileName, v.DetectedContentType, v.PlaintextSizeBytes, v.ScanVerdict, v.ScannerName, v.UploadedOn, v.UploadedByUserId,
                 v.VersionNumber == current.VersionNumber ? "Current" : v.ContentChangeOperationId == Guid.Empty ? "Processed" : "Superseded", v.ContentChangeOperationId == Guid.Empty ? null : v.ContentRevision)
             {
-                IsDisposedByRetention = disposed.Contains(v.FileAttachmentVersionId),
+                IsDisposedByRetention = v.VersionNumber != current.VersionNumber && disposed.Contains(v.VersionNumber),
             })
             .ToList();
         return new DocumentDetailResponse(Summary(current, "Ready"), listed);
@@ -142,8 +130,9 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
             }
             catch (StoredObjectMissingException)
             {
-                // Phase C16 (OD-AI-9): an approved retention purge deleted this earlier version's ciphertext; that is a disposition, not tampering.
-                if (retention is not null && await retention.IsAttachmentVersionDisposedAsync(captured.TenantId, captured.FileAttachmentVersionId, CancellationToken.None).ConfigureAwait(false))
+                // Phase C16 (C16-AIR-02): an approved, Authority-recorded retention disposal of this earlier version is not tampering. Only the
+                // Authority's record counts, and never for the current version; anything else stays a DOC-MO1 integrity incident.
+                if (!ReferenceEquals(captured, current) && (verified.Verification.RetentionDisposedAttachmentVersions ?? []).Any(d => d.FileAttachmentId == fileAttachmentId && d.AttachmentVersionNumber == captured.VersionNumber))
                 {
                     throw new BusinessException("CONTENT_DISPOSED_BY_RETENTION", 410, "this earlier document version was disposed by retention");
                 }

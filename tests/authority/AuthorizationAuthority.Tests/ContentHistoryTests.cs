@@ -113,7 +113,10 @@ public sealed class ContentHistoryTests
 
         public static VerifiedActor Actor(Guid user) => new(Issuer, user.ToString("D"), "test");
 
-        public List<Row> Rows(string value) => [Header(Org, Record), Text(Org, Record, Field, Item, value)];
+        /// <summary>Phase C16: the signed header status of the next writes (retention purges need an archived record).</summary>
+        public string HeaderStatus { get; set; } = "Draft";
+
+        public List<Row> Rows(string value) => [Header(Org, Record, HeaderStatus), Text(Org, Record, Field, Item, value)];
 
         /// <param name="intent">Phase C16 AC-3: the stated operation intent (and restore source) sent with Prepare; null = none stated.</param>
         public async Task<Guid> WriteAsync(string value, bool commit = true, string? intent = null, Guid? restoredFrom = null)

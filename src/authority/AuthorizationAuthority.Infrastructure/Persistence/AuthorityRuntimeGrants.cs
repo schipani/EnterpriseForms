@@ -49,6 +49,8 @@ public static class AuthorityRuntimeGrants
         "import_operator_approvals",
         // Phase C16 (OD-AI-9): retention purge authorizations (approve, reject and withdraw are updates; never deleted by the runtime).
         "retention_purge_authorizations",
+        // Phase C16 (C16-AIR-01): legal holds (release is an update guarded by a trigger; never deleted by the runtime).
+        "retention_legal_holds",
         // Phase C15 outstanding: record security policies (changes are updates) and recovery requests (transitions are updates), guarded
         // by triggers; never deleted by the runtime.
         "record_security_policies", "record_challenge_recovery_requests",

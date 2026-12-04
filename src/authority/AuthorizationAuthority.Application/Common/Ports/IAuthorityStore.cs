@@ -81,10 +81,10 @@ public interface IAuthorityScope : IAsyncDisposable
     IRecordChallengeStore RecordChallenges => throw new NotSupportedException("this scope holds no record access challenges");
 
     /// <summary>
-    /// Phase C16 (OD-AI-9): retention purge authorizations and accepted content dispositions, in this scope's transaction. Scopes that hold
-    /// no retention state do not implement it: a content read through such a scope fails closed instead of skipping the disposition check.
+    /// Phase C16 (OD-AI-9): retention purge authorizations, legal holds and accepted content dispositions, in this scope's transaction.
+    /// Scopes that hold no retention state answer "none" (no disposition excuses anything, so a read stays strict) and refuse every write.
     /// </summary>
-    IRetentionAuthorityStore Retention => throw new NotSupportedException("this scope holds no retention state");
+    IRetentionAuthorityStore Retention => NoRetentionState.Instance;
 
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);

@@ -3,10 +3,11 @@ using EnterpriseForms.Domain.Features.Organizations.Retention;
 namespace EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 
 /// <summary>A record candidate of the record categories (untrusted business hint; the Authority purge is authoritative).</summary>
-public sealed record RetentionRecordCandidate(Guid FormRecordId, Guid FormDefinitionId, string RecordStatus, bool HasLiveChildren);
+/// <remarks>C16-AIR-01: <c>AcceptedOperationId</c> is the business hint of the accepted head; the Authority verifies the rows read for it.</remarks>
+public sealed record RetentionRecordCandidate(Guid FormRecordId, Guid FormDefinitionId, string RecordStatus, bool HasLiveChildren, Guid? AcceptedOperationId = null);
 
 /// <summary>A disposable attachment version: its ciphertext object is deleted; the signed metadata row stays (history verification needs it).</summary>
-public sealed record RetentionAttachmentVersionCandidate(Guid FileAttachmentVersionId, Guid FormRecordId, Guid FormDefinitionId, string StorageObjectKey);
+public sealed record RetentionAttachmentVersionCandidate(Guid FileAttachmentVersionId, Guid FormRecordId, Guid FormDefinitionId, string StorageObjectKey, Guid FileAttachmentId = default, int VersionNumber = 0);
 
 /// <summary>A terminal import or export job whose artifacts are already purged; only its metadata rows remain to be deleted.</summary>
 public sealed record RetentionJobCandidate(Guid JobId, Guid? FormDefinitionId, bool ArtifactsPurged);
@@ -107,11 +108,3 @@ public sealed class RetentionChangeSet
 /// <summary>The purge credential is not configured: dispositions fail closed (the run is marked Failed, nothing is deleted).</summary>
 public sealed class RetentionPurgeCredentialUnavailableException() : InvalidOperationException("the retention purge credential is not configured");
 
-/// <summary>
-/// Phase C16 (OD-AI-9): the Organizations feature's public lookup for other features: whether an attachment version's ciphertext was disposed
-/// by an approved retention purge, so a download answers "disposed by retention" instead of reporting missing bytes as an integrity incident.
-/// </summary>
-public interface IRetentionDispositionLookup
-{
-    Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken);
-}

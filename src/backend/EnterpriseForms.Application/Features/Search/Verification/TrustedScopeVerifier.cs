@@ -116,6 +116,13 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
                         continue;
                     }
 
+                    if (!result.Verified && result.FailureReasonCode == "RECORD_PURGED")
+                    {
+                        // Phase C16 (C16-AIR-05): content disposed by an approved retention purge between catalogue issuance and verification
+                        // has nothing to search; the record is outside the search scope (the Authority's next catalogue omits it).
+                        continue;
+                    }
+
                     if (!result.Verified)
                     {
                         throw result.FailureReasonCode switch

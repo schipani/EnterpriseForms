@@ -189,6 +189,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions { get; } = [];
 
+    public List<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold> RetentionLegalHolds { get; } = [];
+
     private InMemoryRetentionStore? retention;
 
     public IRetentionAuthorityStore RetentionStore => retention ??= new InMemoryRetentionStore(this);
@@ -204,6 +206,11 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.FormRecordId == formRecordId).ToList());
 
         public void AddDisposition(AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition disposition) => owner.RecordContentDispositions.Add(disposition);
+
+        public Task<List<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RetentionLegalHolds.Where(h => h.OrganizationId == organizationId && (!activeOnly || h.HoldStatusName == AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHoldStates.Active)).ToList());
+
+        public void AddLegalHold(AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold hold) => owner.RetentionLegalHolds.Add(hold);
     }
 
     private InMemoryRecordChallengeStore? recordChallenges;
