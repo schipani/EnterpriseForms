@@ -75,7 +75,7 @@ function ConceptRow({ concept, canManage }: { concept: FieldConcept; canManage: 
             disabled={update.isPending}
             onChange={(event) => setName(event.target.value)}
             actions={
-              <Button size="sm" variant="secondary" busy={update.isPending} disabled={trimmed === "" || trimmed === concept.conceptDisplayName} onClick={() => update.mutate({ conceptDisplayName: trimmed })}>
+              <Button variant="secondary" busy={update.isPending} disabled={trimmed === "" || trimmed === concept.conceptDisplayName} onClick={() => update.mutate({ conceptDisplayName: trimmed })}>
                 {t("designer.fieldConcepts.rename")}
               </Button>
             }

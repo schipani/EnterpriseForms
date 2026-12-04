@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createMultilingualForm, createRecord, openPage, personaSession, userIdOf } from "./c14-support";
+import { choose, createMultilingualForm, createRecord, openPage, personaSession, userIdOf } from "./c14-support";
 import { text } from "./c14-catalogs";
 import { rawApi, readPolicies, run, setAvailability, snapshotOrganization } from "./c14b-support";
 
@@ -60,7 +60,7 @@ test("a disabled form language leaves the pickers, its translations stay read-on
     // PG-036: the retained German translation is shown read-only, marked, and unchanged.
     await openPage(designer.page, `/app/forms/${formId}/translations`);
     await expect(designer.page.getByText(text("en", "presentation.availability.DisabledByOrganization")).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
-    await designer.page.getByLabel(text("en", "translationEditor.language.target")).selectOption({ value: DISABLED }, { timeout: 10_000 });
+    await choose(designer.page, designer.page.getByLabel(text("en", "translationEditor.language.target")), { value: DISABLED, name: /Deutsch/ });
     // The retained German label is shown in a read-only field (a disabled language is viewed, never edited).
     const retained = designer.page.getByRole("textbox", { name: /Field label.*Deutsch/ }).first();
     await expect(retained).toHaveValue("Betreff");

@@ -9,8 +9,8 @@
     },
     {
       "path": "CLAUDE.md",
-      "sha256": "1307eac1a2f5c3e286efd3d12d923aecc11cda8020d2f31acfdfd65a78ca2a61",
-      "bytes": 288479
+      "sha256": "1e7cff546f0bf3d209ed35dce4700ad6c4d1a40900bbce1452bd929901fa6c5e",
+      "bytes": 289520
     },
     {
       "path": "ENTERPRISE_SECURITY_REDUNDANCY_AUDIT.md",
@@ -1119,8 +1119,8 @@
     },
     {
       "path": "docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md",
-      "sha256": "1c21f028f1d61d80ca893e5ff1f92742cc86a7a92a1e8c0083aca49c50672a12",
-      "bytes": 7284
+      "sha256": "f21375d6a30dec2b6cf5e2d2af751e7b8a2cb9ec0c2a3c9641ea1ffc1ac545c0",
+      "bytes": 10555
     },
     {
       "path": "docs/ui/PB14_COLOR_CONTRAST.reference.ts",
