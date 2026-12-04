@@ -24,7 +24,9 @@ public sealed record PlatformStateDelta(
     IReadOnlyList<OrganizationOwnerRecoveryCase>? RecoveryCases = null,
     IReadOnlyList<OrganizationOwnerRecoverySubject>? RecoverySubjects = null,
     IReadOnlyList<OrganizationOwnerRecoveryApproval>? RecoveryApprovals = null,
-    IReadOnlyList<OrganizationRecoveredOwnerProbation>? RecoveryProbations = null)
+    IReadOnlyList<OrganizationRecoveredOwnerProbation>? RecoveryProbations = null,
+    IReadOnlyList<OrganizationOffboardingCase>? OffboardingCases = null,
+    IReadOnlyList<OrganizationOffboardingApproval>? OffboardingApprovals = null)
 {
     public static PlatformStateDelta Of(IEnumerable<PlatformOperator>? operators = null, IEnumerable<PlatformOperatorChangeProposal>? proposals = null, IEnumerable<PlatformOperatorApproval>? approvals = null, IEnumerable<PlatformOperatorEvidenceUse>? evidenceUses = null) =>
         new([.. operators ?? []], [.. proposals ?? []], [.. approvals ?? []], [.. evidenceUses ?? []]);
@@ -37,6 +39,10 @@ public sealed record PlatformStateDelta(
     public static PlatformStateDelta Recovery(IEnumerable<OrganizationOwnerRecoveryCase>? cases = null, IEnumerable<OrganizationOwnerRecoverySubject>? subjects = null, IEnumerable<OrganizationOwnerRecoveryApproval>? approvals = null,
         IEnumerable<OrganizationRecoveredOwnerProbation>? probations = null, IEnumerable<PlatformOperatorEvidenceUse>? evidenceUses = null) =>
         new([], [], [], [.. evidenceUses ?? []], null, null, null, [.. cases ?? []], [.. subjects ?? []], [.. approvals ?? []], [.. probations ?? []]);
+
+    /// <summary>C17 offboarding: the case and stage-approval rows an offboarding event created or changed. Events written before C17 carry none.</summary>
+    public static PlatformStateDelta Offboarding(IEnumerable<OrganizationOffboardingCase>? cases = null, IEnumerable<OrganizationOffboardingApproval>? approvals = null, IEnumerable<PlatformOperatorEvidenceUse>? evidenceUses = null) =>
+        new([], [], [], [.. evidenceUses ?? []], OffboardingCases: [.. cases ?? []], OffboardingApprovals: [.. approvals ?? []]);
 }
 
 /// <summary>
@@ -362,6 +368,22 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
         foreach (var row in delta.RecoveryProbations ?? [])
         {
             await rows.InsertOnceAsync(row, row.OrganizationRecoveredOwnerProbationId, () => scope.FindRecoveredOwnerProbationAsync(row.OrganizationRecoveredOwnerProbationId, cancellationToken), scope.AddRecoveredOwnerProbation).ConfigureAwait(false);
+        }
+
+        // C17 offboarding: cases before their approvals. Absent in events written before C17. The organization write fence is derived from
+        // the replayed case, so a restored AuthorityDb that lost the fence regains it (and a cancelled case releases it) on replay.
+        foreach (var row in delta.OffboardingCases ?? [])
+        {
+            await rows.UpsertAsync(row, row.OrganizationOffboardingCaseId, () => scope.OrganizationOffboarding.FindCaseAsync(row.OrganizationOffboardingCaseId, cancellationToken), scope.OrganizationOffboarding.AddCase).ConfigureAwait(false);
+            if (await scope.LockOrganizationAsync(row.OrganizationId, cancellationToken).ConfigureAwait(false) is { } organization)
+            {
+                OrganizationOffboarding.OrganizationWriteFence.Apply(organization, rows.Seen<OrganizationOffboardingCase>(row.OrganizationOffboardingCaseId) ?? row);
+            }
+        }
+
+        foreach (var row in delta.OffboardingApprovals ?? [])
+        {
+            await rows.UpsertAsync(row, row.OrganizationOffboardingApprovalId, () => scope.OrganizationOffboarding.FindApprovalAsync(row.OrganizationOffboardingApprovalId, cancellationToken), scope.OrganizationOffboarding.AddApproval).ConfigureAwait(false);
         }
 
         foreach (var row in delta.Approvals)

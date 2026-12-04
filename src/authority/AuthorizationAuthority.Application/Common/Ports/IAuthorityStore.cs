@@ -80,6 +80,12 @@ public interface IAuthorityScope : IAsyncDisposable
     /// </summary>
     IRecordChallengeStore RecordChallenges => throw new NotSupportedException("this scope holds no record access challenges");
 
+    /// <summary>
+    /// C17: the organization offboarding cases and stage approvals, in this scope's transaction. Scopes that hold no offboarding state do
+    /// not implement it.
+    /// </summary>
+    IOrganizationOffboardingStore OrganizationOffboarding => throw new NotSupportedException("this scope holds no organization offboarding cases");
+
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);
 

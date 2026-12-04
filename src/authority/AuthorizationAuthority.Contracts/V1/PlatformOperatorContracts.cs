@@ -30,6 +30,9 @@ public static class PlatformOperationKinds
 
     /// <summary>C8 owner recovery (C-105): approve, withdraw, cancel and execute decisions on one recovery case.</summary>
     public const string OrganizationOwnerRecovery = "OrganizationOwnerRecovery";
+
+    /// <summary>C17 offboarding: stage approvals, withdraw, pause, resume, fail and cancel decisions on one offboarding case.</summary>
+    public const string OrganizationOffboarding = "OrganizationOffboarding";
 }
 
 /// <summary>The four platform permissions (D8-34). V1: every active operator holds all four; checked by the Authority on every call.</summary>

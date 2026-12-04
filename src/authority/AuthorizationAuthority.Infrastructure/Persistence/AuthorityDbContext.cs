@@ -181,6 +181,11 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>();
 
+    /// <summary>C17: organization offboarding cases and their stage approvals (platform journal replayable).</summary>
+    public DbSet<OrganizationOffboardingCase> OrganizationOffboardingCases => Set<OrganizationOffboardingCase>();
+
+    public DbSet<OrganizationOffboardingApproval> OrganizationOffboardingApprovals => Set<OrganizationOffboardingApproval>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

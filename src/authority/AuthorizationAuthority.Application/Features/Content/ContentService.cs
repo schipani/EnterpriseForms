@@ -94,6 +94,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         timer.Locked();
         // RB-CARV-1 (contract §22): Release B verifies the floor in this transaction before anything else, replays included.
         await scope.RequireContentAcceptanceFloorAsync(cancellationToken).ConfigureAwait(false);
+        // C17 (PB13-20): an offboarding organization accepts no content change (replays included).
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         // E3-M2f-2 (CAP-O2/O3): the capability floor next, before actor resolution, the gate, replays and snapshot binding (G-2).
         await CapabilityFloor.RequireAsync(scope, state, envelopeCapability, cancellationToken).ConfigureAwait(false);
         var (bound, reprotection) = await ResolveActorAsync(scope, state, actor, request.ReprotectionCommandId, cancellationToken).ConfigureAwait(false);
@@ -370,6 +372,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         timer.Locked();
         // RB-CARV-1 (contract §22): Release B verifies the floor in this transaction before anything else, replays included.
         await scope.RequireContentAcceptanceFloorAsync(cancellationToken).ConfigureAwait(false);
+        // C17 (PB13-20): an offboarding organization accepts no content commit (a candidate prepared before the freeze never commits).
+        OrganizationOffboarding.OrganizationWriteFence.Require(state);
         // E3-M2f-2 (CAP-O2/O3): the capability floor next, before the gate, replays, expiry/CARV aborts and staged verification (G-2).
         await CapabilityFloor.RequireAsync(scope, state, envelopeCapability, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
