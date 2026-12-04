@@ -194,7 +194,9 @@ public sealed class C15RecordChallengeStageBTests(StageBFixture fixture)
         Assert.True((await w.VerifyAsync(w.Reader, first)).IsSuccess);
         await w.AssertReadsAsync(w.Reader, C15ChallengeWorkspace.GivenNameKey);
 
-        // Rotation: a new policy version; every unlock ends; only the new passphrase unlocks.
+        // Rotation: a new policy version; every unlock ends; only the new passphrase unlocks. Changing a passphrase requires the owner's own
+        // unlock with the current one (C15 outstanding, OD-AI-4, C-241).
+        Assert.True((await w.VerifyAsync(w.RecordOwner, first)).IsSuccess);
         var rotated = await w.ConfigureAsync(w.RecordOwner, "Rotate", second, expectedVersion: 1);
         Assert.True(rotated.IsSuccess, rotated.Body);
         Assert.Equal(2, rotated.Root.GetProperty("challengePolicyVersion").GetInt64());
@@ -221,7 +223,9 @@ public sealed class C15RecordChallengeStageBTests(StageBFixture fixture)
         Assert.DoesNotContain(C15ChallengeWorkspace.GivenName, denied.Body, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, (await w.VerifyAsync(w.Reader, second)).Status);
 
-        // Disabling the challenge (no mandatory minimum yet) opens the record to its owner without an unlock.
+        // Disabling the challenge (this form has no mandatory minimum) needs the owner's own unlock with the current passphrase (OD-AI-4; the
+        // revoke and the share revocation above ended it) and then opens the record to its owner without an unlock.
+        Assert.True((await w.VerifyAsync(w.RecordOwner, second)).IsSuccess);
         var disabled = await w.ConfigureAsync(w.RecordOwner, "Disable", null, expectedVersion: 2);
         Assert.True(disabled.IsSuccess, disabled.Body);
         Assert.False(disabled.Root.GetProperty("isChallengeEnabled").GetBoolean());
@@ -279,6 +283,7 @@ public sealed class C15RecordChallengeStageBTests(StageBFixture fixture)
         await w.EnableAsync(first);
         Assert.Equal(HttpStatusCode.Forbidden, (await w.VerifyAsync(w.Reader, wrong)).Status);
         Assert.True((await w.VerifyAsync(w.Reader, first)).IsSuccess);
+        Assert.True((await w.VerifyAsync(w.RecordOwner, first)).IsSuccess); // OD-AI-4: rotating needs the owner's own unlock
         Assert.True((await w.ConfigureAsync(w.RecordOwner, "Rotate", second, expectedVersion: 1)).IsSuccess);
         await w.WaitGateReadyAsync();
         Assert.True((await w.VerifyAsync(w.RecordOwner, second)).IsSuccess);
