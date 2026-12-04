@@ -26,7 +26,8 @@ public sealed record PlatformStateDelta(
     IReadOnlyList<OrganizationOwnerRecoveryApproval>? RecoveryApprovals = null,
     IReadOnlyList<OrganizationRecoveredOwnerProbation>? RecoveryProbations = null,
     IReadOnlyList<OrganizationOffboardingCase>? OffboardingCases = null,
-    IReadOnlyList<OrganizationOffboardingApproval>? OffboardingApprovals = null)
+    IReadOnlyList<OrganizationOffboardingApproval>? OffboardingApprovals = null,
+    IReadOnlyList<AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant>? DataGovernanceGrants = null)
 {
     public static PlatformStateDelta Of(IEnumerable<PlatformOperator>? operators = null, IEnumerable<PlatformOperatorChangeProposal>? proposals = null, IEnumerable<PlatformOperatorApproval>? approvals = null, IEnumerable<PlatformOperatorEvidenceUse>? evidenceUses = null) =>
         new([.. operators ?? []], [.. proposals ?? []], [.. approvals ?? []], [.. evidenceUses ?? []]);
@@ -43,6 +44,10 @@ public sealed record PlatformStateDelta(
     /// <summary>C17 offboarding: the case and stage-approval rows an offboarding event created or changed. Events written before C17 carry none.</summary>
     public static PlatformStateDelta Offboarding(IEnumerable<OrganizationOffboardingCase>? cases = null, IEnumerable<OrganizationOffboardingApproval>? approvals = null, IEnumerable<PlatformOperatorEvidenceUse>? evidenceUses = null) =>
         new([], [], [], [.. evidenceUses ?? []], OffboardingCases: [.. cases ?? []], OffboardingApprovals: [.. approvals ?? []]);
+
+    /// <summary>C17 review C17-M1: a data-governance grant transition (the grant row as it is after the event), replayable after a restore.</summary>
+    public static PlatformStateDelta Governance(IEnumerable<AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant> grants) =>
+        new([], [], [], [], DataGovernanceGrants: [.. grants]);
 }
 
 /// <summary>
@@ -377,8 +382,21 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
             await rows.UpsertAsync(row, row.OrganizationOffboardingCaseId, () => scope.OrganizationOffboarding.FindCaseAsync(row.OrganizationOffboardingCaseId, cancellationToken), scope.OrganizationOffboarding.AddCase).ConfigureAwait(false);
             if (await scope.LockOrganizationAsync(row.OrganizationId, cancellationToken).ConfigureAwait(false) is { } organization)
             {
-                OrganizationOffboarding.OrganizationWriteFence.Apply(organization, rows.Seen<OrganizationOffboardingCase>(row.OrganizationOffboardingCaseId) ?? row);
+                var replayedCase = rows.Seen<OrganizationOffboardingCase>(row.OrganizationOffboardingCaseId) ?? row;
+                OrganizationOffboarding.OrganizationWriteFence.Apply(organization, replayedCase);
+                if (replayedCase.AccessRevokedOn is not null)
+                {
+                    // C17 review C17-M1: the revocation is derived again from the case, so a restored AuthorityDb never brings back a session,
+                    // unlock, export authorization, grant, import authorization or purge proposal the revocation ended (idempotent).
+                    await OrganizationOffboarding.OffboardingRevocation.ApplyAsync(scope, row.OrganizationId, replayedCase, replayedCase.AccessRevokedOn.Value, cancellationToken).ConfigureAwait(false);
+                }
             }
+        }
+
+        // C17 review C17-M1: data-governance grant rows (single use survives a restore: an executed or revoked grant is replayed as such).
+        foreach (var row in delta.DataGovernanceGrants ?? [])
+        {
+            await rows.UpsertAsync(row, row.DataGovernanceGrantId, () => scope.Exports.FindGrantAsync(row.DataGovernanceGrantId, cancellationToken), scope.Exports.AddGrant).ConfigureAwait(false);
         }
 
         foreach (var row in delta.OffboardingApprovals ?? [])

@@ -408,6 +408,15 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public Task<List<ExportAuthorization>> GetUnrevokedExportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.ExportAuthorizations.Where(a => a.OrganizationId == organizationId && a.AuthorizationRevokedOn == null).ToList());
+
+        public Task<List<DataGovernanceGrant>> GetOpenDataGovernanceGrantsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DataGovernanceGrants.Where(g => g.OrganizationId == organizationId && g.GrantStatusName is DataGovernanceGrantStatuses.Requested or DataGovernanceGrantStatuses.Approved or DataGovernanceGrantStatuses.Executed).ToList());
+
+        public Task<List<ImportAuthorization>> GetUnrevokedImportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportAuthorizations.Where(a => a.OrganizationId == organizationId && a.AuthorizationRevokedOn == null).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization>> GetProposedPurgeAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RetentionAuthorizations.Where(a => a.OrganizationId == organizationId && a.AuthorizationStatusName == AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorizationStates.Proposed).ToList());
     }
 
     /// <summary>Phase C15: how many parent-edge lookups the challenge gate made (the no-challenge fast path makes none).</summary>

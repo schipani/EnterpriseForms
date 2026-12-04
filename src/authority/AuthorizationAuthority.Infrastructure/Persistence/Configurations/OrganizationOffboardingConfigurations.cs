@@ -38,7 +38,7 @@ public sealed class OrganizationOffboardingCaseConfiguration : IEntityTypeConfig
             t.HasCheckConstraint("ck_offboarding_never_reopened", "NOT (offboarding_state_name IN ('Withdrawn','Cancelled') AND access_revoked_on IS NOT NULL)");
             t.HasCheckConstraint("ck_offboarding_withdrawn_unfrozen", "offboarding_state_name <> 'Withdrawn' OR offboarding_frozen_on IS NULL");
             t.HasCheckConstraint("ck_offboarding_legal_hold", "legal_hold_determination_name IS NULL OR legal_hold_determination_name IN ('NoHoldsKnown','HoldsPresent')");
-            t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0");
+            t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0 AND revoked_governance_grant_count >= 0 AND revoked_import_authorization_count >= 0 AND withdrawn_purge_proposal_count >= 0");
             t.HasCheckConstraint("ck_offboarding_revision", "case_row_revision > 0");
         });
     }
@@ -64,7 +64,7 @@ public sealed class OrganizationOffboardingApprovalConfiguration : IEntityTypeCo
         builder.HasOne<PlatformOperator>().WithMany().HasForeignKey(e => e.PlatformOperatorId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_offboarding_approval_operator");
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete')");
+            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel')");
             t.HasCheckConstraint("ck_offboarding_approval_state", "approval_state_name IN ('Valid','Consumed','Withdrawn','Invalidated')");
             t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
             t.HasCheckConstraint("ck_offboarding_approval_closed", "(approval_state_name IN ('Withdrawn','Invalidated')) = (approval_closed_on IS NOT NULL AND approval_closure_reason_name IS NOT NULL)");

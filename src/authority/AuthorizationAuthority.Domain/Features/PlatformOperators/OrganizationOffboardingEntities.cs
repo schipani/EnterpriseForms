@@ -72,6 +72,14 @@ public sealed class OrganizationOffboardingCase
 
     public int RemovedRelationshipCount { get; set; }
 
+    /// <summary>Data-governance grants withdrawn or revoked at Revoke (the case's bound export grant excepted).</summary>
+    public int RevokedGovernanceGrantCount { get; set; }
+
+    public int RevokedImportAuthorizationCount { get; set; }
+
+    /// <summary>Proposed retention purges withdrawn at Revoke (decided ones are final and refused by the write fence).</summary>
+    public int WithdrawnPurgeProposalCount { get; set; }
+
     public DateTimeOffset? DispositionAuthorizedOn { get; set; }
 
     public DateTimeOffset? DispositionReportedOn { get; set; }
@@ -188,7 +196,13 @@ public static class OffboardingStages
     public const string AuthorizeDisposition = "AuthorizeDisposition";
     public const string Complete = "Complete";
 
+    /// <summary>Not a main-line stage: the approvals of a Cancel once the organization is frozen (two distinct operators release the fence).</summary>
+    public const string Cancel = "Cancel";
+
     public static readonly IReadOnlyList<string> All = [Verify, Approve, Freeze, Export, EvaluateHolds, Revoke, AuthorizeDisposition, Complete];
+
+    /// <summary>Every name an approval row may carry (the main-line stages and Cancel).</summary>
+    public static readonly IReadOnlyList<string> ApprovalStages = [.. All, Cancel];
 
     /// <summary>The stage the case awaits in <paramref name="state"/> (null when none: Revoked with disposition authorized awaits the business report).</summary>
     public static string? Next(string state, bool dispositionAuthorized) => state switch
@@ -205,7 +219,8 @@ public static class OffboardingStages
     };
 
     /// <summary>Destructive or tenant-wide stages need two distinct operators; the others one.</summary>
-    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Revoke or AuthorizeDisposition or Complete ? 2 : 1;
+    /// <remarks>C17 review C17-M6/m1: Export (it gates disposition) and a Cancel once frozen (it releases a tenant-wide fence) need two as well.</remarks>
+    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Export or Revoke or AuthorizeDisposition or Complete or Cancel ? 2 : 1;
 }
 
 public static class LegalHoldDeterminations

@@ -258,6 +258,9 @@ public static class AuthorityErrorCodes
     /// <summary>423: the organization is frozen by an offboarding case; no content Prepare/Commit and no security command is accepted.</summary>
     public const string OrganizationWriteFrozen = "ORGANIZATION_WRITE_FROZEN";
 
+    /// <summary>403: the organization was offboarded (access revoked); no new session or export, except the case's own owners' receipt access.</summary>
+    public const string OrganizationOffboarded = "ORGANIZATION_OFFBOARDED";
+
     /// <summary>409: the organization already has an offboarding case that is neither withdrawn nor cancelled.</summary>
     public const string OffboardingCaseExists = "OFFBOARDING_CASE_EXISTS";
 

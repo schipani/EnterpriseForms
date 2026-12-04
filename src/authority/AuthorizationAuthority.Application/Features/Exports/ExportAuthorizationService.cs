@@ -32,7 +32,8 @@ public sealed partial class ExportAuthorizationService(
     ExportAuthorizationOptions options,
     HumanCommandStepUpGate stepUp,
     ExportManifestSigningGate seal,
-    ExportManifestVerifier sealVerifier)
+    ExportManifestVerifier sealVerifier,
+    PlatformOperators.PlatformJournal? platformJournal = null)
 {
     /// <summary>The permission this service alone evaluates (schema: <c>permission export_records = record_exporter</c>).</summary>
     public const string ExportRecordsPermission = "export_records";
@@ -65,11 +66,9 @@ public sealed partial class ExportAuthorizationService(
         {
             var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                         ?? throw AuthorityException.NotRegistered("organization is not registered");
-            if (persisting && request.ExportIntent is not (ExportIntents.FullTenantAuthorized or ExportIntents.MigrationPackage))
-            {
-                // C17: an offboarding organization accepts no new export authorization, except the governance export of its Export stage.
-                OrganizationOffboarding.OrganizationWriteFence.Require(state);
-            }
+            // C17 review C17-B1: an offboarded organization authorizes no export; a frozen one only the Organization-scope full export of the
+            // case's Export stage (also checked again on the locked row below, m14).
+            await OrganizationOffboarding.OffboardingRevocation.RequireExportAllowedAsync(scope, state, normalized.Intent, normalized.ScopeKind, cancellationToken).ConfigureAwait(false);
 
             var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
             userId = bound.AuthorityUserId;
@@ -106,6 +105,7 @@ public sealed partial class ExportAuthorizationService(
             }
 
             var locked = await LockUnchangedAsync(scope, resolution.State, cancellationToken).ConfigureAwait(false);
+            await OrganizationOffboarding.OffboardingRevocation.RequireExportAllowedAsync(scope, locked, normalized.Intent, normalized.ScopeKind, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow();
             var existing = await scope.Exports.FindByJobAsync(state.OrganizationId, request.ExportJobId!.Value, cancellationToken).ConfigureAwait(false);
             if (request.Mode == ExportResolveModes.Submit && existing is null)
@@ -334,7 +334,7 @@ public sealed partial class ExportAuthorizationService(
         // Phase C17: a governance export holds through its executed, unrevoked grant (not export_records); a revoked grant has revoked
         // the authorization already, this is the belt-and-braces re-read.
         var nextExpiry = authorization.IsGovernance
-            ? await RequireExecutedGrantAsync(scope, authorization, cancellationToken).ConfigureAwait(false)
+            ? await RequireExecutedGrantAsync(scope, state, authorization, cancellationToken).ConfigureAwait(false)
             : await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
         if (scopeBound)
         {

@@ -131,6 +131,8 @@ public static partial class SecurityCommandTimelineCatalog
         "RecoverOrganizationOwners",
         // C17: the offboarding revocation (its OffboardingRevokeCompleted audit-stream entry records it).
         "OffboardOrganizationRevokeAccess",
+        "OffboardOrganizationFreeze",
+        "OffboardOrganizationReleaseFence",
         // C10 M1-WP6: the Authority-internal convergence command; its allowlisted ShareExpired audit entry records it.
         "ExpireShare",
     };

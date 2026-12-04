@@ -166,25 +166,35 @@ public sealed partial class ExportAuthorizationService
     private async Task ExecuteGrantAsync(IAuthorityScope scope, OrganizationAuthorizationState locked, Guid grantId, ExportAuthorization authorization, DateTimeOffset now, Guid correlationId, CancellationToken cancellationToken)
     {
         var grant = await scope.Exports.FindGrantAsync(grantId, cancellationToken).ConfigureAwait(false);
-        if (grant is null || !grant.IsExecutable(now) || grant.RequestedByUserId != authorization.RequestedByAuthorityUserId || grant.OrganizationId != authorization.OrganizationId)
+        if (grant is null || !grant.IsExecutable(now) || grant.RequestedByUserId != authorization.RequestedByAuthorityUserId || grant.OrganizationId != authorization.OrganizationId
+            || !await OrganizationOffboarding.OffboardingRevocation.GovernanceHoldersCurrentAsync(scope, locked, grant, null, cancellationToken).ConfigureAwait(false))
         {
+            // C17 review C17-B1: also when the requester is no longer an Organization Owner or the approver no longer eligible.
             throw GrantRequired();
         }
 
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
         grant.GrantStatusName = DataGovernanceGrantStatuses.Executed;
         grant.ExecutedExportAuthorizationId = authorization.ExportAuthorizationId;
         grant.ExecutedExportJobId = authorization.ExportJobId;
         grant.GrantExecutedOn = now;
         grant.GrantRevision++;
+        GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.Executed, correlationId, now);
         AuditJournal.Append(scope, locked, DataGovernanceJournalKinds.Executed, new GrantExecutedBody(grant.DataGovernanceGrantId, authorization.ExportAuthorizationId, authorization.ExportJobId,
             authorization.RequestedByAuthorityUserId, grant.ExportIntentName, authorization.ResolvedRecordCount, authorization.ExcludedChallengedRecordCount, correlationId), clock);
     }
 
     /// <summary>A governance authorization holds only while its grant is executed by it and not revoked (null: no share expiry applies).</summary>
-    private static async Task<DateTimeOffset?> RequireExecutedGrantAsync(IAuthorityScope scope, ExportAuthorization authorization, CancellationToken cancellationToken)
+    private static async Task<DateTimeOffset?> RequireExecutedGrantAsync(IAuthorityScope scope, OrganizationAuthorizationState state, ExportAuthorization authorization, CancellationToken cancellationToken)
     {
         var grant = await scope.Exports.FindGrantAsync(authorization.DataGovernanceGrantId!.Value, cancellationToken).ConfigureAwait(false);
         if (grant is null || grant.GrantStatusName != DataGovernanceGrantStatuses.Executed || grant.ExecutedExportAuthorizationId != authorization.ExportAuthorizationId)
+        {
+            throw Revoked();
+        }
+
+        // C17 review C17-B1: the requester must still be an Organization Owner and the approver an owner or Security Administrator.
+        if (!await OrganizationOffboarding.OffboardingRevocation.GovernanceHoldersCurrentAsync(scope, state, grant, authorization.ExportAuthorizationId, cancellationToken).ConfigureAwait(false))
         {
             throw Revoked();
         }

@@ -55,7 +55,7 @@ public sealed partial class ExportAuthorizationService
             if (authorization.IsGovernance)
             {
                 // Phase C17: a governance export is retrievable only while its grant stays executed and unrevoked (PB13-15).
-                await RequireExecutedGrantAsync(scope, authorization, cancellationToken).ConfigureAwait(false);
+                await RequireExecutedGrantAsync(scope, state, authorization, cancellationToken).ConfigureAwait(false);
             }
             else
             {

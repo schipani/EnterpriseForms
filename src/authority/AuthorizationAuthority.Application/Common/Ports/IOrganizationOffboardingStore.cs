@@ -1,4 +1,6 @@
 using AuthorizationAuthority.Domain.Features.Exports;
+using AuthorizationAuthority.Domain.Features.Imports;
+using AuthorizationAuthority.Domain.Features.Retention;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.RecordChallenges;
 
@@ -43,4 +45,13 @@ public interface IOrganizationOffboardingStore
     /// which are immutable single-use rows checked against their export authorization and live session.
     /// </summary>
     Task<List<ExportAuthorization>> GetUnrevokedExportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>C17 review C17-B1/M9: the organization's data-governance grants that are Requested, Approved or Executed (tracked).</summary>
+    Task<List<DataGovernanceGrant>> GetOpenDataGovernanceGrantsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>C17 review C17-M9: the organization's import authorizations that are not revoked (tracked).</summary>
+    Task<List<ImportAuthorization>> GetUnrevokedImportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>C17 review C17-M9: the organization's retention purge authorizations still Proposed (tracked; decided ones are final).</summary>
+    Task<List<RetentionPurgeAuthorization>> GetProposedPurgeAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken);
 }
