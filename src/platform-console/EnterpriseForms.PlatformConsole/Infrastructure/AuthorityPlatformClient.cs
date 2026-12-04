@@ -96,6 +96,18 @@ public sealed class AuthorityPlatformClient(HttpClient http, IOptions<PlatformCo
         return SendAsync<OwnerRecoveryDecisionResponse>(HttpMethod.Post, $"internal/v1/platform/owner-recovery/{caseId:D}{action}", subject, request, correlationId, cancellationToken);
     }
 
+    /// <summary>C17: the offboarding queue (newest first).</summary>
+    public Task<OffboardingPage> SearchOffboardingAsync(string subject, OffboardingSearchRequest request, Guid correlationId, CancellationToken cancellationToken) =>
+        SendAsync<OffboardingPage>(HttpMethod.Post, "internal/v1/platform/offboarding/search", subject, request, correlationId, cancellationToken);
+
+    /// <summary>C17: one offboarding case (recorded on the organization's audit stream by the Authority).</summary>
+    public Task<OffboardingCaseDetail> GetOffboardingAsync(string subject, Guid caseId, Guid correlationId, CancellationToken cancellationToken) =>
+        SendAsync<OffboardingCaseDetail>(HttpMethod.Get, $"internal/v1/platform/offboarding/{caseId:D}", subject, null, correlationId, cancellationToken);
+
+    /// <summary>C17: one decision (or its dry run) on one offboarding case.</summary>
+    public Task<OffboardingDecisionResponse> DecideOffboardingAsync(string subject, Guid caseId, OffboardingDecisionRequest request, Guid correlationId, CancellationToken cancellationToken) =>
+        SendAsync<OffboardingDecisionResponse>(HttpMethod.Post, $"internal/v1/platform/offboarding/{caseId:D}/decisions", subject, request, correlationId, cancellationToken);
+
     public Task<OrganizationDirectoryPage> SearchOrganizationsAsync(string subject, OrganizationDirectorySearchRequest request, Guid correlationId, CancellationToken cancellationToken) =>
         SendAsync<OrganizationDirectoryPage>(HttpMethod.Post, "internal/v1/platform/organizations/search", subject, request, correlationId, cancellationToken);
 

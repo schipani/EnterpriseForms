@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useText } from "../i18n";
 import { bindConsoleLanguage, useConsoleLanguageSync } from "../i18n/language";
 import { ApprovalsPage } from "../pages/ApprovalsPage";
+import { OffboardingDetailPage, OffboardingQueuePage } from "../pages/OffboardingPages";
 import { OnboardingDetailPage } from "../pages/OnboardingDetailPage";
 import { OnboardingNewPage } from "../pages/OnboardingNewPage";
 import { OnboardingQueuePage } from "../pages/OnboardingQueuePage";
@@ -34,6 +35,8 @@ const PAGE_TITLE_KEYS = {
   recovery: "console.shell.pageTitle.recovery",
   "recovery-new": "console.shell.pageTitle.recoveryNew",
   "recovery-detail": "console.shell.pageTitle.recoveryDetail",
+  offboarding: "console.shell.pageTitle.offboarding",
+  "offboarding-detail": "console.shell.pageTitle.offboardingDetail",
   "not-found": "console.shell.pageTitle.notFound",
 } as const satisfies Record<Route["name"], string>;
 
@@ -93,6 +96,7 @@ function Shell() {
                   { href: "/platform/organizations", label: t("console.shell.nav.organizations"), current: route.name === "organizations" || route.name === "organization" },
                   { href: "/platform/onboarding", label: t("console.shell.nav.onboarding"), current: route.name === "onboarding" || route.name === "onboarding-new" || route.name === "onboarding-detail" },
                   { href: "/platform/recovery", label: t("console.shell.nav.recovery"), current: route.name === "recovery" || route.name === "recovery-new" || route.name === "recovery-detail" },
+                  { href: "/platform/offboarding", label: t("console.shell.nav.offboarding"), current: route.name === "offboarding" || route.name === "offboarding-detail" },
                   { href: "/platform/approvals", label: t("console.shell.nav.approvals"), current: route.name === "approvals" || route.name === "review" },
                 ].map((link) => (
                   <a
@@ -154,6 +158,8 @@ function Shell() {
         {signedIn && route.name === "recovery" ? <RecoveryQueuePage /> : null}
         {signedIn && route.name === "recovery-new" ? <RecoveryNewPage /> : null}
         {signedIn && route.name === "recovery-detail" ? <RecoveryDetailPage key={route.caseId} caseId={route.caseId} /> : null}
+        {signedIn && route.name === "offboarding" ? <OffboardingQueuePage /> : null}
+        {signedIn && route.name === "offboarding-detail" ? <OffboardingDetailPage key={route.caseId} caseId={route.caseId} /> : null}
         {signedIn && route.name === "not-found" ? (
           <div className="flex flex-col items-start gap-3">
             <h1 className="text-2xl font-semibold">{t("console.shell.notFound.heading")}</h1>

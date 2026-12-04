@@ -83,6 +83,12 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 problem = Build(StatusCodes.Status403Forbidden, RecordChallengeErrorCodes.Required, "this record is protected by an access challenge; unlock it to continue");
                 problem.Extensions["retryable"] = false;
                 break;
+            case AuthorityClientException ex when ex.ErrorCode == OrganizationOffboardingErrorCodes.WriteFrozen:
+                // C17 (PB13-20): the Authority's organization write fence refused a content or security change of an organization being
+                // offboarded; one fixed answer on every write path (never retryable: the fence is only released if the case is cancelled).
+                problem = Build(StatusCodes.Status423Locked, OrganizationOffboardingErrorCodes.WriteFrozen, "the organization is being offboarded; no changes are accepted");
+                problem.Extensions["retryable"] = false;
+                break;
             case AuthorityClientException ex:
                 // A refusal passes the Authority's code and its authored detail through; an unavailable Authority (5xx) gets a
                 // fixed detail, because the client's own message may carry transport exception text (C14 §3.3).
