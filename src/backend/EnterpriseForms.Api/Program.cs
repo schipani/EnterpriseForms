@@ -163,6 +163,7 @@ public sealed class Program
         EnterpriseForms.Api.Features.Exports.ExportEndpoints.MapExportEndpoints(app);
         EnterpriseForms.Api.Features.Imports.ImportEndpoints.MapImportEndpoints(app);
         EnterpriseForms.Api.Features.OrganizationOffboarding.OrganizationOffboardingEndpoints.MapOrganizationOffboardingEndpoints(app); // C17
+        EnterpriseForms.Api.Features.Imports.MigrationImportEndpoints.MapMigrationImportEndpoints(app); // Phase C17 (OD-AI-15/16)
         if (app.Environment.IsEnvironment("Testing"))
         {
             // Phase C7 M1: real-stack proof of the AC-5 verification path. Never mapped outside the isolated Testing stack.

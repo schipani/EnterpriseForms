@@ -1217,6 +1217,29 @@ WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND 
             context.ImportJobParts.AsTracking().Where(p => p.ImportJobId == importJobId)
                 .OrderBy(p => p.PartContentKindName).ThenBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ThenBy(p => p.ImportJobPartId).ToListAsync(cancellationToken);
 
+        public Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobByIdempotencyKeyDigestAsync(Guid tenantId, Guid userId, string idempotencyKeyDigest, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken);
+
+        public Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobAsync(Guid tenantId, Guid userId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.MigrationImportJobId == migrationImportJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Imports.MigrationImportJob>> GetMigrationImportJobsOfRequesterAsync(Guid tenantId, Guid userId, int limit, CancellationToken cancellationToken) =>
+            context.MigrationImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.RequestedByUserId == userId)
+                .OrderByDescending(j => j.CreatedOn).ThenByDescending(j => j.MigrationImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public void AddMigrationImportJob(Domain.Features.Imports.MigrationImportJob job) => context.MigrationImportJobs.Add(job);
+
+        public void AddMigrationImportJobPart(Domain.Features.Imports.MigrationImportJobPart part) => context.MigrationImportJobParts.Add(part);
+
+        public Task<List<Domain.Features.Imports.MigrationImportJobPart>> GetMigrationImportJobPartsAsync(Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            context.MigrationImportJobParts.AsTracking().Where(p => p.MigrationImportJobId == migrationImportJobId)
+                .OrderBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ThenBy(p => p.MigrationImportJobPartId).ToListAsync(cancellationToken);
+
+        public void AddImportedRecordRevision(Domain.Features.Imports.ImportedRecordRevision revision) => context.ImportedRecordRevisions.Add(revision);
+
+        public Task<List<Domain.Features.Imports.ImportedRecordRevision>> GetImportedRecordRevisionsAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
+            context.ImportedRecordRevisions.AsNoTracking().Where(r => r.TenantId == tenantId && r.FormRecordId == formRecordId).OrderBy(r => r.ContentRevision).ToListAsync(cancellationToken);
+
         public void AddImportJobRows(IEnumerable<Domain.Features.Imports.ImportJobRow> rows) => context.ImportJobRows.AddRange(rows);
 
         public Task<List<Domain.Features.Imports.ImportJobRow>> GetImportJobRowsAsync(Guid importJobId, CancellationToken cancellationToken) =>

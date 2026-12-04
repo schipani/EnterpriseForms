@@ -611,6 +611,29 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>Every part of the job (tracked), in kind, sequence, then creation order.</summary>
     Task<List<Domain.Features.Imports.ImportJobPart>> GetImportJobPartsAsync(Guid importJobId, CancellationToken cancellationToken);
 
+    // Phase C17 (OD-AI-15/16): migration import jobs, their staged package parts and the imported-revision provenance markers.
+
+    /// <summary>The user's migration import created with this Idempotency-Key digest (tracked), or null.</summary>
+    Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobByIdempotencyKeyDigestAsync(Guid tenantId, Guid userId, string idempotencyKeyDigest, CancellationToken cancellationToken);
+
+    /// <summary>The user's own migration import (tracked); null for an absent id, another user's or another organization's job.</summary>
+    Task<Domain.Features.Imports.MigrationImportJob?> FindMigrationImportJobAsync(Guid tenantId, Guid userId, Guid migrationImportJobId, CancellationToken cancellationToken);
+
+    /// <summary>The user's own migration imports, newest first (at most <paramref name="limit"/>).</summary>
+    Task<List<Domain.Features.Imports.MigrationImportJob>> GetMigrationImportJobsOfRequesterAsync(Guid tenantId, Guid userId, int limit, CancellationToken cancellationToken);
+
+    void AddMigrationImportJob(Domain.Features.Imports.MigrationImportJob job);
+
+    void AddMigrationImportJobPart(Domain.Features.Imports.MigrationImportJobPart part);
+
+    /// <summary>Every part of the migration import (tracked), in sequence, then creation order.</summary>
+    Task<List<Domain.Features.Imports.MigrationImportJobPart>> GetMigrationImportJobPartsAsync(Guid migrationImportJobId, CancellationToken cancellationToken);
+
+    void AddImportedRecordRevision(Domain.Features.Imports.ImportedRecordRevision revision);
+
+    /// <summary>The provenance markers of a record (by content revision), or of none.</summary>
+    Task<List<Domain.Features.Imports.ImportedRecordRevision>> GetImportedRecordRevisionsAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken);
+
     void AddImportJobRows(IEnumerable<Domain.Features.Imports.ImportJobRow> rows);
 
     /// <summary>The job's rows in item-ordinal order (tracked).</summary>

@@ -427,6 +427,21 @@ public static partial class AuditEventCatalog
         Add(AuditActions.ImportReconciliationUnresolved, "Import reconciliation unresolved", "An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16).",
             [Id("importJobId", "Import job"), Code("conditionCode", "Condition"), Count("attemptCount", "Attempts")]);
         Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
+
+        // Phase C17 (OD-AI-15/16): migration imports (identifiers, counts, codes and digests only).
+        AuditMetadataRule MigrationJob() => Id("migrationImportJobId", "Migration import");
+        Add(AuditActions.MigrationImportSubmitted, "Migration import created", "A migration import of a signed package was created.", [MigrationJob()]);
+        Add(AuditActions.MigrationImportVerified, "Migration package verified", "The package's signature, manifest, entries and organization binding were verified; the signature confers no permission.",
+            [MigrationJob(), Id("sourceOrganizationId", "Source organization"), Status("crossOrganization", "Cross-organization"), Code("packageIntent", "Package intent"), Id("manifestSha256", "Manifest SHA-256"), Count("formCount", "Forms"), Count("recordCount", "Records")]);
+        Add(AuditActions.MigrationImportMappingApproved, "Migration identity mapping approved", "The Authority approved the identity mapping of a migration import (step-up); owner mappings are applied later as ordinary ownership transfers.",
+            [MigrationJob(), Id("mappingDigest", "Mapping digest"), Count("mappedTargetCount", "Mapped principals"), Count("ownerMappingCount", "Owner mappings"), Count("ignoredClaimCount", "Ignored claims")]);
+        AuditMetadataRule[] ended = [MigrationJob(), Count("formCount", "Forms"), Count("versionCount", "Versions"), Count("recordCount", "Records"), Count("revisionCount", "Revisions"), Count("ownerCount", "Owners applied"), Count("failedCount", "Not imported"), Count("skippedDocumentCount", "Documents not imported")];
+        Add(AuditActions.MigrationImportCompleted, "Migration import completed", "Every form, version, record and approved owner of the package was imported through the normal paths.", ended);
+        Add(AuditActions.MigrationImportPartiallyCompleted, "Migration import partially completed", "The migration import ended; some records or owners were refused by the normal paths and are reported.", ended);
+        Add(AuditActions.MigrationImportFailed, "Migration import failed", "The migration package was refused.", [MigrationJob(), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.MigrationImportCancelled, "Migration import cancelled", "The migration import was cancelled; nothing committed was rolled back.", [MigrationJob()]);
+        Add(AuditActions.RecordRevisionImported, "Record revisions imported", "Content revisions were committed by the importer from a migration package; the original actor and time are kept as provenance only.",
+            [MigrationJob(), Count("revisionCount", "Revisions"), Id("sourceOrganizationId", "Source organization")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
 

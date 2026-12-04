@@ -59,6 +59,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IDataGovernanceAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C17 (OD-AI-15)
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportIdentityMappingAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C17 (OD-AI-16)
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads
         // Phase C14b (L-BE-WRITE): the record, import and designer write paths and the record projections read effective option availability
@@ -180,6 +181,11 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
+        // Phase C17 (OD-AI-15/16): migration package imports through the normal designer, record and Authority command paths.
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IMigrationFormWriter, EnterpriseForms.Application.Features.Imports.Ports.MigrationFormWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IMigrationRecordWriter, EnterpriseForms.Application.Features.Imports.Ports.MigrationRecordWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Migration.MigrationPackageStore>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Migration.MigrationImportService>();
 
         AddDocumentProviders(services, configuration);
         return services;

@@ -165,6 +165,7 @@ public sealed class Program
         AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions.Validate(importOptions);
         builder.Services.AddSingleton(importOptions);
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportIdentityMappingService>(); // Phase C17 (OD-AI-16)
         // Phase C14b: organization catalogue heads (no security command, no revision change, no signing).
         // CM-2: trust-on-first-use bootstrap only when the Authority itself runs in Development or Testing (never configurable by a request).
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(builder.Environment.EnvironmentName));
@@ -271,6 +272,7 @@ public sealed class Program
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
+        AuthorizationAuthority.Api.Features.Imports.ImportIdentityMappingEndpoints.MapImportIdentityMappingEndpoints(app); // Phase C17 (OD-AI-16)
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
         AuthorizationAuthority.Api.Features.Retention.RetentionEndpoints.MapRetentionEndpoints(app); // Phase C16

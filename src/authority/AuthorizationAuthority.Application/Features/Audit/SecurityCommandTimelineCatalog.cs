@@ -206,6 +206,9 @@ public static partial class SecurityCommandTimelineCatalog
             Count("approved_item_count"), Count("registered_item_count"), Count("first_content_committed_item_count")),
         ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
             Count("authorization_revision"), Id("correlation_id")),
+        // Phase C17 (OD-AI-16): a migration import's identity mapping approval (identifiers, counts and the mapping digest only; no claims).
+        ["ImportIdentityMappingApproved"] = Rule(Id("migration_import_job_id"), Id("authority_user_id"), Digest("mapping_digest"), Count("mapped_target_count"), Count("owner_mapping_count"),
+            Count("authorization_revision"), Id("correlation_id")),
 
         // Phase C15: record access challenge evidence. Identifiers, codes, counts, flags and times only; never a passphrase, hash or salt.
         ["RecordChallengeEnabled"] = Rule(Id("form_record_id"), Id("authority_user_id"), Count("challenge_policy_version"), Flag("is_challenge_enabled"), Count("unlock_lifetime_minutes"),
