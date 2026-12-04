@@ -3204,6 +3204,246 @@
         }
       }
     },
+    "/internal/v1/retention-purge-authorizations": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: proposes a retention purge (Organization Owner or Security Administrator). Idempotent per id for the same proposer and scope digest; 409 RETENTION_PURGE_AUTHORIZATION_CONFLICT otherwise.",
+        "operationId": "ProposeRetentionPurge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/decide": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: approves (step-up) or rejects a proposed purge. Two-person rule: 403 RETENTION_PURGE_SELF_APPROVAL_REFUSED for the proposer.",
+        "operationId": "DecideRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/withdraw": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the proposer withdraws a proposed purge.",
+        "operationId": "WithdrawRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the state of a purge authorization (workload read for the retention worker).",
+        "operationId": "GetRetentionPurgeAuthorization",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/purge-record": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: marks a record's content purged under an Approved authorization (idempotent), deletes its search index entry and journals RecordContentPurged. Later reads answer 410 RECORD_PURGED; 409 RETENTION_RECORD_QUARANTINED for a quarantined record.",
+        "operationId": "PurgeRecordContent",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRecordContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgeRecordContentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/dispose-field-history": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (DR-C7-4): records that the field's values of every accepted revision before the current head may be absent (idempotent) and journals RecordFieldHistoryDisposed.",
+        "operationId": "DisposeFieldHistory",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisposeFieldHistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisposeFieldHistoryResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations": {
       "post": {
         "tags": [
@@ -6709,6 +6949,28 @@
           }
         }
       },
+      "DecideRetentionPurgeRequest": {
+        "required": [
+          "organization_id",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DiscoverRecordsRequest": {
         "required": [
           "organization_id",
@@ -6764,6 +7026,66 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DisposeFieldHistoryRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "field_definition_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DisposeFieldHistoryResult": {
+        "required": [
+          "form_record_id",
+          "field_definition_id",
+          "disposed_before_content_revision",
+          "current_committed_operation_id",
+          "already_disposed"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposed_before_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "current_committed_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "already_disposed": {
+            "type": "boolean"
           }
         }
       },
@@ -15300,6 +15622,31 @@
           "Quarantined"
         ]
       },
+      "ProposeRetentionPurgeRequest": {
+        "required": [
+          "organization_id",
+          "retention_purge_authorization_id",
+          "disposition_basis",
+          "authorization_scope_digest_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retention_purge_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposition_basis": {
+            "type": "string"
+          },
+          "authorization_scope_digest_hex": {
+            "type": "string"
+          }
+        }
+      },
       "ProtectionAttestation": {
         "required": [
           "protection_reconciliation_attestation_id",
@@ -15815,6 +16162,53 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PurgeRecordContentRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PurgeRecordContentResult": {
+        "required": [
+          "form_record_id",
+          "already_purged",
+          "purged_content_revision",
+          "content_purged_on"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "already_purged": {
+            "type": "boolean"
+          },
+          "purged_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "content_purged_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -16361,6 +16755,66 @@
           "resource_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RetentionPurgeAuthorizationState": {
+        "required": [
+          "retention_purge_authorization_id",
+          "organization_id",
+          "disposition_basis",
+          "authorization_status",
+          "authorization_scope_digest_hex",
+          "proposed_by_authority_user_id",
+          "authorization_proposed_on",
+          "decided_by_authority_user_id",
+          "authorization_decided_on",
+          "authorization_expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "retention_purge_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposition_basis": {
+            "type": "string"
+          },
+          "authorization_status": {
+            "type": "string"
+          },
+          "authorization_scope_digest_hex": {
+            "type": "string"
+          },
+          "proposed_by_authority_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorization_proposed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by_authority_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "authorization_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "authorization_expires_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -19397,6 +19851,15 @@
             "items": {
               "$ref": "#/components/schemas/VerifiedProjectionItem"
             }
+          },
+          "retention_disposed_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VerifiedProjectionItem"
+            }
           }
         }
       },
@@ -19446,6 +19909,18 @@
             "format": "uuid"
           }
         }
+      },
+      "WithdrawRetentionPurgeRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       }
     }
   },
@@ -19488,6 +19963,9 @@
     },
     {
       "name": "RecordChallenges"
+    },
+    {
+      "name": "Retention"
     },
     {
       "name": "Platform"

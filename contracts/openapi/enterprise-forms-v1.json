@@ -8349,6 +8349,379 @@
         }
       }
     },
+    "/api/v1/organizations/current/retention": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: retention policies per category, legal holds, purge proposals and runs (Organization Owner or Security Administrator).",
+        "operationId": "GetRetentionOverview",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionOverviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/policies/{retentionCategoryName}": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: sets or disables a category's retention period (Organization Owner only). No policy or a disabled one = retain indefinitely. 409 RETENTION_REVISION_CONFLICT; 422 RETENTION_PERIOD_INVALID.",
+        "operationId": "UpdateRetentionPolicy",
+        "parameters": [
+          {
+            "name": "retentionCategoryName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRetentionPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPolicyResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/holds": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: places a legal hold on the organization, a form or a record; nothing in its scope can be purged while active (checked at execution).",
+        "operationId": "PlaceLegalHold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/holds/{legalHoldId}/release": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: releases an active legal hold (reason required; 409 RETENTION_REVISION_CONFLICT when stale).",
+        "operationId": "ReleaseLegalHold",
+        "parameters": [
+          {
+            "name": "legalHoldId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/eligibility": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: eligible and held item counts per category under the current policies (no change).",
+        "operationId": "PreviewRetentionEligibility",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionEligibilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionEligibilityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/proposals": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: proposes a purge; the cut-offs are frozen from the enabled policies. 422 RETENTION_POLICY_REQUIRED when no enabled policy covers the categories.",
+        "operationId": "ProposeRetentionPurge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeProposalResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/decide": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: approves (step-up) or rejects a proposal; the proposer cannot decide (403 RETENTION_PURGE_SELF_APPROVAL_REFUSED). Approval queues the purge run.",
+        "operationId": "DecideRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeProposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeProposalResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: the proposer withdraws an undecided proposal.",
+        "operationId": "WithdrawRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeProposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeProposalResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/retention/runs/{retentionPurgeRunId}": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16: a purge run with its per-category counts and the per-item disposition report (identifiers and outcomes only).",
+        "operationId": "GetRetentionRunReport",
+        "parameters": [
+          {
+            "name": "retentionPurgeRunId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionRunReportResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/form-records/search-capabilities": {
       "get": {
         "tags": [
@@ -15195,6 +15568,31 @@
           }
         }
       },
+      "DecideRetentionPurgeRequest": {
+        "required": [
+          "approve",
+          "decisionReasonText",
+          "useDevelopmentStepUp"
+        ],
+        "type": "object",
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "decisionReasonText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "DevelopmentLoginRequest": {
         "required": [
           "personaKey"
@@ -15349,6 +15747,9 @@
           },
           "inAcceptedManifest": {
             "type": "boolean"
+          },
+          "isDisposedByRetention": {
+            "type": "boolean"
           }
         }
       },
@@ -15419,6 +15820,9 @@
               "string"
             ],
             "format": "int64"
+          },
+          "isDisposedByRetention": {
+            "type": "boolean"
           }
         }
       },
@@ -19540,6 +19944,87 @@
           }
         }
       },
+      "LegalHoldResponse": {
+        "required": [
+          "legalHoldId",
+          "holdScopeName",
+          "formDefinitionId",
+          "formDefinitionName",
+          "formRecordId",
+          "holdReasonText",
+          "holdStatusName",
+          "placedByUserId",
+          "placedByDisplayName",
+          "placedOn",
+          "releasedOn",
+          "holdRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "legalHoldId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "holdScopeName": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "holdReasonText": {
+            "type": "string"
+          },
+          "holdStatusName": {
+            "type": "string"
+          },
+          "placedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "placedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "releasedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "holdRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ListDependenciesResponse": {
         "required": [
           "policyRevision",
@@ -21421,6 +21906,37 @@
           }
         }
       },
+      "PlaceLegalHoldRequest": {
+        "required": [
+          "holdScopeName",
+          "formDefinitionId",
+          "formRecordId",
+          "holdReasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "holdScopeName": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "holdReasonText": {
+            "type": "string"
+          }
+        }
+      },
       "PresenceHeartbeatRequest": {
         "required": [
           "interactionAgeSeconds"
@@ -21540,6 +22056,36 @@
               ]
             },
             "description": "Typed safe parameters of the reason, by camelCase name (decimal numbers are invariant-culture strings); never free text or protected values."
+          }
+        }
+      },
+      "ProposeRetentionPurgeRequest": {
+        "required": [
+          "proposalScopeName",
+          "formDefinitionId",
+          "categoryNames",
+          "proposalReasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "proposalScopeName": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposalReasonText": {
+            "type": "string"
           }
         }
       },
@@ -23306,6 +23852,14 @@
               "string"
             ],
             "format": "int64"
+          },
+          "retentionDisposedValueCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -23377,6 +23931,26 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/FormNameTranslationResponse"
             }
+          }
+        }
+      },
+      "ReleaseLegalHoldRequest": {
+        "required": [
+          "releaseReasonText",
+          "expectedHoldRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "releaseReasonText": {
+            "type": "string"
+          },
+          "expectedHoldRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -24018,6 +24592,465 @@
           "fromFormVersionId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RetentionCategoryCountsResponse": {
+        "required": [
+          "retentionCategoryName",
+          "deletedCount",
+          "retainedByLegalHoldCount",
+          "retainedByImmutableAuditPolicyCount",
+          "exceptionRequiresManualReviewCount"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionCategoryName": {
+            "type": "string"
+          },
+          "deletedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retainedByLegalHoldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retainedByImmutableAuditPolicyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "exceptionRequiresManualReviewCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RetentionDispositionItemResponse": {
+        "required": [
+          "retentionCategoryName",
+          "disposedEntityTypeName",
+          "disposedEntityId",
+          "dispositionOutcomeName",
+          "dispositionReasonCode",
+          "dispositionRecordedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionCategoryName": {
+            "type": "string"
+          },
+          "disposedEntityTypeName": {
+            "type": "string"
+          },
+          "disposedEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dispositionOutcomeName": {
+            "type": "string"
+          },
+          "dispositionReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dispositionRecordedOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RetentionEligibilityCategoryResponse": {
+        "required": [
+          "retentionCategoryName",
+          "hasPolicy",
+          "eligibleCount",
+          "retainedByLegalHoldCount",
+          "countIsCapped",
+          "cutoff"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionCategoryName": {
+            "type": "string"
+          },
+          "hasPolicy": {
+            "type": "boolean"
+          },
+          "eligibleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retainedByLegalHoldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "countIsCapped": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RetentionEligibilityRequest": {
+        "required": [
+          "proposalScopeName",
+          "formDefinitionId",
+          "categoryNames"
+        ],
+        "type": "object",
+        "properties": {
+          "proposalScopeName": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "categoryNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RetentionEligibilityResponse": {
+        "required": [
+          "categories",
+          "retainedAuditEventCount"
+        ],
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionEligibilityCategoryResponse"
+            }
+          },
+          "retainedAuditEventCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RetentionOverviewResponse": {
+        "required": [
+          "canManagePolicies",
+          "canAdminister",
+          "policies",
+          "holds",
+          "proposals",
+          "runs"
+        ],
+        "type": "object",
+        "properties": {
+          "canManagePolicies": {
+            "type": "boolean"
+          },
+          "canAdminister": {
+            "type": "boolean"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionPolicyResponse"
+            }
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LegalHoldResponse"
+            }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionPurgeProposalResponse"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionPurgeRunResponse"
+            }
+          }
+        }
+      },
+      "RetentionPolicyResponse": {
+        "required": [
+          "retentionCategoryName",
+          "retentionPeriodDays",
+          "isPolicyEnabled",
+          "policyRevision",
+          "modifiedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionCategoryName": {
+            "type": "string"
+          },
+          "retentionPeriodDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isPolicyEnabled": {
+            "type": "boolean"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "modifiedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RetentionPurgeProposalResponse": {
+        "required": [
+          "retentionPurgeProposalId",
+          "proposalScopeName",
+          "formDefinitionId",
+          "formDefinitionName",
+          "categoryNames",
+          "proposalStatusName",
+          "proposalReasonText",
+          "estimatedItemCount",
+          "proposedByUserId",
+          "proposedByDisplayName",
+          "proposedOn",
+          "proposalExpiresOn",
+          "decidedByUserId",
+          "decidedByDisplayName",
+          "decidedOn",
+          "isCallerProposer",
+          "retentionPurgeRunId"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionPurgeProposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposalScopeName": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposalStatusName": {
+            "type": "string"
+          },
+          "proposalReasonText": {
+            "type": "string"
+          },
+          "estimatedItemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "proposedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proposedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proposalExpiresOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "decidedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isCallerProposer": {
+            "type": "boolean"
+          },
+          "retentionPurgeRunId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RetentionPurgeRunResponse": {
+        "required": [
+          "retentionPurgeRunId",
+          "retentionPurgeProposalId",
+          "dispositionBasisName",
+          "runStatusName",
+          "runQueuedOn",
+          "runStartedOn",
+          "runCompletedOn",
+          "lastErrorCode",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionPurgeRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retentionPurgeProposalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dispositionBasisName": {
+            "type": "string"
+          },
+          "runStatusName": {
+            "type": "string"
+          },
+          "runQueuedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runStartedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "runCompletedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastErrorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCountsResponse"
+            }
+          }
+        }
+      },
+      "RetentionRunReportResponse": {
+        "required": [
+          "run",
+          "items",
+          "itemsTruncated"
+        ],
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/RetentionPurgeRunResponse"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionDispositionItemResponse"
+            }
+          },
+          "itemsTruncated": {
+            "type": "boolean"
           }
         }
       },
@@ -27591,6 +28624,37 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "UpdateRetentionPolicyRequest": {
+        "required": [
+          "retentionPeriodDays",
+          "isPolicyEnabled",
+          "expectedPolicyRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionPeriodDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isPolicyEnabled": {
+            "type": "boolean"
+          },
+          "expectedPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
