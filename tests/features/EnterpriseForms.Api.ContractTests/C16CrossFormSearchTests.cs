@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Reflection;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
@@ -246,6 +246,8 @@ public sealed class C16CrossFormSearchTests
     public async Task AnUnreadableValueIsNeitherMatchedNorEvaluated()
     {
         var world = new World();
+        // One approved text field, so a record is evaluated only through it (a record without a value of a field is evaluable on it, as in V1).
+        world.Searchable[FormA] = [new(NameA, "Name", "String", ["contains"], [], 1)];
         var visible = new Rec(FormA).Text(NameA, "Kim");
         var locked = new Rec(FormA) { Complete = false }.Text(NameA, "Kim");
         locked.Unreadable.Add(NameA);

@@ -199,7 +199,7 @@ export const fr = {
   "audit.action.OPTION_LIST_CHANGED.label": "Liste d'options partagée modifiée",
   "audit.action.OPTION_LIST_CHANGED.description": "Une liste d'options partagée a été créée ou modifiée ; les champs conservent leurs propres copies jusqu'à leur synchronisation.",
   "audit.action.FIELD_CONCEPT_CHANGED.label": "Concept de champ modifié",
-  "audit.action.FIELD_CONCEPT_CHANGED.description": "Un concept de champ de l'organisation a été créé ou modifié, ou un champ a été associé à un concept ou dissocié de celui-ci ; les concepts ne confèrent aucune permission de recherche ni de lecture.",
+  "audit.action.FIELD_CONCEPT_CHANGED.description": "Un concept de champ de l'organisation a été créé ou modifié, ou un champ a été lié à un concept ou délié de celui-ci ; les concepts ne confèrent aucune permission de recherche ni de lecture.",
   "audit.action.ORGANIZATION_LOGO_REPLACED.label": "Logo de l'organisation remplacé",
   "audit.action.ORGANIZATION_LOGO_REPLACED.description": "Le logo de l'organisation a été remplacé.",
   "audit.action.ORGANIZATION_LOGO_UPLOADED.label": "Logo de l'organisation téléversé",

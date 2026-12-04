@@ -302,7 +302,7 @@ export const fr = {
   "search.crossForm.modeFreeText": "Tous les champs texte",
   "search.crossForm.modeFreeTextHelp": "Un mot ou une expression dans tout champ texte approuvé pour la recherche.",
   "search.crossForm.modeConcept": "Un concept",
-  "search.crossForm.modeConceptHelp": "Une condition sur les champs que les concepteurs ont associés à un concept, comme Adresse courriel.",
+  "search.crossForm.modeConceptHelp": "Une condition sur les champs que les concepteurs ont liés à un concept, comme Adresse courriel.",
   "search.crossForm.textLabel": "Mot ou expression",
   "search.crossForm.textHelp": { one: "Au moins {count} caractère ; la casse n'est pas prise en compte.", other: "Au moins {count} caractères ; la casse n'est pas prise en compte." },
   "search.crossForm.conceptLabel": "Concept",

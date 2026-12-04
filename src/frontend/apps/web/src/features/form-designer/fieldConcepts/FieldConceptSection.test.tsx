@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FieldConceptSection, suggestConceptKey } from "./FieldConceptSection";
 
 const api = { list: vi.fn(), create: vi.fn(), setFieldConcept: vi.fn() };
-vi.mock("../api/fieldConceptsApi", () => ({ useFieldConceptsApi: () => api, fieldConceptsQueryKey: (id: string) => ["forms", id, "field-concepts"] }));
+vi.mock("./fieldConceptsApi", () => ({ useFieldConceptsApi: () => api, fieldConceptsQueryKey: (id: string) => ["forms", id, "field-concepts"] }));
 
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.scrollIntoView = () => undefined;
@@ -43,7 +43,7 @@ describe("FieldConceptSection (Phase C16)", () => {
 
   it("loads the concepts of the form and offers the picker and a new concept to a designer", async () => {
     renderSection(field({}));
-    expect(await screen.findByRole("combobox", { name: /Concept/ })).toBeTruthy();
+    expect(await screen.findByRole("combobox", { name: /Linked concept/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New concept" })).toBeTruthy();
     expect(api.list).toHaveBeenCalledWith("form-1", expect.anything());
   });

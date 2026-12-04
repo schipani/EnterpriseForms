@@ -1,6 +1,6 @@
 import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest } from "@enterpriseforms/api-client";
 import { CurrentProtectionSection } from "./FieldSecuritySection";
-import { FieldConceptSection } from "./FieldConceptSection";
+import { FieldConceptSection } from "../fieldConcepts/FieldConceptSection";
 import { applyEditValues, toEditValues, validateEditValues, type FieldEditValues, type FieldEditErrors, type FieldLocation } from "@enterpriseforms/form-designer";
 import type { LayoutElement } from "@enterpriseforms/form-renderer";
 import { Button, Checkbox, Dialog, StatusMessage, Tabs, TextArea, TextInput, type TabItem } from "@enterpriseforms/ui";

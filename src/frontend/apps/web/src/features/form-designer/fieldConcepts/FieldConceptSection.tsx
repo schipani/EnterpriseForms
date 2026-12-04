@@ -3,8 +3,8 @@ import { Button, helpTextClass, LoadingBlock, Select, StatusMessage, TextInput }
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { fieldConceptsQueryKey, useFieldConceptsApi } from "../api/fieldConceptsApi";
-import { useText } from "../i18n";
+import { fieldConceptsQueryKey, useFieldConceptsApi } from "./fieldConceptsApi";
+import { useText } from "./i18n";
 
 /** Storage types a concept may have (option ids are per field and are never shared across forms). */
 const CONCEPT_TYPES = new Set(["String", "Integer", "Decimal", "Date", "DateTime", "Boolean"]);
