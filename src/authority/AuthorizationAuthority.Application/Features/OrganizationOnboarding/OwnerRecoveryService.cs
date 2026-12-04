@@ -70,6 +70,7 @@ public sealed partial class OwnerRecoveryService(
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(input.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "no such organization");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no owner recovery in an offboarding organization
         var head = await PlatformJournal.LockHeadAsync(scope, clock, cancellationToken).ConfigureAwait(false);
         await journal.EnsureCurrentAsync(scope, head, requireAnchored: false, correlationId, cancellationToken).ConfigureAwait(false);
         var me = await PlatformOperatorAccess.ResolveActiveAsync(scope, actor, cancellationToken).ConfigureAwait(false);
@@ -252,6 +253,11 @@ public sealed partial class OwnerRecoveryService(
                           ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "no such recovery case");
             var state = await scope.LockOrganizationAsync(located.OrganizationId, cancellationToken).ConfigureAwait(false)
                         ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "no such organization");
+            if (decision is PlatformDecisions.Approve or PlatformDecisions.Execute)
+            {
+                OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no owner recovery in an offboarding organization
+            }
+
             var head = await PlatformJournal.LockHeadAsync(scope, clock, cancellationToken).ConfigureAwait(false);
             await journal.EnsureCurrentAsync(scope, head, grantDirection, correlationId, cancellationToken).ConfigureAwait(false);
             var me = await PlatformOperatorAccess.ResolveActiveAsync(scope, actor, cancellationToken).ConfigureAwait(false);

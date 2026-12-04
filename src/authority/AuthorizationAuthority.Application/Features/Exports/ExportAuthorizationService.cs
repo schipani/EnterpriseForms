@@ -65,6 +65,12 @@ public sealed partial class ExportAuthorizationService(
         {
             var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                         ?? throw AuthorityException.NotRegistered("organization is not registered");
+            if (persisting && request.ExportIntent is not (ExportIntents.FullTenantAuthorized or ExportIntents.MigrationPackage))
+            {
+                // C17: an offboarding organization accepts no new export authorization, except the governance export of its Export stage.
+                OrganizationOffboarding.OrganizationWriteFence.Require(state);
+            }
+
             var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
             userId = bound.AuthorityUserId;
             var session = await RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, cancellationToken).ConfigureAwait(false);

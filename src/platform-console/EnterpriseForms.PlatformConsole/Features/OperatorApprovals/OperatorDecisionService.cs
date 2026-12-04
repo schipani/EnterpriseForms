@@ -14,6 +14,10 @@ namespace EnterpriseForms.PlatformConsole.Features.OperatorApprovals;
 /// <summary>What the browser may send for a decision: the statement fingerprint the operator reviewed and their justification. Nothing else (unknown members are refused).</summary>
 public sealed record OperatorDecisionInput(string ExpectedStatementSha256, string Justification);
 
+/// <summary>C17: an offboarding decision as the browser may send it (the stage and its inputs are bound into the signed statement).</summary>
+public sealed record OffboardingDecisionInput(string ExpectedStatementSha256, string Justification, string? Stage = null, Guid? ExportJobId = null, string? ExportManifestSha256 = null,
+    string? LegalHoldDetermination = null, string? LegalHoldReference = null);
+
 /// <summary>
 /// One operator decision (approve, withdraw, reject) for the signed-in operator only. The console does not decide anything: it
 /// (1) re-reads the operator's registry entry and requires it to be the session's operator with the session's own signing key,
@@ -174,6 +178,53 @@ public sealed partial class OperatorDecisionService(
                 var evidence = await SignEvidenceAsync(session, profile.Operator, PlatformOperationKinds.OrganizationOwnerRecovery, decision, preview.OrganizationId, caseId, preview.StatementSha256, justification, cancellationToken).ConfigureAwait(false);
                 var outcome = await authority.DecideRecoveryAsync(session.SubjectIdentifier, caseId, decision,
                     new OwnerRecoveryDecisionRequest(preview.StatementSha256, justification, EvidenceKind, evidence, DryRun: false), correlation, cancellationToken).ConfigureAwait(false);
+                ConsoleLog.Decided(logger, session.PlatformOperatorId, decision, caseId, outcome.Outcome, correlation);
+                return outcome;
+            }
+            catch (ConsoleException ex)
+            {
+                ConsoleLog.DecisionRefused(logger, session.PlatformOperatorId, decision, caseId, ex.ErrorCode, correlation);
+                throw;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// C17 offboarding: the same dry run → fingerprint check → signing → submit flow for one decision on one offboarding case. The stage and
+    /// its inputs (export job and manifest digest, legal hold determination and reference) are part of the statement the Authority returns,
+    /// so the evidence covers them.
+    /// </summary>
+    public async Task<OffboardingDecisionResponse> DecideOffboardingAsync(HttpContext http, OperatorSession session, Guid caseId, string decision, OffboardingDecisionInput input, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(input);
+        var (expected, justification) = ValidateInput(new OperatorDecisionInput(input.ExpectedStatementSha256, input.Justification));
+        var correlation = SessionEndpoints.Correlation(http);
+        OffboardingDecisionRequest Request(string? sha, string? evidenceKind, string? evidence, bool dryRun) =>
+            new(decision, input.Stage, sha, justification, evidenceKind, evidence, dryRun, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference);
+        return await OperatorSessionGuard.RunAsync(http, session, store, environment, async () =>
+        {
+            try
+            {
+                var profile = await OperatorProfiles.CurrentAsync(http, session, authority, store, options.Value, environment, cancellationToken).ConfigureAwait(false);
+                var preview = await authority.DecideOffboardingAsync(session.SubjectIdentifier, caseId, Request(expected, null, null, true), correlation, cancellationToken).ConfigureAwait(false);
+                if (!preview.Eligible)
+                {
+                    throw new ConsoleException(preview.RefusalCode ?? ConsoleErrorCodes.InvalidRequest, 409, preview.RefusalDetail ?? "the Authority refuses this decision", correlationId: correlation);
+                }
+
+                if (preview.CaseId != caseId || preview.OrganizationId == Guid.Empty || !Sha256Hex().IsMatch(preview.StatementSha256))
+                {
+                    throw new ConsoleException(ConsoleErrorCodes.AuthorityUnavailable, 502, "the Authority's preview does not describe this case", correlationId: correlation);
+                }
+
+                if (!string.Equals(preview.StatementSha256, expected, StringComparison.Ordinal))
+                {
+                    throw new ConsoleException(ConsoleErrorCodes.ApprovalStatementChanged, 409, "the case changed since it was reviewed; review it again", correlationId: correlation);
+                }
+
+                var evidence = await SignEvidenceAsync(session, profile.Operator, PlatformOperationKinds.OrganizationOffboarding, decision, preview.OrganizationId, caseId, preview.StatementSha256, justification, cancellationToken).ConfigureAwait(false);
+                var outcome = await authority.DecideOffboardingAsync(session.SubjectIdentifier, caseId, Request(preview.StatementSha256, EvidenceKind, evidence, false), correlation, cancellationToken).ConfigureAwait(false);
                 ConsoleLog.Decided(logger, session.PlatformOperatorId, decision, caseId, outcome.Outcome, correlation);
                 return outcome;
             }

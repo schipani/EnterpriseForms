@@ -2490,9 +2490,21 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<Guid?>("OrganizationOffboardingCaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_offboarding_case_id");
+
                     b.Property<Guid?>("OrganizationOnboardingRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_onboarding_request_id");
+
+                    b.Property<bool>("OrganizationWriteFenceEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("organization_write_fence_enabled");
+
+                    b.Property<DateTimeOffset?>("OrganizationWriteFencedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("organization_write_fenced_on");
 
                     b.Property<long>("ProjectionAppliedRevision")
                         .HasColumnType("bigint")
@@ -2804,6 +2816,332 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_role_change_proposal_not_self", "proposed_by_authority_user_id <> target_authority_user_id");
 
                             t.HasCheckConstraint("ck_role_change_proposal_state", "(proposal_state_name = 'Pending' AND consumed_by_security_command_id IS NULL) OR (proposal_state_name = 'Consumed' AND consumed_by_security_command_id IS NOT NULL AND proposal_consumed_on IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOffboardingApproval", b =>
+                {
+                    b.Property<Guid>("OrganizationOffboardingApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_offboarding_approval_id");
+
+                    b.Property<DateTimeOffset?>("ApprovalClosedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_closed_on");
+
+                    b.Property<string>("ApprovalClosureReasonName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("approval_closure_reason_name");
+
+                    b.Property<string>("ApprovalEvidenceIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("approval_evidence_identifier");
+
+                    b.Property<string>("ApprovalEvidenceKindName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("approval_evidence_kind_name");
+
+                    b.Property<byte[]>("ApprovalEvidenceSha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("approval_evidence_sha256");
+
+                    b.Property<string>("ApprovalJustificationText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("approval_justification_text");
+
+                    b.Property<DateTimeOffset>("ApprovalRecordedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_recorded_on");
+
+                    b.Property<string>("ApprovalStateName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("approval_state_name");
+
+                    b.Property<byte[]>("ApprovalStatementSha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("approval_statement_sha256");
+
+                    b.Property<string>("OffboardingStageName")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("offboarding_stage_name");
+
+                    b.Property<Guid>("OrganizationOffboardingCaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_offboarding_case_id");
+
+                    b.Property<Guid>("PlatformOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("platform_operator_id");
+
+                    b.HasKey("OrganizationOffboardingApprovalId");
+
+                    b.HasIndex("ApprovalEvidenceIdentifier")
+                        .IsUnique()
+                        .HasDatabaseName("uq_offboarding_approval_evidence_id");
+
+                    b.HasIndex("ApprovalEvidenceSha256")
+                        .IsUnique()
+                        .HasDatabaseName("uq_offboarding_approval_evidence");
+
+                    b.HasIndex("PlatformOperatorId");
+
+                    b.HasIndex("OrganizationOffboardingCaseId", "OffboardingStageName", "PlatformOperatorId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_offboarding_approval_operator_stage")
+                        .HasFilter("approval_state_name IN ('Valid','Consumed')");
+
+                    b.ToTable("organization_offboarding_approvals", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_offboarding_approval_closed", "(approval_state_name IN ('Withdrawn','Invalidated')) = (approval_closed_on IS NOT NULL AND approval_closure_reason_name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
+
+                            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete')");
+
+                            t.HasCheckConstraint("ck_offboarding_approval_state", "approval_state_name IN ('Valid','Consumed','Withdrawn','Invalidated')");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOffboardingCase", b =>
+                {
+                    b.Property<Guid>("OrganizationOffboardingCaseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_offboarding_case_id");
+
+                    b.Property<DateTimeOffset?>("AccessRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("access_revoked_on");
+
+                    b.Property<DateTimeOffset?>("CaseClosedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("case_closed_on");
+
+                    b.Property<string>("CaseClosureReasonName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("case_closure_reason_name");
+
+                    b.Property<long>("CaseRowRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_row_revision");
+
+                    b.Property<Guid?>("ClosedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_authority_user_id");
+
+                    b.Property<Guid?>("ClosedByPlatformOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_platform_operator_id");
+
+                    b.Property<string>("ClosureJustificationText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("closure_justification_text");
+
+                    b.Property<DateTimeOffset?>("DispositionAuthorizedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposition_authorized_on");
+
+                    b.Property<string>("DispositionReportJson")
+                        .HasColumnType("text")
+                        .HasColumnName("disposition_report_json");
+
+                    b.Property<DateTimeOffset?>("DispositionReportedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposition_reported_on");
+
+                    b.Property<DateTimeOffset?>("ExportArtifactExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("export_artifact_expires_on");
+
+                    b.Property<Guid?>("ExportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_authorization_id");
+
+                    b.Property<Guid?>("ExportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_job_id");
+
+                    b.Property<byte[]>("ExportManifestSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("export_manifest_sha256");
+
+                    b.Property<DateTimeOffset?>("HoldsEvaluatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("holds_evaluated_on");
+
+                    b.Property<string>("InterruptedStateName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("interrupted_state_name");
+
+                    b.Property<string>("LastFailureCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("last_failure_code");
+
+                    b.Property<DateTimeOffset?>("LastFailureOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failure_on");
+
+                    b.Property<string>("LegalHoldDeterminationName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("legal_hold_determination_name");
+
+                    b.Property<string>("LegalHoldReferenceText")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legal_hold_reference_text");
+
+                    b.Property<DateTimeOffset?>("OffboardingApprovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_approved_on");
+
+                    b.Property<DateTimeOffset?>("OffboardingCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_completed_on");
+
+                    b.Property<DateTimeOffset?>("OffboardingExportedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_exported_on");
+
+                    b.Property<DateTimeOffset?>("OffboardingFrozenOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_frozen_on");
+
+                    b.Property<string>("OffboardingReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("offboarding_reason_text");
+
+                    b.Property<DateTimeOffset>("OffboardingRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_requested_on");
+
+                    b.Property<string>("OffboardingStateName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("offboarding_state_name");
+
+                    b.Property<DateTimeOffset?>("OffboardingVerifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offboarding_verified_on");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("ReceiptJson")
+                        .HasColumnType("text")
+                        .HasColumnName("receipt_json");
+
+                    b.Property<string>("ReceiptRecipientUserIdsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("receipt_recipient_user_ids_json");
+
+                    b.Property<byte[]>("ReceiptSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("receipt_sha256");
+
+                    b.Property<int>("RemovedRelationshipCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("removed_relationship_count");
+
+                    b.Property<byte[]>("RequestDigestSha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_digest_sha256");
+
+                    b.Property<string>("RequestIdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("request_idempotency_key");
+
+                    b.Property<Guid>("RequestedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_authority_user_id");
+
+                    b.Property<Guid>("RequestedByIdentityBindingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_identity_binding_id");
+
+                    b.Property<long?>("RevocationAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revocation_authorization_revision");
+
+                    b.Property<Guid?>("RevocationSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revocation_security_command_id");
+
+                    b.Property<int>("RevokedExportAuthorizationCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("revoked_export_authorization_count");
+
+                    b.Property<int>("RevokedSessionCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("revoked_session_count");
+
+                    b.Property<int>("RevokedUnlockCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("revoked_unlock_count");
+
+                    b.HasKey("OrganizationOffboardingCaseId");
+
+                    b.HasIndex("ClosedByPlatformOperatorId");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_offboarding_active_case")
+                        .HasFilter("offboarding_state_name NOT IN ('Withdrawn','Cancelled')");
+
+                    b.HasIndex("OffboardingRequestedOn", "OrganizationOffboardingCaseId")
+                        .HasDatabaseName("ix_offboarding_cases_recent");
+
+                    b.HasIndex("OrganizationId", "RequestIdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_offboarding_request_idempotency");
+
+                    b.ToTable("organization_offboarding_cases", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_offboarding_closed", "(offboarding_state_name IN ('Withdrawn','Cancelled')) = (case_closed_on IS NOT NULL AND case_closure_reason_name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_offboarding_completed", "(offboarding_state_name = 'Completed') = (offboarding_completed_on IS NOT NULL AND receipt_json IS NOT NULL AND receipt_sha256 IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0");
+
+                            t.HasCheckConstraint("ck_offboarding_digests", "octet_length(request_digest_sha256) = 32 AND (export_manifest_sha256 IS NULL OR octet_length(export_manifest_sha256) = 32) AND (receipt_sha256 IS NULL OR octet_length(receipt_sha256) = 32)");
+
+                            t.HasCheckConstraint("ck_offboarding_interrupted", "(offboarding_state_name IN ('Paused','Failed')) = (interrupted_state_name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_offboarding_legal_hold", "legal_hold_determination_name IS NULL OR legal_hold_determination_name IN ('NoHoldsKnown','HoldsPresent')");
+
+                            t.HasCheckConstraint("ck_offboarding_never_reopened", "NOT (offboarding_state_name IN ('Withdrawn','Cancelled') AND access_revoked_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_offboarding_revision", "case_row_revision > 0");
+
+                            t.HasCheckConstraint("ck_offboarding_state", "offboarding_state_name IN ('Requested','Verified','Approved','Frozen','Exported','HoldsEvaluated','Revoked','Disposed','Retained','Completed','Paused','Failed','Withdrawn','Cancelled')");
+
+                            t.HasCheckConstraint("ck_offboarding_withdrawn_unfrozen", "offboarding_state_name <> 'Withdrawn' OR offboarding_frozen_on IS NULL");
                         });
                 });
 
@@ -6325,7 +6663,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_session_expiry_order", "session_expires_on > session_created_on AND session_idle_timeout_seconds > 0");
 
-                            t.HasCheckConstraint("ck_session_revocation", "(session_revoked_on IS NULL AND session_revocation_reason IS NULL) OR (session_revoked_on IS NOT NULL AND session_revocation_reason IN ('LOGOUT','REPLACED_BY_NEW_SIGN_IN','MEMBERSHIP_DISABLED'))");
+                            t.HasCheckConstraint("ck_session_revocation", "(session_revoked_on IS NULL AND session_revocation_reason IS NULL) OR (session_revoked_on IS NOT NULL AND session_revocation_reason IN ('LOGOUT','REPLACED_BY_NEW_SIGN_IN','MEMBERSHIP_DISABLED','ORGANIZATION_OFFBOARDED'))");
                         });
                 });
 
@@ -7017,6 +7355,40 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_role_change_proposal_command");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOffboardingApproval", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOffboardingCase", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationOffboardingCaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_offboarding_approval_case");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.PlatformOperators.PlatformOperator", null)
+                        .WithMany()
+                        .HasForeignKey("PlatformOperatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_offboarding_approval_operator");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOffboardingCase", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.PlatformOperators.PlatformOperator", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByPlatformOperatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_offboarding_case_closer");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_offboarding_case_organization");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.PlatformOperators.OrganizationOnboardingApproval", b =>

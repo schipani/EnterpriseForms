@@ -147,6 +147,9 @@ public sealed class Program
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingPolicy.Create(
             builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingOptions.SectionName).Get<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingOptions>(),
             builder.Environment.EnvironmentName));
+        // C17: offboarding deletion deadlines are configuration (section OrganizationOffboarding); nothing is assumed when unset.
+        builder.Services.AddSingleton(builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions.SectionName)
+            .Get<AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions>() ?? new AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions());
         // Phase C7 M1 (AC-5): provisional catalogue limits (section Catalogue, C-56 D4); a bad value fails at startup.
         var catalogueOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions.SectionName).Get<AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions>() ?? new AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions();
         AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptionsValidation.Validate(catalogueOptions);
@@ -275,6 +278,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OwnerRecoveryEndpoints.MapOwnerRecoveryEndpoints(app);
+        AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOffboardingEndpoints.MapOrganizationOffboardingEndpoints(app); // C17
         app.MapSessionEndpoints();
         app.MapFieldSearchEndpoints();
         AuthorizationAuthority.Api.Features.SearchIndex.SearchIndexBuilderEndpoints.MapSearchIndexBuilderEndpoints(app);

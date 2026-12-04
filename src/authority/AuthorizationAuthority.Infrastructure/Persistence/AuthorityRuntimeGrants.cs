@@ -49,6 +49,8 @@ public static class AuthorityRuntimeGrants
         "record_security_policies", "record_challenge_recovery_requests",
         // Phase C16 (OD-AI-9): retention purge authorizations (approve, reject and withdraw are updates; never deleted by the runtime).
         "retention_purge_authorizations",
+        // C17: offboarding cases (stage transitions are updates, guarded by a trigger) and stage approvals (closure is an update); never deleted by the runtime.
+        "organization_offboarding_cases", "organization_offboarding_approvals",
     ];
 
     /// <summary>

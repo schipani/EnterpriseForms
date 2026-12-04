@@ -315,6 +315,79 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest> RecordChallengeRecoveryRequests { get; } = [];
 
+    /// <summary>C17: organization offboarding cases and stage approvals (tracked by reference; the active-case unique key enforced on add).</summary>
+    public List<OrganizationOffboardingCase> OffboardingCases { get; } = [];
+
+    public List<OrganizationOffboardingApproval> OffboardingApprovals { get; } = [];
+
+    private InMemoryOffboardingStore? offboarding;
+
+    public IOrganizationOffboardingStore OffboardingStore => offboarding ??= new InMemoryOffboardingStore(this);
+
+    private sealed class InMemoryOffboardingStore(InMemoryAuthorityStore owner) : IOrganizationOffboardingStore
+    {
+        private static bool Active(OrganizationOffboardingCase c) => c.OffboardingStateName is not (OffboardingStates.Withdrawn or OffboardingStates.Cancelled);
+
+        public Task<OrganizationOffboardingCase?> FindCaseAsync(Guid organizationOffboardingCaseId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingCases.FirstOrDefault(c => c.OrganizationOffboardingCaseId == organizationOffboardingCaseId));
+
+        public Task<OrganizationOffboardingCase?> FindActiveCaseAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingCases.FirstOrDefault(c => c.OrganizationId == organizationId && Active(c)));
+
+        public Task<OrganizationOffboardingCase?> FindLatestCaseAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingCases.Where(c => c.OrganizationId == organizationId).OrderByDescending(c => c.OffboardingRequestedOn).ThenByDescending(c => c.OrganizationOffboardingCaseId).FirstOrDefault());
+
+        public Task<OrganizationOffboardingCase?> FindCaseByIdempotencyKeyAsync(Guid organizationId, string requestIdempotencyKey, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingCases.FirstOrDefault(c => c.OrganizationId == organizationId && c.RequestIdempotencyKey == requestIdempotencyKey));
+
+        public Task<List<OrganizationOffboardingCase>> SearchCasesAsync(string? stateName, (DateTimeOffset RequestedOn, Guid CaseId)? after, int limit, CancellationToken cancellationToken)
+        {
+            var query = owner.OffboardingCases.Where(c => stateName is null || c.OffboardingStateName == stateName);
+            if (after is { } position)
+            {
+                query = query.Where(c => c.OffboardingRequestedOn < position.RequestedOn || (c.OffboardingRequestedOn == position.RequestedOn && c.OrganizationOffboardingCaseId.CompareTo(position.CaseId) < 0));
+            }
+
+            return Task.FromResult(query.OrderByDescending(c => c.OffboardingRequestedOn).ThenByDescending(c => c.OrganizationOffboardingCaseId).Take(limit).ToList());
+        }
+
+        public Task<List<OrganizationOffboardingCase>> GetCasesAwaitingDispositionAsync(int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingCases.Where(c => c.OffboardingStateName == OffboardingStates.Revoked && c.DispositionAuthorizedOn != null && c.DispositionReportJson == null).Take(limit).ToList());
+
+        public void AddCase(OrganizationOffboardingCase offboardingCase)
+        {
+            if (Active(offboardingCase) && owner.OffboardingCases.Any(c => c.OrganizationId == offboardingCase.OrganizationId && Active(c)))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_offboarding_active_case");
+            }
+
+            owner.OffboardingCases.Add(offboardingCase);
+        }
+
+        public Task<List<OrganizationOffboardingApproval>> GetApprovalsAsync(Guid organizationOffboardingCaseId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingApprovals.Where(a => a.OrganizationOffboardingCaseId == organizationOffboardingCaseId).OrderBy(a => a.ApprovalRecordedOn).ToList());
+
+        public Task<OrganizationOffboardingApproval?> FindApprovalAsync(Guid organizationOffboardingApprovalId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.OffboardingApprovals.FirstOrDefault(a => a.OrganizationOffboardingApprovalId == organizationOffboardingApprovalId));
+
+        public void AddApproval(OrganizationOffboardingApproval approval)
+        {
+            if (approval.ApprovalStateName is OnboardingApprovalStates.Valid or OnboardingApprovalStates.Consumed && owner.OffboardingApprovals.Any(a => a.OrganizationOffboardingCaseId == approval.OrganizationOffboardingCaseId
+                    && a.OffboardingStageName == approval.OffboardingStageName && a.PlatformOperatorId == approval.PlatformOperatorId && a.ApprovalStateName is OnboardingApprovalStates.Valid or OnboardingApprovalStates.Consumed))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_offboarding_approval_operator_stage");
+            }
+
+            owner.OffboardingApprovals.Add(approval);
+        }
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock>> GetUnrevokedUnlocksOfOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordUnlocks.Where(u => u.OrganizationId == organizationId && u.UnlockRevokedOn == null).ToList());
+
+        public Task<List<ExportAuthorization>> GetUnrevokedExportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ExportAuthorizations.Where(a => a.OrganizationId == organizationId && a.AuthorizationRevokedOn == null).ToList());
+    }
+
     /// <summary>Phase C15: how many parent-edge lookups the challenge gate made (the no-challenge fast path makes none).</summary>
     public int RecordChallengeParentEdgeQueries { get; set; }
 
@@ -572,6 +645,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IRecordChallengeStore RecordChallenges => s.RecordChallengeStore;
 
         public IRetentionAuthorityStore Retention => s.RetentionStore;
+        public IOrganizationOffboardingStore OrganizationOffboarding => s.OffboardingStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

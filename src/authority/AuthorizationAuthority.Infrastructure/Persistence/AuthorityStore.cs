@@ -263,6 +263,10 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
 
         public IRetentionAuthorityStore Retention => retention ??= new RetentionAuthorityStore(context);
 
+        private OrganizationOffboardingStore? organizationOffboarding;
+
+        public IOrganizationOffboardingStore OrganizationOffboarding => organizationOffboarding ??= new OrganizationOffboardingStore(context);
+
         public async Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
         {
             lockedOrganizationId = organizationId; // diagnostics of a refused content write only

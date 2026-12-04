@@ -268,6 +268,19 @@ public sealed class ContentAcceptanceRuleGuardTests
 
         ids = ids.Take(ids.Count - 1).ToList();
 
+        // C17: organization offboarding cases and stage approvals with their update guards (not SECURITY DEFINER), the organization write
+        // fence columns and the ORGANIZATION_OFFBOARDED session revocation reason; no content acceptance floor.
+        Assert.Equal("20261204033730_AuthorityC17OrganizationOffboarding", ids[^1]);
+        var offboarding = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033730_AuthorityC17OrganizationOffboarding.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, offboarding, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", offboarding, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_organization_offboarding_case_update", "guard_organization_offboarding_approval_update" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", offboarding, StringComparison.Ordinal);
+        }
+
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content
         // acceptance floor.
         Assert.Equal("20261203220824_AuthorityC15RecordAccessChallenges", ids[^1]);

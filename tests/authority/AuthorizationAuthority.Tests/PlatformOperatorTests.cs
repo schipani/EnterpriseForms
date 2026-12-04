@@ -174,6 +174,20 @@ public sealed class PlatformOperatorTests : IDisposable
     // ---- two-person membership approval ----
 
     [Fact]
+    public async Task C17NoMembershipIsApprovedInAFrozenOrganizationWhileAnotherOrganizationsFreezeChangesNothing()
+    {
+        var request = await RequestAsync("new-person-c17");
+        var state = store.Organizations.Single(o => o.OrganizationId == Org);
+        state.OrganizationWriteFenceEnabled = true; // the offboarding freeze
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => DecideAsync(alice, request.OrganizationMembershipRequestId)));
+        Assert.Empty(store.PlatformApprovals);
+
+        state.OrganizationWriteFenceEnabled = false;
+        store.Organizations.Add(new OrganizationAuthorizationState { OrganizationId = Guid.CreateVersion7(), OrganizationDisplayName = "Harbour Legal", AuthorizationRevision = 1, ProjectionAppliedRevision = 1, OrganizationWriteFenceEnabled = true });
+        Assert.Equal("AwaitingSecondApproval", (await DecideAsync(alice, request.OrganizationMembershipRequestId)).Outcome);
+    }
+
+    [Fact]
     public async Task TwoDistinctOperatorsCreateTheMembershipOnlyAfterTheSecondValidApproval()
     {
         var request = await RequestAsync("new-person-01");

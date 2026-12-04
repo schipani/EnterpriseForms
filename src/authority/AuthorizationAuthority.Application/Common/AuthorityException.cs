@@ -252,6 +252,26 @@ public static class AuthorityErrorCodes
 
     /// <summary>503, retryable: the AuditAccessAuthorized entry could not be committed (failure, timeout or unknown outcome); nothing was served.</summary>
     public const string AuditEvidenceUnavailable = "AUDIT_EVIDENCE_UNAVAILABLE";
+
+    // C17 organization offboarding (PB-13, OD-AI-17).
+
+    /// <summary>423: the organization is frozen by an offboarding case; no content Prepare/Commit and no security command is accepted.</summary>
+    public const string OrganizationWriteFrozen = "ORGANIZATION_WRITE_FROZEN";
+
+    /// <summary>409: the organization already has an offboarding case that is neither withdrawn nor cancelled.</summary>
+    public const string OffboardingCaseExists = "OFFBOARDING_CASE_EXISTS";
+
+    /// <summary>409: the case does not await this stage or decision in its current state (states only move forward).</summary>
+    public const string OffboardingStageNotAvailable = "OFFBOARDING_STAGE_NOT_AVAILABLE";
+
+    /// <summary>409: the case passed revocation; it can no longer be withdrawn or cancelled and the fence is never released.</summary>
+    public const string OffboardingIrreversible = "OFFBOARDING_IRREVERSIBLE";
+
+    /// <summary>409: the named export is not a published, unrevoked FullTenantAuthorized export of this organization authorized after the freeze, or its manifest digest differs.</summary>
+    public const string OffboardingExportNotVerified = "OFFBOARDING_EXPORT_NOT_VERIFIED";
+
+    /// <summary>422: the business disposition report is malformed (unknown category, negative count, or a report for a case that awaits none).</summary>
+    public const string OffboardingDispositionReportInvalid = "OFFBOARDING_DISPOSITION_REPORT_INVALID";
 }
 
 /// <summary>Thrown by application services; mapped to an ErrorResponse by the host. Never carries secrets or protected values.</summary>

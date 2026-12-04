@@ -49,6 +49,10 @@ public sealed class Program
         builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Teams.TeamMembershipReconciliationWorker>();
         // Phase C14b (WP-0 §3.7.4, §3.7.6, CM-2): catalogue bootstrap, finalize and abandon run here only, under the worker's Authority workload identity.
         builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Organizations.CatalogueRecoveryWorker>();
+        // C17 (OD-AI-17): the offboarding disposition the operators authorized runs here only, under the worker's Authority workload identity,
+        // through the retention purge engine (IRetentionDispositionService, organization scope; without it nothing is disposed).
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.OrganizationOffboarding.OffboardingDispositionRunner>();
+        builder.Services.AddHostedService<EnterpriseForms.Worker.Features.OrganizationOffboarding.OffboardingDispositionWorker>();
         builder.Build().Run();
     }
 }

@@ -152,6 +152,21 @@ public sealed class SecurityAdministratorProvisioningTests : IDisposable
     }
 
     [Fact]
+    public async Task C17NoSecurityAdministratorIsAppointedInAFrozenOrganizationWhileAnotherOrganizationsFreezeChangesNothing()
+    {
+        var preview = await PreviewAsync(Member);
+        var approvals = new[] { Sign(first, "approver-1", preview), Sign(second, "approver-2", preview) };
+        store.Organizations.Single(o => o.OrganizationId == Org).OrganizationWriteFenceEnabled = true; // the offboarding freeze
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => Service().FirstAppointmentAsync(Org, First(Member, dryRun: false, approvals), "ops-harness", Guid.NewGuid(), Ct));
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, refused.ErrorCode);
+        Assert.Empty(store.Commands);
+
+        store.Organizations.Single(o => o.OrganizationId == Org).OrganizationWriteFenceEnabled = false;
+        store.Organizations.Add(new OrganizationAuthorizationState { OrganizationId = OtherOrg, OrganizationDisplayName = "Other", AuthorizationRevision = 1, ProjectionAppliedRevision = 1, OrganizationWriteFenceEnabled = true });
+        Assert.NotNull((await Service().FirstAppointmentAsync(Org, First(Member, dryRun: false, approvals), "ops-harness", Guid.NewGuid(), Ct)).SecurityCommandId);
+    }
+
+    [Fact]
     public async Task TwoIndependentApprovalsAppointTheFirstAdministratorOnceWithEvidenceAndAnAlert()
     {
         var preview = await PreviewAsync(Member);

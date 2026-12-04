@@ -72,6 +72,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<ISecurityOverviewAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-4 (AC-8.4/8.5)
         services.AddSingleton<IShareDetailsAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C10 M2 (WP-0 Section 3.5)
         services.AddSingleton<IRecordChallengeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C15 record access challenges
+        services.AddSingleton<IOrganizationOffboardingAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C17 organization offboarding
         services.AddSingleton<IOrganizationRosterAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IOwnerRecoveryNoticeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<ITestStackIdentityAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
@@ -101,6 +102,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<SecurityAdministratorsHandlers>();
         services.AddSingleton<SecurityAuditorsHandlers>();
         services.AddSingleton<OwnerRecoveryNoticeHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.OrganizationOffboarding.OrganizationOffboardingHandlers>(); // C17
         services.AddSingleton<EnterpriseForms.Application.Features.Identity.MemberAdministration.MemberAdministrationHandlers>();
         services.AddSingleton<CreateFormRecordHandler>();
         services.AddSingleton<GetFormRecordHandler>();

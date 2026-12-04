@@ -57,6 +57,7 @@ public sealed class MembershipProvisioningService(IAuthorityStore store, Operato
                         ? await scope.ReadOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false)
                         : await scope.LockOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false))
                     ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "organization is not registered with the Authority");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no member joins an offboarding organization
         var request = await scope.FindMembershipRequestAsync(organizationId, requestId, cancellationToken).ConfigureAwait(false)
                       ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "no such membership request in this organization");
         var statement = new MembershipApprovalStatement(StatementVersion, requestId, ApprovalKind, organizationId, request.RequestedAuthorityUserId, request.RequestedIssuerUri, request.RequestedSubjectIdentifier,
