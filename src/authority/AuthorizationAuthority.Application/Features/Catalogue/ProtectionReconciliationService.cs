@@ -297,7 +297,7 @@ public sealed class ProtectionReconciliationService(IAuthorityStore store, Conte
     internal static async Task<ProtectionCoverageResponse> ComputeCoverageAsync(IAuthorityScope scope, OrganizationAuthorizationState state, TimeProvider clock, Guid correlationId, CancellationToken cancellationToken)
     {
         var decisions = await scope.GetResourcesByTypeAsync(state.OrganizationId, [ResourceTypeNames.FieldProtectionRequirement, ResourceTypeNames.FieldProtectionRelease], [ResourceLifecycleStates.Active], cancellationToken).ConfigureAwait(false);
-        var forms = (await scope.GetResourcesByTypeAsync(state.OrganizationId, [ResourceTypeNames.FormDefinition], [ResourceLifecycleStates.Active], cancellationToken).ConfigureAwait(false)).Select(f => f.ResourceEntityId).ToHashSet();
+        var forms = (await scope.GetResourcesByTypeAsync(state.OrganizationId, [ResourceTypeNames.FormDefinition], [ResourceLifecycleStates.Active, ResourceLifecycleStates.Archived], cancellationToken).ConfigureAwait(false)).Select(f => f.ResourceEntityId).ToHashSet();
         var commandIds = decisions.Select(d => d.RegisteredBySecurityCommandId).ToList();
         var latest = (await scope.GetLatestProtectionAttestationsAsync(state.OrganizationId, commandIds, cancellationToken).ConfigureAwait(false)).ToDictionary(a => a.ScopingSecurityCommandId);
 

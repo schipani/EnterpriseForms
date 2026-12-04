@@ -30,6 +30,16 @@ export const en = {
   "formCatalog.renamed.dismiss": "Dismiss",
   "formCatalog.renamed.bodyBefore": "The form is now called “",
   "formCatalog.renamed.bodyAfter": "”. Its versions, records and permissions are unchanged.",
+  // Phase C16 (OD-AI-7): archived forms.
+  "formCatalog.list.showArchived": "Show archived forms",
+  "formCatalog.list.showArchivedHelp": "Archived forms take no new records. Only forms you can design are listed.",
+  "formCatalog.status.archived": "Archived",
+  "formCatalog.actions.archive": "Archive",
+  "formCatalog.actions.unarchive": "Unarchive",
+  "formCatalog.archived.title": "Form archived",
+  "formCatalog.archived.body": "No new records can be created from it. Existing records are unchanged.",
+  "formCatalog.unarchived.title": "Form unarchived",
+  "formCatalog.unarchived.body": "Records can be created from it again.",
 
   "formCatalog.new.title": "New form",
   "formCatalog.new.lead": "Create the template, then add fields and publish a version before records can be created.",

@@ -14,6 +14,15 @@ public static class AuditActions
     /// <summary>C14 (WP-0 §3.5): the form-name translation map changed (language codes and revision only, never text).</summary>
     public const string FormDefinitionTranslationsUpdated = "FORM_DEFINITION_TRANSLATIONS_UPDATED";
     public const string FieldConfigurationChanged = "FIELD_CONFIGURATION_CHANGED";
+
+    /// <summary>C16 (OD-AI-7): the form was archived (no new records) or unarchived, through the Authority.</summary>
+    public const string FormArchived = "FORM_ARCHIVED";
+    public const string FormUnarchived = "FORM_UNARCHIVED";
+
+    /// <summary>C16 (OD-AI-8): a field's lifecycle changed (Deprecated, Retired, or back to Available); values are never touched.</summary>
+    public const string FieldDeprecated = "FIELD_DEPRECATED";
+    public const string FieldRetired = "FIELD_RETIRED";
+    public const string FieldReinstated = "FIELD_REINSTATED";
     public const string FieldOptionsChanged = "FIELD_OPTIONS_CHANGED";
     public const string OptionListChanged = "OPTION_LIST_CHANGED";
     public const string FieldProtectionStrengthened = "FIELD_PROTECTION_STRENGTHENED";

@@ -151,6 +151,12 @@ public enum SecurityCommandKind
     /// revision per batch); every item is planned with the unchanged RegisterRecord rules.
     /// </summary>
     RegisterImportedRecords,
+
+    /// <summary>Phase C16 (OD-AI-7): takes a form out of use (no new records; existing records unchanged). Design on the form plus organization owner, step-up.</summary>
+    ArchiveFormDefinition,
+
+    /// <summary>Phase C16 (OD-AI-7): returns an archived form to use. Design on the form plus organization owner, step-up.</summary>
+    UnarchiveFormDefinition,
 }
 
 /// <summary>command_payload is validated against the exact command-specific schema in the authority; unknown fields are rejected.</summary>
@@ -198,6 +204,9 @@ public sealed record TeamMemberPayload(Guid TeamId, Guid MemberUserId);
 public sealed record RegisterFormDefinitionPayload(Guid FormDefinitionId, IReadOnlyList<Guid> FormUserUserIds, IReadOnlyList<Guid> FormUserTeamIds);
 
 /// <summary>Delta of form_user subjects (create-record permission) for an existing form; independent of any form version.</summary>
+/// <summary>Phase C16: payload of ArchiveFormDefinition and UnarchiveFormDefinition (the step-up evidence is stripped from the journalled payload).</summary>
+public sealed record FormDefinitionLifecyclePayload(Guid FormDefinitionId, string? StepUpEvidence = null);
+
 public sealed record UpdateFormUsersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> GrantTeamIds, IReadOnlyList<Guid> RevokeUserIds, IReadOnlyList<Guid> RevokeTeamIds);
 
 /// <summary>

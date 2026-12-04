@@ -42,7 +42,7 @@ public sealed class FieldSearchCapabilityService(IAuthorityStore store, Permissi
         // administer_security is an organization permission: it shows configuration only for a form registered and active
         // in the caller's own organization. Anything else gets the same empty answer as an unknown form.
         var form = await scope.FindResourceAsync(request.OrganizationId, ResourceTypeNames.FormDefinition, request.FormDefinitionId, cancellationToken).ConfigureAwait(false);
-        if (form is { ResourceLifecycleState: ResourceLifecycleStates.Active } && (mayQuery || mayDesign || mayAdminister))
+        if (ResourceLifecycleStates.IsLive(form) && (mayQuery || mayDesign || mayAdminister))
         {
             var approvals = (await scope.GetFieldSearchApprovalsAsync(request.OrganizationId, request.FormDefinitionId, cancellationToken).ConfigureAwait(false)).ToList();
             // C-188 BF-1: a publication awaiting registration makes every approval of the form ineffective (IneffectiveAsync); say so.
@@ -138,7 +138,7 @@ public sealed class FieldSearchCapabilityService(IAuthorityStore store, Permissi
         var revision = decisions[0].AuthorizationRevision;
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var form = await scope.FindResourceAsync(request.OrganizationId, ResourceTypeNames.FormDefinition, request.FormDefinitionId, cancellationToken).ConfigureAwait(false);
-        if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active })
+        if (!ResourceLifecycleStates.IsLive(form)) // C16: an archived form stays searchable
         {
             throw new AuthorityException("NOT_FOUND", 404, false, "form definition not found");
         }
@@ -179,7 +179,7 @@ public sealed class FieldSearchCapabilityService(IAuthorityStore store, Permissi
         foreach (var version in await scope.GetLatestPublishedFormVersionsAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false))
         {
             var form = await scope.FindResourceAsync(request.OrganizationId, ResourceTypeNames.FormDefinition, version.FormDefinitionId, cancellationToken).ConfigureAwait(false);
-            if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active })
+            if (!ResourceLifecycleStates.IsLive(form)) // C16: an archived form stays searchable
             {
                 continue;
             }

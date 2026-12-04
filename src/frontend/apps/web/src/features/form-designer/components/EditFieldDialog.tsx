@@ -1,5 +1,6 @@
 import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest } from "@enterpriseforms/api-client";
 import { CurrentProtectionSection } from "./FieldSecuritySection";
+import { FieldLifecycleSection } from "../lifecycle/FieldLifecycleSection";
 import { applyEditValues, toEditValues, validateEditValues, type FieldEditValues, type FieldEditErrors, type FieldLocation } from "@enterpriseforms/form-designer";
 import type { LayoutElement } from "@enterpriseforms/form-renderer";
 import { Button, Checkbox, Dialog, StatusMessage, Tabs, TextArea, TextInput, type TabItem } from "@enterpriseforms/ui";
@@ -133,6 +134,8 @@ export function EditFieldDialog({ field, location, canEdit, pending, error, onSa
       <TextInput label={t("designer.editField.protectionRevision")} value={String(field.protectionPolicyRevision)} readOnly />
       <TextInput label={t("designer.editField.lifecycleStatus")} value={fieldLifecycleLabel(t, field.lifecycleStatus)} readOnly />
       <p className="text-xs text-muted">{t("designer.editField.diagnosticNote")}</p>
+      {/* Phase C16 (OD-AI-8): deprecate, retire or reinstate the field (also for a field that is not on the layout). */}
+      <FieldLifecycleSection formDefinitionId={formDefinitionId} field={field} canDesign={canEdit} placed={location !== null && location !== undefined} />
     </div>
   );
 

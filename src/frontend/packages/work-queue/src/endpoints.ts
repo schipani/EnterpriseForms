@@ -37,6 +37,10 @@ export const ENDPOINTS = {
   "forms.changeVersionBehavior": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/version-behavior" },
   "forms.versionBehaviorImpact": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/version-behavior-impact" },
   "forms.updateField": { method: "PATCH", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}" },
+  // Phase C16 (OD-AI-7, OD-AI-8): form archive/unarchive and field lifecycle.
+  "forms.archive": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/archive" },
+  "forms.unarchive": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/unarchive" },
+  "forms.changeFieldLifecycle": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/lifecycle" },
   "forms.access": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/access" },
   "forms.protection": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection" },
   "forms.strengthenProtection": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection" },

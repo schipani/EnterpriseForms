@@ -11,6 +11,8 @@ import { ErrorPanel } from "../../support";
 import { t as textNow, useText, type DesignerPageText } from "../i18n";
 import { codeLabel, fieldTypeLabel, type PlainTextKey } from "./AddFieldDialog";
 import { fieldLifecycleLabel } from "./EditFieldDialog";
+import { FieldLifecycleSection } from "../lifecycle/FieldLifecycleSection";
+import { useText as useLifecycleText } from "../lifecycle/i18n";
 
 /** An exact desktop cell of a section (FD-01): a new or existing field placed here keeps this row and column. */
 export interface PlacementTarget {
@@ -359,6 +361,8 @@ function QuickFieldProperties(props: DesignerInspectorProps & { element: FieldEl
         />
       ) : null}
       <ConfigureFieldButton onClick={() => props.onOpenConfig(key)} />
+      {/* Phase C16 (OD-AI-8): the field's lifecycle with Deprecate / Retire / Reinstate (each confirmed after its warning). */}
+      <FieldLifecycleSection formDefinitionId={props.formDefinitionId} field={field} canDesign={canDesign} placed />
     </div>
   );
 }
@@ -702,8 +706,12 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
   const placed = placedIds(layout);
   // A section that allows multiple entries offers only its group's fields; every other section only record-level fields.
   const groupId = section.repeat?.groupDefinitionId ?? null;
+  // Phase C16 (OD-AI-8): retired fields are never offered; deprecated ones only when the designer asks for them (with a warning).
+  const lifecycleText = useLifecycleText();
+  const [showDeprecated, setShowDeprecated] = useState(false);
+  const hasDeprecated = fields.some((field) => field.lifecycleStatus === "Deprecated" && !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId);
   const options = [
-    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? t("designer.inspector.slotDocuments", { name: field.fieldDisplayName }) : t("designer.inspector.slotField", { name: field.fieldDisplayName, type: field.fieldDataType === "Option" ? t("designer.fields.dataType.Option") : fieldTypeLabel(t, field.fieldDataType) }) })),
+    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId && field.lifecycleStatus !== "Retired" && (showDeprecated || field.lifecycleStatus !== "Deprecated")).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? t("designer.inspector.slotDocuments", { name: field.fieldDisplayName }) : t("designer.inspector.slotField", { name: field.fieldDisplayName, type: field.fieldDataType === "Option" ? t("designer.fields.dataType.Option") : fieldTypeLabel(t, field.fieldDataType) }) })),
     ...(groupId ? [] : relationships.filter((relationship) => !placed.relationshipIds.has(relationship.formRelationshipDefinitionId)).map((relationship) => ({ value: `relationship:${relationship.formRelationshipDefinitionId}`, label: t("designer.inspector.slotRelated", { name: relationship.relationshipDisplayName }) }))),
   ];
   const [choice, setChoice] = useState<string | undefined>(undefined);
@@ -742,6 +750,23 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">{t("designer.inspector.slotLocation", { row: target.row, column: target.column, section: section.title ?? section.sectionKey })}</p>
       <Select label={t("designer.inspector.placeExisting")} value={choice} onValueChange={setChoice} options={options} placeholder={t(options.length === 0 ? "designer.inspector.everyFieldPlaced" : "designer.inspector.chooseField")} disabled={options.length === 0} />
+      {hasDeprecated ? (
+        <Checkbox
+          label={lifecycleText("formLifecycle.field.showDeprecated")}
+          checked={showDeprecated}
+          onCheckedChange={(checked) => {
+            setShowDeprecated(checked === true);
+            if (checked !== true && choice && fields.some((field) => `field:${field.fieldDefinitionId}` === choice && field.lifecycleStatus === "Deprecated")) {
+              setChoice(undefined);
+            }
+          }}
+        />
+      ) : null}
+      {choice && fields.some((field) => `field:${field.fieldDefinitionId}` === choice && field.lifecycleStatus === "Deprecated") ? (
+        <StatusMessage tone="warning" title={lifecycleText("formLifecycle.field.deprecatedChosenTitle")}>
+          {lifecycleText("formLifecycle.field.deprecatedChosen")}
+        </StatusMessage>
+      ) : null}
       <Select
         label={t("designer.inspector.width")}
         value={width}

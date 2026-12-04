@@ -74,6 +74,12 @@ public static class AuthorityErrorCodes
     /// <summary>Field-scoped contributor writes are disabled by deployment configuration (Phase C5, D10; the default everywhere).</summary>
     public const string ContributorWritesDisabled = "CONTRIBUTOR_WRITES_DISABLED";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+
+    /// <summary>Phase C16 (OD-AI-7): the form is archived; no record can be registered for it (create, child create, import). 409.</summary>
+    public const string FormArchived = "FORM_ARCHIVED";
+
+    /// <summary>Phase C16: Archive of an archived form or Unarchive of an active one (409; the business converges its own row on it).</summary>
+    public const string FormLifecycleUnchanged = "FORM_LIFECYCLE_UNCHANGED";
     public const string FieldSearchNotEligible = "FIELD_SEARCH_NOT_ELIGIBLE";
     public const string LastSecurityAdministrator = "LAST_SECURITY_ADMINISTRATOR";
 
