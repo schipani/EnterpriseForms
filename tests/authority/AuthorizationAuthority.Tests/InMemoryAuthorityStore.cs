@@ -1,4 +1,4 @@
-﻿using AuthorizationAuthority.Domain.Features.Catalogue;
+using AuthorizationAuthority.Domain.Features.Catalogue;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;

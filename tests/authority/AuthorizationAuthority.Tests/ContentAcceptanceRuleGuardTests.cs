@@ -1,4 +1,4 @@
-﻿using AuthorizationAuthority.Api.Composition;
+using AuthorizationAuthority.Api.Composition;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Content;
