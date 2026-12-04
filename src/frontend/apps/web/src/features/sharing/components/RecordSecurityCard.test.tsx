@@ -76,6 +76,22 @@ describe("RecordSecurityCard", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it("offers changing the passphrase when the record's own passphrase is unlocked, even while an ancestor still locks the content (review m-12)", async () => {
+    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 15, callerUnlockExpiresOn: null, callerOwnUnlockExpiresOn: "2099-01-01T00:00:00Z" }));
+    renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);
+    const card = await screen.findByRole("region", { name: "Record security" });
+    expect(await within(card).findByRole("button", { name: "Change passphrase" })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Unlock to manage" })).not.toBeInTheDocument();
+  });
+
+  it("asks to unlock first when only an ancestor's passphrase is unlocked", async () => {
+    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 15, callerUnlockExpiresOn: null, callerOwnUnlockExpiresOn: null }));
+    renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);
+    const card = await screen.findByRole("region", { name: "Record security" });
+    expect(await within(card).findByRole("button", { name: "Unlock to manage" })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Change passphrase" })).not.toBeInTheDocument();
+  });
+
   it("shows no ancestor line for a record without one", async () => {
     securityApi.get.mockResolvedValue(state({ isProtectedByAncestor: false }));
     renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);

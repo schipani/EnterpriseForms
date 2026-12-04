@@ -318,7 +318,18 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.RecordChallengeRecoveryRequests.Where(r => r.OrganizationId == organizationId && (statuses is null || statuses.Count == 0 || statuses.Contains(r.RecoveryStatusName)))
                 .OrderByDescending(r => r.RecoveryRequestedOn).ThenByDescending(r => r.RecordChallengeRecoveryRequestId).Take(limit).ToList());
 
-        public void AddRecoveryRequest(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest request) => owner.RecordChallengeRecoveryRequests.Add(request);
+        public void AddRecoveryRequest(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest request)
+        {
+            // uq_record_challenge_recovery_open: one open (Requested or Approved) request per record.
+            if (AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRules.IsOpen(request.RecoveryStatusName)
+                && owner.RecordChallengeRecoveryRequests.Any(r => r.OrganizationId == request.OrganizationId && r.FormRecordId == request.FormRecordId
+                    && AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRules.IsOpen(r.RecoveryStatusName)))
+            {
+                throw new InvalidOperationException("uq_record_challenge_recovery_open violated");
+            }
+
+            owner.RecordChallengeRecoveryRequests.Add(request);
+        }
     }
 
     /// <summary>Phase C15 outstanding: record security policies and recovery requests (tracked by reference).</summary>

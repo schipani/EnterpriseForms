@@ -147,6 +147,26 @@ public static class RecordChallengeGate
     }
 
     /// <summary>
+    /// Phase C15 outstanding (review m-3): the locks of the records among <paramref name="formRecordIds"/> that are Concealed and locked for the
+    /// actor in its session (by-id surfaces that show only the lock prompt until unlocked). One policy read while nothing is Concealed.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, RecordLock>> ConcealedLocksForActorAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound,
+        IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(bound);
+        ArgumentNullException.ThrowIfNull(formRecordIds);
+        if (formRecordIds.Count == 0 || !(await RecordSecurityPolicySet.LoadAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false)).AnyConcealed)
+        {
+            return new Dictionary<Guid, RecordLock>();
+        }
+
+        var locks = await LocksForActorAsync(scope, state, bound, formRecordIds, now, cancellationToken).ConfigureAwait(false);
+        return locks.Where(l => l.Value.IsConcealed).ToDictionary(l => l.Key, l => l.Value);
+    }
+
+    /// <summary>
     /// The single lock evaluation (Phase C15 + outstanding OD-AI-2/3): for each locked record its reason and concealment; released records are
     /// absent. Order of reasons: a chain that requires a challenge nobody set up locks with <see cref="SetupRequired"/> unless the caller
     /// (with a live session) owns a record of the chain; otherwise a challenged level the caller has not unlocked locks with

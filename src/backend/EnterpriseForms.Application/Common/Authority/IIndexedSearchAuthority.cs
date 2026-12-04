@@ -13,7 +13,7 @@ public sealed record AuthorityIndexedSearchItem(Guid FormRecordId, string Record
     DateTimeOffset ContentHeadModifiedOn, bool Editable);
 
 public sealed record AuthorityIndexedSearchResult(Guid SearchResultSnapshotId, Guid FormDefinitionId, int TotalCount, int Offset, int PageSize, IReadOnlyList<AuthorityIndexedSearchItem> Items,
-    int ScopeRecordCount, int RecordsWithoutContent, long AuthorizationRevision, long ContentIntegrityRevision, long FormContentRevision, DateTimeOffset SnapshotExpiresOn, string ResultBasis, Guid CorrelationId);
+    int ScopeRecordCount, int RecordsWithoutContent, long AuthorizationRevision, long ContentIntegrityRevision, long FormContentRevision, DateTimeOffset SnapshotExpiresOn, string ResultBasis, Guid CorrelationId, int RecordsLockedByChallenge = 0);
 
 public interface IIndexedSearchAuthority
 {

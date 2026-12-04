@@ -345,7 +345,7 @@ public sealed class C15RecordChallengeContractTests : IDisposable
         Assert.Equal((false, true), (body.GetProperty("isChallengeEnabled").GetBoolean(), body.GetProperty("isProtectedByAncestor").GetBoolean()));
         // A boolean only: no ancestor identity is ever part of the response.
         // Phase C15 outstanding adds the effective policy, the setup flag and the (manager-only) recovery summary: still no ancestor identity.
-        Assert.Equal(["callerLockedOutUntil", "callerUnlockExpiresOn", "canManageChallenge", "challengePolicyVersion", "challengeTypeName", "effectiveChallengeRequirement", "effectiveDiscoveryMode", "formRecordId",
+        Assert.Equal(["callerLockedOutUntil", "callerOwnUnlockExpiresOn", "callerUnlockExpiresOn", "canManageChallenge", "challengePolicyVersion", "challengeTypeName", "effectiveChallengeRequirement", "effectiveDiscoveryMode", "formRecordId",
                 "isChallengeEnabled", "isProtectedByAncestor", "isSetupRequired", "organizationId", "recoveryRequest", "unlockLifetimeMinutes"],
             body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -510,26 +510,29 @@ public sealed class C15RecordChallengeContractTests : IDisposable
         authority.Recovery = new RecordChallengeRecoveryRequestState(request, Guid.CreateVersion7(), Record, requester, "lost it on holiday", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1),
             "Requested", null, null, null, null, true);
 
-        var created = await SendAsync("POST", $"/api/v1/form-records/{Record:D}/challenge/recovery-requests", session, new { recoveryRequestReason = "lost it on holiday" });
+        Assert.Equal(HttpStatusCode.PreconditionRequired, (await SendAsync("POST", $"/api/v1/form-records/{Record:D}/challenge/recovery-requests", session, new { recoveryRequestReason = "lost it on holiday" })).StatusCode);
+        var created = await SendAsync("POST", $"/api/v1/form-records/{Record:D}/challenge/recovery-requests", session, new { recoveryRequestReason = "lost it on holiday" }, idempotencyKey: "c15b-request-1");
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         Assert.True(created.Headers.CacheControl!.NoStore);
         var summary = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal((request, "Requested", true), (summary.GetProperty("recordChallengeRecoveryRequestId").GetGuid(), summary.GetProperty("recoveryStatusName").GetString(), summary.GetProperty("isCallerRequester").GetBoolean()));
         Assert.Equal("lost it on holiday", Assert.IsType<CreateRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "Request").Command).RecoveryRequestReason);
+        Assert.Equal("record-challenge-recovery:c15b-request-1", authority.PolicyCalls.Single(c => c.Operation == "Request").Key);
         Assert.DoesNotContain(audit.Events, e => e.EventMetadataJson.Contains("holiday", StringComparison.Ordinal)); // the reason stays with the Authority
 
         authority.Recovery = authority.Recovery with { RecoveryStatusName = "Approved", DecidedByUserId = Guid.CreateVersion7(), RecoveryCompletionDeadline = DateTimeOffset.UnixEpoch.AddMinutes(30), IsCallerRequester = false };
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true }, idempotencyKey: "c15b-approve-1")).StatusCode);
         Assert.Equal("synthetic-development-step-up", Assert.IsType<DecideRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "approve").Command).StepUpEvidence);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/reject", session, new { useDevelopmentStepUp = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/withdraw", session, new { useDevelopmentStepUp = true })).StatusCode);
+        Assert.Equal("record-challenge-recovery-approve:c15b-approve-1", authority.PolicyCalls.Single(c => c.Operation == "approve").Key);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/reject", session, new { useDevelopmentStepUp = true }, idempotencyKey: "c15b-reject-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/withdraw", session, new { useDevelopmentStepUp = true }, idempotencyKey: "c15b-withdraw-1")).StatusCode);
         Assert.Null(Assert.IsType<DecideRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "withdraw").Command).StepUpEvidence); // withdrawing needs none
         Assert.Equal(
             [AuditActions.RecordChallengeRecoveryRequested, AuditActions.RecordChallengeRecoveryApproved, AuditActions.RecordChallengeRecoveryRejected, AuditActions.RecordChallengeRecoveryWithdrawn],
             audit.Events.Select(e => e.EventAction).ToArray());
 
         authority.Refusal = new AuthorityClientException("RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED", 403, false, "self-approval");
-        var self = await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true });
+        var self = await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true }, idempotencyKey: "c15b-approve-2");
         Assert.Equal((HttpStatusCode.Forbidden, "RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED"), (self.StatusCode, await TitleAsync(self)));
         Assert.Equal(4, audit.Events.Count); // a refused decision is not a transition
     }
@@ -790,10 +793,10 @@ public sealed class C15RecordChallengeContractTests : IDisposable
             return Answer(OrganizationPolicy);
         }
 
-        public Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+        public Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken)
         {
             Users.Enqueue(user);
-            PolicyCalls.Enqueue(("Request", command, null));
+            PolicyCalls.Enqueue(("Request", command, idempotencyKey));
             return Answer(Recovery);
         }
 
@@ -804,10 +807,10 @@ public sealed class C15RecordChallengeContractTests : IDisposable
             return Answer(RecoveryList);
         }
 
-        public Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+        public Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken)
         {
             Users.Enqueue(user);
-            PolicyCalls.Enqueue((decision, command, null));
+            PolicyCalls.Enqueue((decision, command, idempotencyKey));
             return Answer(Recovery);
         }
     }

@@ -206,16 +206,16 @@ public sealed class RecordSecurityPolicyTests
         Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.RequestAsync(w.W.Owner))).ErrorCode); // one open request
 
         // Self-approval and non-approvers are refused; step-up is required.
-        Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.W.Owner), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct))).ErrorCode);
-        Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.W.Reader), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.W.Owner), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.W.Reader), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct))).ErrorCode);
         Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ListAsync(w.Actor(w.W.Reader), w.W.Org, null, Guid.CreateVersion7(), Ct))).ErrorCode);
-        Assert.Equal(AuthorityErrorCodes.StepUpRequired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(AuthorityErrorCodes.StepUpRequired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Key(), Guid.CreateVersion7(), Ct))).ErrorCode);
 
         var listed = Assert.Single((await w.Recovery.ListAsync(w.Actor(w.Approver), w.W.Org, RecordChallengeRecoveryStatuses.Requested, Guid.CreateVersion7(), Ct)).Items);
         Assert.Equal((w.Record, w.W.Owner, false), (listed.FormRecordId, listed.RequestedByUserId, listed.IsCallerRequester));
-        var approved = await w.Recovery.ApproveAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct);
+        var approved = await w.Recovery.ApproveAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct);
         Assert.Equal((RecordChallengeRecoveryStatuses.Approved, w.Clock.GetUtcNow() + RecordChallengeRecoveryService.CompletionWindow), (approved.RecoveryStatusName, approved.RecoveryCompletionDeadline!.Value));
-        Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.RejectAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.RejectAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct))).ErrorCode);
 
         // The approver gains nothing on the record.
         Assert.False((await w.CheckAsync(w.Approver, ResourceKind.FormRecord, w.Record, RequestedAction.Read)).Allowed);
@@ -246,28 +246,170 @@ public sealed class RecordSecurityPolicyTests
         var first = await w.RequestAsync(w.W.Owner);
         w.Clock.Advance(RecordChallengeRecoveryService.RequestLifetime);
         Assert.Equal(RecordChallengeRecoveryStatuses.Expired, Assert.Single((await w.Recovery.ListAsync(w.Actor(w.Approver), w.W.Org, RecordChallengeRecoveryStatuses.Expired, Guid.CreateVersion7(), Ct)).Items).RecoveryStatusName);
-        Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.Approver), first.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.ApproveAsync(w.Actor(w.Approver), first.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct))).ErrorCode);
 
         // An expired request does not block a new one; an approval unused for 30 minutes cannot be completed.
         var second = await w.RequestAsync(w.W.Owner);
-        await w.Recovery.ApproveAsync(w.Actor(w.Approver), second.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct);
+        await w.Recovery.ApproveAsync(w.Actor(w.Approver), second.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct);
         w.Clock.Advance(RecordChallengeRecoveryService.CompletionWindow + TimeSpan.FromSeconds(1));
         Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret, recovery: second.RecordChallengeRecoveryRequestId))).ErrorCode);
         Assert.Equal(1, Assert.Single(w.W.Store.RecordChallenges).ChallengePolicyVersion);
 
         // Withdraw: the requester only (others get the concealing 404).
         var third = await w.RequestAsync(w.W.Owner);
-        Assert.Equal(404, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.WithdrawAsync(w.Actor(w.Approver), third.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Guid.CreateVersion7(), Ct))).HttpStatusCode);
-        Assert.Equal(RecordChallengeRecoveryStatuses.Withdrawn, (await w.Recovery.WithdrawAsync(w.Actor(w.W.Owner), third.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Guid.CreateVersion7(), Ct)).RecoveryStatusName);
+        Assert.Equal(404, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.WithdrawAsync(w.Actor(w.Approver), third.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Key(), Guid.CreateVersion7(), Ct))).HttpStatusCode);
+        Assert.Equal(RecordChallengeRecoveryStatuses.Withdrawn, (await w.Recovery.WithdrawAsync(w.Actor(w.W.Owner), third.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Key(), Guid.CreateVersion7(), Ct)).RecoveryStatusName);
         // Someone else's recovery id never completes the caller's rotation.
         var fourth = await w.RequestAsync(w.W.Owner);
-        await w.Recovery.ApproveAsync(w.Actor(w.Approver), fourth.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Guid.CreateVersion7(), Ct);
+        await w.Recovery.ApproveAsync(w.Actor(w.Approver), fourth.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct);
         w.W.Allow(ResourceTypeNames.FormRecord, w.Record, "transfer_ownership", w.W.Reader);
         w.W.Allow(ResourceTypeNames.FormRecord, w.Record, "discover", w.W.Reader);
         Assert.Equal(RecordChallengeErrorCodes.RecoveryNotAllowed, (await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Reader, RecordChallengeActions.Rotate, OtherSecret, recovery: fourth.RecordChallengeRecoveryRequestId))).ErrorCode);
     }
 
+    // ---- AI review corrections ----
+
+    [Fact]
+    public async Task AnApprovedRecoveryCanBeWithdrawnUnusedAndEveryStoredRowSatisfiesTheDatabaseRules()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        var request = await w.RequestAsync(w.W.Owner);
+        await w.Recovery.ApproveAsync(w.Actor(w.Approver), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp), Key(), Guid.CreateVersion7(), Ct);
+
+        var withdrawn = await w.Recovery.WithdrawAsync(w.Actor(w.W.Owner), request.RecordChallengeRecoveryRequestId, new DecideRecordChallengeRecoveryRequest(w.W.Org), Key(), Guid.CreateVersion7(), Ct);
+
+        Assert.Equal(RecordChallengeRecoveryStatuses.Withdrawn, withdrawn.RecoveryStatusName);
+        var stored = Assert.Single(w.W.Store.RecordChallengeRecoveryRequests);
+        Assert.NotNull(stored.RecoveryCompletionDeadline); // the decision stays as recorded
+        Assert.True(RecordChallengeRecoveryRules.IsConsistent(stored));
+        // The approval can no longer be used.
+        Assert.Equal(RecordChallengeErrorCodes.RecoveryConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret, recovery: request.RecordChallengeRecoveryRequestId))).ErrorCode);
+    }
+
+    [Fact]
+    public void TheDomainMirrorsTheStoredTransitionAndRowRules()
+    {
+        var all = new[] { "Requested", "Approved", "Rejected", "Withdrawn", "Expired", "Completed" };
+        var allowed = new HashSet<(string, string)> { ("Requested", "Approved"), ("Requested", "Rejected"), ("Requested", "Withdrawn"), ("Requested", "Expired"), ("Approved", "Completed"), ("Approved", "Withdrawn"), ("Approved", "Expired") };
+        foreach (var from in all)
+        {
+            foreach (var to in all.Where(t => t != from))
+            {
+                Assert.Equal(allowed.Contains((from, to)), RecordChallengeRecoveryRules.AllowedTransitions.Contains((from, to)));
+            }
+        }
+
+        var requester = Guid.CreateVersion7();
+        RecordChallengeRecoveryRequest Row(string status, Guid? decidedBy = null, bool deadline = false, bool completed = false) => new()
+        {
+            RecordChallengeRecoveryRequestId = Guid.CreateVersion7(), RequestedByUserId = requester, RecoveryRequestReason = Reason, RecoveryRequestedOn = DateTimeOffset.UnixEpoch,
+            RecoveryRequestExpiresOn = DateTimeOffset.UnixEpoch.AddDays(1), RecoveryStatusName = status, DecidedByUserId = decidedBy, RecoveryDecidedOn = decidedBy is null ? null : DateTimeOffset.UnixEpoch,
+            RecoveryCompletionDeadline = deadline ? DateTimeOffset.UnixEpoch.AddMinutes(30) : null, RecoveryCompletedOn = completed ? DateTimeOffset.UnixEpoch.AddMinutes(5) : null,
+        };
+        var approver = Guid.CreateVersion7();
+        Assert.True(RecordChallengeRecoveryRules.IsConsistent(Row("Withdrawn", approver, deadline: true))); // M-2
+        Assert.True(RecordChallengeRecoveryRules.IsConsistent(Row("Expired", approver, deadline: true)));
+        Assert.True(RecordChallengeRecoveryRules.IsConsistent(Row("Completed", approver, deadline: true, completed: true)));
+        Assert.False(RecordChallengeRecoveryRules.IsConsistent(Row("Approved", requester, deadline: true))); // self-approval
+        Assert.False(RecordChallengeRecoveryRules.IsConsistent(Row("Approved", approver)));                   // no deadline
+        Assert.False(RecordChallengeRecoveryRules.IsConsistent(Row("Rejected", approver, deadline: true)));   // a rejection has no window
+        Assert.False(RecordChallengeRecoveryRules.IsConsistent(Row("Completed", approver, deadline: true)));   // no completion time
+        Assert.False(RecordChallengeRecoveryRules.IsConsistent(Row("Rejected")));                              // a decision without a decider
+        Assert.Throws<InvalidOperationException>(() => RecordChallengeRecoveryRules.Require(Row("Approved", approver, deadline: true), "Rejected"));
+
+        // The migration and the EF model carry exactly these rules.
+        var migration = File.ReadAllText(Directory.EnumerateFiles(RepositoryRoot("src", "authority", "AuthorizationAuthority.Infrastructure", "Persistence", "Migrations"), "*_AuthorityC15bRecordSecurityPolicies.cs").Single());
+        Assert.Contains(RecordChallengeRecoveryRules.DecisionCheckSql.Replace("\"", "\\\"", StringComparison.Ordinal), migration, StringComparison.Ordinal);
+        Assert.Contains("(OLD.recovery_status_name = 'Requested' AND NEW.recovery_status_name IN ('Approved', 'Rejected', 'Withdrawn', 'Expired'))", migration, StringComparison.Ordinal);
+        Assert.Contains("(OLD.recovery_status_name = 'Approved' AND NEW.recovery_status_name IN ('Completed', 'Withdrawn', 'Expired'))", migration, StringComparison.Ordinal);
+        Assert.Contains("filter: \"" + RecordChallengeRecoveryRules.OpenRequestFilterSql + "\"", migration, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RecoveryCommandsReplayUnderTheirIdempotencyKeyAndReasonsCountCodePoints()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        var emoji = string.Concat(Enumerable.Repeat("\U0001F512", 9)); // 18 UTF-16 units, 9 code points
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, (await Assert.ThrowsAsync<AuthorityException>(() => w.RequestAsync(w.W.Owner, emoji))).ErrorCode);
+
+        var first = await w.RequestAsync(w.W.Owner, key: "request-key");
+        var again = await w.RequestAsync(w.W.Owner, key: "request-key");
+        Assert.Equal(first.RecordChallengeRecoveryRequestId, again.RecordChallengeRecoveryRequestId);
+        Assert.Equal(AuthorityErrorCodes.IdempotencyConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.RequestAsync(w.W.Owner, "another reason for the request", "request-key"))).ErrorCode);
+        Assert.Single(w.W.Store.RecordChallengeRecoveryRequests);
+
+        var decide = new DecideRecordChallengeRecoveryRequest(w.W.Org, StepUp);
+        var approved = await w.Recovery.ApproveAsync(w.Actor(w.Approver), first.RecordChallengeRecoveryRequestId, decide, "approve-key", Guid.CreateVersion7(), Ct);
+        var retried = await w.Recovery.ApproveAsync(w.Actor(w.Approver), first.RecordChallengeRecoveryRequestId, decide, "approve-key", Guid.CreateVersion7(), Ct);
+        Assert.Equal((RecordChallengeRecoveryStatuses.Approved, approved.RecoveryCompletionDeadline), (retried.RecoveryStatusName, retried.RecoveryCompletionDeadline));
+        Assert.Equal(AuthorityErrorCodes.IdempotencyConflict, (await Assert.ThrowsAsync<AuthorityException>(() => w.Recovery.RejectAsync(w.Actor(w.Approver), first.RecordChallengeRecoveryRequestId, decide, "approve-key", Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(1, w.W.Store.Journal.Count(j => j.JournalEventKind == RecordChallengeJournalKinds.RecoveryApproved));
+    }
+
+    [Fact]
+    public async Task OwnersAndManagersSeeOnlyTheLockPromptForAConcealedLockedRecordUntilTheyUnlockIt()
+    {
+        using var w = new World();
+        w.W.Allow(ResourceTypeNames.FormRecord, w.Record, "manage_access", w.W.Owner);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, w.Record, RequestedAction.ManageAccess)).Allowed); // listing mode: unchanged
+
+        await w.SetFormAsync(w.Designer, RecordChallengeRequirements.Optional, RecordDiscoveryModes.Concealed);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, w.Record, RequestedAction.ManageAccess)).DenialReasonCode);
+        var history = new RecordSecurityHistoryService(w.W.Store, w.Clock);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await Assert.ThrowsAsync<AuthorityException>(() => history.GetAsync(w.Actor(w.W.Owner), w.W.Org, w.Record, ownershipView: true, Ct))).ErrorCode);
+
+        await w.VerifyAsync(w.W.Owner, Secret);
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, w.Record, RequestedAction.ManageAccess)).Allowed);
+        Assert.Equal(w.Record, (await history.GetAsync(w.Actor(w.W.Owner), w.W.Org, w.Record, ownershipView: true, Ct)).FormRecordId);
+    }
+
+    [Fact]
+    public async Task TheStateNamesTheCallersUnlockOfTheRecordsOwnPassphrase()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        w.W.Allow(ResourceTypeNames.FormRecord, child, "transfer_ownership", w.W.Owner);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        await w.Service.ConfigureAsync(w.Actor(w.W.Owner), child, new ConfigureRecordChallengeRequest(w.W.Org, RecordChallengeActions.Enable, OtherSecret, null, null, StepUp), Key(), Guid.CreateVersion7(), Ct);
+        await w.Service.VerifyAsync(w.Actor(w.W.Owner), child, new VerifyRecordChallengeRequest(w.W.Org, OtherSecret), Guid.CreateVersion7(), Ct); // the child's own level only
+
+        var state = await w.Service.GetStateAsync(w.Actor(w.W.Owner), w.W.Org, child, Guid.CreateVersion7(), Ct);
+
+        Assert.Null(state.CallerUnlockExpiresOn);     // the parent still locks the content
+        Assert.NotNull(state.CallerOwnUnlockExpiresOn); // but the child's own passphrase may be changed (OD-AI-4)
+        await w.Service.ConfigureAsync(w.Actor(w.W.Owner), child, new ConfigureRecordChallengeRequest(w.W.Org, RecordChallengeActions.Rotate, Secret, null, null, StepUp), Key(), Guid.CreateVersion7(), Ct);
+    }
+
+    [Fact]
+    public void EveryAuthorityDiscoverEnumerationAppliesTheConcealedFilter()
+    {
+        // Review M-1: every Authority surface that enumerates the caller's discoverable records omits Concealed locked ones.
+        var application = RepositoryRoot("src", "authority", "AuthorizationAuthority.Application");
+        var enumerating = Directory.EnumerateFiles(application, "*.cs", SearchOption.AllDirectories)
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"LookupResourcesAsync\([^;]*ResourceTypeNames\.FormRecord,\s*(""discover""|Discover\b)"))
+            .ToList();
+        Assert.Contains(enumerating, f => f.EndsWith("IndexedSearchService.RecordList.cs", StringComparison.Ordinal));
+        Assert.True(enumerating.Count >= 5, string.Join(", ", enumerating));
+        Assert.All(enumerating, f => Assert.Contains("ConcealedLocked", File.ReadAllText(f), StringComparison.Ordinal));
+    }
+
+    private static string RepositoryRoot(params string[] parts)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "CLAUDE.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine([directory?.FullName ?? throw new InvalidOperationException("repository root not found"), .. parts]);
+    }
+
     private const string Reason = "I lost the passphrase of this record";
+
+    private static string Key() => "k-" + Guid.CreateVersion7().ToString("N");
 
     private static VerifiedActor Actor(Guid user) => ExportWorld.Actor(user);
 
@@ -328,8 +470,8 @@ public sealed class RecordSecurityPolicyTests
 
         public Task<RecordChallengeState> StateAsync(Guid user) => Service.GetStateAsync(Actor(user), W.Org, Record, Guid.CreateVersion7(), Ct);
 
-        public Task<RecordChallengeRecoveryRequestState> RequestAsync(Guid user, string reason = Reason) =>
-            Recovery.RequestAsync(Actor(user), Record, new CreateRecordChallengeRecoveryRequest(W.Org, reason), Guid.CreateVersion7(), Ct);
+        public Task<RecordChallengeRecoveryRequestState> RequestAsync(Guid user, string reason = Reason, string? key = null) =>
+            Recovery.RequestAsync(Actor(user), Record, new CreateRecordChallengeRecoveryRequest(W.Org, reason), key ?? Key(), Guid.CreateVersion7(), Ct);
 
         public Task<PermissionDecision> CheckAsync(Guid user, ResourceKind kind, Guid id, RequestedAction action, string? session = null) =>
             Permissions.CheckAsync(session == string.Empty ? ExportWorld.Actor(user) : Actor(user, session), new PermissionCheckRequest(W.Org, new ResourceRef(kind, id), action), Guid.CreateVersion7(), Ct);

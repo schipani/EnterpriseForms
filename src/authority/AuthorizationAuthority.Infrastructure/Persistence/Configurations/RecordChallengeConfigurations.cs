@@ -106,6 +106,10 @@ public sealed class RecordChallengeRecoveryRequestConfiguration : IEntityTypeCon
         builder.Property(e => e.RecoveryStatusName).HasMaxLength(20);
         builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId, e.RecoveryRequestedOn }).HasDatabaseName("ix_record_challenge_recovery_record");
         builder.HasIndex(e => new { e.OrganizationId, e.RecoveryStatusName, e.RecoveryRequestedOn }).HasDatabaseName("ix_record_challenge_recovery_status");
+        // Review m-6: one open (Requested or Approved) request per record, enforced by the database too.
+        builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId }).IsUnique().HasFilter(RecordChallengeRecoveryRules.OpenRequestFilterSql).HasDatabaseName("uq_record_challenge_recovery_open");
+        builder.Property(e => e.RecoveryRequestIdempotencyKey).HasMaxLength(200);
+        builder.Property(e => e.LastDecisionIdempotencyKey).HasMaxLength(200);
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_record_challenge_recovery_org");
         builder.ToTable(t =>
         {
@@ -113,12 +117,10 @@ public sealed class RecordChallengeRecoveryRequestConfiguration : IEntityTypeCon
                 "recovery_status_name IN ('Requested', 'Approved', 'Rejected', 'Withdrawn', 'Expired', 'Completed')");
             t.HasCheckConstraint("ck_record_challenge_recovery_reason", "char_length(recovery_request_reason) BETWEEN 10 AND 500");
             t.HasCheckConstraint("ck_record_challenge_recovery_times", "recovery_request_expires_on > recovery_requested_on");
-            t.HasCheckConstraint("ck_record_challenge_recovery_decision",
-                "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL))"
-                + " AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id)"
-                + " AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL)"
-                + " AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired'))"
-                + " AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+            t.HasCheckConstraint("ck_record_challenge_recovery_decision", RecordChallengeRecoveryRules.DecisionCheckSql);
+            t.HasCheckConstraint("ck_record_challenge_recovery_idempotency",
+                "(recovery_request_idempotency_key IS NULL) = (recovery_request_digest IS NULL) AND (last_decision_idempotency_key IS NULL) = (last_decision_request_digest IS NULL)"
+                + " AND (recovery_request_digest IS NULL OR octet_length(recovery_request_digest) = 32) AND (last_decision_request_digest IS NULL OR octet_length(last_decision_request_digest) = 32)");
         });
     }
 }

@@ -53,11 +53,11 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
         return new OrganizationRecordSecurityPolicyResponse(state.OrganizationId, state.ChallengeRequirement, state.DiscoveryMode, state.PolicyRevision, state.CanManagePolicy);
     }
 
-    public async Task<RecordChallengeRecoveryRequestSummary> RequestRecoveryAsync(RequestContext context, Guid formRecordId, CreateRecordChallengeRecoveryRequest request, CancellationToken cancellationToken)
+    public async Task<RecordChallengeRecoveryRequestSummary> RequestRecoveryAsync(RequestContext context, Guid formRecordId, CreateRecordChallengeRecoveryRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
-        var state = await ConcealAsync(() => authority.RequestRecordChallengeRecoveryAsync(context.ToDelegatedUser(), formRecordId, new CreateRecordChallengeRecoveryCommand(context.OrganizationId, request.RecoveryRequestReason ?? string.Empty), cancellationToken),
+        var state = await ConcealAsync(() => authority.RequestRecordChallengeRecoveryAsync(context.ToDelegatedUser(), formRecordId, new CreateRecordChallengeRecoveryCommand(context.OrganizationId, request.RecoveryRequestReason ?? string.Empty), "record-challenge-recovery:" + idempotencyKey, cancellationToken),
             () => new BusinessException("RECORD_NOT_FOUND", 404, "record not found")).ConfigureAwait(false);
         if (state.FormRecordId != formRecordId)
         {
@@ -84,12 +84,12 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
     }
 
     /// <param name="decision">approve, reject or withdraw.</param>
-    public async Task<RecordChallengeRecoveryRequestSummary> DecideRecoveryAsync(RequestContext context, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryRequest request, CancellationToken cancellationToken)
+    public async Task<RecordChallengeRecoveryRequestSummary> DecideRecoveryAsync(RequestContext context, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         var command = new DecideRecordChallengeRecoveryCommand(context.OrganizationId, decision == "withdraw" ? null : StepUp(request.UseDevelopmentStepUp));
-        var state = await ConcealAsync(() => authority.DecideRecordChallengeRecoveryAsync(context.ToDelegatedUser(), recoveryRequestId, decision, command, cancellationToken),
+        var state = await ConcealAsync(() => authority.DecideRecordChallengeRecoveryAsync(context.ToDelegatedUser(), recoveryRequestId, decision, command, "record-challenge-recovery-" + decision + ":" + idempotencyKey, cancellationToken),
             () => new BusinessException("NOT_FOUND", 404, "recovery request not found")).ConfigureAwait(false);
         var (action, description) = decision switch
         {

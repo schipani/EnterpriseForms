@@ -75,7 +75,8 @@ internal static class RecordSecurityEndpoints
         record.MapPost("/challenge/recovery-requests", static async Task<Ok<RecordChallengeRecoveryRequestSummary>> (Guid formRecordId, CreateRecordChallengeRecoveryRequest request, HttpContext http, RecordSecurityPolicyHandlers handler, CancellationToken cancellationToken) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await handler.RequestRecoveryAsync(BusinessAuthentication.RequireContext(http), formRecordId, request, cancellationToken).ConfigureAwait(false));
+                var context = BusinessAuthentication.RequireContext(http);
+                return TypedResults.Ok(await handler.RequestRecoveryAsync(context, formRecordId, request, FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false));
             })
             .WithName("RequestRecordChallengeRecovery")
             .WithSummary("The record owner asks for a dual-control recovery of a lost passphrase (reason 10 to 500 characters; one open request per record; expires after 24 hours). RECORD_CHALLENGE_RECOVERY_CONFLICT 409.");
@@ -101,7 +102,8 @@ internal static class RecordSecurityEndpoints
             recovery.MapPost("/" + decision, async Task<Ok<RecordChallengeRecoveryRequestSummary>> (Guid recoveryRequestId, DecideRecordChallengeRecoveryRequest request, HttpContext http, RecordSecurityPolicyHandlers handler, CancellationToken cancellationToken) =>
                 {
                     http.Response.Headers.CacheControl = "no-store";
-                    return TypedResults.Ok(await handler.DecideRecoveryAsync(BusinessAuthentication.RequireContext(http), recoveryRequestId, decision, request, cancellationToken).ConfigureAwait(false));
+                    var context = BusinessAuthentication.RequireContext(http);
+                    return TypedResults.Ok(await handler.DecideRecoveryAsync(context, recoveryRequestId, decision, request, FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false));
                 })
                 .WithName(name)
                 .WithSummary(summary);

@@ -35,7 +35,8 @@ public sealed record RecordChallengeState(
     string EffectiveChallengeRequirement = "Optional",
     string EffectiveDiscoveryMode = "AuthorizedListing",
     bool IsSetupRequired = false,
-    RecordChallengeRecoverySummary? RecoveryRequest = null);
+    RecordChallengeRecoverySummary? RecoveryRequest = null,
+    DateTimeOffset? CallerOwnUnlockExpiresOn = null);
 
 /// <summary>
 /// Phase C15 outstanding (OD-AI-5): the record's open or approved lost-passphrase recovery request as the caller may see it (shown to callers

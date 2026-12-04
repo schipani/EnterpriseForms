@@ -464,6 +464,7 @@ export const fr = {
   "organizations.recovery.columnActions": "Décision",
   "organizations.recovery.approve": "Approuver",
   "organizations.recovery.reject": "Refuser",
+  "organizations.recovery.ownRequest": "Votre propre demande : une autre personne doit en décider",
   "organizations.recovery.approveLabel": "Approuver la demande de {requester}",
   "organizations.recovery.rejectLabel": "Refuser la demande de {requester}",
   "organizations.recovery.approveTitle": "Approuver la récupération de la phrase de passe",

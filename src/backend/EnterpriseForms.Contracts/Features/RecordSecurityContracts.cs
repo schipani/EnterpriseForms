@@ -7,6 +7,8 @@ namespace EnterpriseForms.Contracts.Features;
 /// <c>IsProtectedByAncestor</c> is true when the record has no passphrase of its own but a record it belongs to (a related-record parent
 /// or a further ancestor) has one: the record's content is then locked until the caller unlocks it with that passphrase, which can be done
 /// from this record. <c>CallerUnlockExpiresOn</c> is then the earliest expiry of the unlocks that currently open the content.
+/// Phase C15 outstanding (review m-12): <c>CallerOwnUnlockExpiresOn</c> is the caller's unlock of this record's own passphrase in this session,
+/// which is what changing or removing it requires.
 /// </summary>
 public sealed record RecordSecurityResponse(
     Guid OrganizationId,
@@ -22,7 +24,8 @@ public sealed record RecordSecurityResponse(
     string EffectiveChallengeRequirement = "Optional",
     string EffectiveDiscoveryMode = "AuthorizedListing",
     bool IsSetupRequired = false,
-    RecordChallengeRecoveryRequestSummary? RecoveryRequest = null);
+    RecordChallengeRecoveryRequestSummary? RecoveryRequest = null,
+    DateTimeOffset? CallerOwnUnlockExpiresOn = null);
 
 /// <summary>
 /// Phase C15 outstanding (OD-AI-5): the record's open or approved lost-passphrase recovery request, shown to callers who may manage the

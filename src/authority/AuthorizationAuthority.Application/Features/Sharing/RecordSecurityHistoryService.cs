@@ -59,6 +59,18 @@ public sealed class RecordSecurityHistoryService(IAuthorityStore store, TimeProv
             throw Unavailable();
         }
 
+        // Phase C15 outstanding (OD-AI-3, review m-3): for a Concealed record locked for the caller in this session, its owners and access
+        // managers see only the lock prompt (they unlock first, as for content). A Security Auditor's ownership-history read is a governance
+        // read of no record content and stays available.
+        if (isOwner || !ownershipView)
+        {
+            var locks = await RecordChallenges.RecordChallengeGate.ConcealedLocksForActorAsync(scope, state, bound, [formRecordId], clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            if (locks.TryGetValue(formRecordId, out var recordLock))
+            {
+                throw RecordChallenges.RecordChallengeGate.Denial(recordLock.ReasonCode);
+            }
+        }
+
         var edges = (await scope.GetRecordSecurityEdgeHistoryAsync(organizationId, formRecordId, cancellationToken).ConfigureAwait(false))
             .Where(e => e.OrganizationId == organizationId).ToList();
         var shareIds = edges.Where(e => e.ResourceTypeName == ResourceTypeNames.FormRecord && e.RelationshipName == "shared_via" && e.SubjectTypeName == ResourceTypeNames.RecordShare)

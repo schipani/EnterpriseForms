@@ -91,10 +91,11 @@ public static class RecordChallengeEndpoints
         group.MapPost("/{formRecordId:guid}/challenge/recovery-requests", static async Task<Ok<RecordChallengeRecoveryRequestState>> (Guid formRecordId, CreateRecordChallengeRecoveryRequest request, HttpContext context, RecordChallengeRecoveryService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await service.RequestAsync(InternalAuthentication.RequireActor(context, validator), formRecordId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+                var key = SecurityCommandEndpoints.RequireIdempotencyKey(context);
+                return TypedResults.Ok(await service.RequestAsync(InternalAuthentication.RequireActor(context, validator), formRecordId, request, key, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("RequestRecordChallengeRecovery")
-            .WithSummary("Phase C15 outstanding: the record owner requests a lost-passphrase recovery (reason 10..500 characters; one open request per record; expires after 24 hours). 409 RECORD_CHALLENGE_RECOVERY_CONFLICT.");
+            .WithSummary("Phase C15 outstanding: the record owner requests a lost-passphrase recovery (reason 10..500 characters; one open request per record; expires after 24 hours; Idempotency-Key). 409 RECORD_CHALLENGE_RECOVERY_CONFLICT.");
 
         root.MapGet("/organization/record-challenge-recovery-requests", static async Task<Ok<RecordChallengeRecoveryRequestList>> ([FromQuery(Name = "organization_id")] Guid organizationId, [FromQuery(Name = "status")] string? status, HttpContext context, RecordChallengeRecoveryService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
@@ -107,7 +108,8 @@ public static class RecordChallengeEndpoints
         root.MapPost("/record-challenge-recovery-requests/{recoveryRequestId:guid}/approve", static async Task<Ok<RecordChallengeRecoveryRequestState>> (Guid recoveryRequestId, DecideRecordChallengeRecoveryRequest request, HttpContext context, RecordChallengeRecoveryService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await service.ApproveAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+                var key = SecurityCommandEndpoints.RequireIdempotencyKey(context);
+                return TypedResults.Ok(await service.ApproveAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, key, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("ApproveRecordChallengeRecovery")
             .WithSummary("Phase C15 outstanding: an organization owner or security administrator other than the requester approves (step-up); the requester then has 30 minutes to set a new passphrase once. The approver gains no record access.");
@@ -115,7 +117,8 @@ public static class RecordChallengeEndpoints
         root.MapPost("/record-challenge-recovery-requests/{recoveryRequestId:guid}/reject", static async Task<Ok<RecordChallengeRecoveryRequestState>> (Guid recoveryRequestId, DecideRecordChallengeRecoveryRequest request, HttpContext context, RecordChallengeRecoveryService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await service.RejectAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+                var key = SecurityCommandEndpoints.RequireIdempotencyKey(context);
+                return TypedResults.Ok(await service.RejectAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, key, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("RejectRecordChallengeRecovery")
             .WithSummary("Phase C15 outstanding: an organization owner or security administrator other than the requester rejects (step-up).");
@@ -123,7 +126,8 @@ public static class RecordChallengeEndpoints
         root.MapPost("/record-challenge-recovery-requests/{recoveryRequestId:guid}/withdraw", static async Task<Ok<RecordChallengeRecoveryRequestState>> (Guid recoveryRequestId, DecideRecordChallengeRecoveryRequest request, HttpContext context, RecordChallengeRecoveryService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await service.WithdrawAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+                var key = SecurityCommandEndpoints.RequireIdempotencyKey(context);
+                return TypedResults.Ok(await service.WithdrawAsync(InternalAuthentication.RequireActor(context, validator), recoveryRequestId, request, key, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("WithdrawRecordChallengeRecovery")
             .WithSummary("Phase C15 outstanding: the requester withdraws an open or approved, unused recovery request.");

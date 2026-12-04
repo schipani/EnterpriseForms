@@ -257,8 +257,8 @@ public sealed class ContentAcceptanceRuleGuardTests
 
         // Phase C15 outstanding: the record security policy and recovery request tables with their update guards (not SECURITY DEFINER);
         // no content acceptance floor.
-        Assert.Equal("20261204033732_AuthorityC15bRecordSecurityPolicies", ids[^1]);
-        var policies = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033732_AuthorityC15bRecordSecurityPolicies.cs"));
+        Assert.Equal("20261204142044_AuthorityC15bRecordSecurityPolicies", ids[^1]);
+        var policies = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204142044_AuthorityC15bRecordSecurityPolicies.cs"));
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, policies, StringComparison.Ordinal);
         Assert.DoesNotContain("SECURITY DEFINER", policies, StringComparison.Ordinal);
         foreach (var guard in new[] { "guard_record_security_policy_update", "guard_record_challenge_recovery_request_update" })
