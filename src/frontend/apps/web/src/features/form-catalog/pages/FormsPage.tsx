@@ -73,7 +73,9 @@ export function FormsPage() {
                       <FormName form={row} />
                     </Link>
                   ) : (
-                    <FormName form={row} />
+                    <Link to="/app/forms/$formDefinitionId" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                      <FormName form={row} />
+                    </Link>
                   ),
               },
               { key: "version", header: t("formCatalog.column.published"), render: (row) => (row.currentVersionNumber === null ? <Badge tone="neutral">{t("formCatalog.status.notPublished")}</Badge> : <Badge tone="success">{t("formCatalog.status.publishedVersion", { version: String(row.currentVersionNumber) })}</Badge>) },
@@ -105,6 +107,14 @@ export function FormsPage() {
                       </>
                     }
                     overflow={[
+                      {
+                        key: "details",
+                        content: (
+                          <Link to="/app/forms/$formDefinitionId" params={{ formDefinitionId: row.formDefinitionId }}>
+                            {t("formCatalog.actions.details")}
+                          </Link>
+                        ),
+                      },
                       ...(row.canDesign
                         ? [
                             {

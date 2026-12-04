@@ -651,7 +651,7 @@ function TileBadges({ element, field }: { element: LayoutElement; field: Rendere
           key={flag.key}
           data-flag={flag.key}
           title={flag.description}
-          className={`flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-xs ${flag.tone === "success" ? "border-[#166534] bg-[#f0fdf4] text-[#14532d] font-medium" : "border-line bg-page text-body"}`}
+          className={`flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-xs ${flag.tone === "success" ? "border-[var(--ui-success-border)] bg-[var(--ui-success-bg)] text-[var(--ui-success-text)] font-medium" : "border-line bg-page text-body"}`}
         >
           {flag.key === "encrypted" ? <LockIcon /> : null}
           {flag.label}

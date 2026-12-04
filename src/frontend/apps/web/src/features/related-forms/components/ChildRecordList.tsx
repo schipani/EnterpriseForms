@@ -1,6 +1,6 @@
 import type { RelationshipDefinitionResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Badge, Button, Card, DataTable, Dialog, LoadingBlock, RowActions, TextInput } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, DataTable, Dialog, LoadingBlock, RowActions, Select, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -16,13 +16,16 @@ export type ListLabelAttributes = { lang?: string | undefined; dir?: "ltr" | "rt
  * Reusable child-record list (PG-018): each item is an independent FormRecord linked through the relationship.
  * Add navigates to the child editor; view/edit open the child record; unlink keeps the child's data and history.
  */
-export function ChildRecordList({ parentFormRecordId, relationship, label, labelAttributes, canEdit, summaryFieldKeys }: { parentFormRecordId: string; relationship: RelationshipDefinitionResponse; label: string; labelAttributes?: ListLabelAttributes | undefined; canEdit: boolean; summaryFieldKeys: readonly string[] }) {
+export function ChildRecordList({ parentFormRecordId, relationship, label, labelAttributes, canEdit, summaryFieldKeys, pageSize }: { parentFormRecordId: string; relationship: RelationshipDefinitionResponse; label: string; labelAttributes?: ListLabelAttributes | undefined; canEdit: boolean; summaryFieldKeys: readonly string[]; pageSize?: number | undefined }) {
   const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ["related", parentFormRecordId, relationship.formRelationshipDefinitionId], queryFn: () => api.related.list(parentFormRecordId, relationship.formRelationshipDefinitionId).then((r) => r.result) });
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  // PG-018 full list (pageSize given): the loaded list is sorted and paged in the browser; the tab on the record shows it whole, with a link to the full list.
+  const [sort, setSort] = useState("position");
+  const [page, setPage] = useState(0);
   const unlink = useMutation({
     mutationFn: (childId: string) => api.related.unlink(parentFormRecordId, childId, { removalReason: reason.trim() }).then((r) => r.result),
     onSuccess: async () => {
@@ -37,6 +40,11 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
   // The list label (form content, already in the form display language) falls back to the relationship's catalog name.
   const title = label || relationship.relationshipDisplayName;
   const titleAttributes = label ? labelAttributes : undefined;
+  const allItems = list.data?.items ?? [];
+  const sorted = pageSize === undefined || sort === "position" ? allItems : [...allItems].sort((a, b) => (sort === "status" ? a.recordStatus.localeCompare(b.recordStatus) : sort === "integrity" ? a.integrityStatus.localeCompare(b.integrityStatus) : 0));
+  const pageCount = pageSize === undefined ? 1 : Math.max(1, Math.ceil(sorted.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const shownItems = pageSize === undefined ? sorted : sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const keys = summaryFieldKeys.length > 0 ? summaryFieldKeys : undefined;
   const [titleBefore, titleAfter] = t("relatedForms.list.title", { label: FORM_NAME_SLOT, count: list.data?.items.length ?? 0 }).split(FORM_NAME_SLOT) as [string, string | undefined];
   return (
@@ -55,6 +63,13 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
           <Button size="sm" variant="secondary" busy={list.isFetching} onClick={() => void list.refetch()}>
             {t("relatedForms.list.refresh")}
           </Button>
+          {pageSize === undefined ? (
+            <Link to="/app/records/$formRecordId/related/$formRelationshipDefinitionId" params={{ formRecordId: parentFormRecordId, formRelationshipDefinitionId: relationship.formRelationshipDefinitionId }}>
+              <Button size="sm" variant="secondary">
+                {t("relatedForms.list.openFull")}
+              </Button>
+            </Link>
+          ) : null}
           {canEdit && (list.data?.items.length ?? 0) < Number(relationship.maximumChildCount) ? (
             <Link to="/app/records/$formRecordId/related/$formRelationshipDefinitionId/new" params={{ formRecordId: parentFormRecordId, formRelationshipDefinitionId: relationship.formRelationshipDefinitionId }}>
               <Button size="sm">
@@ -67,6 +82,23 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
     >
       {list.isPending ? <LoadingBlock label={t("relatedForms.list.loading", { label: title })} /> : null}
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
+      {list.data && pageSize !== undefined ? (
+        <div className="mb-3 max-w-xs">
+          <Select
+            label={t("relatedForms.list.sortBy")}
+            value={sort}
+            onValueChange={(value) => {
+              setSort(value);
+              setPage(0);
+            }}
+            options={[
+              { value: "position", label: t("relatedForms.list.sortPosition") },
+              { value: "status", label: t("relatedForms.column.status") },
+              { value: "integrity", label: t("relatedForms.column.integrity") },
+            ]}
+          />
+        </div>
+      ) : null}
       {list.data ? (
         <DataTable
           caption={
@@ -75,7 +107,7 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
             </bdi>
           }
           rowKey={(row) => row.formRecordId}
-          rows={list.data.items}
+          rows={shownItems}
           emptyMessage={t("relatedForms.list.empty", { name: childName })}
           columns={[
             { key: "order", header: t("relatedForms.column.position"), render: (row) => String(row.listSortOrder) },
@@ -138,6 +170,19 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
             },
           ]}
         />
+      ) : null}
+      {pageSize !== undefined && pageCount > 1 ? (
+        <nav aria-label={t("relatedForms.list.paging")} className="mt-3 flex items-center justify-between gap-2">
+          <Button size="sm" variant="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+            {t("relatedForms.list.previous")}
+          </Button>
+          <span role="status" className="text-sm text-muted">
+            {t("relatedForms.list.pageOf", { page: String(currentPage + 1), pages: String(pageCount) })}
+          </span>
+          <Button size="sm" variant="secondary" disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)}>
+            {t("relatedForms.list.next")}
+          </Button>
+        </nav>
       ) : null}
       <Dialog
         open={unlinkTarget !== null}

@@ -3,6 +3,7 @@ import { Button, StatusMessage } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
 import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import { useText } from "../i18n";
+import { isDegradedFailure } from "../routeSearch";
 
 /**
  * Phase C15: a failure presentation the app shell may install in front of every `ErrorPanel` (the record passphrase challenge turns a
@@ -44,6 +45,14 @@ function DefaultErrorPanel({ error, onRetry, retryLabel }: { error: unknown; onR
   return (
     <StatusMessage tone={tone} title={presented.title} actions={actions}>
       {presented.kind === "access-denied" ? <p>{t("support.error.accessDenied")}</p> : presented.detail ? <p {...detailLangProps(presented)}>{presented.detail}</p> : null}
+      {/* PG-062: an outage, quarantine or catching-up Authority is explained on its own page; only the code and correlation id travel. */}
+      {isDegradedFailure(presented) ? (
+        <p className="mt-1 text-sm">
+          <Link to="/app/unavailable" search={{ code: presented.code, ...(presented.correlationId ? { correlation: presented.correlationId } : {}) }} className="underline underline-offset-4">
+            {t("support.error.whatThisMeans")}
+          </Link>
+        </p>
+      ) : null}
       <p className="mt-1 text-xs">{presented.correlationId ? t("support.error.codeWithCorrelation", { code: presented.code, correlationId: presented.correlationId }) : t("support.error.code", { code: presented.code })}</p>
     </StatusMessage>
   );
