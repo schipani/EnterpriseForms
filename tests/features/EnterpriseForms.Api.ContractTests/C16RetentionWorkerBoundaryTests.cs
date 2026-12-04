@@ -107,6 +107,9 @@ public sealed class C16RetentionWorkerBoundaryTests
         // The retention credential reaches no user-plane route (proposals, decisions, legal holds).
         Assert.Contains(await StatusAsync(client, HttpMethod.Post, "/internal/v1/retention-purge-authorizations/", Genuine()), refused);
         Assert.Contains(await StatusAsync(client, HttpMethod.Post, "/internal/v1/retention-legal-holds/", Genuine()), refused);
+        // C16-AIR2-N05: nor the user-plane reads (the approved scope and the legal-hold list).
+        Assert.Contains(await StatusAsync(client, HttpMethod.Get, $"/internal/v1/retention-purge-authorizations/{Guid.CreateVersion7():D}/approved-scope?organization_id={Guid.CreateVersion7():D}", Genuine()), refused);
+        Assert.Contains(await StatusAsync(client, HttpMethod.Get, $"/internal/v1/retention-legal-holds/?organization_id={Guid.CreateVersion7():D}", Genuine()), refused);
     }
 
     [Fact]

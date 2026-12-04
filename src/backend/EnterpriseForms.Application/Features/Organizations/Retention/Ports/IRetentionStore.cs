@@ -5,7 +5,9 @@ namespace EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 /// <summary>A record candidate of the record categories (untrusted business hint; the Authority purge is authoritative).</summary>
 /// <remarks>C16-AIR-01: <c>AcceptedOperationId</c> is the business hint of the accepted head; the Authority verifies the rows read for it.</remarks>
 /// <summary>C16-AIR-R01: one attachment-version row as stored (canonical signed bytes; the Authority decides whether its object key may be deleted).</summary>
-public sealed record RetentionAttachmentVersionRow(Guid FileAttachmentVersionId, string CanonicalBytesBase64);
+/// <remarks>C16-AIR2-N01: <paramref name="StorageObjectKey"/> is the business-held key, used only inside a record purge the Authority already accepted, and
+/// only within the record's own key space (every object of the record is disposed, including those of rows the Authority never accepted).</remarks>
+public sealed record RetentionAttachmentVersionRow(Guid FileAttachmentVersionId, string CanonicalBytesBase64, string StorageObjectKey = "");
 
 public sealed record RetentionRecordCandidate(Guid FormRecordId, Guid FormDefinitionId, string RecordStatus, bool HasLiveChildren, Guid? AcceptedOperationId = null);
 

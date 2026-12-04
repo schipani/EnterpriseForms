@@ -387,6 +387,8 @@ public sealed class C16RetentionTests
         var refusedVersion = w.Store.Items.Single(i => i.DisposedEntityId == old.FileAttachmentVersionId);
         Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible), (refusedVersion.DispositionOutcomeName, refusedVersion.DispositionReasonCode));
         Assert.Equal(("Archived", 5), (victim.RecordStatus, victim.ContentRowCount));
+        // C16-AIR2-N01: the purged record's item counts the key outside its key space that was kept (never followed).
+        Assert.Equal(RetentionObjectKeys.UnverifiedObjectsReason(0, 1), w.Store.Items.Single(i => i.DisposedEntityId == record.FormRecordId).DispositionReasonCode);
         Assert.True(RetentionObjectKeys.IsVersionKey(victimKey, victim.TenantId, victim.FormRecordId, w.Store.Versions.Single(v => v.FormRecordId == victim.FormRecordId).FileAttachmentId, 1));
         Assert.False(RetentionObjectKeys.IsRecordKey(victimKey, record.TenantId, record.FormRecordId));
     }
@@ -428,5 +430,59 @@ public sealed class C16RetentionTests
         var released = await w.Handlers.ReleaseHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), hold.LegalHoldId, new ReleaseLegalHoldRequest("Matter closed by counsel", hold.HoldRevision, true), Ct);
         Assert.Equal("Released", released.HoldStatusName);
         Assert.Equal("Released", Assert.Single(w.Authority.Holds).HoldStatusName);
+    }
+
+    [Fact]
+    public async Task APurgeDeletesEveryObjectInTheRecordsKeySpaceAndCountsTheUnverifiedOnes()
+    {
+        // C16-AIR2-N01: an upload processed but never saved (a row the Authority never accepted) has its object deleted with the record, and the
+        // item says so instead of a bare Deleted.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var record = w.AddArchivedRecord(ageDays: 40);
+        var accepted = w.Store.Versions.Single(v => v.FormRecordId == record.FormRecordId).StorageObjectKey;
+        var attachment = Guid.CreateVersion7();
+        var abandoned = $"documents/{record.TenantId:N}/{record.FormRecordId:N}/{attachment:N}/v1-{Guid.CreateVersion7():N}";
+        w.Store.Versions.Add(new MemoryRetentionStore.VersionRow(Guid.CreateVersion7(), record.FormRecordId, record.TenantId, abandoned, Current: false, record.ModifiedOn) { FileAttachmentId = attachment, VersionNumber = 1 });
+        w.Storage.Objects.Add(abandoned);
+        await w.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
+
+        await w.Worker.StepAsync("test", Ct);
+
+        Assert.DoesNotContain(accepted, w.Storage.Objects);
+        Assert.DoesNotContain(abandoned, w.Storage.Objects);
+        var item = w.Store.Items.Single(i => i.DisposedEntityId == record.FormRecordId);
+        Assert.Equal((RetentionDispositionOutcomes.Deleted, RetentionObjectKeys.UnverifiedObjectsReason(1, 0)), (item.DispositionOutcomeName, item.DispositionReasonCode));
+        // A fully verified purge stays a bare Deleted.
+        var w2 = new C16RetentionWorld();
+        await w2.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var clean = w2.AddArchivedRecord(ageDays: 40);
+        await w2.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
+        await w2.Worker.StepAsync("test", Ct);
+        Assert.Null(w2.Store.Items.Single(i => i.DisposedEntityId == clean.FormRecordId).DispositionReasonCode);
+    }
+
+    [Fact]
+    public async Task AnAcceptedVersionKeyOutsideTheVersionsKeySpaceIsNeitherDisposedNorDeleted()
+    {
+        // C16-AIR2-N03: the Authority refuses before recording the disposal, so no "disposed by retention" is ever claimed for a kept object.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.SoftDeletedAttachmentVersions, 30);
+        var record = w.AddArchivedRecord(ageDays: 40);
+        var version = w.Store.Versions.Single(v => v.FormRecordId == record.FormRecordId);
+        var foreign = $"documents/{record.TenantId:N}/{Guid.CreateVersion7():N}/{version.FileAttachmentId:N}/v1-x";
+        var odd = version with { Current = false, StorageObjectKey = foreign };
+        w.Store.Versions[w.Store.Versions.IndexOf(version)] = odd;
+        w.Authority.CurrentVersions.Remove((version.FileAttachmentId, 1));
+        w.Authority.AcceptedVersionRows[(version.FileAttachmentId, 1)] = MemoryRetentionStore.FakeRow(odd); // accepted with an unusual key
+        w.Storage.Objects.Add(foreign);
+        await w.ProposeAndApproveAsync(RetentionCategories.SoftDeletedAttachmentVersions);
+
+        await w.Worker.StepAsync("test", Ct);
+
+        Assert.Empty(w.Authority.DisposedVersions);
+        Assert.Contains(foreign, w.Storage.Objects);
+        var item = w.Store.Items.Single(i => i.DisposedEntityId == version.FileAttachmentVersionId);
+        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible), (item.DispositionOutcomeName, item.DispositionReasonCode));
     }
 }

@@ -183,7 +183,7 @@ internal sealed class MemoryRetentionStore : IRetentionStore
 
     public Task<List<RetentionAttachmentVersionRow>> GetAttachmentVersionRowsAsync(Guid tenantId, Guid formRecordId, Guid? fileAttachmentVersionId, CancellationToken cancellationToken) =>
         Task.FromResult(Versions.Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId && (fileAttachmentVersionId is null || v.FileAttachmentVersionId == fileAttachmentVersionId))
-            .Select(v => new RetentionAttachmentVersionRow(v.FileAttachmentVersionId, FakeRow(v))).ToList());
+            .Select(v => new RetentionAttachmentVersionRow(v.FileAttachmentVersionId, FakeRow(v), v.StorageObjectKey)).ToList());
 
     /// <summary>C16-AIR-R08: failed business disposals per (run, category, entity).</summary>
     public Dictionary<(Guid, string, Guid), int> ItemFailures { get; } = [];

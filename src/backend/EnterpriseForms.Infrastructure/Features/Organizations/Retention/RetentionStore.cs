@@ -357,7 +357,7 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
 
         var rows = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(v => new RetentionAttachmentVersionRow(v.FileAttachmentVersionId,
-            Convert.ToBase64String(Application.Features.FormRecords.Integrity.BusinessSignedSchemas.Encode(v, (uint)v.RowSignatureKeyVersion)))).ToList();
+            Convert.ToBase64String(Application.Features.FormRecords.Integrity.BusinessSignedSchemas.Encode(v, (uint)v.RowSignatureKeyVersion)), v.StorageObjectKey)).ToList();
     }
 
     // ---- dispositions (purge credential) ----

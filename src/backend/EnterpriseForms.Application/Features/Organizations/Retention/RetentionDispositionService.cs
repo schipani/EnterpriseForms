@@ -231,7 +231,8 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 
         // The Authority verifies the record's current rows and decides eligibility, scope and holds from its own facts (C16-AIR-01).
         var observed = await records.ReadObservedItemsAsync(candidate.FormRecordId, operation, cancellationToken).ConfigureAwait(false);
-        var versionRows = (await store.GetAttachmentVersionRowsAsync(run.TenantId, candidate.FormRecordId, null, cancellationToken).ConfigureAwait(false)).Select(r => r.CanonicalBytesBase64).ToList();
+        var rows = await store.GetAttachmentVersionRowsAsync(run.TenantId, candidate.FormRecordId, null, cancellationToken).ConfigureAwait(false);
+        var versionRows = rows.Select(r => r.CanonicalBytesBase64).ToList();
         AuthorityPurgeRecordResult? purged = null;
         var refused = await AuthorityAsync(run, category, "FormRecord", candidate.FormRecordId, skipped, async () =>
         {
@@ -243,15 +244,15 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             return refused.Value;
         }
 
-        // The Authority now answers RECORD_PURGED. C16-AIR-R01: only the object keys it verified against its accepted attachment-version rows are
-        // deleted (and only inside this record's key space); a business row pointing anywhere else is never followed. Then the rows go.
-        foreach (var key in purged!.VerifiedStorageObjectKeys ?? [])
+        // The Authority now answers RECORD_PURGED, so the record's whole key space is disposed. C16-AIR-R01: a key outside documents/{org}/{record}/
+        // is never followed, whoever names it. C16-AIR2-N01: inside it, the objects of rows the Authority never accepted (an abandoned processed
+        // upload, a row whose accepted twin was deleted) are deleted too, and counted in the item's reason instead of a bare Deleted.
+        var verified = (purged!.VerifiedStorageObjectKeys ?? []).ToHashSet(StringComparer.Ordinal);
+        var keys = verified.Concat(rows.Select(r => r.StorageObjectKey)).Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.Ordinal).ToList();
+        var outOfScope = keys.Count(k => !RetentionObjectKeys.IsRecordKey(k, run.TenantId, candidate.FormRecordId));
+        var unverifiedDeleted = keys.Count(k => !verified.Contains(k) && RetentionObjectKeys.IsRecordKey(k, run.TenantId, candidate.FormRecordId));
+        foreach (var key in keys.Where(k => RetentionObjectKeys.IsRecordKey(k, run.TenantId, candidate.FormRecordId)))
         {
-            if (!RetentionObjectKeys.IsRecordKey(key, run.TenantId, candidate.FormRecordId))
-            {
-                continue; // signed, accepted, yet outside the record's key space: kept (never deleted on the strength of a row alone)
-            }
-
             if (!await TryDeleteObjectAsync(key, cancellationToken).ConfigureAwait(false))
             {
                 skipped.Add(candidate.FormRecordId); // retried by the next call; the rows stay until every object is gone
@@ -259,8 +260,9 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             }
         }
 
+        var reason = unverifiedDeleted > 0 || outOfScope > 0 ? RetentionObjectKeys.UnverifiedObjectsReason(unverifiedDeleted, outOfScope) : null;
         return await DeleteOrDeferAsync(run, category, "FormRecord", candidate.FormRecordId, skipped,
-            item => store.DeleteRecordContentAsync(run.TenantId, candidate.FormRecordId, item, cancellationToken), cancellationToken).ConfigureAwait(false);
+            item => store.DeleteRecordContentAsync(run.TenantId, candidate.FormRecordId, item, cancellationToken), cancellationToken, reason).ConfigureAwait(false);
     }
 
     private async Task<bool> DisposeAttachmentVersionAsync(RetentionPurgeRun run, RetentionAttachmentVersionCandidate candidate, HashSet<Guid> skipped, CancellationToken cancellationToken)
@@ -361,11 +363,12 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
     /// C16-AIR-08: runs a business deletion (which records the item in the same transaction). A failure is retried by later run attempts; once the
     /// run has been attempted <see cref="RetentionOptions.MaximumItemAttempts"/> times the item is recorded for manual review instead.
     /// </summary>
-    private async Task<bool> DeleteOrDeferAsync(RetentionPurgeRun run, string category, string entity, Guid entityId, HashSet<Guid> skipped, Func<RetentionDispositionItem, Task> delete, CancellationToken cancellationToken)
+    private async Task<bool> DeleteOrDeferAsync(RetentionPurgeRun run, string category, string entity, Guid entityId, HashSet<Guid> skipped, Func<RetentionDispositionItem, Task> delete, CancellationToken cancellationToken,
+        string? deletedReasonCode = null)
     {
         try
         {
-            await delete(Item(run, category, entity, entityId, RetentionDispositionOutcomes.Deleted, null)).ConfigureAwait(false);
+            await delete(Item(run, category, entity, entityId, RetentionDispositionOutcomes.Deleted, deletedReasonCode)).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RetentionPurgeCredentialUnavailableException)

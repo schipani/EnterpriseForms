@@ -289,9 +289,10 @@ internal sealed class C16RetentionWorld
             string attachmentVersionRowBase64, CancellationToken cancellationToken)
         {
             var (keys, _) = VerifiedKeys(formRecordId, [attachmentVersionRowBase64], (fileAttachmentId, attachmentVersionNumber));
-            if (keys.Count != 1)
+            if (keys.Count != 1 || !keys[0].StartsWith($"documents/{organizationId:N}/{formRecordId:N}/{fileAttachmentId:N}/v{attachmentVersionNumber}-", StringComparison.Ordinal))
             {
-                throw new AuthorityClientException(AuthorityRetentionErrorCodes.NotEligible, 409, false); // not the row the Authority accepted
+                // Not the row the Authority accepted, or (C16-AIR2-N03) an accepted key outside the version's key space: nothing is recorded.
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.NotEligible, 409, false);
             }
 
             var authorization = RequireApproved(organizationId, retentionPurgeAuthorizationId, "SoftDeletedAttachmentVersions");

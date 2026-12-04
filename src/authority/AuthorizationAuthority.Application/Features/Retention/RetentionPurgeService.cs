@@ -511,6 +511,13 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             throw NotEligible("the attachment version row is not the row the Authority accepted for this version");
         }
 
+        // C16-AIR2-N03: the disposal is recorded only for an object the worker will delete: the accepted key must lie in this version's own key
+        // space (documents/{organization}/{record}/{attachment}/v{version}-...); otherwise nothing is recorded and the object is kept.
+        if (!IsVersionObjectKey(versionKeys[0], state.OrganizationId, request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber))
+        {
+            throw NotEligible("the accepted object key lies outside the version's own key space");
+        }
+
         var dispositions = await scope.Retention.GetDispositionsAsync(state.OrganizationId, request.FormRecordId, cancellationToken).ConfigureAwait(false);
         if (dispositions.Any(d => d.DispositionKindName == RecordContentDispositionKinds.AttachmentVersionDisposed && d.DisposedFileAttachmentId == request.FileAttachmentId
                                   && d.DisposedAttachmentVersionNumber == request.AttachmentVersionNumber))
@@ -568,6 +575,11 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, false, versionKeys[0]);
     }
+
+    /// <summary>C16-AIR2-N03: whether an accepted object key lies in the version's own key space (the only objects a version disposal may delete).</summary>
+    public static bool IsVersionObjectKey(string key, Guid organizationId, Guid formRecordId, Guid fileAttachmentId, int versionNumber) =>
+        key is not null && !key.Contains("..", StringComparison.Ordinal)
+        && key.StartsWith(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"documents/{organizationId:N}/{formRecordId:N}/{fileAttachmentId:N}/v{versionNumber}-"), StringComparison.Ordinal);
 
     /// <summary>
     /// C16-AIR-R01: the storage object keys of the submitted attachment-version rows that the Authority accepted for this record: the SHA-256 of

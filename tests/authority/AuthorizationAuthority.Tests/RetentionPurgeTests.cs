@@ -280,4 +280,19 @@ public sealed class RetentionPurgeTests
         Assert.Equal(RetentionErrorCodes.NotEligible, refused.ErrorCode);
         Assert.Empty(h.Store.RecordContentDispositions);
     }
+
+    [Fact]
+    public void AVersionDisposalIsRecordedOnlyForAKeyInTheVersionsOwnKeySpace()
+    {
+        // C16-AIR2-N03: checked before the disposal is journaled, so the Authority never records the disposal of an object the worker keeps.
+        Guid org = Guid.CreateVersion7(), record = Guid.CreateVersion7(), attachment = Guid.CreateVersion7();
+        var own = $"documents/{org:N}/{record:N}/{attachment:N}/v2-{Guid.CreateVersion7():N}";
+        Assert.True(RetentionPurgeService.IsVersionObjectKey(own, org, record, attachment, 2));
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, org, record, attachment, 1));                    // another version
+        Assert.False(RetentionPurgeService.IsVersionObjectKey($"documents/{org:N}/{record:N}/{attachment:N}/v20-x", org, record, attachment, 2)); // v2 vs v20
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, org, Guid.CreateVersion7(), attachment, 2));      // another record
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, Guid.CreateVersion7(), record, attachment, 2));   // another organization
+        Assert.False(RetentionPurgeService.IsVersionObjectKey($"documents/{org:N}/{record:N}/{attachment:N}/v2-/../../other", org, record, attachment, 2));
+        Assert.False(RetentionPurgeService.IsVersionObjectKey("exports/" + own, org, record, attachment, 2));
+    }
 }
