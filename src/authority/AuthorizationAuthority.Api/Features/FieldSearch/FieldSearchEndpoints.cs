@@ -20,6 +20,15 @@ public static class FieldSearchEndpoints
             .WithName("GetFieldSearchCapabilities")
             .WithSummary("Searchable fields of a form for the delegated user (query_fields + active AC-6 approvals; labels and options from the approval snapshot) and, for designers and security administrators only, the search configuration of the latest registered published version. Identical empty answer for no access and unknown forms.");
 
+        group.MapPost("/field-search/searchable-forms", static async Task<Ok<SearchableFormsResponse>> (SearchableFormsRequest request, HttpContext context, FieldSearchCapabilityService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                var actor = InternalAuthentication.RequireActor(context, validator);
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.SearchableFormsAsync(actor, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetSearchableForms")
+            .WithSummary("Phase C16 (C16-AIR-06): the live forms of the organization with an Active field-search approval on which the delegated user holds query_fields, while plaintext search is permitted, at one authorization revision (503 AUTHORITY_NOT_READY if it moved). Search across forms takes its candidate forms only from this list. Ids only.");
+
         group.MapPost("/field-search/administration", static async Task<Ok<FieldSearchAdministrationResponse>> (FieldSearchAdministrationRequest request, HttpContext context, FieldSearchCapabilityService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 var actor = InternalAuthentication.RequireActor(context, validator);

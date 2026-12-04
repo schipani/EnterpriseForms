@@ -182,6 +182,25 @@ public sealed class IntegrityIncidentServiceTests
     }
 
     [Fact]
+    public async Task ANoteIsJournaledAsItsIdAndTextDigestOnlyAndBothAreRequiredTogether()
+    {
+        // C16-AIR-13: the note text never reaches the Authority; its id and SHA-256 are journaled and read back.
+        var incident = Guid.CreateVersion7();
+        var note = Guid.CreateVersion7();
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("checked receipts"u8));
+        await Service().RecordDispositionAsync(Actor(Admin), Disposition(incident) with { SecurityIncidentNoteId = note, InvestigationNoteDigestHex = digest }, Ct);
+        var entry = store.Journal.Single(e => e.JournalEventKind == IntegrityIncidentService.DispositionEventKind);
+        Assert.DoesNotContain("checked receipts", entry.JournalEventBodyJson, StringComparison.Ordinal);
+        var read = Assert.Single((await Service().DispositionsAsync(Actor(Auditor), new IncidentDispositionQueryRequest(Org, incident, Guid.CreateVersion7()), Ct)).Items);
+        Assert.Equal(note, read.SecurityIncidentNoteId);
+        Assert.Equal(digest, read.InvestigationNoteDigestHex);
+
+        Assert.Throws<AuthorityException>(() => IntegrityIncidentService.ValidateDisposition(Disposition(incident) with { SecurityIncidentNoteId = note }));
+        Assert.Throws<AuthorityException>(() => IntegrityIncidentService.ValidateDisposition(Disposition(incident) with { InvestigationNoteDigestHex = digest }));
+        Assert.Throws<AuthorityException>(() => IntegrityIncidentService.ValidateDisposition(Disposition(incident) with { SecurityIncidentNoteId = note, InvestigationNoteDigestHex = "not-a-digest" }));
+    }
+
+    [Fact]
     public async Task ADispositionBodyThatNamesAnotherIncidentIsNotReturned()
     {
         // The SQL pre-filter compares a body field; the service re-checks the parsed body (a forged or altered entry is dropped).

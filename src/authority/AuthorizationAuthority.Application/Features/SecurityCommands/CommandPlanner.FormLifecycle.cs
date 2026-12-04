@@ -36,9 +36,15 @@ public static partial class CommandPlanner
         }
 
         // The tracked registry row changes in the command's transaction (identity and registration columns stay as registered).
+        // C16-AIR-16: the journal body carries the transition itself (previous and new registry state of the form), so a journal replay or a
+        // registry rebuild derives the archived state from the body and never restores an archived form as Active.
+        var previous = form.ResourceLifecycleState;
         form.ResourceLifecycleState = target;
-        return new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload with { StepUpEvidence = null }) };
+        return new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(new FormDefinitionLifecycleJournalPayload(payload.FormDefinitionId, ResourceTypeNames.FormDefinition, previous, target)) };
     }
+
+    /// <summary>C16-AIR-16: the normalized (journaled) payload of ArchiveFormDefinition/UnarchiveFormDefinition — the registry transition, no step-up evidence.</summary>
+    internal sealed record FormDefinitionLifecycleJournalPayload(Guid FormDefinitionId, string ResourceTypeName, string PreviousResourceLifecycleState, string ResourceLifecycleState);
 
     /// <summary>C16: the refusal of record registration for an Archived form (409, not retryable).</summary>
     internal static AuthorityException FormArchived() =>

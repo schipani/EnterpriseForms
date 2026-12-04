@@ -161,6 +161,66 @@ public sealed class FieldSearchCapabilityService(IAuthorityStore store, Permissi
     /// so approvals can be administered without Designer or record access. Only <c>administer_security</c>; nothing from
     /// business rows; forms whose resource is not Active are omitted.
     /// </summary>
+    /// <summary>
+    /// Phase C16 (C16-AIR-06/18): the forms the caller may field-search — live forms with an Active approval and <c>query_fields</c> for
+    /// the caller — from Authority state only, at one authorization revision. Forms the caller may not query are simply absent (the same
+    /// answer as for forms without approvals).
+    /// </summary>
+    public async Task<SearchableFormsResponse> SearchableFormsAsync(VerifiedActor actor, SearchableFormsRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        List<Guid> candidates;
+        long? revisionAtRead;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            revisionAtRead = (await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false))?.AuthorizationRevision;
+            var policy = await scope.FindProtectionPolicyAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false);
+            candidates = [];
+            if (revisionAtRead is not null && policy is { PlaintextSearchPermitted: true })
+            {
+                var approved = (await scope.GetFieldSearchApprovalsAsync(request.OrganizationId, null, cancellationToken).ConfigureAwait(false))
+                    .Where(a => a.ApprovalStateName == FieldSearchApprovalStates.Active).Select(a => a.FormDefinitionId).Distinct().OrderBy(id => id).ToList();
+                foreach (var formId in approved)
+                {
+                    var form = await scope.FindResourceAsync(request.OrganizationId, ResourceTypeNames.FormDefinition, formId, cancellationToken).ConfigureAwait(false);
+                    if (ResourceLifecycleStates.IsLive(form))
+                    {
+                        candidates.Add(formId);
+                    }
+                }
+            }
+        }
+
+        var allowed = new List<Guid>();
+        if (revisionAtRead is not { } revision)
+        {
+            return new SearchableFormsResponse(request.OrganizationId, 0, [], correlationId); // unregistered organization: nothing is searchable
+        }
+
+        foreach (var chunk in candidates.Chunk(250)) // the permission batch bound
+        {
+            var decisions = await permissions.CheckBatchAsync(actor,
+                chunk.Select(id => new PermissionCheckRequest(request.OrganizationId, new ResourceRef(ResourceKind.FormDefinition, id), RequestedAction.QueryFields)).ToList(), correlationId, cancellationToken).ConfigureAwait(false);
+            if (decisions.Any(d => d.AuthorizationRevision != revisionAtRead))
+            {
+                throw AuthorityException.NotReady("authorization state moved while listing searchable forms");
+            }
+
+            allowed.AddRange(chunk.Where((_, i) => decisions[i].Allowed));
+        }
+
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var after = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false);
+            if (after is null || after.AuthorizationRevision != revision)
+            {
+                throw AuthorityException.NotReady("authorization state moved while listing searchable forms");
+            }
+        }
+
+        return new SearchableFormsResponse(request.OrganizationId, revision, allowed, correlationId);
+    }
+
     public async Task<FieldSearchAdministrationResponse> AdministerAsync(VerifiedActor actor, FieldSearchAdministrationRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

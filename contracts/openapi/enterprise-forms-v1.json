@@ -29084,6 +29084,12 @@
           },
           "investigationNoteText": {
             "type": "string"
+          },
+          "noteJournaled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

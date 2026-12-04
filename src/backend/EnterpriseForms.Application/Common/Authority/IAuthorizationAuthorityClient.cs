@@ -395,7 +395,18 @@ public interface IFieldSearchPolicyAuthority
 
     /// <summary>Journals one execution over the caller's own catalogue snapshot on the Authority audit stream.</summary>
     Task RecordSearchExecutionAsync(DelegatedUserContext user, Guid searchCatalogueSnapshotId, SearchExecutionEvidence evidence, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (C16-AIR-06/18): the forms the caller may field-search (live, an Active approval, <c>query_fields</c>), from Authority
+    /// state at one authorization revision. Search across forms takes its candidate forms only from here.
+    /// </summary>
+    Task<AuthoritySearchableForms> GetSearchableFormsAsync(DelegatedUserContext user, SearchableFormsQuery query, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("searchable forms are read from the Authorization Authority");
 }
+
+public sealed record SearchableFormsQuery(Guid OrganizationId);
+
+public sealed record AuthoritySearchableForms(Guid OrganizationId, long AuthorizationRevision, IReadOnlyList<Guid> FormDefinitionIds, Guid CorrelationId);
 
 // ---- Owner message 7: Security Administrators (mirrors AuthorizationAuthority.Contracts.V1 SecurityAdministratorRoster) ----
 
@@ -552,14 +563,16 @@ public sealed record AuthorityIntegrityIncident(Guid FormRecordId, long Committe
 
 public sealed record AuthorityIntegrityIncidentPage(Guid OrganizationId, List<AuthorityIntegrityIncident> Items, long? NextBeforeStreamRevision, int TotalIncidentCount, long ContentIntegrityRevision, Guid CorrelationId);
 
-public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId);
+/// <remarks>C16-AIR-13: a note entry also carries the note id and the SHA-256 of its text (never the text).</remarks>
+public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId,
+    Guid? SecurityIncidentNoteId = null, string? InvestigationNoteDigestHex = null);
 
 public sealed record AuthorityIncidentDispositionRecorded(Guid OrganizationId, Guid SecurityIncidentId, long JournalStreamRevision, string JournalEntryDigestHex, Guid CorrelationId);
 
 public sealed record IncidentDispositionQuery(Guid OrganizationId, Guid SecurityIncidentId, Guid CorrelationId);
 
 public sealed record AuthorityIncidentDisposition(long JournalStreamRevision, DateTimeOffset RecordedOn, string IncidentStatusName, Guid? AssignedToUserId, bool ResolutionExplanationDigestPresent,
-    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState);
+    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState, Guid? SecurityIncidentNoteId = null, string? InvestigationNoteDigestHex = null);
 
 public sealed record AuthorityIncidentDispositionHistory(Guid OrganizationId, Guid SecurityIncidentId, List<AuthorityIncidentDisposition> Items, Guid CorrelationId);
 

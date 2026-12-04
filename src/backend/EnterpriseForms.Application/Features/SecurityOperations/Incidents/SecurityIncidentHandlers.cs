@@ -190,7 +190,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         // SD-3: Security Auditors read only, so they get no assignable investigators (the roster is a Security Administrator read).
         var investigators = canManage ? await InvestigatorsAsync(context, names, cancellationToken).ConfigureAwait(false) : [];
         string? Name(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? "Former member" : null;
-        var (dispositions, dispositionsAvailable) = await DispositionsAsync(context, incident, Name, cancellationToken).ConfigureAwait(false);
+        var (dispositions, dispositionsAvailable, journaledNotes) = await DispositionsAsync(context, incident, Name, cancellationToken).ConfigureAwait(false);
         var response = new SecurityIncidentDetailResponse(
             described,
             incident.DetectionSourceName,
@@ -201,7 +201,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             Name(incident.ResolvedByUserId),
             incident.IncidentRevision,
             occurrences.Select(o => new SecurityIncidentOccurrenceResponse(o.SecurityIncidentOccurrenceId, o.OccurrenceDetectedOn, o.ObservedIncidentTypeName, o.DetectionSourceName, o.VerificationErrorCode, Name(o.ObservedByUserId), o.RequestCorrelationIdentifier, o.CommittedContentRevision)).ToList(),
-            notes.Select(n => new SecurityIncidentNoteResponse(n.SecurityIncidentNoteId, n.NoteCreatedOn, Name(n.NoteAuthorUserId)!, n.InvestigationNoteText)).ToList(),
+            notes.Select(n => new SecurityIncidentNoteResponse(n.SecurityIncidentNoteId, n.NoteCreatedOn, Name(n.NoteAuthorUserId)!, n.InvestigationNoteText,
+                dispositionsAvailable ? journaledNotes.TryGetValue(n.SecurityIncidentNoteId, out var digest) && string.Equals(digest, ResolutionDigest(n.InvestigationNoteText), StringComparison.Ordinal) : null)).ToList(),
             trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList(),
             investigators,
             EvidenceStatement,
@@ -213,24 +214,28 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     /// SD-1: the Authority-journaled dispositions of the incident, newest first. Each is compared with the triage copy's current
     /// resolution text by SHA-256 only. An Authority refusal or outage leaves the history unavailable (the triage copy is still shown).
     /// </summary>
-    private async Task<(List<SecurityIncidentDispositionResponse> Items, bool Available)> DispositionsAsync(RequestContext context, SecurityIncident incident, Func<Guid?, string?> name, CancellationToken cancellationToken)
+    private async Task<(List<SecurityIncidentDispositionResponse> Items, bool Available, Dictionary<Guid, string> JournaledNotes)> DispositionsAsync(RequestContext context, SecurityIncident incident, Func<Guid?, string?> name, CancellationToken cancellationToken)
     {
         try
         {
             var history = await journal.QueryIncidentDispositionsAsync(context.ToDelegatedUser(), new IncidentDispositionQuery(context.OrganizationId, incident.SecurityIncidentId, context.CorrelationId), cancellationToken).ConfigureAwait(false);
             if (history.OrganizationId != context.OrganizationId || history.SecurityIncidentId != incident.SecurityIncidentId)
             {
-                return ([], false); // fail closed: never show another organization's or incident's history
+                return ([], false, []); // fail closed: never show another organization's or incident's history
             }
 
+            // C16-AIR-13: note entries are listed with their notes (id and text digest), not as dispositions.
+            var journaledNotes = history.Items.Where(d => d.SecurityIncidentNoteId is not null && d.InvestigationNoteDigestHex is not null)
+                .GroupBy(d => d.SecurityIncidentNoteId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(d => d.JournalStreamRevision).First().InvestigationNoteDigestHex!);
+
             var current = incident.ResolutionExplanationText is { } text ? ResolutionDigest(text) : null;
-            return ([.. history.Items.Select(d => new SecurityIncidentDispositionResponse(d.JournalStreamRevision, d.RecordedOn, d.IncidentStatusName, d.AssignedToUserId, name(d.AssignedToUserId),
+            return ([.. history.Items.Where(d => d.SecurityIncidentNoteId is null).Select(d => new SecurityIncidentDispositionResponse(d.JournalStreamRevision, d.RecordedOn, d.IncidentStatusName, d.AssignedToUserId, name(d.AssignedToUserId),
                 d.ResolutionExplanationDigestPresent, current is not null && string.Equals(d.ResolutionExplanationDigestHex, current, StringComparison.Ordinal), d.IncidentRevision,
-                name(d.ActorUserId) ?? "Former member", d.JournalEntryDigestHex, d.ArchiveDeliveryState))], true);
+                name(d.ActorUserId) ?? "Former member", d.JournalEntryDigestHex, d.ArchiveDeliveryState))], true, journaledNotes);
         }
         catch (AuthorityClientException)
         {
-            return ([], false);
+            return ([], false, []);
         }
     }
 
@@ -348,7 +353,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             // SD-1: the Authority journals the disposition first (hash-chained, archived); without that entry nothing changes. If the
             // business commit then fails, the journal holds a disposition for a revision the triage copy never reached: the history
             // marks it by its incident revision, and it never affects record visibility.
-            await JournalDispositionAsync(context, incident, cancellationToken).ConfigureAwait(false);
+            await JournalDispositionAsync(context, incident, null, cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -368,7 +373,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            _ = await scope.FindSecurityIncidentAsync(context.OrganizationId, securityIncidentId, lockForUpdate: false, cancellationToken).ConfigureAwait(false)
+            var incident = await scope.FindSecurityIncidentAsync(context.OrganizationId, securityIncidentId, lockForUpdate: false, cancellationToken).ConfigureAwait(false)
                 ?? throw new BusinessException("NOT_FOUND", 404, "incident not found");
             var note = new SecurityIncidentNote
             {
@@ -380,6 +385,9 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
                 InvestigationNoteText = text,
             };
             scope.AddSecurityIncidentNote(note);
+            // C16-AIR-13 (SD-1): the note is journaled by the Authority first — its id and the SHA-256 of its text, never the text — so an
+            // added, removed or altered note in the application database is detectable against the tamper-evident journal.
+            await JournalDispositionAsync(context, incident, note, cancellationToken).ConfigureAwait(false);
             // The note text stays in the note table; the audit event records that a note was written, not what it says.
             AuditRecorder.Record(scope, context, clock, AuditCategories.Security, AuditActions.SecurityIncidentNoteAdded, "investigation note added", targetEntityType: TargetEntityType, targetEntityId: securityIncidentId,
                 metadata: new { securityIncidentNoteId = note.SecurityIncidentNoteId, noteLength = text.Length.ToString(CultureInfo.InvariantCulture) });
@@ -389,13 +397,14 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         return await GetAsync(context, securityIncidentId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task JournalDispositionAsync(RequestContext context, SecurityIncident incident, CancellationToken cancellationToken)
+    private async Task JournalDispositionAsync(RequestContext context, SecurityIncident incident, SecurityIncidentNote? note, CancellationToken cancellationToken)
     {
         try
         {
             var digest = SecurityIncidentStatuses.IsClosed(incident.IncidentStatusName) && incident.ResolutionExplanationText is { } text ? ResolutionDigest(text) : null;
             var recorded = await journal.RecordIncidentDispositionAsync(context.ToDelegatedUser(), new IncidentDispositionCommand(context.OrganizationId, incident.SecurityIncidentId,
-                incident.IncidentStatusName, incident.AssignedToUserId, digest, incident.IncidentRevision, context.CorrelationId), cancellationToken).ConfigureAwait(false);
+                incident.IncidentStatusName, incident.AssignedToUserId, digest, incident.IncidentRevision, context.CorrelationId,
+                note?.SecurityIncidentNoteId, note is null ? null : ResolutionDigest(note.InvestigationNoteText)), cancellationToken).ConfigureAwait(false);
             if (recorded.OrganizationId != context.OrganizationId || recorded.SecurityIncidentId != incident.SecurityIncidentId)
             {
                 throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority returned an unexpected answer; the incident was not changed");

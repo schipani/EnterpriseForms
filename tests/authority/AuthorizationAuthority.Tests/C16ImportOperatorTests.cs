@@ -67,6 +67,26 @@ public sealed class C16ImportOperatorTests
     }
 
     [Fact]
+    public async Task ARotationCompletesOnlyWithTheExpectedVersionPlusOneAndTheApproverIsMarkedAsDecider()
+    {
+        var requested = await Approvals.RequestAsync(ImportWorld.Actor(world.Administrator),
+            new RequestImportOperatorApprovalRequest(world.Org, ImportOperatorActions.RotateImportDuplicateMacKey, null, 1, Reason, HumanCommandStepUpGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), Ct);
+        Assert.False(requested.IsCallerDecider);
+        var approved = await Approvals.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), requested.ImportOperatorApprovalId, Decide(), Guid.CreateVersion7(), Ct);
+        Assert.True(approved.IsCallerDecider);
+        Assert.False(approved.IsCallerRequester);
+
+        // C16-AIR-10: any other reported version would journal evidence that misstates the key created.
+        foreach (var wrong in new[] { 1, 3 })
+        {
+            Assert.Equal(ImportErrorCodes.OperatorApprovalInvalid, await RefusedAsync(() => Approvals.CompleteAsync(ImportWorld.Actor(world.OrganizationOwner), requested.ImportOperatorApprovalId, new CompleteImportOperatorApprovalRequest(world.Org, wrong, null), Guid.CreateVersion7(), Ct)));
+        }
+
+        var completed = await Approvals.CompleteAsync(ImportWorld.Actor(world.OrganizationOwner), requested.ImportOperatorApprovalId, new CompleteImportOperatorApprovalRequest(world.Org, 2, null), Guid.CreateVersion7(), Ct);
+        Assert.Equal(2, completed.CompletedMacKeyVersion);
+    }
+
+    [Fact]
     public async Task OnlyOperatorsWithStepUpAndAReasonMayRequest()
     {
         Assert.Equal(ImportErrorCodes.OperatorApprovalNotAllowed, await RefusedAsync(() => Approvals.RequestAsync(ImportWorld.Actor(world.Importer), Release(), Guid.CreateVersion7(), Ct)));

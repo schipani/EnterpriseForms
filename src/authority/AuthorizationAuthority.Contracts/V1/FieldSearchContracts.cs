@@ -116,6 +116,16 @@ public sealed record FieldSearchCapabilitiesResponse(Guid FormDefinitionId, bool
 public sealed record FieldSearchAdministrationRequest(Guid OrganizationId);
 
 /// <summary>
+/// Phase C16 (C16-AIR-06, C16-AIR-18): the forms the delegated user may field-search — live forms of the organization with at least one
+/// Active approval on which the user holds <c>query_fields</c>, while the organization permits plaintext search — at one authorization
+/// revision. Search across forms enumerates its candidate forms from this list, never from business form rows. Which fields of a form are
+/// effective is still read per form (capabilities).
+/// </summary>
+public sealed record SearchableFormsRequest(Guid OrganizationId);
+
+public sealed record SearchableFormsResponse(Guid OrganizationId, long AuthorizationRevision, IReadOnlyList<Guid> FormDefinitionIds, Guid CorrelationId);
+
+/// <summary>
 /// One form with an Authority-registered published version, as a security administrator needs it to administer search:
 /// the title and field facts recorded at registration and approval counts. Never record contents.
 /// </summary>

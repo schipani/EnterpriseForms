@@ -68,6 +68,7 @@ public sealed class C16CrossFormSearchTests
         public List<(Guid Snapshot, SearchExecutionEvidence Evidence)> Evidence { get; } = [];
         public FieldSearchLimits Limits { get; } = new() { ExecutionEnabled = true };
         public List<FieldConceptMappedField> Mapped { get; } = [];
+        public HashSet<Guid> HideFromDirectory { get; } = [];
 
         /// <summary>What the Authority lists for the caller per form: approved fields only (the secret field is never approved).</summary>
         public Dictionary<Guid, List<AuthoritySearchableField>> Searchable { get; } = new()
@@ -89,7 +90,7 @@ public sealed class C16CrossFormSearchTests
                 _ => throw new NotSupportedException(method.Name),
             };
             return new CrossFormSearchHandler(Limits, new Policy(this), new TrustedScopeVerifier(authority, new RecordsReader(this), Limits, TimeProvider.System), new FieldSearchAdmission(Limits),
-                authority, new Cursors(), new Directory(), new Concepts(this), TimeProvider.System);
+                authority, new Cursors(), new Directory(HideFromDirectory), new Concepts(this), TimeProvider.System);
         }
 
         private long RevisionOf(Guid form) => RevisionByForm.GetValueOrDefault(form, Revision);
@@ -141,6 +142,10 @@ public sealed class C16CrossFormSearchTests
 
         private sealed class Policy(World world) : IFieldSearchPolicyAuthority
         {
+            /// <summary>The Authority's list: forms with approvals for the caller (independent of business form rows).</summary>
+            public Task<AuthoritySearchableForms> GetSearchableFormsAsync(DelegatedUserContext user, SearchableFormsQuery query, CancellationToken cancellationToken) =>
+                Task.FromResult(new AuthoritySearchableForms(query.OrganizationId, world.Revision, world.Searchable.Where(f => f.Value.Count > 0).Select(f => f.Key).OrderBy(id => id).ToList(), Guid.Empty));
+
             public Task<AuthorityFieldSearchCapabilities> GetFieldSearchCapabilitiesAsync(DelegatedUserContext user, FieldSearchCapabilitiesQuery query, CancellationToken cancellationToken)
             {
                 Assert.Equal(Context.OrganizationId, query.OrganizationId);
@@ -181,10 +186,10 @@ public sealed class C16CrossFormSearchTests
         public string? Unprotect(string token) => issued.TryGetValue(token, out var payload) ? payload : null;
     }
 
-    private sealed class Directory : IRecordDisplayDirectory
+    private sealed class Directory(HashSet<Guid> hidden) : IRecordDisplayDirectory
     {
         public Task<RecordDisplayNames> GetNamesAsync(Guid organizationId, CancellationToken cancellationToken) =>
-            Task.FromResult(new RecordDisplayNames(new Dictionary<Guid, string> { [FormA] = "Accused", [FormB] = "Witness", [FormHidden] = "Hidden" }, new Dictionary<Guid, string>()));
+            Task.FromResult(new RecordDisplayNames(new Dictionary<Guid, string> { [FormA] = "Accused", [FormB] = "Witness", [FormHidden] = "Hidden" }.Where(f => !hidden.Contains(f.Key)).ToDictionary(), new Dictionary<Guid, string>()));
 
         public string ReferenceFor(Guid formRecordId) => "REC-" + formRecordId.ToString("N")[^8..];
     }
@@ -216,6 +221,21 @@ public sealed class C16CrossFormSearchTests
         Assert.Equal(2, Convert.ToInt32(result.ScopeStatementParameters!["searchedFormCount"], System.Globalization.CultureInfo.InvariantCulture));
         Assert.All(world.Evidence, e => Assert.DoesNotContain(SecretA, e.Evidence.FieldDefinitionIds));
         Assert.Equal("Witness", result.Items.Single(i => i.FormRecordId == b1.Id).FormDefinitionName);
+    }
+
+    [Fact]
+    public async Task CandidateFormsComeFromTheAuthorityNotFromBusinessFormRows()
+    {
+        // C16-AIR-06: a business-database writer hides form B from the business directory (deleted row or Deleted status). The
+        // Authority still lists it, so its matching records are still searched and the result stays truthfully complete.
+        var world = new World { HideFromDirectory = { FormB } };
+        var b1 = new Rec(FormB).Text(EmailB, "quinn@example.ca");
+        world.Records.Add(b1);
+
+        var result = await world.Handler().SearchAsync(Context, FreeText("quinn"), Ct);
+
+        Assert.Equal([b1.Id], result.Items.Select(i => i.FormRecordId));
+        Assert.Contains(FormB, world.CatalogueForms);
     }
 
     [Fact]
@@ -274,8 +294,11 @@ public sealed class C16CrossFormSearchTests
         Assert.Equal("forms", tooManyForms.LimitKind);
         Assert.Empty(forms.CatalogueForms); // refused before any record was enumerated
 
+        // C16-AIR-18: the candidate limit counts only forms the Authority lists for the caller (two here), not every business form.
         var candidates = new World { Limits = { MaximumCrossFormCandidateForms = 2 } };
-        Assert.Equal("forms", (await Assert.ThrowsAsync<SearchException>(() => candidates.Handler().SearchAsync(Context, FreeText("zed"), Ct))).LimitKind);
+        Assert.Equal("Complete", (await candidates.Handler().SearchAsync(Context, FreeText("zed"), Ct)).Completeness);
+        var oneCandidate = new World { Limits = { MaximumCrossFormCandidateForms = 1 } };
+        Assert.Equal("forms", (await Assert.ThrowsAsync<SearchException>(() => oneCandidate.Handler().SearchAsync(Context, FreeText("zed"), Ct))).LimitKind);
 
         var fields = new World { Limits = { MaximumCrossFormFieldsPerForm = 1 } };
         Assert.Equal("fields", (await Assert.ThrowsAsync<SearchException>(() => fields.Handler().SearchAsync(Context, FreeText("zed"), Ct))).LimitKind);

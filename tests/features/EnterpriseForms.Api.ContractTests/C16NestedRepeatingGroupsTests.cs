@@ -128,6 +128,26 @@ public sealed class C16NestedRepeatingGroupsTests
     }
 
     [Fact]
+    public void ANestedEntrysRulesReadItsParentEntrysValues()
+    {
+        // C16-AIR-15: a phone number is required only for a person named Ada (the rule in the nested section reads the parent
+        // section's field). The server evaluates the nested entry on the record, its parent entries and itself, as the renderer does.
+        var f = new Fixture();
+        var ruled = f.Layout with
+        {
+            Sections = [f.Layout.Sections[0], f.Layout.Sections[1] with { Elements = [Element(f.Number) with { RequiredWhen = new RuleComparison(RuleOperators.Equal, f.Name.FieldDefinitionId, "Ada", null) }] }, f.Layout.Sections[2]],
+        };
+        CandidateBuilder.ApplyResult Write(string name) =>
+            InProcessCompletion.Completed(CandidateBuilder.ApplyValuesDetailedAsync(VerifiedFixtureRows.AsCommitted(new List<FieldValueRowBase>()), new Dictionary<string, string>(), ruled, f.Fields, [], null, Tenant, Record, Now, Actor,
+                new Dictionary<Guid, FieldOption>(), Encryption, CancellationToken.None, RecordWriteOrigin.User, true, new CandidateBuilder.GroupInput(f.Groups, [],
+                    [People(new CandidateBuilder.OccurrenceWrite(null, new Dictionary<string, string> { ["person_name"] = name }, [Phones(Phone(null))]))])));
+
+        var missing = Fails(() => Write("Ada"), "VALIDATION_FAILED");
+        Assert.Equal(["people[1].phones[1].phone_number"], missing.FieldKeys);
+        Write("Bo"); // the rule does not apply: nothing is required
+    }
+
+    [Fact]
     public void ANestedEntryCannotBeMovedToAnotherParentOrSentOutsideItsParent()
     {
         var f = new Fixture();

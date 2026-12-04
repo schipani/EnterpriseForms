@@ -142,6 +142,39 @@ public sealed class C16SecurityOperationsTests
         Assert.Empty(other.JournaledDispositions!);
     }
 
+    [Fact]
+    public async Task ANoteIsJournaledAsItsIdAndTextDigestBeforeItCommitsAndCheckedOnRead()
+    {
+        // C16-AIR-13 (SD-1): the note text never reaches the Authority; its SHA-256 does, before the business commit.
+        var world = new World([Incident()]);
+        var id = world.Incidents[0].SecurityIncidentId;
+        await Handlers(world, Role.SecurityAdministrator).AddNoteAsync(Context, id, new AddSecurityIncidentNoteRequest("Checked the archive receipts"), CancellationToken.None);
+        var command = Assert.Single(world.Journal.Recorded);
+        Assert.NotNull(command.SecurityIncidentNoteId);
+        Assert.Equal(SecurityIncidentHandlers.ResolutionDigest("Checked the archive receipts"), command.InvestigationNoteDigestHex);
+        Assert.Equal(["journal", "commit"], world.Events.Take(2));
+
+        // On read: a note whose text matches its journaled digest is marked journaled; the note entry is not shown as a disposition.
+        world.Journal.History = [new AuthorityIncidentDisposition(5, DateTimeOffset.UtcNow, SecurityIncidentStatuses.Open, null, false, null, 1, Me, new string('c', 64), "Anchored", command.SecurityIncidentNoteId, command.InvestigationNoteDigestHex)];
+        var detail = await Handlers(world, Role.SecurityAuditor).GetAsync(Context, id, CancellationToken.None);
+        Assert.True(Assert.Single(detail.Notes).NoteJournaled);
+        Assert.Empty(detail.JournaledDispositions!);
+
+        // A note edited in the application database no longer matches its journal entry.
+        world.Notes.Single().InvestigationNoteText = "Nothing to see";
+        Assert.False(Assert.Single((await Handlers(world, Role.SecurityAuditor).GetAsync(Context, id, CancellationToken.None)).Notes).NoteJournaled);
+    }
+
+    [Fact]
+    public async Task WhenTheAuthorityCannotJournalTheNoteNoNoteIsStored()
+    {
+        var world = new World([Incident()]);
+        world.Journal.Failure = new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        var ex = await Assert.ThrowsAsync<BusinessException>(() => Handlers(world, Role.SecurityAdministrator).AddNoteAsync(Context, world.Incidents[0].SecurityIncidentId, new AddSecurityIncidentNoteRequest("note"), CancellationToken.None));
+        Assert.Equal(503, ex.HttpStatusCode);
+        Assert.Equal(0, world.Commits);
+    }
+
     // ---- SD-1: journal incidents ----
 
     [Fact]
@@ -276,6 +309,11 @@ public sealed class C16SecurityOperationsTests
 
         public List<(Guid, Guid)> Links { get; } = [];
 
+        /// <summary>Notes as the business database holds them (an added note lands here only when the scope commits).</summary>
+        public List<SecurityIncidentNote> Notes { get; } = [];
+
+        private readonly List<SecurityIncidentNote> stagedNotes = [];
+
         public List<JobQueueTally> Tallies { get; } = [];
 
         public int Commits { get; private set; }
@@ -300,7 +338,7 @@ public sealed class C16SecurityOperationsTests
                 case nameof(IBusinessScope.GetSecurityIncidentOccurrencesAsync):
                     return Task.FromResult(new List<SecurityIncidentOccurrence>());
                 case nameof(IBusinessScope.GetSecurityIncidentNotesAsync):
-                    return Task.FromResult(new List<SecurityIncidentNote>());
+                    return Task.FromResult(Notes.ToList());
                 case nameof(IBusinessScope.GetTargetAuditEventsAsync):
                     return Task.FromResult(new List<AuditEvent>());
                 case nameof(IBusinessScope.GetUsersAsync):
@@ -313,9 +351,13 @@ public sealed class C16SecurityOperationsTests
                     LastQueueTenant = (Guid)args[0]!;
                     return Task.FromResult(Tallies.ToList());
                 case nameof(IBusinessScope.AddAuditEvent):
+                    return null;
                 case nameof(IBusinessScope.AddSecurityIncidentNote):
+                    stagedNotes.Add((SecurityIncidentNote)args[0]!);
                     return null;
                 case nameof(IBusinessScope.CommitAsync):
+                    Notes.AddRange(stagedNotes);
+                    stagedNotes.Clear();
                     Commits++;
                     Events.Add("commit");
                     return Task.CompletedTask;

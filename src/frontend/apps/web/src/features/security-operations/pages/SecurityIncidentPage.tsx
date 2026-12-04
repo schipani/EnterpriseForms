@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { INCIDENT_STATUSES, detectionSourceLabel, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
 import { AuditActionName, AuditEvidenceText } from "../../audit";
+import { NoteJournalStatus } from "../components/NoteJournalStatus";
 import { Statement } from "../components/Statement";
 import type { SecurityIncidentDetail } from "../api/securityOperationsApi";
 import { useText } from "../i18n";
@@ -296,6 +297,7 @@ function NotesCard({ data, canAdd, add, onSaved }: { data: SecurityIncidentDetai
             <p className="text-help text-muted">
               {n.authorDisplayName} · {formatInstant(n.noteCreatedOn)}
             </p>
+            <NoteJournalStatus journaled={n.noteJournaled} />
             <p className="mt-1 whitespace-pre-wrap break-words">{n.investigationNoteText}</p>
           </li>
         ))}

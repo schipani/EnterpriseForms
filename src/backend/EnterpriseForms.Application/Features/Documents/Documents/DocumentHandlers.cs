@@ -170,8 +170,17 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // The client went away mid-stream: nothing more is written. Recorded without any sensitive data, then the cancellation continues.
-                await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Document, AuditActions.DocumentDownloadFailed, "document download ended because the client disconnected", formRecordId, "Failed",
-                    new { fileAttachmentId, versionNumber = captured.VersionNumber, reasonCode = ClientDisconnectedCode }, CancellationToken.None).ConfigureAwait(false);
+                // C16-AIR-19: best-effort like the completion audit, so an unavailable audit store never replaces the cancellation.
+                try
+                {
+                    await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Document, AuditActions.DocumentDownloadFailed, "document download ended because the client disconnected", formRecordId, "Failed",
+                        new { fileAttachmentId, versionNumber = captured.VersionNumber, reasonCode = ClientDisconnectedCode }, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Best-effort by design; the started event and the Authority journal remain the evidence of release.
+                }
+
                 throw;
             }
             catch (DocumentStreamInterruptedException interrupted)

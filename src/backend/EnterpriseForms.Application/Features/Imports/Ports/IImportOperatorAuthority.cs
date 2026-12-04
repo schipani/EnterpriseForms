@@ -60,7 +60,8 @@ public sealed record AuthorityImportOperatorApproval(
     int? CompletedMacKeyVersion,
     int? ReleasedLedgerEntryCount,
     bool IsCallerRequester,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    bool IsCallerDecider = false);
 
 public sealed record AuthorityImportOperatorApprovalList(IReadOnlyList<AuthorityImportOperatorApproval> Items, bool CanRequestAndDecide, Guid CorrelationId);
 
