@@ -1,3 +1,5 @@
+import { useSession } from "@enterpriseforms/app-runtime";
+import { OrganizationRecordSecurityPolicyCard } from "../../sharing";
 import { OrganizationLayout } from "../components/OrganizationLayout";
 import { SecurityPolicyCard } from "../components/SecurityPolicyCard";
 import { useText } from "../i18n";
@@ -5,9 +7,12 @@ import { useText } from "../i18n";
 /** PG-046 data-protection floor on its own page (Phase C8 M1; the card and its behaviour are unchanged: owners edit, Security Administrators read). */
 export function DataProtectionPage() {
   const t = useText();
+  const session = useSession();
   return (
     <OrganizationLayout title={t("organizations.pages.dataProtection.title")} lead={t("organizations.pages.dataProtection.lead")}>
       <SecurityPolicyCard />
+      {/* C15: the record passphrase policy is an organization-owner setting (the server decides who may read or change it). */}
+      {session.hasCapability("organization.manage") ? <OrganizationRecordSecurityPolicyCard /> : null}
     </OrganizationLayout>
   );
 }

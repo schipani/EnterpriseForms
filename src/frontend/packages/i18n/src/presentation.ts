@@ -155,7 +155,13 @@ export function searchScopeText(code: string | null | undefined, parameters: unk
   if (records === undefined || pending === undefined) {
     return undefined;
   }
-  return presentationText.lookup(`presentation.statement.${code}`, { count: records, pending: formatCount(pending) }, language);
+  const sentence = presentationText.lookup(`presentation.statement.${code}`, { count: records, pending: formatCount(pending) }, language);
+  // C15-D-15: records protected by a passphrase the caller has not unlocked are not searched; the optional typed count names them.
+  const locked = count("lockedRecordCount");
+  if (sentence && locked !== undefined && locked > 0) {
+    return `${sentence} ${presentationText.lookup("presentation.statement.FIELD_SEARCH_LOCKED_NOTICE", { count: locked, locked: formatCount(locked) }, language)}`;
+  }
+  return sentence;
 }
 
 /** Publish-impact statement codes (`dataStatementCode`, `scopeStatementCode`) and protection `basisCode`. */

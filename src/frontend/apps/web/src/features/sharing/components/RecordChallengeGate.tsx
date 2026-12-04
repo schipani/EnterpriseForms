@@ -4,7 +4,7 @@ import { useParams } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { recordSecurityQueryKey, useRecordSecurityApi } from "../api/recordSecurityApi";
 import { useText } from "../i18n";
-import { isRecordChallengeRequired, scheduleUnlockExpiry, wasUnlockExpired } from "./recordChallenge";
+import { isRecordChallengeRequired, isRecordSetupRequired, scheduleUnlockExpiry, wasUnlockExpired } from "./recordChallenge";
 import { RecordSecurityCard } from "./RecordSecurityCard";
 import { UnlockRecordDialog } from "./UnlockRecordDialog";
 
@@ -44,10 +44,32 @@ export function RecordLockedPanel({ formRecordId }: { formRecordId: string }) {
  */
 export function RecordChallengeErrorInterceptor({ error, fallback }: { error: unknown; onRetry?: (() => void) | undefined; fallback: ReactNode }) {
   const params = useParams({ strict: false }) as { formRecordId?: string };
-  if (!isRecordChallengeRequired(error) || !params.formRecordId) {
+  if (!params.formRecordId) {
+    return <>{fallback}</>;
+  }
+  if (isRecordSetupRequired(error)) {
+    return <RecordSetupRequiredPanel formRecordId={params.formRecordId} />;
+  }
+  if (!isRecordChallengeRequired(error)) {
     return <>{fallback}</>;
   }
   return <RecordLockedPanel formRecordId={params.formRecordId} />;
+}
+
+/**
+ * RECORD_CHALLENGE_SETUP_REQUIRED: the form or organization requires a passphrase and none is set. The explanation is for everyone; the
+ * record security card (shown only to a person who may manage the challenge) carries the "Set a passphrase now" action.
+ */
+export function RecordSetupRequiredPanel({ formRecordId }: { formRecordId: string }) {
+  const t = useText();
+  return (
+    <>
+      <StatusMessage tone="info" title={t("sharing.challenge.setupRequiredTitle")}>
+        <p>{t("sharing.challenge.setupRequiredBody")}</p>
+      </StatusMessage>
+      <RecordSecurityCard formRecordId={formRecordId} managersOnly />
+    </>
+  );
 }
 
 /**

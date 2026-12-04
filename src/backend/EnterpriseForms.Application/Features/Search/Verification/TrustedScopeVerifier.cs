@@ -100,7 +100,7 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
                         throw SearchException.VerificationUnavailable("RECORD_NOT_VERIFIED", retryable: false);
                     }
 
-                    if (!result.Verified && result.FailureReasonCode == RecordChallengeErrorCodes.Required)
+                    if (!result.Verified && RecordChallengeErrorCodes.IsLockReason(result.FailureReasonCode))
                     {
                         // Phase C15: a record protected by an access challenge the caller has not unlocked in this session is
                         // excluded, never searched: its content is not readable now (as for the indexed search). Discovery already

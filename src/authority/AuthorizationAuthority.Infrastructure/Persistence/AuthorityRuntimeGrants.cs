@@ -42,6 +42,9 @@ public static class AuthorityRuntimeGrants
         // Phase C15: record access challenges (enable, rotate, disable are updates), unlocks (revocation is an update) and attempt
         // counters (updated in place); never deleted by the runtime.
         "record_access_challenges", "record_access_unlocks", "record_challenge_attempts",
+        // Phase C15 outstanding: record security policies (changes are updates) and recovery requests (transitions are updates), guarded
+        // by triggers; never deleted by the runtime.
+        "record_security_policies", "record_challenge_recovery_requests",
     ];
 
     /// <summary>

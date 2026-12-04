@@ -241,7 +241,68 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
                     && e.RelationshipName == "parent" && e.SubjectTypeName == ResourceTypeNames.FormRecord && childFormRecordIds.Contains(e.ResourceEntityId))
                 .Select(e => (e.ResourceEntityId, e.SubjectEntityId)).ToList());
         }
+
+        // ---- Phase C15 outstanding ----
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>> GetSecurityPoliciesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordSecurityPolicies.Where(p => p.OrganizationId == organizationId).ToList());
+
+        public void AddSecurityPolicy(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy policy)
+        {
+            if (owner.RecordSecurityPolicies.Any(p => p.OrganizationId == policy.OrganizationId && p.PolicyScopeName == policy.PolicyScopeName && p.FormDefinitionId == policy.FormDefinitionId))
+            {
+                throw new InvalidOperationException("unique (organization, scope, form) violated");
+            }
+
+            owner.RecordSecurityPolicies.Add(policy);
+        }
+
+        public Task<Dictionary<Guid, Guid>> GetRecordFormDefinitionsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.Resources.Where(r => r.OrganizationId == organizationId && r.ResourceTypeName == ResourceTypeNames.FormRecord && formRecordIds.Contains(r.ResourceEntityId) && r.ParentResourceEntityId is not null)
+                .ToDictionary(r => r.ResourceEntityId, r => r.ParentResourceEntityId!.Value));
+
+        public Task<List<(Guid FormRecordId, string SubjectTypeName, Guid SubjectEntityId)>> GetActiveOwnerEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.Edges.Where(e => e.OrganizationId == organizationId && e.RemovedBySecurityCommandId is null && e.ResourceTypeName == ResourceTypeNames.FormRecord && e.RelationshipName == "owner"
+                    && formRecordIds.Contains(e.ResourceEntityId))
+                .Select(e => (e.ResourceEntityId, e.SubjectTypeName, e.SubjectEntityId)).ToList());
+
+        public Task<HashSet<Guid>> GetActiveTeamsOfUserAsync(Guid organizationId, Guid authorityUserId, CancellationToken cancellationToken)
+        {
+            var teams = owner.Edges.Where(e => e.OrganizationId == organizationId && e.RemovedBySecurityCommandId is null && e.ResourceTypeName == ResourceTypeNames.Team && e.RelationshipName == "member"
+                    && e.SubjectTypeName == ResourceTypeNames.User && e.SubjectEntityId == authorityUserId).Select(e => e.ResourceEntityId).ToHashSet();
+            return Task.FromResult(owner.Resources.Where(r => r.OrganizationId == organizationId && r.ResourceTypeName == ResourceTypeNames.Team && teams.Contains(r.ResourceEntityId)
+                && r.ResourceLifecycleState == ResourceLifecycleStates.Active).Select(r => r.ResourceEntityId).ToHashSet());
+        }
+
+        public Task<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest?> FindRecoveryRequestAsync(Guid organizationId, Guid recordChallengeRecoveryRequestId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallengeRecoveryRequests.FirstOrDefault(r => r.OrganizationId == organizationId && r.RecordChallengeRecoveryRequestId == recordChallengeRecoveryRequestId));
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest>> GetRecoveryRequestsOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallengeRecoveryRequests.Where(r => r.OrganizationId == organizationId && r.FormRecordId == formRecordId)
+                .OrderByDescending(r => r.RecoveryRequestedOn).ThenByDescending(r => r.RecordChallengeRecoveryRequestId).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest>> GetRecoveryRequestsAsync(Guid organizationId, IReadOnlyCollection<string>? statuses, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallengeRecoveryRequests.Where(r => r.OrganizationId == organizationId && (statuses is null || statuses.Count == 0 || statuses.Contains(r.RecoveryStatusName)))
+                .OrderByDescending(r => r.RecoveryRequestedOn).ThenByDescending(r => r.RecordChallengeRecoveryRequestId).Take(limit).ToList());
+
+        public void AddRecoveryRequest(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest request)
+        {
+            // uq_record_challenge_recovery_open: one open (Requested or Approved) request per record.
+            if (AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRules.IsOpen(request.RecoveryStatusName)
+                && owner.RecordChallengeRecoveryRequests.Any(r => r.OrganizationId == request.OrganizationId && r.FormRecordId == request.FormRecordId
+                    && AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRules.IsOpen(r.RecoveryStatusName)))
+            {
+                throw new InvalidOperationException("uq_record_challenge_recovery_open violated");
+            }
+
+            owner.RecordChallengeRecoveryRequests.Add(request);
+        }
     }
+
+    /// <summary>Phase C15 outstanding: record security policies and recovery requests (tracked by reference).</summary>
+    public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy> RecordSecurityPolicies { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest> RecordChallengeRecoveryRequests { get; } = [];
 
     /// <summary>Phase C15: how many parent-edge lookups the challenge gate made (the no-challenge fast path makes none).</summary>
     public int RecordChallengeParentEdgeQueries { get; set; }

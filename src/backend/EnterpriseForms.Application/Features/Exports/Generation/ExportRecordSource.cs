@@ -127,6 +127,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         "HEAD_CHANGED" => ExportRecordFailures.ContentChanged,
         "RECORD_UNAVAILABLE" => ExportRecordFailures.AuthorizationChanged,
         RecordChallengeErrorCodes.Required => ExportRecordFailures.AuthorizationChanged,
+        RecordChallengeErrorCodes.SetupRequired => ExportRecordFailures.AuthorizationChanged, // Phase C15 outstanding (OD-AI-2)
         _ => null,
     };
 
@@ -373,7 +374,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             {
                 if (!result.Verified)
                 {
-                    if (result.FailureReasonCode == RecordChallengeErrorCodes.Required)
+                    if (RecordChallengeErrorCodes.IsLockReason(result.FailureReasonCode))
                     {
                         // Phase C15: a record of the scope is locked by an access challenge; exports never include challenged records
                         // (the Authority refuses their authorization), so the preview refuses with the same code instead of a retry.

@@ -84,6 +84,33 @@ public sealed class MyAccessAndEffectiveScopeTests
         new ShareDetailsService(store, new ManualClock(Now)).GetEffectiveScopeAsync(new VerifiedActor("https://idp", actor.ToString("N"), "test"), org, record, share, Ct);
 
     [Fact]
+    public async Task ShareDetailsAndEffectiveScopeOfAConcealedLockedRecordAreTheLockPrompt()
+    {
+        // Phase C15 outstanding (re-review N-1): as the share list and history, by id only the lock prompt until the record is unlocked.
+        var record = Record();
+        var share = Share(record, "reader", null);
+        var actor = new VerifiedActor("https://idp", owner.ToString("N"), "test"); // no session: never unlocked
+        var service = new ShareDetailsService(store, new ManualClock(Now));
+        Assert.Equal(share, (await service.GetAsync(actor, org, record, share, Ct)).RecordShareId); // nothing protected yet
+
+        store.RecordChallenges.Add(new AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge
+        {
+            RecordAccessChallengeId = Guid.NewGuid(), OrganizationId = org, FormRecordId = record, IsChallengeEnabled = true, ChallengePolicyVersion = 1, UnlockLifetimeMinutes = 15,
+            ChallengeSecretHash = new byte[32], ChallengeHashSalt = new byte[16], ChallengeHashParametersVersion = 1,
+        });
+        Assert.Equal(share, (await service.GetAsync(actor, org, record, share, Ct)).RecordShareId); // AuthorizedListing: unchanged
+
+        store.RecordSecurityPolicies.Add(new AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy
+        {
+            RecordSecurityPolicyId = Guid.NewGuid(), OrganizationId = org, PolicyScopeName = "Organization", ChallengeRequirementName = "Optional", DiscoveryModeName = "Concealed", PolicyRevision = 1,
+        });
+        Assert.Equal("RECORD_CHALLENGE_REQUIRED", (await Assert.ThrowsAsync<AuthorityException>(() => service.GetAsync(actor, org, record, share, Ct))).ErrorCode);
+        Assert.Equal("RECORD_CHALLENGE_REQUIRED", (await Assert.ThrowsAsync<AuthorityException>(() => service.GetEffectiveScopeAsync(actor, org, record, share, Ct))).ErrorCode);
+        // A caller who may not read the share still gets the concealing answer, never the lock code.
+        Assert.NotEqual("RECORD_CHALLENGE_REQUIRED", (await Assert.ThrowsAsync<AuthorityException>(() => service.GetAsync(new VerifiedActor("https://idp", stranger.ToString("N"), "test"), org, record, share, Ct))).ErrorCode);
+    }
+
+    [Fact]
     public async Task MyAccessListsOnlyTheCallersOwnLiveSourcesAndFlagsExpiringShares()
     {
         var owned = Record(ownedBy: user);

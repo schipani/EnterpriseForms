@@ -16,9 +16,10 @@ public sealed record FieldSearchMatch(Guid FormRecordId, DateTimeOffset CreatedO
 /// record in scope invalidates the cursor (409 <c>SEARCH_SNAPSHOT_CHANGED</c>; run the search again). The page offset is
 /// outside the protected payload (<c>offset.payload</c>): changing it only selects another page of the caller's own result.
 /// </summary>
-/// <remarks>C14: <c>ScopeStatementCode</c>, <c>ScopeRecordCount</c> and <c>PendingCreationCount</c> carry the statement as a code (null in cursors issued before C14).</remarks>
+/// <remarks>C14: <c>ScopeStatementCode</c>, <c>ScopeRecordCount</c> and <c>PendingCreationCount</c> carry the statement as a code (null in cursors issued before C14).
+/// Phase C15 outstanding (OD-AI-6): <c>ChallengeLockedRecordCount</c>, the passphrase-protected records not searched.</remarks>
 public sealed record FieldSearchCursor(Guid OrganizationId, Guid UserId, Guid FormDefinitionId, Guid SearchCatalogueSnapshotId, long AuthorizationRevision, string RequestDigest, int PageSize, DateTimeOffset ExpiresOn,
-    string ScopeStatement, IReadOnlyList<FieldSearchMatch> Matches, string? ScopeStatementCode = null, long? ScopeRecordCount = null, long? PendingCreationCount = null)
+    string ScopeStatement, IReadOnlyList<FieldSearchMatch> Matches, string? ScopeStatementCode = null, long? ScopeRecordCount = null, long? PendingCreationCount = null, long? ChallengeLockedRecordCount = null)
 {
     public const int Version = 1;
 
@@ -28,7 +29,7 @@ public sealed record FieldSearchCursor(Guid OrganizationId, Guid UserId, Guid Fo
     public string Encode(IOpaqueCursorProtector protector, int offset, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(protector);
-        var payload = new Payload("field-search", Version, OrganizationId, UserId, FormDefinitionId, SearchCatalogueSnapshotId, AuthorizationRevision, RequestDigest, PageSize, ExpiresOn, ScopeStatement, Pack(Matches), ScopeStatementCode, ScopeRecordCount, PendingCreationCount);
+        var payload = new Payload("field-search", Version, OrganizationId, UserId, FormDefinitionId, SearchCatalogueSnapshotId, AuthorizationRevision, RequestDigest, PageSize, ExpiresOn, ScopeStatement, Pack(Matches), ScopeStatementCode, ScopeRecordCount, PendingCreationCount, ChallengeLockedRecordCount);
         var lifetime = ExpiresOn - now;
         return offset.ToString(CultureInfo.InvariantCulture) + "." + protector.Protect(JsonSerializer.Serialize(payload), lifetime > TimeSpan.Zero ? lifetime : TimeSpan.FromSeconds(1));
     }
@@ -69,7 +70,7 @@ public sealed record FieldSearchCursor(Guid OrganizationId, Guid UserId, Guid Fo
             throw SearchException.RequestInvalid("this result page is not valid; run the search again", ErrorReason.Of("RESULT_PAGE_INVALID"));
         }
 
-        return (new FieldSearchCursor(payload.O, payload.U, payload.F, payload.S, payload.R, payload.D, payload.P, payload.X, payload.T, matches, payload.SC, payload.SN, payload.SP), offset);
+        return (new FieldSearchCursor(payload.O, payload.U, payload.F, payload.S, payload.R, payload.D, payload.P, payload.X, payload.T, matches, payload.SC, payload.SN, payload.SP, payload.SL), offset);
     }
 
     private static readonly string[] Statuses = ["Draft", "Submitted", "Archived", "Deleted"];
@@ -133,5 +134,5 @@ public sealed record FieldSearchCursor(Guid OrganizationId, Guid UserId, Guid Fo
     }
 
     /// <summary>K kind, V version, O organization, U user, F form, S snapshot, R authorization revision, D request digest, P page size, X expiry, T scope statement, M matches.</summary>
-    private sealed record Payload(string K, int V, Guid O, Guid U, Guid F, Guid S, long R, string D, int P, DateTimeOffset X, string T, string M, string? SC = null, long? SN = null, long? SP = null);
+    private sealed record Payload(string K, int V, Guid O, Guid U, Guid F, Guid S, long R, string D, int P, DateTimeOffset X, string T, string M, string? SC = null, long? SN = null, long? SP = null, long? SL = null);
 }

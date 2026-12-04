@@ -45,6 +45,7 @@ public sealed class UpdateShareHandler(IBusinessStore store, IAuthorizationAutho
         var decision = await authority.CheckPermissionAsync(user,
             new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), ProtectedAction.ManageAccess),
             cancellationToken).ConfigureAwait(false);
+        RecordChallengeDenial.ThrowIfChallengeRequired(decision); // Phase C15 outstanding (m-3): a Concealed record locked for the caller is its lock prompt
         if (!decision.Allowed)
         {
             // Concealment-safe, as the share list: a caller who cannot manage access learns nothing about the record or its shares.

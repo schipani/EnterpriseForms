@@ -40,4 +40,33 @@ public interface IRecordChallengeStore
     /// desired-state graph, never BusinessDb links). One level; the gate walks the bounded chain.
     /// </summary>
     Task<List<(Guid ChildFormRecordId, Guid ParentFormRecordId)>> GetActiveParentEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> childFormRecordIds, CancellationToken cancellationToken);
+
+    // ---- Phase C15 outstanding (OD-AI-1..5) ----
+
+    /// <summary>Every record security policy of the organization (the organization row and the form rows; a small set), tracked.</summary>
+    Task<List<RecordSecurityPolicy>> GetSecurityPoliciesAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    void AddSecurityPolicy(RecordSecurityPolicy policy);
+
+    /// <summary>The registered form (authority_resources parent) of each given record; records without a registration are absent.</summary>
+    Task<Dictionary<Guid, Guid>> GetRecordFormDefinitionsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The active direct <c>owner</c> edges of the given records as (record, subject type, subject id) — a user, or a team whose participants
+    /// own the record. The canonical desired state, never BusinessDb.
+    /// </summary>
+    Task<List<(Guid FormRecordId, string SubjectTypeName, Guid SubjectEntityId)>> GetActiveOwnerEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken);
+
+    /// <summary>The ids of the active teams the user is an active member of.</summary>
+    Task<HashSet<Guid>> GetActiveTeamsOfUserAsync(Guid organizationId, Guid authorityUserId, CancellationToken cancellationToken);
+
+    Task<RecordChallengeRecoveryRequest?> FindRecoveryRequestAsync(Guid organizationId, Guid recordChallengeRecoveryRequestId, CancellationToken cancellationToken);
+
+    /// <summary>The recovery requests of one record, newest first (tracked).</summary>
+    Task<List<RecordChallengeRecoveryRequest>> GetRecoveryRequestsOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>The organization's recovery requests in the given stored statuses (all when null), newest first, at most <paramref name="limit"/>.</summary>
+    Task<List<RecordChallengeRecoveryRequest>> GetRecoveryRequestsAsync(Guid organizationId, IReadOnlyCollection<string>? statuses, int limit, CancellationToken cancellationToken);
+
+    void AddRecoveryRequest(RecordChallengeRecoveryRequest request);
 }
