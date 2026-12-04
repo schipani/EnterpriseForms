@@ -70,16 +70,18 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
+        // Authorization first (CodeQL cs/user-controlled-bypass): no request field decides anything before the caller's permission is checked.
+        await RequirePermissionAsync(actor, request.OrganizationId, correlationId, cancellationToken).ConfigureAwait(false);
+
         // C17: an ordinary proposal is a RetentionPolicy purge only; the OrganizationOffboarding basis is conferred solely by the organization's
-        // offboarding case (two platform operators), so it is refused here like any other unsupported basis (one validation, before anything else).
-        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis != RetentionDispositionBasisNames.RetentionPolicy
+        // offboarding case (two platform operators), so it is refused here like any other unsupported basis.
+        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis is not RetentionDispositionBasisNames.RetentionPolicy
             || request.AuthorizationScopeDigestHex is null || !DigestHex().IsMatch(request.AuthorizationScopeDigestHex))
         {
             throw AuthorityException.Invalid("retention_purge_authorization_id, disposition_basis RetentionPolicy (an offboarding disposition is authorized only by the offboarding case) and a lower-case SHA-256 authorization_scope_digest_hex are required");
         }
 
         var (scopeKind, formId, categories, cutoffs) = ValidateScope(request);
-        await RequirePermissionAsync(actor, request.OrganizationId, correlationId, cancellationToken).ConfigureAwait(false);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
