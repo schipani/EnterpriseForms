@@ -97,11 +97,12 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   },
   "definitions": [
     { "formDefinitionId": "uuid", "entryName": "definitions/forms/{id}.json",
-      "versions": [ { "formVersionId": "uuid", "versionNumber": 3, "entryName": "definitions/versions/{id}.json" } ] }
+      "versions": [ { "formVersionId": "uuid", "versionNumber": 3, "entryName": "definitions/versions/{id}.json", "layoutDigest": "hex64" } ] }
   ],
   "histories": [
     { "formRecordId": "uuid",
-      "revisions": [ { "contentRevision": 1, "committedOperationId": "uuid", "entryName": "history/{id}/1.json" } ] }
+      "revisions": [ { "contentRevision": 1, "committedOperationId": "uuid", "entryName": "history/{id}/1.json", "leafCount": 4,
+                       "items": [ { "itemKind": "FieldValue", "itemId": "uuid", "fieldDefinitionId": "uuid", "formRecordGroupId": null } ] } ] }
   ],
   "identitiesEntryName": "identities/principals.json"
 }
@@ -113,10 +114,15 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   record's `formVersionId` appears in its form's `versions`, and every version number the Authority registered for the form is listed.
 - `histories` (MigrationPackage with history only, otherwise `[]`): per record its earlier accepted revisions, ascending, each strictly below
   the record's exported `contentRevision`; at most `Exports:MaximumHistoryRevisionsPerRecord` (default 50, newest kept) per record.
+- `definitions[].versions[].layoutDigest` (review C17-m6): SHA-256, lower-case hex, of the version's canonical layout (the C-188 digest the
+  Authority registered for that version number). The importer recomputes it from the version entry and refuses a mismatch.
+- `histories[].revisions[].leafCount` and `items` (review C17-m5): the accepted commit's leaf count and its field value and selection items
+  (identity and binding). The importer refuses a history entry whose values are not exactly those items.
 - Every `entryName` above appears exactly once in `entries`.
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
-  exported operation); every history revision is an accepted, earlier operation of that record in the Authority's history; every
+  exported operation); every history revision is an accepted, earlier operation of that record in the Authority's history, with that commit's leaf count and
+  exactly its field value and selection leaves as `items`; every version the Authority registered carries its registered `layoutDigest`; every
   `definitions[].formDefinitionId` is a form of the record set registered in the organization; every record's version is listed.
 
 ## 5. `records/{formRecordId}.json` schemaVersion 2
@@ -134,6 +140,18 @@ The C12 entry (header, form version, content revision, committed operation, type
 Claims are taken from the source organization's business projection; **they confer nothing**. An importer maps them to principals of the
 target organization only through its reviewed identity mapping (OD-AI-16) and turns approved mappings into normal Authority commands
 under the importer's own authority. Unmapped claims are ignored and reported.
+
+Owner mappings (review C17-M7). The Authority persists the approved per-claim mapping (insert-only `import_identity_mapping_approvals`),
+bound to the package it published (the export authorization and its published manifest SHA-256, of the importing organization or a
+governance package targeting it with the target approval recorded). It classifies a claim as owner-type itself: a claim that owns an
+exported record in the source organization's relationship graph, or that the importer marks as an owner claim. Owner-type entries need an
+approver who holds `organization_owner`. A migration import's ownership transfer names the job and the source claim. The Authority accepts
+it only for an owner-type entry of the job's latest live approval (default lifetime 168 hours) with exactly that new owner. The submitter
+must be the approver and must still hold `organization_owner`.
+
+The approval's step-up (taken at approval time, bound to the approval and its approver) is the transfer's assurance. No stored step-up
+flag is replayed, and an ordinary (non-migration) transfer still needs a fresh step-up. This is the production design: a long import
+cannot hold a live step-up, and the approval is the human decision the step-up protects.
 
 ## 6. Definitions
 

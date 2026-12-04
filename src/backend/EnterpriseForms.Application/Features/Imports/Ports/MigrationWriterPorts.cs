@@ -48,6 +48,9 @@ public interface IMigrationRecordWriter
 
     Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken);
 
+    /// <summary>Review C17-M7: the ownership transfer of an approved owner mapping (the Authority checks it against the job's persisted approval).</summary>
+    Task<CommandStatusResponse> TransferMigratedOwnershipAsync(RequestContext context, Guid formRecordId, MigratedOwnershipTransfer transfer, string idempotencyKey, CancellationToken cancellationToken);
+
     /// <summary>The record's current accepted content revision from a verified Edit read (after a document commit, before the next change).</summary>
     Task<long> ContentRevisionAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken);
 
@@ -82,7 +85,7 @@ public sealed class MigrationFormWriter(FormDesignerHandlers designer) : IMigrat
         designer.PublishAsync(context, formDefinitionId, request, cancellationToken);
 }
 
-public sealed class MigrationRecordWriter(CreateFormRecordHandler create, UpdateFormRecordHandler update, TransferOwnershipHandler transfer, VerifiedRecordReader reader, RecordLifecycleHandler lifecycle) : IMigrationRecordWriter
+public sealed class MigrationRecordWriter(CreateFormRecordHandler create, UpdateFormRecordHandler update, TransferOwnershipHandler transferHandler, VerifiedRecordReader reader, RecordLifecycleHandler lifecycle) : IMigrationRecordWriter
 {
     public async Task<long> ContentRevisionAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken) =>
         (await reader.ReadAsync(context, formRecordId, Common.Authority.ProtectedAction.Edit, cancellationToken).ConfigureAwait(false)).Head.CommittedContentRevision;
@@ -100,5 +103,11 @@ public sealed class MigrationRecordWriter(CreateFormRecordHandler create, Update
         update.HandleAsync(context, formRecordId, request, idempotencyKey, cancellationToken);
 
     public Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
-        transfer.HandleAsync(context, formRecordId, request, idempotencyKey, cancellationToken);
+        transferHandler.HandleAsync(context, formRecordId, request, idempotencyKey, cancellationToken);
+
+    public Task<CommandStatusResponse> TransferMigratedOwnershipAsync(RequestContext context, Guid formRecordId, MigratedOwnershipTransfer transfer, string idempotencyKey, CancellationToken cancellationToken) =>
+        transferHandler.HandleMigratedAsync(context, formRecordId, transfer, idempotencyKey, cancellationToken);
 }
+
+/// <summary>Review C17-M7: an ownership transfer of a migration import, naming the job and the mapped source claim.</summary>
+public sealed record MigratedOwnershipTransfer(Guid MigrationImportJobId, string SourcePrincipalKind, Guid SourcePrincipalId, Guid? NewOwnerUserId, Guid? NewOwnerTeamId);

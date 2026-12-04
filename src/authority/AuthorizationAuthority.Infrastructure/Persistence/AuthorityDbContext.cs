@@ -172,6 +172,8 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
 
+    public DbSet<ImportIdentityMappingApproval> ImportIdentityMappingApprovals => Set<ImportIdentityMappingApproval>();
+
     /// <summary>Phase C14b: organization catalogue heads, their commands and the journalled body of every head revision.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> OrganizationCatalogHeads => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead>();
 

@@ -216,7 +216,12 @@ public sealed class DataGovernanceExportTests
             m => m with { Governance = m.Governance! with { ApprovedByUserId = Guid.CreateVersion7() } },
             m => m with { Governance = m.Governance! with { ExcludedChallengedRecordCount = 3 } },
             m => m with { Definitions = m.Definitions!.Skip(1).ToList() },
-            m => m with { Histories = [new ExportManifestHistoryV3(m.Histories![0].FormRecordId, [new ExportManifestHistoryRevisionV3(1, Guid.CreateVersion7(), m.Histories[0].Revisions[0].EntryName)])] },
+            m => m with { Histories = [new ExportManifestHistoryV3(m.Histories![0].FormRecordId, [m.Histories[0].Revisions[0] with { CommittedOperationId = Guid.CreateVersion7() }])] },
+            // Review C17-m5/m6: a history revision whose leaf count or items differ from the accepted commit, or a version whose layout is not
+            // the registered one, is refused.
+            m => m with { Histories = [new ExportManifestHistoryV3(m.Histories![0].FormRecordId, [m.Histories[0].Revisions[0] with { LeafCount = m.Histories[0].Revisions[0].LeafCount + 1 }])] },
+            m => m with { Histories = [new ExportManifestHistoryV3(m.Histories![0].FormRecordId, [m.Histories[0].Revisions[0] with { Items = [.. m.Histories[0].Revisions[0].Items!, new ExportManifestItemV1("FieldValue", Guid.CreateVersion7(), Guid.Empty, null)] }])] },
+            m => m with { Definitions = [m.Definitions![0] with { Versions = [m.Definitions[0].Versions[0] with { LayoutDigest = new string('f', 64) }] }, .. m.Definitions.Skip(1)] },
             m => m with { Entries = m.Entries.Where(e => !e.EntryName.StartsWith("definitions/", StringComparison.Ordinal)).ToList() },
             m => m with { SchemaVersion = 2, Governance = null, Definitions = null, Histories = null, IdentitiesEntryName = null },
         })
@@ -252,9 +257,14 @@ public sealed class DataGovernanceExportTests
         await world.Grants.ApproveAsync(ExportWorld.Actor(world.Approver), migration.DataGovernanceGrantId, new DecideDataGovernanceGrantRequest(w.Org, HumanCommandStepUpGateEvidence), Guid.CreateVersion7(), Ct);
         w.AddRecord(w.FormA);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), world.Scope(ExportResolveModes.Submit, migration.DataGovernanceGrantId, ExportIntents.MigrationPackage), Guid.CreateVersion7(), Ct), DataGovernanceErrorCodes.Required);
-        Assert.Single((await world.Grants.ListAsync(ExportWorld.Actor(outsider), w.OtherOrg, Guid.CreateVersion7(), Ct)).Items);
+        // Review C17-m8: the target organization sees the grant without the source's free-text reason, its principals or its export job.
+        var asTarget = Assert.Single((await world.Grants.ListAsync(ExportWorld.Actor(outsider), w.OtherOrg, Guid.CreateVersion7(), Ct)).Items);
+        Assert.Equal((string.Empty, Guid.Empty, (Guid?)null, (Guid?)null), (asTarget.GrantRequestReason, asTarget.RequestedByUserId, asTarget.ApprovedByUserId, asTarget.ExecutedExportJobId));
+        Assert.True(asTarget.CanApproveAsTarget);
         var targetApproved = await world.Grants.ApproveAsTargetAsync(ExportWorld.Actor(outsider), migration.DataGovernanceGrantId, new DecideDataGovernanceGrantRequest(w.OtherOrg, HumanCommandStepUpGateEvidence), Guid.CreateVersion7(), Ct);
         Assert.Equal(outsider, targetApproved.TargetApprovedByUserId);
+        Assert.Equal(string.Empty, targetApproved.GrantRequestReason);
+        Assert.NotEqual(string.Empty, (await world.Grants.ListAsync(ExportWorld.Actor(w.Owner), w.Org, Guid.CreateVersion7(), Ct)).Items.Single(g => g.DataGovernanceGrantId == migration.DataGovernanceGrantId).GrantRequestReason);
         var resolution = await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), world.Scope(ExportResolveModes.Submit, migration.DataGovernanceGrantId, ExportIntents.MigrationPackage), Guid.CreateVersion7(), Ct);
         Assert.NotNull(resolution.ExportAuthorizationId);
     }
@@ -304,12 +314,17 @@ public sealed class DataGovernanceExportTests
         var versionOf = resolved.Select(r => r.FormDefinitionId).Distinct().ToDictionary(f => f, _ => Guid.CreateVersion7());
         var records = baseline.Records.Select(r => r with { FormVersionId = versionOf[r.FormDefinitionId] }).ToList();
         var definitions = resolution.FormDefinitionIds.Select(f => new ExportManifestDefinitionV3(f, $"definitions/forms/{f:D}.json",
-            [new ExportManifestDefinitionVersionV3(versionOf.TryGetValue(f, out var v) ? v : Guid.CreateVersion7(), 1, $"definitions/versions/{(versionOf.TryGetValue(f, out var vv) ? vv : Guid.Empty):D}.json")])).ToList();
+            [new ExportManifestDefinitionVersionV3(versionOf.TryGetValue(f, out var v) ? v : Guid.CreateVersion7(), 1, $"definitions/versions/{(versionOf.TryGetValue(f, out var vv) ? vv : Guid.Empty):D}.json",
+                // Review C17-m6: the version's registered layout digest.
+                w.Store.PublishedVersions.Where(p => p.FormDefinitionId == f && p.FormVersionNumber == 1).Select(p => Convert.ToHexStringLower(p.LayoutDigest)).FirstOrDefault() ?? new string('e', 64))])).ToList();
         var histories = new List<ExportManifestHistoryV3>();
         if (historyOf is not null && authorization.RecordHistoryIncluded)
         {
             var earlier = w.Store.Commits.Single(c => c.FormRecordId == historyOf.FormRecordId && c.CommittedContentRevision == 1);
-            histories.Add(new ExportManifestHistoryV3(historyOf.FormRecordId, [new ExportManifestHistoryRevisionV3(1, earlier.CommittedOperationId, $"history/{historyOf.FormRecordId:D}/1.json")]));
+            // Review C17-m5: the revision carries the accepted commit's leaf count and its field items.
+            var items = w.Store.ManifestLeaves.Where(l => l.RecordManifestCommitId == earlier.RecordManifestCommitId && l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection)
+                .Select(l => new ExportManifestItemV1(((ManifestItemKind)l.ManifestItemKindCode).ToString(), l.ManifestItemId, Guid.Empty, null)).ToList();
+            histories.Add(new ExportManifestHistoryV3(historyOf.FormRecordId, [new ExportManifestHistoryRevisionV3(1, earlier.CommittedOperationId, $"history/{historyOf.FormRecordId:D}/1.json", earlier.ManifestLeafCount, items)]));
         }
 
         var entries = baseline.Entries.Select(e => e.EntryName).Concat(definitions.SelectMany(d => d.Versions.Select(v => v.EntryName).Prepend(d.EntryName))).Concat(histories.SelectMany(h => h.Revisions.Select(r => r.EntryName))).Append("identities/principals.json")

@@ -61,7 +61,8 @@ public sealed record ExportHistoricRevision(
     string? RecordStatus,
     DateTimeOffset? SubmittedOn,
     IReadOnlyList<ExportValue> Values,
-    IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId)> Documents);
+    IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId)> Documents,
+    long LeafCount = 0);
 
 /// <summary>What publication and download re-verify per record: the exported operation, projection kind, item identities and document versions.</summary>
 public sealed record ExportRecordExpectation(Guid FormRecordId, Guid CommittedOperationId, bool CompleteProjection, IReadOnlyList<(string ItemKind, Guid ItemId)> Items, IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, bool Retained)> Documents);
@@ -304,7 +305,8 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             var values = await ValuesAsync(historic, null, cancellationToken).ConfigureAwait(false);
             result.Add(new ExportHistoricRevision(entry.ContentRevision, entry.CommittedOperationId, entry.AcceptedOn, entry.ActorKind, entry.ActorAuthorityUserId,
                 historic.LayoutVersion.FormVersionId, historic.Header.RecordStatus, historic.Header.SubmittedOn, values,
-                historic.AuthorizedAttachments.Select(a => (a.FileAttachmentId, a.VersionNumber, a.FieldDefinitionId)).OrderBy(a => a.FileAttachmentId).ThenBy(a => a.VersionNumber).ToList()));
+                historic.AuthorizedAttachments.Select(a => (a.FileAttachmentId, a.VersionNumber, a.FieldDefinitionId)).OrderBy(a => a.FileAttachmentId).ThenBy(a => a.VersionNumber).ToList(),
+                entry.ManifestLeafCount));
         }
 
         return result;

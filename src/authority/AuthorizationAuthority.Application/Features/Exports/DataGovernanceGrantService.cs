@@ -171,7 +171,7 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         Journal(scope, source, DataGovernanceJournalKinds.TargetApproved, grant, bound.AuthorityUserId, null, correlationId);
         GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.TargetApproved, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return ToState(grant, bound.AuthorityUserId, canDecide: false, canApproveAsTarget: false, canRevoke: false, now);
+        return ForTarget(ToState(grant, bound.AuthorityUserId, canDecide: false, canApproveAsTarget: false, canRevoke: false, now));
     }
 
     public async Task<DataGovernanceGrantState> WithdrawAsync(VerifiedActor actor, Guid grantId, DecideDataGovernanceGrantRequest request, Guid correlationId, CancellationToken cancellationToken)
@@ -260,11 +260,12 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         {
             var source = g.OrganizationId == state.OrganizationId;
             var status = g.EffectiveStatus(now);
-            return ToState(g, bound.AuthorityUserId,
+            var listed = ToState(g, bound.AuthorityUserId,
                 canDecide: source && status == DataGovernanceGrantStatuses.Requested && g.RequestedByUserId != bound.AuthorityUserId,
                 canApproveAsTarget: !source && owner && g.TargetApprovedByUserId is null && status is DataGovernanceGrantStatuses.Requested or DataGovernanceGrantStatuses.Approved,
                 canRevoke: source && status is DataGovernanceGrantStatuses.Approved or DataGovernanceGrantStatuses.Executed,
                 now);
+            return source ? listed : ForTarget(listed);
         }).ToList(), correlationId);
     }
 
@@ -323,6 +324,14 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         new(g.DataGovernanceGrantId, g.OrganizationId, g.ExportIntentName, g.GrantScopeKindName, g.ScopeFormDefinitionId, g.TargetOrganizationId, g.RecordHistoryIncluded, g.GrantRequestReason,
             g.RequestedByUserId, g.GrantRequestedOn, g.GrantExpiresOn, g.EffectiveStatus(now), g.ApprovedByUserId, g.GrantDecidedOn, g.TargetApprovedByUserId, g.TargetApprovedOn,
             g.ExecutedExportJobId, g.GrantExecutedOn, g.GrantRevokedOn, g.RequestedByUserId == callerUserId, canDecide, canApproveAsTarget, canRevoke, g.GrantRevision);
+
+    /// <summary>
+    /// Review C17-m8: a grant as the target organization sees it. The source organization's free-text request reason and its principals
+    /// (requester, approver) and export job are the source's own information; the target (its Organization Owners and Security
+    /// Administrators alike) sees the intent, scope, status and times only.
+    /// </summary>
+    internal static DataGovernanceGrantState ForTarget(DataGovernanceGrantState state) =>
+        state with { GrantRequestReason = string.Empty, RequestedByUserId = Guid.Empty, ApprovedByUserId = null, ExecutedExportJobId = null };
 
     private static AuthorityException NotAvailable() => new(DataGovernanceErrorCodes.NotAvailable, 404, false, "the data-governance grant is not available");
 

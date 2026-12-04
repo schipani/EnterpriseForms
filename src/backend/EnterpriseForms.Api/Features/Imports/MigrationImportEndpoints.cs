@@ -77,7 +77,7 @@ public static class MigrationImportEndpoints
         group.MapPost("/{migrationImportJobId:guid}/approve", static async Task<Ok<MigrationImportJobResponse>> (Guid migrationImportJobId, ApproveMigrationImportRequest request, HttpContext http, MigrationImportService service, CancellationToken cancellationToken) =>
                 Ok(http, await service.ApproveAsync(Context(http), migrationImportJobId, request, http.Request.Headers.IfMatch.ToString(), cancellationToken).ConfigureAwait(false)))
             .WithName("ApproveMigrationImport")
-            .WithSummary("Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: owners are applied later as ordinary ownership transfers.")
+            .WithSummary("Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: the Authority persists the mapping, bound to the package it published, and later accepts ownership transfers only for its owner-type entries.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

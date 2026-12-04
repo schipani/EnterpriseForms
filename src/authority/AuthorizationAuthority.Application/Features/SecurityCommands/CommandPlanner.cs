@@ -178,7 +178,7 @@ public static partial class CommandPlanner
             SecurityCommandKind.RegisterFormDefinition => await RegisterFormDefinitionAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateFormUsers => await UpdateFormUsersAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RegisterRecord => await RegisterRecordAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
-            SecurityCommandKind.TransferOwnership => await TransferOwnershipAsync(scope, organizationId, actor, request, graph, humanGate, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.TransferOwnership => await TransferOwnershipAsync(scope, organizationId, actor, request, graph, humanGate, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.CreateShare => await CreateShareAsync(scope, organizationId, actor, request, graph, humanGate, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateShareScope => await UpdateShareScopeAsync(scope, organizationId, actor, request, graph, humanGate, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RevokeShare => await RevokeShareAsync(scope, organizationId, actor, request, graph, humanGate, at, cancellationToken).ConfigureAwait(false),
@@ -923,19 +923,31 @@ public static partial class CommandPlanner
         return plan;
     }
 
-    private static async Task<CommandPlan> TransferOwnershipAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, HumanCommandStepUpGate humanGate, CancellationToken cancellationToken)
+    private static async Task<CommandPlan> TransferOwnershipAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, HumanCommandStepUpGate humanGate, DateTimeOffset at, CancellationToken cancellationToken)
     {
         var payload = CanonicalJson.Deserialize<TransferOwnershipPayload>(request.CommandPayload);
         RequireResource(request, ResourceKind.FormRecord, payload.FormRecordId);
 
-        // G27: TransferOwnership is a human command requiring step-up assurance.
-        humanGate.RequireStepUp(payload.StepUpEvidence);
-
-        await RequireActiveResourceAsync(scope, organizationId, ResourceTypeNames.FormRecord, payload.FormRecordId, cancellationToken).ConfigureAwait(false);
         if ((payload.NewOwnerUserId is null) == (payload.NewOwnerTeamId is null))
         {
             throw AuthorityException.Invalid("exactly one of new_owner_user_id or new_owner_team_id is required");
         }
+
+        if (payload.MigrationImportJobId is { } migrationImportJobId)
+        {
+            // Phase C17 (review C17-M7, C17-m11): a migration import's transfer is covered only by an owner-type entry of the job's live
+            // identity mapping approval, approved with step-up by this actor (who still holds organization_owner). That approval is the
+            // step-up assurance; no step-up marker is replayed.
+            await Imports.ImportIdentityMappingService.RequireOwnerMappingAsync(scope, organizationId, actor.AuthorityUserId, graph, migrationImportJobId, payload.SourcePrincipalKind, payload.SourcePrincipalId,
+                payload.NewOwnerUserId, payload.NewOwnerTeamId, at, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // G27: TransferOwnership is a human command requiring step-up assurance.
+            humanGate.RequireStepUp(payload.StepUpEvidence);
+        }
+
+        await RequireActiveResourceAsync(scope, organizationId, ResourceTypeNames.FormRecord, payload.FormRecordId, cancellationToken).ConfigureAwait(false);
 
         var isOwner = graph.IsRecordOwner(actor.AuthorityUserId, payload.FormRecordId);
         var isAdministrator = graph.HasOrganizationRole(organizationId, actor.AuthorityUserId, OrganizationRoleNames.SystemAdministrator);

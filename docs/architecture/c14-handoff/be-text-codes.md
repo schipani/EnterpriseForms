@@ -117,6 +117,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |
 | `GOVERNANCE_PROJECTION_PARTIAL` | — | — | A governance export record was not a complete projection | L-MIGX (Exports, C17) |
 | `IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED` | — | — | Owner mappings of a migration import must be approved by an Organization Owner | Authority pass-through (C17 ImportIdentityMappingService) |
+| `IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED` | — | — | This ownership transfer is not covered by the approved identity mapping of the migration import | Authority pass-through (C17 review C17-M7, CommandPlanner TransferOwnership) |
+| `IMPORT_IDENTITY_PACKAGE_NOT_RECOGNIZED` | — | — | The identity mapping does not belong to a package published for this organization | Authority pass-through (C17 review C17-M7, ImportIdentityMappingService) |
 | `IMPORT_IDENTITY_TARGET_UNAVAILABLE` | — | — | A mapped person or team is not an active user or team of this organization | L-MIGI (C17 Imports); Authority pass-through (C17 ImportIdentityMappingService) |
 | `IMPORT_MAC_KEY_VERSION_CHANGED` | — | — | The duplicate-detection key changed since the rotation was requested. Request a new rotation. | L-IMPREC (C16 Imports) |
 | `IMPORT_OPERATOR_APPROVAL_CONFLICT` | — | — | The operator approval is no longer open, or another one is already open. Reload and try again. | Authority pass-through (C16) |
@@ -139,6 +141,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `MIGRATION_IMPORT_OWNER_TRANSFER_REFUSED` | — | — | The owner from the identity mapping could not be applied; the importer remains the owner | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_PACKAGE_CHANGED` | — | — | The staged package or the stored mapping no longer matches what was verified and approved | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_PARENT_NOT_IMPORTED` | — | — | The record was not imported because its parent record was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_RELATIONSHIP_NOT_IMPORTED` | — | — | The record was not imported because the related list it belongs to was not imported | L-MIGI (C17 Imports, review C17-m12) |
 | `MIGRATION_IMPORT_RECORD_REFUSED` | — | — | A record of the migration package was refused | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_STATE_INVALID` | — | — | The migration import is not in the state this action needs | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED` | — | — | The cross-organization migration was not approved by this organization | L-MIGI (C17 Imports) |
@@ -1575,6 +1578,8 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `member_user_id` | timelineDetailKey | Member user id | L-BE-TEXT |
 | `membership_request_id` | timelineDetailKey | Membership request id | L-BE-TEXT |
 | `migration_import_job_id` | timelineDetailKey | Migration import job id | L-MIGI (C17) |
+| `source_principal_id` | timelineDetailKey | Source principal id | L-MIGI (C17 review C17-M7) |
+| `source_principal_kind` | timelineDetailKey | Source principal kind | L-MIGI (C17 review C17-M7) |
 | `minimum_field_classification` | timelineDetailKey | Minimum field classification | L-BE-TEXT |
 | `new_authority_user_id` | timelineDetailKey | New authority user id | L-BE-TEXT |
 | `new_binding_user_ids` | timelineDetailKey | New binding user ids | L-BE-TEXT |

@@ -244,7 +244,20 @@ public sealed record UnlinkChildRecordPayload(Guid FormRecordId, Guid ParentForm
 /// G27: Transfer ownership requires step-up assurance. <c>StepUpEvidence</c> is the development-only synthetic marker
 /// where the synthetic path is enabled; it is stripped from the journaled payload.
 /// </summary>
-public sealed record TransferOwnershipPayload(Guid FormRecordId, Guid? NewOwnerUserId, Guid? NewOwnerTeamId, string? StepUpEvidence = null);
+/// <remarks>
+/// Phase C17 (review C17-M7, C17-m11): a migration import's transfer names its job and the source claim being mapped; the Authority accepts it
+/// only when the job's live identity mapping approval holds that claim as an owner-type entry with exactly this new owner, approved (with
+/// step-up) by the same actor, who still holds organization_owner. That approval-time step-up is the assurance of the transfer; no new
+/// step-up is presented. Absent fields: an ordinary transfer, which requires step-up.
+/// </remarks>
+public sealed record TransferOwnershipPayload(
+    Guid FormRecordId,
+    Guid? NewOwnerUserId,
+    Guid? NewOwnerTeamId,
+    string? StepUpEvidence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MigrationImportJobId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourcePrincipalKind = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourcePrincipalId = null);
 
 /// <summary>
 /// Creates a share with required human step-up and optional expiry. A non-owner must specify a single active Manager

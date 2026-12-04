@@ -9,6 +9,7 @@ using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Download;
 using EnterpriseForms.Application.Features.Exports.Ports;
+using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Application.Features.Imports;
 using EnterpriseForms.Application.Features.Imports.Migration;
 using EnterpriseForms.Application.Features.Imports.Ports;
@@ -118,6 +119,25 @@ public sealed class C17MigrationImportTests
     }
 
     [Fact]
+    public async Task AChildWhoseRelationshipWasNotImportedFailsAloneAndIsReported()
+    {
+        // Review C17-m12: the child's parent link names a relationship no definition of the package declares (so the definitions phase never
+        // created it). That one record fails with a reported issue; the rest of the import completes.
+        using var package = new Package();
+        var unknown = Guid.CreateVersion7();
+        var world = new World(package, edit: (name, bytes) => name == ExportEntryNames.Record(package.Child)
+            ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace(package.Relationship.ToString("D"), unknown.ToString("D"), StringComparison.Ordinal)) : bytes);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.Child && i.Code == MigrationImportErrorCodes.RelationshipNotImported);
+        Assert.Single(world.Records, r => r.ParentId is null);
+        Assert.DoesNotContain(world.Records, r => r.ParentId is not null);
+        Assert.True(done.FailedItemCount >= 1);
+    }
+
+    [Fact]
     public async Task ForgedOwnerAndCreatorIdsNeverGrantWithoutAnApprovedMapping()
     {
         // PB13-05: the owner claim names an id that is a real user of the importing organization; unmapped, it is ignored and reported.
@@ -159,6 +179,8 @@ public sealed class C17MigrationImportTests
 
         var transfer = Assert.Single(world.Transfers);
         Assert.Equal((Importer, Colleague, (Guid?)null), (transfer.Actor, transfer.Request.NewOwnerUserId, transfer.Request.NewOwnerTeamId));
+        // Review C17-M7: the transfer names the job and the mapped source claim; no step-up flag is carried.
+        Assert.Equal((job.MigrationImportJobId, "User", package.Owner), (transfer.Request.MigrationImportJobId, transfer.Request.SourcePrincipalKind, transfer.Request.SourcePrincipalId));
         Assert.Equal(world.Records.Single(r => r.ParentId is null).Id, transfer.RecordId);
         Assert.Equal(1, done.AppliedOwnerCount);
     }
@@ -306,6 +328,9 @@ public sealed class C17MigrationImportTests
                 [new AuthorityExportSigningKey(KeyName, 1, Convert.ToBase64String(spki), Convert.ToHexStringLower(SHA256.HashData(spki)), null, null, true)]);
         }
 
+        private static object[] ItemsOf(object[] values) => values.Select(v => JsonSerializer.SerializeToNode(v)!)
+            .Select(v => (object)new { itemKind = (string)v["itemKind"]!, itemId = (Guid)v["itemId"]!, fieldDefinitionId = (Guid)v["fieldDefinitionId"]!, formRecordGroupId = (Guid?)v["formRecordGroupId"] }).ToArray();
+
         private static string Layout(string title, params (Guid Field, string Label)[] fields) => JsonSerializer.Serialize(new
         {
             layoutSchemaVersion = 1,
@@ -374,9 +399,14 @@ public sealed class C17MigrationImportTests
             var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
                 documents: [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
             var childEntry = RecordEntry(Child, AddressForm, AddressV1, 1, ops[3], childValues, [], [], null, Author, parentLink: new { parentFormRecordId = Root, formRelationshipDefinitionId = Relationship, listSortOrder = 1L });
-            var history1 = RecordEntry(Root, CaseForm, CaseV1, 1, ops[0], [Value(FamilyName, null, "String", "Tremblay"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100")], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+            var caseV1Layout = Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Phone, "Phone"), (Evidence, "Evidence"));
+            var caseV2Layout = Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Notes, "Notes"), (Evidence, "Evidence"));
+            var addressLayout = Layout("Address", (Street, "Street"));
+            var history1Values = new object[] { Value(FamilyName, null, "String", "Tremblay"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100") };
+            var history2Values = new object[] { Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100") };
+            var history1 = RecordEntry(Root, CaseForm, CaseV1, 1, ops[0], history1Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
                 new { acceptedOn = EditedOn.AddDays(-1), actorClaim = (object?)null, actorKind = "Unknown" });
-            var history2 = RecordEntry(Root, CaseForm, CaseV1, 2, ops[1], [Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100")], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+            var history2 = RecordEntry(Root, CaseForm, CaseV1, 2, ops[1], history2Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
                 new { acceptedOn = EditedOn, actorClaim = Claim(Author), actorKind = "User" }, documents: [new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence }]);
 
             Add(ExportEntryNames.Record(Root), rootEntry);
@@ -400,8 +430,8 @@ public sealed class C17MigrationImportTests
                 relationships = new[] { new { formRelationshipDefinitionId = Relationship, relationshipDefinitionKey = "addresses", relationshipDisplayName = "Addresses", childFormDefinitionId = AddressForm, minimumChildCount = 0, maximumChildCount = 250, lifecycleStatus = "Active" } },
                 versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, layoutSchemaVersion = 1, publishedOn = EditedOn, changeReason = "first", restoredFromFormVersionId = (Guid?)null }, new { formVersionId = CaseV2, versionNumber = 2, layoutSchemaVersion = 1, publishedOn = EditedOn, changeReason = "second", restoredFromFormVersionId = (Guid?)null } },
             });
-            Add("definitions/versions/" + CaseV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV1, formDefinitionId = CaseForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Phone, "Phone"), (Evidence, "Evidence"))) });
-            Add("definitions/versions/" + CaseV2.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV2, formDefinitionId = CaseForm, versionNumber = 2, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Notes, "Notes"), (Evidence, "Evidence"))) });
+            Add("definitions/versions/" + CaseV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV1, formDefinitionId = CaseForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(caseV1Layout) });
+            Add("definitions/versions/" + CaseV2.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV2, formDefinitionId = CaseForm, versionNumber = 2, layoutSchemaVersion = 1, layout = JsonNode.Parse(caseV2Layout) });
             Add("definitions/forms/" + AddressForm.ToString("D") + ".json", new
             {
                 schemaVersion = 1, formDefinitionId = AddressForm, formDefinitionName = "Address", formDefinitionDescription = "", nameSourceLanguageCode = "fr", versionBehavior = "Latest", lifecycleStatus = "Active", currentFormVersionId = AddressV1,
@@ -409,7 +439,7 @@ public sealed class C17MigrationImportTests
                 groups = Array.Empty<object>(), relationships = Array.Empty<object>(),
                 versions = new[] { new { formVersionId = AddressV1, versionNumber = 1, layoutSchemaVersion = 1, publishedOn = EditedOn, changeReason = "first", restoredFromFormVersionId = (Guid?)null } },
             });
-            Add("definitions/versions/" + AddressV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = AddressV1, formDefinitionId = AddressForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Address", (Street, "Street"))) });
+            Add("definitions/versions/" + AddressV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = AddressV1, formDefinitionId = AddressForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(addressLayout) });
             Add("identities/principals.json", new
             {
                 schemaVersion = 1,
@@ -449,10 +479,10 @@ public sealed class C17MigrationImportTests
                 governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 2 },
                 definitions = new[]
                 {
-                    new { formDefinitionId = CaseForm, entryName = "definitions/forms/" + CaseForm.ToString("D") + ".json", versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, entryName = "definitions/versions/" + CaseV1.ToString("D") + ".json" }, new { formVersionId = CaseV2, versionNumber = 2, entryName = "definitions/versions/" + CaseV2.ToString("D") + ".json" } } },
-                    new { formDefinitionId = AddressForm, entryName = "definitions/forms/" + AddressForm.ToString("D") + ".json", versions = new[] { new { formVersionId = AddressV1, versionNumber = 1, entryName = "definitions/versions/" + AddressV1.ToString("D") + ".json" } } },
+                    new { formDefinitionId = CaseForm, entryName = "definitions/forms/" + CaseForm.ToString("D") + ".json", versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, entryName = "definitions/versions/" + CaseV1.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV1Layout) }, new { formVersionId = CaseV2, versionNumber = 2, entryName = "definitions/versions/" + CaseV2.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV2Layout) } } },
+                    new { formDefinitionId = AddressForm, entryName = "definitions/forms/" + AddressForm.ToString("D") + ".json", versions = new[] { new { formVersionId = AddressV1, versionNumber = 1, entryName = "definitions/versions/" + AddressV1.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(addressLayout) } } },
                 },
-                histories = new[] { new { formRecordId = Root, revisions = new[] { new { contentRevision = 1L, committedOperationId = ops[0], entryName = "history/" + Root.ToString("D") + "/1.json" }, new { contentRevision = 2L, committedOperationId = ops[1], entryName = "history/" + Root.ToString("D") + "/2.json" } } } },
+                histories = new[] { new { formRecordId = Root, revisions = new[] { new { contentRevision = 1L, committedOperationId = ops[0], entryName = "history/" + Root.ToString("D") + "/1.json", leafCount = 4L, items = ItemsOf(history1Values) }, new { contentRevision = 2L, committedOperationId = ops[1], entryName = "history/" + Root.ToString("D") + "/2.json", leafCount = 5L, items = ItemsOf(history2Values) } } } },
                 identitiesEntryName = "identities/principals.json",
             };
             var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, Web);
@@ -530,7 +560,7 @@ public sealed class C17MigrationImportTests
 
         public List<RecordState> Records { get; } = [];
 
-        public List<(Guid Actor, Guid RecordId, TransferOwnershipRequest Request)> Transfers { get; } = [];
+        public List<(Guid Actor, Guid RecordId, MigratedOwnershipTransfer Request)> Transfers { get; } = [];
 
         public List<ImportedRecordRevision> Provenance { get; } = [];
 
@@ -609,6 +639,9 @@ public sealed class C17MigrationImportTests
 
         public List<AuthorityApproveImportIdentityMappingRequest> Approvals { get; } = [];
 
+        /// <summary>The approvals the fake Authority persisted (review C17-M7), with their approver.</summary>
+        public List<(AuthorityApproveImportIdentityMappingRequest Request, Guid Approver)> Accepted { get; } = [];
+
         public Task<AuthorityImportIdentityMappingResolution> ResolveAsync(DelegatedUserContext user, AuthorityResolveImportIdentityMappingRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(new AuthorityImportIdentityMappingResolution(request.Targets.Select(t => new AuthorityImportIdentityTargetResolution(t.PrincipalKind, t.TargetPrincipalId, Active(user, t))).ToList(),
                 OrganizationOwners.Contains(Guid.Parse(user.SubjectIdentifier)), 7, Guid.CreateVersion7()));
@@ -626,11 +659,19 @@ public sealed class C17MigrationImportTests
                 throw new AuthorityClientException(AuthorityImportIdentityErrorCodes.TargetUnavailable, 422, false);
             }
 
+            // Review C17-M7: every entry names its source claim, and the approval names the published package.
+            if (request.Targets.Any(t => t.SourcePrincipalKind != t.PrincipalKind || t.SourcePrincipalId is null) || request.SourceExportAuthorizationId is null || request.PackageManifestSha256Hex?.Length != 64)
+            {
+                throw new AuthorityClientException("IMPORT_APPROVAL_INVALID", 422, false);
+            }
+
             var approver = Guid.Parse(user.SubjectIdentifier);
             if (request.Targets.Any(t => t.IsOwnerMapping) && !OrganizationOwners.Contains(approver))
             {
                 throw new AuthorityClientException(AuthorityImportIdentityErrorCodes.OwnerApprovalRequired, 403, false);
             }
+
+            Accepted.Add((request, approver));
 
             return Task.FromResult(new AuthorityImportIdentityMappingApproval(request.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, approver, DateTimeOffset.UtcNow,
                 request.Targets.Count, request.Targets.Count(t => t.IsOwnerMapping), 7, Guid.CreateVersion7()));
@@ -877,10 +918,22 @@ public sealed class C17MigrationImportTests
             return Task.FromResult(new RecordLifecycleResponse(formRecordId, transition, "Draft", transition == "Submit" ? "Submitted" : "Archived", DateTimeOffset.UtcNow, record.ContentRevision, Guid.CreateVersion7(), "\"e\"", []));
         }
 
-        public Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        public Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("a migration import transfers ownership only through its approved identity mapping (review C17-M7)");
+
+        /// <summary>Review C17-M7: as the Authority, accepts only an owner-type entry of the job's approval made by this importer, for exactly this target.</summary>
+        public Task<CommandStatusResponse> TransferMigratedOwnershipAsync(RequestContext context, Guid formRecordId, MigratedOwnershipTransfer transfer, string idempotencyKey, CancellationToken cancellationToken)
         {
             world.WriterCalls++;
-            world.Transfers.Add((context.LocalUserId, formRecordId, request));
+            var approval = world.Identity.Accepted.LastOrDefault(a => a.Request.MigrationImportJobId == transfer.MigrationImportJobId);
+            var target = transfer.NewOwnerUserId ?? transfer.NewOwnerTeamId;
+            if (approval.Request is null || approval.Approver != context.LocalUserId || !approval.Request.Targets.Any(t => t.IsOwnerMapping && t.SourcePrincipalKind == transfer.SourcePrincipalKind
+                    && t.SourcePrincipalId == transfer.SourcePrincipalId && t.TargetPrincipalId == target))
+            {
+                throw new AuthorityClientException(AuthorityImportIdentityErrorCodes.OwnerMappingNotApproved, 403, false);
+            }
+
+            world.Transfers.Add((context.LocalUserId, formRecordId, transfer));
             return Task.FromResult(new CommandStatusResponse(new CommandOutcome(Guid.CreateVersion7(), "Effective", 8, true)));
         }
     }

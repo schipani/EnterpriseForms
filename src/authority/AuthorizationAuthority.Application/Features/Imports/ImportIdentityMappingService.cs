@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
@@ -5,6 +6,7 @@ using AuthorizationAuthority.Application.Features.Journal;
 using AuthorizationAuthority.Application.Features.SecurityCommands;
 using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Organizations;
+using ImportIdentityMappingApprovalEntry = AuthorizationAuthority.Domain.Features.Imports.ImportIdentityMappingApprovalEntry;
 
 namespace AuthorizationAuthority.Application.Features.Imports;
 
@@ -16,13 +18,19 @@ namespace AuthorizationAuthority.Application.Features.Imports;
 /// advances the authorization revision: an approved owner mapping is applied later as an ordinary <c>TransferOwnership</c> command under
 /// the importer's own authority, and the Authority evaluates that command on its own.
 /// </summary>
-public sealed partial class ImportIdentityMappingService(IAuthorityStore store, TimeProvider clock, HumanCommandStepUpGate stepUp)
+public sealed partial class ImportIdentityMappingService(IAuthorityStore store, TimeProvider clock, HumanCommandStepUpGate stepUp, ImportAuthorizationOptions options)
 {
     public const int MaximumTargets = 1000;
 
     public const string TargetUnavailable = "IMPORT_IDENTITY_TARGET_UNAVAILABLE";
 
     public const string OwnerApprovalRequired = "IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED";
+
+    /// <summary>403: a migration import's TransferOwnership not covered by an owner-type entry of the job's live approval (review C17-M7).</summary>
+    public const string OwnerMappingNotApproved = "IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED";
+
+    /// <summary>422: the approval names a package this Authority did not publish for this organization.</summary>
+    public const string PackageNotRecognized = "IMPORT_IDENTITY_PACKAGE_NOT_RECOGNIZED";
 
     public const string ApprovedJournalKind = "ImportIdentityMappingApproved";
 
@@ -51,9 +59,18 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireShape(request.MigrationImportJobId, request.Targets);
-        if (request.MappingDigestHex is null || !DigestHex().IsMatch(request.MappingDigestHex))
+        if (request.MappingDigestHex is null || !DigestHex().IsMatch(request.MappingDigestHex) || request.PackageManifestSha256Hex is null || !DigestHex().IsMatch(request.PackageManifestSha256Hex)
+            || request.SourceExportAuthorizationId is not { } exportAuthorizationId || exportAuthorizationId == Guid.Empty)
         {
-            throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "mapping_digest_hex: 64 lower-case hex characters");
+            throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "mapping_digest_hex, package_manifest_sha256_hex (64 lower-case hex) and source_export_authorization_id are required");
+        }
+
+        // Every entry names its source claim once (the persisted mapping is keyed by it; a transfer must name it).
+        if (request.Targets.Any(t => t.SourcePrincipalKind is not (ImportIdentityPrincipalKinds.User or ImportIdentityPrincipalKinds.Team) || t.SourcePrincipalId is null || t.SourcePrincipalId == Guid.Empty
+                || t.SourcePrincipalKind != t.PrincipalKind)
+            || request.Targets.Select(t => (t.SourcePrincipalKind, t.SourcePrincipalId)).Distinct().Count() != request.Targets.Count)
+        {
+            throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "every target names its source claim (same kind) exactly once");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -63,25 +80,98 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
         stepUp.RequireStepUp(request.StepUpEvidence);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
+
+        // A migration import creates forms: the approver needs the designer role of this organization.
+        if (!graph.CanCreateForm(state.OrganizationId, bound.AuthorityUserId))
+        {
+            throw new AuthorityException(ImportErrorCodes.PermissionRequired, 403, false, "a migration import's identity mapping is approved by a designer of the organization");
+        }
+
+        // The package must be one this Authority published: of this organization, or a governance package whose signed target is this
+        // organization with the target approval recorded (the grant).
+        var manifestSha256 = Convert.FromHexString(request.PackageManifestSha256Hex);
+        var export = await scope.Exports.FindAsync(exportAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var destinedHere = export is not null && (export.OrganizationId == state.OrganizationId
+            || (export.DataGovernanceGrantId is { } grantId && await scope.Exports.FindGrantAsync(grantId, cancellationToken).ConfigureAwait(false) is { } grant
+                && grant.TargetOrganizationId == state.OrganizationId && grant.TargetApprovedByUserId is not null));
+        if (export is not { PublishedManifestSha256: { } published } || !CryptographicOperations.FixedTimeEquals(published, manifestSha256) || !destinedHere)
+        {
+            throw new AuthorityException(PackageNotRecognized, 422, false, "the mapping does not belong to a package this Authority published for this organization");
+        }
+
         var available = await AvailableAsync(scope, state.OrganizationId, request.Targets, cancellationToken).ConfigureAwait(false);
         if (request.Targets.Any(t => !available.Contains((t.PrincipalKind, t.TargetPrincipalId))))
         {
             throw new AuthorityException(TargetUnavailable, 422, false, "a mapped target is not an active user or team of the organization");
         }
 
-        var ownerMappings = request.Targets.Count(t => t.IsOwnerMapping);
+        // Review C17-M7: owner-type is classified by the Authority, not taken from the business flag alone. A source claim is owner-type when
+        // the source organization's relationship graph holds it as a direct owner (user or team) of a record of the published package, or when
+        // the importer marks it so (the package's own owner claims, which may predate a later source-side transfer). A claim marked non-owner
+        // that the Authority sees as an owner is therefore still owner-type; a forged non-owner entry could not cover a transfer anyway.
+        var sourceGraph = export.OrganizationId == state.OrganizationId
+            ? graph
+            : new DesiredStateGraph(await scope.GetActiveEdgesAsync(export.OrganizationId, cancellationToken).ConfigureAwait(false));
+        var exportedRecords = (System.Text.Json.JsonSerializer.Deserialize<List<ExportResolvedRecord>>(export.ResolvedRecordsJson, CanonicalJson.Options) ?? []).Select(r => r.FormRecordId).ToHashSet();
+        var sourceOwners = exportedRecords.SelectMany(id => sourceGraph.EdgesOf(ResourceTypeNames.FormRecord, id, "owner"))
+            .Select(e => e.SubjectTypeName == ResourceTypeNames.User ? (ImportIdentityPrincipalKinds.User, e.SubjectEntityId) : e.SubjectTypeName == ResourceTypeNames.Team ? (ImportIdentityPrincipalKinds.Team, e.SubjectEntityId) : (string.Empty, Guid.Empty))
+            .ToHashSet();
+        bool IsOwnerType(ImportIdentityMappingTarget t) => t.IsOwnerMapping || sourceOwners.Contains((t.SourcePrincipalKind!, t.SourcePrincipalId!.Value));
+
+        var ownerMappings = request.Targets.Count(IsOwnerType);
         if (ownerMappings > 0 && !graph.HasOrganizationRole(state.OrganizationId, bound.AuthorityUserId, OrganizationRoleNames.OrganizationOwner))
         {
             throw new AuthorityException(OwnerApprovalRequired, 403, false, "owner mappings must be approved by an Organization Owner");
         }
 
         var now = clock.GetUtcNow();
-        var mapped = request.Targets.Select(t => (t.PrincipalKind, t.TargetPrincipalId)).Distinct().Count();
+        var entries = request.Targets.OrderBy(t => t.SourcePrincipalKind, StringComparer.Ordinal).ThenBy(t => t.SourcePrincipalId)
+            .Select(t => new ImportIdentityMappingApprovalEntry(t.SourcePrincipalKind!, t.SourcePrincipalId!.Value, t.PrincipalKind, t.TargetPrincipalId, IsOwnerType(t))).ToList();
+        var mapped = entries.Select(e => (e.TargetPrincipalKind, e.TargetPrincipalId)).Distinct().Count();
+        var approval = new Domain.Features.Imports.ImportIdentityMappingApproval
+        {
+            ImportIdentityMappingApprovalId = Guid.CreateVersion7(),
+            OrganizationId = state.OrganizationId,
+            MigrationImportJobId = request.MigrationImportJobId,
+            MappingDigest = Convert.FromHexString(request.MappingDigestHex),
+            SourceExportAuthorizationId = exportAuthorizationId,
+            PackageManifestSha256 = manifestSha256,
+            ApprovedMappingJson = CanonicalJson.Serialize(entries),
+            MappedTargetCount = mapped,
+            OwnerMappingCount = ownerMappings,
+            ApprovedByAuthorityUserId = bound.AuthorityUserId,
+            ApprovedByIdentityBindingId = bound.Binding.IdentityBindingId,
+            ApprovedOn = now,
+            ApprovalExpiresOn = now.AddHours(options.IdentityMappingApprovalLifetimeHours),
+        };
+        scope.ImportAuthorizations.AddIdentityMappingApproval(approval);
         AuditJournal.Append(scope, state, ApprovedJournalKind, new ApprovedBody(request.MigrationImportJobId, bound.AuthorityUserId, request.MappingDigestHex, mapped, ownerMappings,
             state.AuthorizationRevision, correlationId), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new ImportIdentityMappingApproval(state.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, bound.AuthorityUserId, now, mapped, ownerMappings,
-            state.AuthorizationRevision, correlationId);
+        return new Contracts.V1.ImportIdentityMappingApproval(state.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, bound.AuthorityUserId, now, mapped, ownerMappings,
+            state.AuthorizationRevision, correlationId, approval.ImportIdentityMappingApprovalId, approval.ApprovalExpiresOn);
+    }
+
+    /// <summary>
+    /// Review C17-M7: a migration import's ownership transfer is accepted only when the job's latest live approval holds an owner-type entry for
+    /// the named source claim with exactly this new owner, the actor is the approver (whose approval was stepped up) and the approver still
+    /// holds <c>organization_owner</c>. Returns normally when covered; refuses with <c>IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED</c> otherwise.
+    /// </summary>
+    public static async Task RequireOwnerMappingAsync(IAuthorityScope scope, Guid organizationId, Guid actorUserId, DesiredStateGraph graph, Guid migrationImportJobId, string? sourcePrincipalKind,
+        Guid? sourcePrincipalId, Guid? newOwnerUserId, Guid? newOwnerTeamId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(graph);
+        var approval = await scope.ImportAuthorizations.FindLatestIdentityMappingApprovalAsync(organizationId, migrationImportJobId, cancellationToken).ConfigureAwait(false);
+        var (targetKind, targetId) = newOwnerUserId is { } user ? (ImportIdentityPrincipalKinds.User, user) : (ImportIdentityPrincipalKinds.Team, newOwnerTeamId ?? Guid.Empty);
+        var covered = approval is not null && approval.ApprovalExpiresOn > now && approval.ApprovedByAuthorityUserId == actorUserId
+                      && graph.HasOrganizationRole(organizationId, actorUserId, OrganizationRoleNames.OrganizationOwner)
+                      && (System.Text.Json.JsonSerializer.Deserialize<List<ImportIdentityMappingApprovalEntry>>(approval.ApprovedMappingJson, CanonicalJson.Options) ?? []).Any(e =>
+                          e.IsOwnerMapping && e.SourcePrincipalKind == sourcePrincipalKind && e.SourcePrincipalId == sourcePrincipalId && e.TargetPrincipalKind == targetKind && e.TargetPrincipalId == targetId);
+        if (!covered)
+        {
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the transfer is not covered by an owner-type entry of the migration import's live identity mapping approval");
+        }
     }
 
     private static void RequireShape(Guid jobId, IReadOnlyList<ImportIdentityMappingTarget>? targets)

@@ -253,6 +253,17 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Contains("s.organization_write_fence_enabled", verification, StringComparison.Ordinal);
         ids = ids.Take(ids.Count - 1).ToList();
 
+        // C17 (review C17-M7): the insert-only identity mapping approvals of migration imports, guarded by an update/delete trigger (not
+        // SECURITY DEFINER, EXECUTE revoked from PUBLIC); no content acceptance floor.
+        Assert.Equal("20261204161805_AuthorityC17ImportIdentityMappingApprovals", ids[^1]);
+        var approvals = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204161805_AuthorityC17ImportIdentityMappingApprovals.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, approvals, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", approvals, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_import_identity_mapping_approval_update() FROM PUBLIC;", approvals, StringComparison.Ordinal);
+        Assert.Contains("BEFORE UPDATE OR DELETE ON authority.import_identity_mapping_approvals", approvals, StringComparison.Ordinal);
+        Assert.Contains("SET search_path = pg_catalog, pg_temp", approvals, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C16 (C16-AIR-01/02): the purge authorization's immutable scope, Authority-held legal holds and attachment-version dispositions,
         // with their update guards (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204155833_AuthorityC16RetentionScopeAndHolds", ids[^1]);

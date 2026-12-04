@@ -314,7 +314,8 @@ public sealed class ExportGenerationService(
                         revision.AcceptedOn, revision.ActorKind, actor);
                     var historyWritten = await writer.WriteWholeAsync(ExportEntryNames.History(record.FormRecordId, revision.ContentRevision), ExportJson.Serialize(historyEntry), ExportPartKinds.Entries, cancellationToken).ConfigureAwait(false);
                     entries.Add(new ExportManifestEntryV1(historyWritten.EntryName, historyWritten.Sha256, historyWritten.ByteLength));
-                    histories.Add(new ExportManifestHistoryRevisionV3(revision.ContentRevision, revision.CommittedOperationId, historyWritten.EntryName));
+                    histories.Add(new ExportManifestHistoryRevisionV3(revision.ContentRevision, revision.CommittedOperationId, historyWritten.EntryName, revision.LeafCount,
+                        revision.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList()));
                 }
             }
 
@@ -802,9 +803,15 @@ public sealed class ExportGenerationService(
         var layoutPart = committed.Single(p => p.PartContentKindName == ExportPartKinds.Layouts);
         var forms = await reader.ReadEntriesAsync(job.TenantId, job.ExportJobId, committed, p => p.PartAttemptId == layoutPart.PartAttemptId,
             n => n.StartsWith(ExportEntryNames.DefinitionFormPrefix, StringComparison.Ordinal), 256L * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        // Review C17-m6: each version is bound to the digest of its canonical layout (the digest the Authority registered for that version).
+        var versionEntries = await reader.ReadEntriesAsync(job.TenantId, job.ExportJobId, committed, p => p.PartAttemptId == layoutPart.PartAttemptId,
+            n => n.StartsWith("definitions/versions/", StringComparison.Ordinal), 256L * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        var layoutDigests = versionEntries.Values.Select(b => ExportJson.Parse<ExportFormVersionEntryV1>(b))
+            .ToDictionary(v => v.FormVersionId, v => FormDefinitions.Layout.FormLayoutDigests.CanonicalDigestHex(v.Layout.GetRawText()));
         var definitions = forms.Values.Select(b => ExportJson.Parse<ExportFormDefinitionEntryV1>(b)).OrderBy(d => d.FormDefinitionId)
             .Select(d => new ExportManifestDefinitionV3(d.FormDefinitionId, ExportEntryNames.DefinitionForm(d.FormDefinitionId),
-                d.Versions.OrderBy(v => v.VersionNumber).Select(v => new ExportManifestDefinitionVersionV3(v.FormVersionId, v.VersionNumber, ExportEntryNames.DefinitionVersion(v.FormVersionId))).ToList())).ToList();
+                d.Versions.OrderBy(v => v.VersionNumber).Select(v => new ExportManifestDefinitionVersionV3(v.FormVersionId, v.VersionNumber, ExportEntryNames.DefinitionVersion(v.FormVersionId),
+                    layoutDigests.GetValueOrDefault(v.FormVersionId))).ToList())).ToList();
         _ = records;
         return (new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, grant.TargetApprovedByUserId,
             job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount), definitions);

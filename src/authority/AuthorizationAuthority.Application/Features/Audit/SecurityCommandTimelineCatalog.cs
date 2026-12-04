@@ -110,7 +110,7 @@ public static partial class SecurityCommandTimelineCatalog
         // Phase C16 (OD-AI-7): form archive and unarchive (the form only; the step-up evidence is stripped from the payload).
         [nameof(SecurityCommandKind.ArchiveFormDefinition)] = Rule(Id("form_definition_id")),
         [nameof(SecurityCommandKind.UnarchiveFormDefinition)] = Rule(Id("form_definition_id")),
-        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
+        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id"), Id("migration_import_job_id"), Code("source_principal_kind"), Id("source_principal_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
         [nameof(SecurityCommandKind.UpdateShareScope)] = Rule(Id("form_record_id"), Id("record_share_id")),

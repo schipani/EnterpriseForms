@@ -1,26 +1,69 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Features.Imports;
 using AuthorizationAuthority.Application.Features.SecurityCommands;
 using AuthorizationAuthority.Contracts.V1;
+using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.Journal;
+using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.SecurityCommands;
 using Xunit;
 
 namespace AuthorizationAuthority.Tests;
 
 /// <summary>
-/// Phase C17 (OD-AI-16; PB13-04/05): identity mapping of a migration import is resolved from Authority facts only. A target of another
-/// organization, a disabled user or an unknown id is unavailable (no cross-tenant principal can be mapped); owner-type mappings need an
-/// Organization Owner; approval is step-up, journaled, and grants nothing (the authorization revision and the relationship graph never move).
+/// Phase C17 (OD-AI-16; PB13-04/05; review C17-M7): identity mapping of a migration import is resolved from Authority facts only. A target
+/// of another organization, a disabled user or an unknown id is unavailable (no cross-tenant principal can be mapped); owner-type mappings
+/// need an Organization Owner, and owner-type is classified by the Authority from the package it published (the source organization's
+/// owners of the exported records), not from the business flag alone. Approval is step-up, persisted with its per-claim mapping, journaled,
+/// and grants nothing; a later migration import TransferOwnership is accepted only for an owner-type entry of the live approval, by its
+/// approver, who still holds organization_owner.
 /// </summary>
 public sealed class ImportIdentityMappingServiceTests
 {
     private readonly ImportWorld world = new();
+    private readonly Guid sourceOwner = Guid.CreateVersion7();
+    private readonly Guid sourceReader = Guid.CreateVersion7();
+    private readonly Guid sourceRecord = Guid.CreateVersion7();
+    private readonly byte[] manifestSha256 = RandomNumberGenerator.GetBytes(32);
+    private readonly Guid exportAuthorization = Guid.CreateVersion7();
 
-    private ImportIdentityMappingService Service => new(world.Store, world.Clock, world.StepUp);
+    public ImportIdentityMappingServiceTests()
+    {
+        // A migration import creates forms: the importer and the Organization Owner hold the designer role.
+        world.AddEdge(ResourceTypeNames.Organization, world.Org, OrganizationRoleNames.Designer, world.Importer);
+        world.AddEdge(ResourceTypeNames.Organization, world.Org, OrganizationRoleNames.Designer, world.OrganizationOwner);
+
+        // The package: a governance export of the other organization, targeting this organization (target approval recorded). Its one record
+        // is owned at the source by sourceOwner; sourceReader is only another claim of the package.
+        var grant = new DataGovernanceGrant
+        {
+            DataGovernanceGrantId = Guid.CreateVersion7(), OrganizationId = world.OtherOrg, TargetOrganizationId = world.Org, TargetApprovedByUserId = Guid.CreateVersion7(),
+            GrantStatusName = DataGovernanceGrantStatuses.Executed,
+        };
+        world.Store.DataGovernanceGrants.Add(grant);
+        world.Store.ExportAuthorizations.Add(new ExportAuthorization
+        {
+            ExportAuthorizationId = exportAuthorization, OrganizationId = world.OtherOrg, ExportJobId = Guid.CreateVersion7(), DataGovernanceGrantId = grant.DataGovernanceGrantId,
+            PublishedManifestSha256 = manifestSha256,
+            ResolvedRecordsJson = CanonicalJson.Serialize(new List<ExportResolvedRecord> { new(sourceRecord, Guid.CreateVersion7(), Guid.CreateVersion7(), 1, null) }),
+        });
+        world.Store.Edges.Add(new AuthorityRelationshipEdge
+        {
+            AuthorityRelationshipEdgeId = Guid.CreateVersion7(), OrganizationId = world.OtherOrg, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = sourceRecord, RelationshipName = "owner",
+            SubjectTypeName = ResourceTypeNames.User, SubjectEntityId = sourceOwner, SubjectRelationName = string.Empty,
+        });
+    }
+
+    private ImportIdentityMappingService Service => new(world.Store, world.Clock, world.StepUp, world.Options);
 
     private static string Digest => ImportWorld.RandomHex();
 
-    private static ImportIdentityMappingTarget User(Guid id, bool owner = false) => new(ImportIdentityPrincipalKinds.User, id, owner);
+    private static ImportIdentityMappingTarget User(Guid id, bool owner = false, Guid? source = null) => new(ImportIdentityPrincipalKinds.User, id, owner, ImportIdentityPrincipalKinds.User, source ?? Guid.CreateVersion7());
+
+    private ApproveImportIdentityMappingRequest Approval(Guid job, IReadOnlyList<ImportIdentityMappingTarget> targets, string? stepUp = HumanCommandStepUpGate.SyntheticStepUpEvidence, byte[]? manifest = null) =>
+        new(world.Org, job, Digest, targets, stepUp, exportAuthorization, ImportWorld.Hex(manifest ?? manifestSha256));
 
     [Fact]
     public async Task ResolveReportsOnlyActivePrincipalsOfTheOrganization()
@@ -45,16 +88,53 @@ public sealed class ImportIdentityMappingServiceTests
         var before = world.State.AuthorizationRevision;
         var edges = world.Store.Edges.Count;
         var job = Guid.CreateVersion7();
-        var request = new ApproveImportIdentityMappingRequest(world.Org, job, Digest, [User(world.Other, owner: true)], HumanCommandStepUpGate.SyntheticStepUpEvidence);
+        var request = Approval(job, [User(world.Other, owner: true, source: sourceOwner)]);
 
         var refused = await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer), request, Guid.CreateVersion7(), ImportWorld.Ct));
         Assert.Equal(ImportIdentityMappingService.OwnerApprovalRequired, refused.ErrorCode);
+        Assert.Empty(world.Store.IdentityMappingApprovals);
 
         var approval = await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), request, Guid.CreateVersion7(), ImportWorld.Ct);
         Assert.Equal((job, world.OrganizationOwner, 1, 1), (approval.MigrationImportJobId, approval.ApprovedByUserId, approval.MappedTargetCount, approval.OwnerMappingCount));
         Assert.Equal(before, world.State.AuthorizationRevision);
         Assert.Equal(edges, world.Store.Edges.Count);
         Assert.Contains(world.Store.Journal, e => e.JournalStreamName == JournalStreamNames.Audit && e.JournalEventKind == ImportIdentityMappingService.ApprovedJournalKind);
+
+        // The approval is persisted with its per-claim mapping, bound to the package and the approver, with an expiry.
+        var persisted = Assert.Single(world.Store.IdentityMappingApprovals);
+        Assert.Equal((approval.ImportIdentityMappingApprovalId, exportAuthorization, world.OrganizationOwner, 1), (persisted.ImportIdentityMappingApprovalId, persisted.SourceExportAuthorizationId, persisted.ApprovedByAuthorityUserId, persisted.OwnerMappingCount));
+        Assert.Equal(manifestSha256, persisted.PackageManifestSha256);
+        Assert.Contains(sourceOwner.ToString("D"), persisted.ApprovedMappingJson, StringComparison.Ordinal);
+        Assert.True(persisted.ApprovalExpiresOn > persisted.ApprovedOn);
+    }
+
+    [Fact]
+    public async Task ANonOwnerCannotApproveASourceOwnerEvenWhenTheFlagIsForged()
+    {
+        // The business marks the source owner's claim as a plain (non-owner) mapping; the Authority sees, in the package it published, that the
+        // claim owns an exported record, so the entry is owner-type and needs an Organization Owner.
+        var forged = Approval(Guid.CreateVersion7(), [User(world.Other, owner: false, source: sourceOwner)]);
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer), forged, Guid.CreateVersion7(), ImportWorld.Ct));
+        Assert.Equal(ImportIdentityMappingService.OwnerApprovalRequired, refused.ErrorCode);
+        Assert.Empty(world.Store.IdentityMappingApprovals);
+
+        // A claim that owns nothing in the package is approvable by the importer (no Organization Owner needed).
+        var plain = await Service.ApproveAsync(ImportWorld.Actor(world.Importer), Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
+        Assert.Equal(0, plain.OwnerMappingCount);
+    }
+
+    [Fact]
+    public async Task ApprovalIsBoundToAPackageThisAuthorityPublishedForTheOrganization()
+    {
+        var wrongDigest = await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
+            Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)], manifest: RandomNumberGenerator.GetBytes(32)), Guid.CreateVersion7(), ImportWorld.Ct));
+        Assert.Equal(ImportIdentityMappingService.PackageNotRecognized, wrongDigest.ErrorCode);
+
+        // A governance package whose target approval is not recorded is not this organization's package.
+        world.Store.DataGovernanceGrants.Single().TargetApprovedByUserId = null;
+        var notDestined = await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
+            Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct));
+        Assert.Equal(ImportIdentityMappingService.PackageNotRecognized, notDestined.ErrorCode);
     }
 
     [Fact]
@@ -64,15 +144,14 @@ public sealed class ImportIdentityMappingServiceTests
         world.AddUser(world.OtherOrg, foreignUser);
 
         await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
-            new ApproveImportIdentityMappingRequest(world.Org, Guid.CreateVersion7(), Digest, [User(world.Other)], StepUpEvidence: null), Guid.CreateVersion7(), ImportWorld.Ct));
+            Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)], stepUp: null), Guid.CreateVersion7(), ImportWorld.Ct));
 
         var crossTenant = await Assert.ThrowsAsync<AuthorityException>(() => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
-            new ApproveImportIdentityMappingRequest(world.Org, Guid.CreateVersion7(), Digest, [User(foreignUser)], HumanCommandStepUpGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), ImportWorld.Ct));
+            Approval(Guid.CreateVersion7(), [User(foreignUser, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct));
         Assert.Equal(ImportIdentityMappingService.TargetUnavailable, crossTenant.ErrorCode);
 
         // A non-owner mapping is approvable by the importer itself (no Organization Owner needed).
-        var approval = await Service.ApproveAsync(ImportWorld.Actor(world.Importer),
-            new ApproveImportIdentityMappingRequest(world.Org, Guid.CreateVersion7(), Digest, [User(world.Other)], HumanCommandStepUpGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), ImportWorld.Ct);
+        var approval = await Service.ApproveAsync(ImportWorld.Actor(world.Importer), Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
         Assert.Equal(0, approval.OwnerMappingCount);
     }
 
@@ -82,5 +161,76 @@ public sealed class ImportIdentityMappingServiceTests
         var outsider = Guid.CreateVersion7();
         world.AddUser(world.OtherOrg, outsider);
         await Assert.ThrowsAsync<AuthorityException>(() => Service.ResolveAsync(ImportWorld.Actor(outsider), new ResolveImportIdentityMappingRequest(world.Org, Guid.CreateVersion7(), [User(world.Other)]), Guid.CreateVersion7(), ImportWorld.Ct));
+    }
+
+    [Fact]
+    public async Task AMigrationTransferNeedsAMatchingOwnerEntryOfTheLiveApproval()
+    {
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        var job = Guid.CreateVersion7();
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner),
+            Approval(job, [User(world.Other, owner: true, source: sourceOwner), User(world.Designer, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
+
+        // No approval for the named job, another claim, a non-owner entry, another target, another actor: refused.
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, Guid.CreateVersion7(), sourceOwner, world.Other));
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, Guid.CreateVersion7(), world.Other));
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceReader, world.Designer));
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Designer));
+        world.AddEdge(ResourceTypeNames.Organization, world.Org, OrganizationRoleNames.OrganizationOwner, world.Administrator);
+        await RefusedAsync(world.Administrator, record, Migrated(record, job, sourceOwner, world.Other));
+
+        // The covered transfer: accepted with no step-up presented (the approval's step-up is its assurance).
+        await SubmitAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
+        Assert.Contains(world.Store.Edges, e => e.ResourceEntityId == record && e.RelationshipName == "owner" && e.SubjectEntityId == world.Other && e.RemovedBySecurityCommandId is null);
+        Assert.DoesNotContain(world.Store.Edges, e => e.ResourceEntityId == record && e.RelationshipName == "owner" && e.SubjectEntityId == world.OrganizationOwner && e.RemovedBySecurityCommandId is null);
+    }
+
+    [Fact]
+    public async Task AMigrationTransferIsRefusedOnceTheApprovalExpiresOrTheApproverIsNoLongerAnOrganizationOwner()
+    {
+        var job = Guid.CreateVersion7();
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(job, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
+
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        world.Clock.Advance(TimeSpan.FromHours(world.Options.IdentityMappingApprovalLifetimeHours + 1));
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
+
+        var renewed = Guid.CreateVersion7();
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(renewed, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
+        world.RemoveEdge(ResourceTypeNames.Organization, world.Org, OrganizationRoleNames.OrganizationOwner, world.OrganizationOwner);
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, renewed, sourceOwner, world.Other));
+    }
+
+    [Fact]
+    public async Task AnOrdinaryTransferStillNeedsStepUp()
+    {
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => SubmitAsync(world.OrganizationOwner, record, new TransferOwnershipPayload(record, world.Other, null)));
+        Assert.Equal(AuthorityErrorCodes.StepUpRequired, refused.ErrorCode);
+    }
+
+    private Guid ImportedRecordOwnedBy(Guid owner)
+    {
+        var record = Guid.CreateVersion7();
+        world.AddResource(ResourceTypeNames.FormRecord, record, world.FormA);
+        world.AddEdge(ResourceTypeNames.FormRecord, record, "owner", owner);
+        return record;
+    }
+
+    private static TransferOwnershipPayload Migrated(Guid record, Guid job, Guid sourceClaim, Guid newOwner) =>
+        new(record, newOwner, null, null, job, ImportIdentityPrincipalKinds.User, sourceClaim);
+
+    private async Task RefusedAsync(Guid actor, Guid record, TransferOwnershipPayload payload)
+    {
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => SubmitAsync(actor, record, payload));
+        Assert.Equal(ImportIdentityMappingService.OwnerMappingNotApproved, refused.ErrorCode);
+    }
+
+    private async Task SubmitAsync(Guid actor, Guid record, TransferOwnershipPayload payload)
+    {
+        world.Settle();
+        await world.Commands.SubmitAsync(ImportWorld.Actor(actor), new SecurityCommandRequest(world.Org, SecurityCommandKind.TransferOwnership, new ResourceRef(ResourceKind.FormRecord, record),
+            world.State.AuthorizationRevision, JsonSerializer.SerializeToElement(payload, CanonicalJson.Options)), "transfer-" + Guid.CreateVersion7().ToString("N"), Guid.CreateVersion7(), ImportWorld.Ct);
+        world.Settle();
     }
 }

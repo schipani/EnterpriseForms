@@ -185,6 +185,8 @@ export const fr = {
   "timeline.detailKey.shared_through_version": "Partagé jusqu'à la version",
   "timeline.detailKey.signing_key_name": "Nom de la clé de signature",
   "timeline.detailKey.signing_key_version": "Version de la clé de signature",
+  "timeline.detailKey.source_principal_id": "Identifiant de l'entité de sécurité source",
+  "timeline.detailKey.source_principal_kind": "Type d'entité de sécurité source",
   "timeline.detailKey.target_authority_user_id": "Identifiant d'utilisateur de l'Autorité visé",
   "timeline.detailKey.target_classification": "Classification cible",
   "timeline.detailKey.target_user_id": "Identifiant de l'utilisateur visé",

@@ -57,12 +57,24 @@ public sealed record ExportManifestGovernanceV3(
 /// <summary>Schema 3: one exported form definition entry and its published versions (ascending version number).</summary>
 public sealed record ExportManifestDefinitionV3(Guid FormDefinitionId, string EntryName, IReadOnlyList<ExportManifestDefinitionVersionV3> Versions);
 
-public sealed record ExportManifestDefinitionVersionV3(Guid FormVersionId, int VersionNumber, string EntryName);
+/// <remarks>
+/// Review C17-m6: <paramref name="LayoutDigest"/> is the SHA-256 (lower-case hex) of the version's canonical layout, the digest the Authority
+/// registered for that version number (C-188); the Authority compares it before it signs and an importer recomputes it from the entry.
+/// </remarks>
+public sealed record ExportManifestDefinitionVersionV3(Guid FormVersionId, int VersionNumber, string EntryName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LayoutDigest = null);
 
 /// <summary>Schema 3 (MigrationPackage with history): the earlier accepted revisions of one record (ascending).</summary>
 public sealed record ExportManifestHistoryV3(Guid FormRecordId, IReadOnlyList<ExportManifestHistoryRevisionV3> Revisions);
 
-public sealed record ExportManifestHistoryRevisionV3(long ContentRevision, Guid CommittedOperationId, string EntryName);
+/// <remarks>
+/// Review C17-m5: <paramref name="LeafCount"/> is the Authority's accepted leaf count of that commit and <paramref name="Items"/> the field
+/// value and selection items of the revision (identity and binding), so a history entry is bound to the Authority's accepted commit the way a
+/// current record is; the Authority checks both before it signs and an importer checks the entry's values against <paramref name="Items"/>.
+/// </remarks>
+public sealed record ExportManifestHistoryRevisionV3(long ContentRevision, Guid CommittedOperationId, string EntryName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LeafCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestItemV1>? Items = null);
 
 /// <summary>
 /// Schema 2 (C14, OD-C14-8 A): one exported form version and <paramref name="LabelLanguage"/>, the language of its source labels (the
@@ -183,8 +195,8 @@ public static partial class ExportManifestJsonV1
         {
             // Schema 3 = schema 2 shape plus the four governance members, all required and well-formed.
             if (manifest.Governance is null || manifest.Definitions is null || manifest.Histories is null || string.IsNullOrEmpty(manifest.IdentitiesEntryName)
-                || manifest.Definitions.Any(d => d is null || string.IsNullOrEmpty(d.EntryName) || d.Versions is null || d.Versions.Any(v => v is null || string.IsNullOrEmpty(v.EntryName)))
-                || manifest.Histories.Any(h => h is null || h.Revisions is null || h.Revisions.Any(r => r is null || string.IsNullOrEmpty(r.EntryName)))
+                || manifest.Definitions.Any(d => d is null || string.IsNullOrEmpty(d.EntryName) || d.Versions is null || d.Versions.Any(v => v is null || string.IsNullOrEmpty(v.EntryName) || !ExportManifestSealV1.IsDigestHex(v.LayoutDigest)))
+                || manifest.Histories.Any(h => h is null || h.Revisions is null || h.Revisions.Any(r => r is null || string.IsNullOrEmpty(r.EntryName) || r.LeafCount is not > 0 || r.Items is null || r.Items.Any(i => i is null)))
                 || manifest.Governance.ExcludedChallengedRecordCount < 0)
             {
                 throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: schema 3 requires governance, definitions, histories and identitiesEntryName");

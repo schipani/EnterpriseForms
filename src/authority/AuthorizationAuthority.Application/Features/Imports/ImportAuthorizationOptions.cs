@@ -26,6 +26,9 @@ public sealed class ImportAuthorizationOptions
     /// <summary>The single bounded extension a rebind may add.</summary>
     public int RebindExtensionHours { get; set; } = 24;
 
+    /// <summary>Phase C17 (review C17-M7): how long a migration import's identity mapping approval covers its ownership transfers (1..720 hours).</summary>
+    public int IdentityMappingApprovalLifetimeHours { get; set; } = 168;
+
     /// <summary>Maximum parent nesting of an imported tree (the effective-ownership walk bound).</summary>
     public int MaximumTreeDepth { get; set; } = 8;
 
@@ -41,9 +44,10 @@ public sealed class ImportAuthorizationOptions
         ArgumentNullException.ThrowIfNull(options);
         if (options.MaximumItems is < 1 or > 2000 || options.MaximumDocumentEntries is < 0 or > 10000 || options.MaximumDocumentsPerRecord is < 0 or > 100
             || options.MaximumDocumentBytes is < 1 or > 500L * 1024 * 1024 || options.ApprovalLifetimeHours is < 1 or > 24
-            || options.RebindExtensionHours is < 0 or > 24 || options.MaximumTreeDepth is < 1 or > 8 || options.RegistrationAbandonmentMinimumAgeHours is < 1 or > 8760)
+            || options.RebindExtensionHours is < 0 or > 24 || options.MaximumTreeDepth is < 1 or > 8 || options.RegistrationAbandonmentMinimumAgeHours is < 1 or > 8760
+            || options.IdentityMappingApprovalLifetimeHours is < 1 or > 720)
         {
-            throw new InvalidOperationException("Imports: MaximumItems 1..2000, MaximumDocumentEntries 0..10000, MaximumDocumentsPerRecord 0..100, MaximumDocumentBytes 1..500 MiB, ApprovalLifetimeHours 1..24, RebindExtensionHours 0..24, MaximumTreeDepth 1..8, RegistrationAbandonmentMinimumAgeHours 1..8760 (WP-0 §3.11/§8 bounds; never larger).");
+            throw new InvalidOperationException("Imports: MaximumItems 1..2000, MaximumDocumentEntries 0..10000, MaximumDocumentsPerRecord 0..100, MaximumDocumentBytes 1..500 MiB, ApprovalLifetimeHours 1..24, RebindExtensionHours 0..24, MaximumTreeDepth 1..8, RegistrationAbandonmentMinimumAgeHours 1..8760, IdentityMappingApprovalLifetimeHours 1..720 (WP-0 §3.11/§8 bounds; never larger).");
         }
     }
 }

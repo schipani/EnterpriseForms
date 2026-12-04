@@ -277,7 +277,15 @@ public sealed partial class ExportAuthorizationService
         foreach (var definition in manifest.Definitions)
         {
             var numbers = definition.Versions.Select(v => v.VersionNumber).ToList();
-            var registered = (await scope.GetPublishedFormVersionsAsync(organizationId, definition.FormDefinitionId, cancellationToken).ConfigureAwait(false)).Select(v => v.FormVersionNumber).ToHashSet();
+            var published = await scope.GetPublishedFormVersionsAsync(organizationId, definition.FormDefinitionId, cancellationToken).ConfigureAwait(false);
+            var registered = published.Select(v => v.FormVersionNumber).ToHashSet();
+            // Review C17-m6: a version the Authority registered is bound to its registered layout digest (unregistered legacy versions have none).
+            var digests = published.GroupBy(v => v.FormVersionNumber).ToDictionary(g => g.Key, g => Convert.ToHexStringLower(g.First().LayoutDigest));
+            if (definition.Versions.Any(v => v.LayoutDigest is null || (digests.TryGetValue(v.VersionNumber, out var digest) && !string.Equals(digest, v.LayoutDigest, StringComparison.Ordinal))))
+            {
+                return "DEFINITION_LAYOUT_UNCONFIRMED";
+            }
+
             if (numbers.Any(n => n < 1) || numbers.Distinct().Count() != numbers.Count || !numbers.Order().SequenceEqual(numbers) || !registered.IsSubsetOf(numbers)
                 || definition.Versions.Select(v => v.FormVersionId).Distinct().Count() != definition.Versions.Count
                 || (recordVersions.TryGetValue(definition.FormDefinitionId, out var used) && !used.IsSubsetOf(definition.Versions.Select(v => v.FormVersionId))))
@@ -304,11 +312,22 @@ public sealed partial class ExportAuthorizationService
             }
 
             var accepted = (await scope.GetManifestCommitsAsync(organizationId, history.FormRecordId, 0, 10_000, cancellationToken).ConfigureAwait(false))
-                .Where(c => c.CommittedContentRevision < record.ContentRevision).ToDictionary(c => c.CommittedContentRevision, c => c.CommittedOperationId);
+                .Where(c => c.CommittedContentRevision < record.ContentRevision).ToDictionary(c => c.CommittedContentRevision);
             long previous = 0;
             foreach (var revision in history.Revisions)
             {
-                if (revision.ContentRevision <= previous || !accepted.TryGetValue(revision.ContentRevision, out var operation) || operation != revision.CommittedOperationId)
+                if (revision.ContentRevision <= previous || !accepted.TryGetValue(revision.ContentRevision, out var commit) || commit.CommittedOperationId != revision.CommittedOperationId)
+                {
+                    return "HISTORY_REVISION_UNCONFIRMED";
+                }
+
+                // Review C17-m5: the revision is bound to that accepted commit as a current record is: its leaf count, and exactly its field
+                // value and selection leaves (identity and kind) as the history entry's items.
+                var leaves = await scope.GetManifestLeavesAsync(commit.RecordManifestCommitId, cancellationToken).ConfigureAwait(false);
+                var expected = leaves.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection)
+                    .Select(l => (l.ManifestItemKindCode, l.ManifestItemId)).ToHashSet();
+                var listed = (revision.Items ?? []).Select(i => (i.ItemKind == nameof(ManifestItemKind.FieldValue) ? (byte)ManifestItemKind.FieldValue : i.ItemKind == nameof(ManifestItemKind.FieldSelection) ? (byte)ManifestItemKind.FieldSelection : (byte)0, i.ItemId)).ToList();
+                if (revision.LeafCount != commit.ManifestLeafCount || listed.Distinct().Count() != listed.Count || !listed.ToHashSet().SetEquals(expected))
                 {
                     return "HISTORY_REVISION_UNCONFIRMED";
                 }
