@@ -2723,7 +2723,7 @@
         "tags": [
           "RecordChallenges"
         ],
-        "summary": "Phase C15 outstanding: the record owner requests a lost-passphrase recovery (reason 10..500 characters; one open request per record; expires after 24 hours). 409 RECORD_CHALLENGE_RECOVERY_CONFLICT.",
+        "summary": "Phase C15 outstanding: the record owner requests a lost-passphrase recovery (reason 10..500 characters; one open request per record; expires after 24 hours; Idempotency-Key). 409 RECORD_CHALLENGE_RECOVERY_CONFLICT.",
         "operationId": "RequestRecordChallengeRecovery",
         "parameters": [
           {
@@ -8943,6 +8943,15 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "records_locked_by_challenge": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -15433,6 +15442,13 @@
                 "$ref": "#/components/schemas/RecordChallengeRecoverySummary"
               }
             ]
+          },
+          "caller_own_unlock_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

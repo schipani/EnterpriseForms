@@ -389,7 +389,7 @@ public sealed class RecordSecurityPolicyTests
         // Review M-1: every Authority surface that enumerates the caller's discoverable records omits Concealed locked ones.
         var application = RepositoryRoot("src", "authority", "AuthorizationAuthority.Application");
         var enumerating = Directory.EnumerateFiles(application, "*.cs", SearchOption.AllDirectories)
-            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"LookupResourcesAsync\([^;]*ResourceTypeNames\.FormRecord,\s*(""discover""|Discover)\b"))
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"LookupResourcesAsync\([^;]*ResourceTypeNames\.FormRecord,\s*(""discover""|Discover\b)"))
             .ToList();
         Assert.Contains(enumerating, f => f.EndsWith("IndexedSearchService.RecordList.cs", StringComparison.Ordinal));
         Assert.True(enumerating.Count >= 5, string.Join(", ", enumerating));
