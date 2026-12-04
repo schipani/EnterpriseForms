@@ -196,7 +196,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
     private void PublishExport(DateTimeOffset authorizedOn, string intent = ExportIntents.FullTenantAuthorized) => store.ExportAuthorizations.Add(new ExportAuthorization
     {
         ExportAuthorizationId = Guid.CreateVersion7(), OrganizationId = org, ExportJobId = exportJob, RequestedByAuthorityUserId = owner, ExportIntentName = intent, ExportFormatName = "JsonArchive",
-        ExportScopeKindName = "Form", AuthorizedOn = authorizedOn, GenerationDeadlineOn = authorizedOn.AddHours(1), PublishedOn = authorizedOn.AddMinutes(5), PublishedManifestSha256 = manifest,
+        ExportScopeKindName = ExportScopeKinds.Organization, AuthorizedOn = authorizedOn, GenerationDeadlineOn = authorizedOn.AddHours(1), PublishedOn = authorizedOn.AddMinutes(5), PublishedManifestSha256 = manifest,
         ArtifactExpiresOn = authorizedOn.AddDays(7),
     });
 
@@ -369,7 +369,20 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(AuthorityErrorCodes.OffboardingExportNotVerified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Export, manifestSha: new string('a', 64))));
         Assert.Equal(OffboardingStates.Frozen, Case(caseId).OffboardingStateName);
 
-        await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Export);
+        // An Organization-scope export that leaves out an active form is refused (C17-M6).
+        var form = Guid.CreateVersion7();
+        store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormDefinition, ResourceEntityId = form, ResourceLifecycleState = ResourceLifecycleStates.Active });
+        Assert.Equal(AuthorityErrorCodes.OffboardingExportNotVerified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Export)));
+        store.ExportAuthorizations.Single().ExportFormDefinitionIdsJson = $"[\"{form}\"]";
+        // A Form-scope export is refused too.
+        store.ExportAuthorizations.Single().ExportScopeKindName = ExportScopeKinds.Form;
+        Assert.Equal(AuthorityErrorCodes.OffboardingExportNotVerified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Export)));
+        store.ExportAuthorizations.Single().ExportScopeKindName = ExportScopeKinds.Organization;
+
+        // Two distinct operators confirm the export (C17-M6).
+        Assert.Equal("ApprovalRecorded", (await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Export)).Outcome);
+        Assert.Equal(OffboardingStates.Frozen, Case(caseId).OffboardingStateName);
+        await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.Export);
         Assert.Equal(OffboardingStates.Exported, Case(caseId).OffboardingStateName);
         Assert.Equal(exportJob, Case(caseId).ExportJobId);
     }
@@ -383,12 +396,14 @@ public sealed class OrganizationOffboardingTests : IDisposable
         var c = Case(caseId);
         Assert.Empty(ActiveEdges(org));
         Assert.Equal(3, c.RemovedRelationshipCount);
-        Assert.Equal(6, State(org).AuthorizationRevision);
+        Assert.Equal(7, State(org).AuthorizationRevision); // the freeze (C17-M2) and the revocation, each an authorization-stream command
+        Assert.Single(store.Commands, x => x.CommandKindName == OrganizationOffboardingService.FreezeCommandKind);
         Assert.Single(store.Commands, x => x.CommandKindName == OrganizationOffboardingService.RevokeCommandKind && x.SecurityCommandId == c.RevocationSecurityCommandId);
         Assert.All(store.Sessions.Where(s => s.OrganizationId == org), s => Assert.Equal(SessionRevocationReasons.OrganizationOffboarded, s.SessionRevocationReason));
         Assert.Null(store.Sessions.Single(s => s.OrganizationId == otherOrg).SessionRevokedOn);
         Assert.All(store.RecordUnlocks.Where(u => u.OrganizationId == org), u => Assert.NotNull(u.UnlockRevokedOn));
-        Assert.All(store.ExportAuthorizations.Where(e => e.OrganizationId == org), e => Assert.Equal(OrganizationOffboardingService.RevocationReason, e.AuthorizationRevocationReasonCode));
+        Assert.All(store.ExportAuthorizations.Where(e => e.OrganizationId == org && e.ExportAuthorizationId != c.ExportAuthorizationId), e => Assert.Equal(OrganizationOffboardingService.RevocationReason, e.AuthorizationRevocationReasonCode));
+        Assert.Null(store.ExportAuthorizations.Single(e => e.ExportAuthorizationId == c.ExportAuthorizationId).AuthorizationRevokedOn); // the bound export stays (m9)
         Assert.Single(ActiveEdges(otherOrg));
         Assert.True(State(org).OrganizationWriteFenceEnabled);
     }
@@ -480,7 +495,10 @@ public sealed class OrganizationOffboardingTests : IDisposable
 
         var second = await AdvanceToAsync(OffboardingStates.Frozen);
         Assert.Equal(AuthorityErrorCodes.OffboardingIrreversible, await RefusedAsync(() => Service.WithdrawAsync(UserActor(owner), new OffboardingWithdrawInput(org, second, Reason, FieldSearchApprovalGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), Ct)));
-        await DecideAsync(alice, second, OffboardingDecisions.Cancel);
+        Assert.Equal("CancelApprovalRecorded", (await DecideAsync(alice, second, OffboardingDecisions.Cancel)).Outcome); // frozen: two operators (m1)
+        Assert.True(State(org).OrganizationWriteFenceEnabled);
+        Assert.Equal(AuthorityErrorCodes.OperatorAlreadyApproved, await RefusedAsync(() => DecideAsync(alice, second, OffboardingDecisions.Cancel)));
+        await DecideAsync(blake, second, OffboardingDecisions.Cancel);
         Assert.Equal(OffboardingStates.Cancelled, Case(second).OffboardingStateName);
         Assert.False(State(org).OrganizationWriteFenceEnabled); // cancelled before revocation: writes reopen
         Assert.Null(State(org).OrganizationOffboardingCaseId);
@@ -502,11 +520,20 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(OffboardingReceiptStatuses.RetainedByLegalHold, receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").Status);
         Assert.Equal(5, receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").RetainedCount);
         Assert.Equal(OffboardingReceiptStatuses.Deleted, receipt.Classes.Single(c => c.ClassName == "Business.SoftDeletedAttachmentVersions").Status);
-        foreach (var immutable in new[] { "AuthoritySecurityJournal", "IndependentSecurityArchive", "LedgerCheckpointReceipts", "IntegrityAndEncryptionKeyVersions", "Business.ImmutableSecurityEvidence" })
+        foreach (var immutable in new[] { "AuthoritySecurityJournal", "IndependentSecurityArchive", "LedgerCheckpointReceipts", "IntegrityAndEncryptionKeyVersions", "AuthorityContentManifestsAndLeafDigests" })
         {
             Assert.Equal(OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, receipt.Classes.Single(c => c.ClassName == immutable).Status);
         }
 
+        // C17-M4: the business audit projection is not immutable evidence, and what offboarding V1 leaves in place is listed honestly.
+        Assert.Equal(OffboardingReceiptStatuses.ExceptionRequiresManualReview, receipt.Classes.Single(c => c.ClassName == "Business.AuditEventsProjection").Status);
+        foreach (var leftover in new[] { "Business.FormDefinitionsVersionsAndDrafts", "Business.OrganizationDirectory", "Business.OrganizationSettings", "Business.RetentionPoliciesAndLegalHolds", "Business.MigrationImportJobsAndStagedPackages" })
+        {
+            var item = receipt.Classes.Single(c => c.ClassName == leftover);
+            Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, "NotDisposedByOffboardingV1"), (item.Status, item.EvidenceSource));
+        }
+
+        Assert.Equal("DIRECTORY_INCLUDING_EMAIL_ADDRESSES_NOT_DISPOSED", receipt.Classes.Single(c => c.ClassName == "Business.OrganizationDirectory").NoteCode);
         var backups = receipt.Classes.Single(c => c.ClassName == "ProviderBackups");
         Assert.Equal(OffboardingReceiptStatuses.ProviderBackupPendingExpiry, backups.Status);
         Assert.Equal(Case(caseId).DispositionReportedOn!.Value.AddDays(35), backups.ScheduledDeletionOn);
@@ -623,6 +650,125 @@ public sealed class OrganizationOffboardingTests : IDisposable
         var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
         var excluded = receipt.Classes.Single(c => c.ClassName == "GovernanceExportExcludedChallengedRecords");
         Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 2, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"), (excluded.Status, excluded.RetainedCount!.Value, excluded.NoteCode));
+    }
+
+    // ---- C17 review: B1, M1, M2, M9 ----
+
+    private DataGovernanceGrant Grant(string status, Guid? executedExport = null) => new()
+    {
+        DataGovernanceGrantId = Guid.CreateVersion7(), OrganizationId = org, ExportIntentName = ExportIntents.MigrationPackage, GrantScopeKindName = DataGovernanceGrantScopeKinds.Organization,
+        GrantRequestReason = "Migrate the organization to another tenant", RequestedByUserId = owner, GrantRequestedOn = clock.GetUtcNow(), GrantExpiresOn = clock.GetUtcNow().AddHours(24),
+        GrantStatusName = status, ApprovedByUserId = status == DataGovernanceGrantStatuses.Requested ? null : secondOwner, GrantDecidedOn = status == DataGovernanceGrantStatuses.Requested ? null : clock.GetUtcNow(),
+        ExecutedExportAuthorizationId = executedExport, ExecutedExportJobId = executedExport is null ? null : Guid.CreateVersion7(), GrantExecutedOn = executedExport is null ? null : clock.GetUtcNow(),
+    };
+
+    [Fact]
+    public async Task C17B1RevocationEndsEveryGrantKindAndOnlyCaseOwnersMaySignInAfterwards()
+    {
+        var requested = Grant(DataGovernanceGrantStatuses.Requested);
+        var approved = Grant(DataGovernanceGrantStatuses.Approved);
+        store.DataGovernanceGrants.AddRange([requested, approved]);
+        var import = new Domain.Features.Imports.ImportAuthorization { ImportAuthorizationId = Guid.CreateVersion7(), OrganizationId = org, ImportJobId = Guid.CreateVersion7(), RequestedByAuthorityUserId = owner };
+        store.ImportAuthorizations.Add(import);
+        var proposal = new RetentionPurgeAuthorization
+        {
+            RetentionPurgeAuthorizationId = Guid.CreateVersion7(), OrganizationId = org, DispositionBasisName = RetentionDispositionBasisNames.RetentionPolicy, AuthorizationScopeDigestHex = new string('b', 64),
+            ProposedByAuthorityUserId = owner, AuthorizationProposedOn = clock.GetUtcNow(), AuthorizationExpiresOn = clock.GetUtcNow().AddDays(1), AuthorizationModifiedOn = clock.GetUtcNow(),
+        };
+        store.RetentionAuthorizations.Add(proposal);
+
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        var c = Case(caseId);
+        Assert.Equal((DataGovernanceGrantStatuses.Withdrawn, DataGovernanceGrantStatuses.Revoked), (requested.GrantStatusName, approved.GrantStatusName));
+        Assert.Equal(OffboardingRevocation.ReasonCode, approved.GrantRevocationReasonCode);
+        Assert.NotNull(import.AuthorizationRevokedOn);
+        Assert.Equal(RetentionPurgeAuthorizationStates.Withdrawn, proposal.AuthorizationStatusName);
+        Assert.Equal((2, 1, 1), (c.RevokedGovernanceGrantCount, c.RevokedImportAuthorizationCount, c.WithdrawnPurgeProposalCount));
+        Assert.Equal(new[] { owner, secondOwner }.Order(), OffboardingRevocation.Recipients(c).Order()); // owners just before revocation (m4)
+
+        // No export can be authorized for a revoked organization (any intent, any scope).
+        await using (var scope = await store.BeginScopeAsync(Ct))
+        {
+            foreach (var (intent, kind) in new[] { (ExportIntents.FullTenantAuthorized, ExportScopeKinds.Organization), (ExportIntents.MigrationPackage, ExportScopeKinds.Organization), (ExportIntents.AuthorizedProjection, ExportScopeKinds.Form) })
+            {
+                Assert.Equal(AuthorityErrorCodes.OrganizationOffboarded, await RefusedAsync(() => OffboardingRevocation.RequireExportAllowedAsync(scope, State(org), intent, kind, Ct)));
+            }
+
+            // The bound export stays retrievable by an owner named on the case; nothing else does.
+            Assert.True(await OffboardingRevocation.IsBoundOffboardingExportAsync(scope, State(org), c.ExportAuthorizationId!.Value, owner, Ct));
+            Assert.False(await OffboardingRevocation.IsBoundOffboardingExportAsync(scope, State(org), c.ExportAuthorizationId.Value, member, Ct));
+            Assert.False(await OffboardingRevocation.IsBoundOffboardingExportAsync(scope, State(org), Guid.CreateVersion7(), owner, Ct));
+        }
+
+        // New sessions: refused for a former member, admitted for an owner named on the case (receipt reader); another organization is unaffected.
+        var sessions = new Application.Features.Sessions.SessionService(store, clock, new Application.Features.Sessions.SessionOptions());
+        CreateSessionRequest Session(Guid organizationId) => new(organizationId, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)), clock.GetUtcNow().AddHours(1));
+        Assert.Equal(AuthorityErrorCodes.OrganizationOffboarded, await RefusedAsync(() => sessions.CreateAsync(UserActor(member), Session(org), Guid.CreateVersion7(), Ct)));
+        Assert.True((await sessions.CreateAsync(UserActor(secondOwner), Session(org), Guid.CreateVersion7(), Ct)).Valid);
+        Assert.True((await sessions.CreateAsync(UserActor(otherOwner), Session(otherOrg), Guid.CreateVersion7(), Ct)).Valid);
+    }
+
+    [Fact]
+    public async Task C17B1WhileFrozenOnlyTheCasesOrganizationFullExportCanBeAuthorized()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Frozen);
+        await using var scope = await store.BeginScopeAsync(Ct);
+        await OffboardingRevocation.RequireExportAllowedAsync(scope, State(org), ExportIntents.FullTenantAuthorized, ExportScopeKinds.Organization, Ct);
+        foreach (var (intent, kind) in new[] { (ExportIntents.FullTenantAuthorized, ExportScopeKinds.Form), (ExportIntents.MigrationPackage, ExportScopeKinds.Organization), (ExportIntents.AuthorizedProjection, ExportScopeKinds.Form) })
+        {
+            Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => OffboardingRevocation.RequireExportAllowedAsync(scope, State(org), intent, kind, Ct)));
+        }
+
+        // Once the export is confirmed the case no longer awaits Export: no further export.
+        PublishExport(clock.GetUtcNow().AddMinutes(1));
+        await StageAsync(caseId, OffboardingStages.Export);
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => OffboardingRevocation.RequireExportAllowedAsync(scope, State(org), ExportIntents.FullTenantAuthorized, ExportScopeKinds.Organization, Ct)));
+        await OffboardingRevocation.RequireExportAllowedAsync(scope, State(otherOrg), ExportIntents.AuthorizedProjection, ExportScopeKinds.Form, Ct); // another organization
+    }
+
+    [Fact]
+    public async Task C17M1AnAuthorityDbRestoredToBeforeRevokeRegainsEveryRevocationOnReplay()
+    {
+        var approved = Grant(DataGovernanceGrantStatuses.Approved);
+        store.DataGovernanceGrants.Add(approved);
+        var caseId = await AdvanceToAsync(OffboardingStates.HoldsEvaluated);
+        var before = RevocationSnapshot();
+        await StageAsync(caseId, OffboardingStages.Revoke);
+        Assert.Equal(DataGovernanceGrantStatuses.Revoked, approved.GrantStatusName);
+
+        // AuthorityDb restored to before Revoke: the case, sessions, unlocks, export authorizations and grants are as they were.
+        Restore(before.Platform);
+        RestoreRevocation(before);
+        Assert.Contains(store.Sessions, x => x.OrganizationId == org && x.SessionRevokedOn is null);
+        Assert.Equal(DataGovernanceGrantStatuses.Approved, store.DataGovernanceGrants.Single().GrantStatusName);
+
+        var replay = await Journal.ReplayAsync("test-operator", Guid.CreateVersion7(), Ct);
+        Assert.True(replay.GateOpen);
+        Assert.Equal(OffboardingStates.Revoked, Case(caseId).OffboardingStateName);
+        Assert.All(store.Sessions.Where(x => x.OrganizationId == org), x => Assert.NotNull(x.SessionRevokedOn));
+        Assert.All(store.RecordUnlocks.Where(u => u.OrganizationId == org), u => Assert.NotNull(u.UnlockRevokedOn));
+        Assert.All(store.ExportAuthorizations.Where(e => e.OrganizationId == org && e.ExportAuthorizationId != Case(caseId).ExportAuthorizationId), e => Assert.NotNull(e.AuthorizationRevokedOn));
+        Assert.Equal(DataGovernanceGrantStatuses.Revoked, store.DataGovernanceGrants.Single().GrantStatusName);
+        Assert.Null(store.Sessions.Single(x => x.OrganizationId == otherOrg).SessionRevokedOn);
+    }
+
+    private sealed record RevocationState(StoreSnapshot Platform, string Sessions, string Unlocks, string Exports, string Grants);
+
+    private RevocationState RevocationSnapshot() => new(Snapshot(), JsonSerializer.Serialize(store.Sessions), JsonSerializer.Serialize(store.RecordUnlocks), JsonSerializer.Serialize(store.ExportAuthorizations),
+        JsonSerializer.Serialize(store.DataGovernanceGrants));
+
+    private void RestoreRevocation(RevocationState s)
+    {
+        static void Reset<T>(List<T> list, string json)
+        {
+            list.Clear();
+            list.AddRange(JsonSerializer.Deserialize<List<T>>(json)!);
+        }
+
+        Reset(store.Sessions, s.Sessions);
+        Reset(store.RecordUnlocks, s.Unlocks);
+        Reset(store.ExportAuthorizations, s.Exports);
+        Reset(store.DataGovernanceGrants, s.Grants);
     }
 
     // ---- fakes ----

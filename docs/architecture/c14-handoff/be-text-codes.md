@@ -117,6 +117,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `OFFBOARDING_EXPORT_NOT_VERIFIED` | — | — | The export could not be confirmed for the offboarding | Authority pass-through (C17 offboarding) |
 | `OFFBOARDING_IRREVERSIBLE` | — | — | The offboarding can no longer be withdrawn or cancelled | Authority pass-through (C17 offboarding) |
 | `OFFBOARDING_STAGE_NOT_AVAILABLE` | — | — | The offboarding case does not await this step now; reload it | Authority pass-through (C17 offboarding) |
+| `ORGANIZATION_OFFBOARDED` | — | — | The organization was offboarded; access has been revoked | Authority pass-through (C17 offboarding review) |
 | `ORGANIZATION_WRITE_FROZEN` | — | — | The organization is being offboarded; no changes are accepted | L-BIZ (C17 BusinessProblemHandler); Authority pass-through (C17 offboarding) |
 | `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
 | `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |

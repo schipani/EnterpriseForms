@@ -167,7 +167,7 @@ public sealed partial class ExportAuthorizationService
     {
         var grant = await scope.Exports.FindGrantAsync(grantId, cancellationToken).ConfigureAwait(false);
         if (grant is null || !grant.IsExecutable(now) || grant.RequestedByUserId != authorization.RequestedByAuthorityUserId || grant.OrganizationId != authorization.OrganizationId
-            || !await OrganizationOffboarding.OffboardingRevocation.GovernanceHoldersCurrentAsync(scope, locked, grant, null, cancellationToken).ConfigureAwait(false))
+            || !await GovernanceHoldersCurrentAsync(scope, locked, grant, null, organizationLocked: true, correlationId, cancellationToken).ConfigureAwait(false))
         {
             // C17 review C17-B1: also when the requester is no longer an Organization Owner or the approver no longer eligible.
             throw GrantRequired();
@@ -184,8 +184,42 @@ public sealed partial class ExportAuthorizationService
             authorization.RequestedByAuthorityUserId, grant.ExportIntentName, authorization.ResolvedRecordCount, authorization.ExcludedChallengedRecordCount, correlationId), clock);
     }
 
+    /// <summary>
+    /// C17 review C17-B1: whether the grant's requester still holds <c>manage_configuration</c> and its approver <c>manage_configuration</c> or
+    /// <c>administer_security</c> (pinned projection check, as every export permission). The export bound to a revoked organization's
+    /// offboarding case stays retrievable by an owner named on the case (no role is left after revocation).
+    /// </summary>
+    private async Task<bool> GovernanceHoldersCurrentAsync(IAuthorityScope scope, OrganizationAuthorizationState state, DataGovernanceGrant grant, Guid? exportAuthorizationId, bool organizationLocked,
+        Guid correlationId, CancellationToken cancellationToken)
+    {
+        if (exportAuthorizationId is { } bound && await OrganizationOffboarding.OffboardingRevocation.IsBoundOffboardingExportAsync(scope, state, bound, grant.RequestedByUserId, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        if (grant.ApprovedByUserId is not { } approver)
+        {
+            return false;
+        }
+
+        var organization = grant.OrganizationId.ToString("D");
+        var pin = await verifier.PinAsync(scope, state, organizationLocked, correlationId, cancellationToken).ConfigureAwait(false);
+        var outcomes = await verifier.CheckBulkAsync(pin,
+        [
+            new SpiceDbCheck(ResourceTypeNames.Organization, organization, "manage_configuration", ResourceTypeNames.User, grant.RequestedByUserId.ToString("D")),
+            new SpiceDbCheck(ResourceTypeNames.Organization, organization, "manage_configuration", ResourceTypeNames.User, approver.ToString("D")),
+            new SpiceDbCheck(ResourceTypeNames.Organization, organization, "administer_security", ResourceTypeNames.User, approver.ToString("D")),
+        ], cancellationToken).ConfigureAwait(false);
+        if (!await verifier.CompleteAsync(pin, "export-governance-holders", cancellationToken).ConfigureAwait(false))
+        {
+            throw AuthorityException.NotReady("authorization state moved during the governance check");
+        }
+
+        return outcomes[0] == SpiceDbCheckOutcome.Allowed && (outcomes[1] == SpiceDbCheckOutcome.Allowed || outcomes[2] == SpiceDbCheckOutcome.Allowed);
+    }
+
     /// <summary>A governance authorization holds only while its grant is executed by it and not revoked (null: no share expiry applies).</summary>
-    private static async Task<DateTimeOffset?> RequireExecutedGrantAsync(IAuthorityScope scope, OrganizationAuthorizationState state, ExportAuthorization authorization, CancellationToken cancellationToken)
+    private async Task<DateTimeOffset?> RequireExecutedGrantAsync(IAuthorityScope scope, OrganizationAuthorizationState state, ExportAuthorization authorization, bool organizationLocked, Guid correlationId, CancellationToken cancellationToken)
     {
         var grant = await scope.Exports.FindGrantAsync(authorization.DataGovernanceGrantId!.Value, cancellationToken).ConfigureAwait(false);
         if (grant is null || grant.GrantStatusName != DataGovernanceGrantStatuses.Executed || grant.ExecutedExportAuthorizationId != authorization.ExportAuthorizationId)
@@ -193,8 +227,8 @@ public sealed partial class ExportAuthorizationService
             throw Revoked();
         }
 
-        // C17 review C17-B1: the requester must still be an Organization Owner and the approver an owner or Security Administrator.
-        if (!await OrganizationOffboarding.OffboardingRevocation.GovernanceHoldersCurrentAsync(scope, state, grant, authorization.ExportAuthorizationId, cancellationToken).ConfigureAwait(false))
+        // C17 review C17-B1: the requester must still hold manage_configuration and the approver manage_configuration or administer_security.
+        if (!await GovernanceHoldersCurrentAsync(scope, state, grant, authorization.ExportAuthorizationId, organizationLocked, correlationId, cancellationToken).ConfigureAwait(false))
         {
             throw Revoked();
         }

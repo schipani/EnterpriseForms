@@ -3063,7 +3063,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
 
-                            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete')");
+                            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel')");
 
                             t.HasCheckConstraint("ck_offboarding_approval_state", "approval_state_name IN ('Valid','Consumed','Withdrawn','Invalidated')");
                         });
@@ -3250,6 +3250,14 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("revoked_export_authorization_count");
 
+                    b.Property<int>("RevokedGovernanceGrantCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("revoked_governance_grant_count");
+
+                    b.Property<int>("RevokedImportAuthorizationCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("revoked_import_authorization_count");
+
                     b.Property<int>("RevokedSessionCount")
                         .HasColumnType("integer")
                         .HasColumnName("revoked_session_count");
@@ -3257,6 +3265,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<int>("RevokedUnlockCount")
                         .HasColumnType("integer")
                         .HasColumnName("revoked_unlock_count");
+
+                    b.Property<int>("WithdrawnPurgeProposalCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("withdrawn_purge_proposal_count");
 
                     b.HasKey("OrganizationOffboardingCaseId");
 
@@ -3280,7 +3292,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_offboarding_completed", "(offboarding_state_name = 'Completed') = (offboarding_completed_on IS NOT NULL AND receipt_json IS NOT NULL AND receipt_sha256 IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0");
+                            t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0 AND revoked_governance_grant_count >= 0 AND revoked_import_authorization_count >= 0 AND withdrawn_purge_proposal_count >= 0");
 
                             t.HasCheckConstraint("ck_offboarding_digests", "octet_length(request_digest_sha256) = 32 AND (export_manifest_sha256 IS NULL OR octet_length(export_manifest_sha256) = 32) AND (receipt_sha256 IS NULL OR octet_length(receipt_sha256) = 32)");
 

@@ -242,6 +242,28 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // C17 review fixes: offboarding counts and Cancel approvals, the case guard with its transition table and the data-governance grant
+        // update/delete guard (C17-M8, not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204155629_AuthorityC17OffboardingReviewFixes", ids[^1]);
+        var reviewFixes = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204155629_AuthorityC17OffboardingReviewFixes.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, reviewFixes, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", reviewFixes, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_data_governance_grant_update() FROM PUBLIC;", reviewFixes, StringComparison.Ordinal);
+        Assert.Contains("BEFORE UPDATE OR DELETE ON authority.data_governance_grants", reviewFixes, StringComparison.Ordinal);
+        foreach (var transition in new[] { "('Requested','Approved'), ('Requested','Rejected'), ('Requested','Withdrawn')", "('Approved','Executed'), ('Approved','Withdrawn'), ('Approved','Revoked'), ('Executed','Revoked')" })
+        {
+            Assert.Contains(transition, reviewFixes, StringComparison.Ordinal);
+        }
+
+        foreach (var writeOnce in new[] { "approved_by_user_id", "grant_decided_on", "target_approved_by_user_id", "executed_export_authorization_id", "grant_executed_on", "grant_revoked_on", "grant_revocation_reason_code" })
+        {
+            Assert.Contains($"(OLD.{writeOnce} IS NOT NULL AND NEW.{writeOnce} IS DISTINCT FROM OLD.{writeOnce})", reviewFixes, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("NEW.grant_revision <= OLD.grant_revision", reviewFixes, StringComparison.Ordinal);
+        Assert.Contains("('HoldsEvaluated','Revoked')", reviewFixes, StringComparison.Ordinal); // the case transition table
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15 outstanding: the record security policy and recovery request tables with their update guards (not SECURITY DEFINER);
         // no content acceptance floor.
         Assert.Equal("20261204142044_AuthorityC15bRecordSecurityPolicies", ids[^1]);

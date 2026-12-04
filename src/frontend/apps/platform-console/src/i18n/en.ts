@@ -831,4 +831,6 @@ export const en = {
   "console.error.offboardingExportNotVerified.message": "The export must be a published full-organization export of this organization, authorized after the freeze, with exactly this manifest fingerprint. Nothing was recorded.",
   "console.error.organizationWriteFrozen.title": "The organization is frozen",
   "console.error.organizationWriteFrozen.message": "The organization is being offboarded, so no changes are accepted.",
+  "console.error.organizationOffboarded.title": "The organization was offboarded",
+  "console.error.organizationOffboarded.message": "Access to this organization was revoked by its offboarding. Nothing was changed.",
 } as const satisfies Catalog;

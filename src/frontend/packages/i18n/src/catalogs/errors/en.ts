@@ -327,6 +327,7 @@ export const en = {
   "errors.code.ORGANIZATION_ID_RESERVED": "This organization id is reserved by an onboarding request",
   "errors.code.ORGANIZATION_KEY_NOT_PROVISIONED": "The signing version is not provisioned and usable in the key provider",
   "errors.code.ORGANIZATION_NAME_CONFLICT": "Another open onboarding request uses this organization name",
+  "errors.code.ORGANIZATION_OFFBOARDED": "The organization was offboarded; access has been revoked",
   "errors.code.ORGANIZATION_ONBOARDING_EXPIRED": "The request's approval or key custody window has passed; create a new request",
   "errors.code.ORGANIZATION_ONBOARDING_NOT_PENDING": "The request does not carry two approvals by different operators",
   "errors.code.ORGANIZATION_ONBOARDING_UNAVAILABLE": "Organization onboarding is not available in this environment (no approved owner identity issuers; production needs verified owner identity control)",

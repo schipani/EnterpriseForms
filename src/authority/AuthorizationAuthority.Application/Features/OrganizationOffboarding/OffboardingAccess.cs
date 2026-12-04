@@ -154,24 +154,10 @@ public static class OffboardingRevocation
     }
 
     /// <summary>
-    /// C17-B1: a governance export holds only while its requester is still an Organization Owner and its approver still an Organization Owner
-    /// or Security Administrator (Authority desired state), checked at execution and on every check. The one exception is the export bound to
-    /// the organization's offboarding case after revocation (no role is left then), and only for an owner named on the case.
+    /// C17-B1: after revocation no role is left, so the governance-holder re-check cannot pass; the one export that stays retrievable is the
+    /// export bound to the organization's offboarding case, for an owner named on the case.
     /// </summary>
-    public static async Task<bool> GovernanceHoldersCurrentAsync(IAuthorityScope scope, OrganizationAuthorizationState state, DataGovernanceGrant grant, Guid? exportAuthorizationId, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(grant);
-        var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(grant.OrganizationId, cancellationToken).ConfigureAwait(false));
-        var requester = graph.HasOrganizationRole(grant.OrganizationId, grant.RequestedByUserId, OrganizationRoleNames.OrganizationOwner);
-        var approver = grant.ApprovedByUserId is { } approvedBy
-                       && (graph.HasOrganizationRole(grant.OrganizationId, approvedBy, OrganizationRoleNames.OrganizationOwner) || graph.HasOrganizationRole(grant.OrganizationId, approvedBy, OrganizationRoleNames.SystemAdministrator));
-        if (requester && approver)
-        {
-            return true;
-        }
-
-        return exportAuthorizationId is { } bound && await CaseOfAsync(scope, state, cancellationToken).ConfigureAwait(false) is { AccessRevokedOn: not null } revoked
-               && revoked.ExportAuthorizationId == bound && Recipients(revoked).Contains(grant.RequestedByUserId);
-    }
+    public static async Task<bool> IsBoundOffboardingExportAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid exportAuthorizationId, Guid requesterUserId, CancellationToken cancellationToken) =>
+        await CaseOfAsync(scope, state, cancellationToken).ConfigureAwait(false) is { AccessRevokedOn: not null } revoked
+        && revoked.ExportAuthorizationId == exportAuthorizationId && Recipients(revoked).Contains(requesterUserId);
 }

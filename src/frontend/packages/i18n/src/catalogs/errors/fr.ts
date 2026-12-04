@@ -323,6 +323,7 @@ export const fr = {
   "errors.code.ORGANIZATION_ID_RESERVED": "Cet identifiant d'organisation est réservé par une demande d'intégration",
   "errors.code.ORGANIZATION_KEY_NOT_PROVISIONED": "La version de signature n'est pas provisionnée et utilisable dans le fournisseur de clés",
   "errors.code.ORGANIZATION_NAME_CONFLICT": "Une autre demande d'intégration ouverte utilise ce nom d'organisation",
+  "errors.code.ORGANIZATION_OFFBOARDED": "L'organisation a quitté la plateforme ; l'accès a été révoqué",
   "errors.code.ORGANIZATION_ONBOARDING_EXPIRED": "La période d'approbation ou de garde des clés de la demande est écoulée ; créez une nouvelle demande",
   "errors.code.ORGANIZATION_ONBOARDING_NOT_PENDING": "La demande ne porte pas deux approbations d'opérateurs différents",
   "errors.code.ORGANIZATION_ONBOARDING_UNAVAILABLE": "L'intégration d'organisations n'est pas disponible dans cet environnement (aucun émetteur d'identité de propriétaire approuvé ; la production exige un contrôle vérifié de l'identité des propriétaires)",

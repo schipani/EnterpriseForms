@@ -334,7 +334,7 @@ public sealed partial class ExportAuthorizationService(
         // Phase C17: a governance export holds through its executed, unrevoked grant (not export_records); a revoked grant has revoked
         // the authorization already, this is the belt-and-braces re-read.
         var nextExpiry = authorization.IsGovernance
-            ? await RequireExecutedGrantAsync(scope, state, authorization, cancellationToken).ConfigureAwait(false)
+            ? await RequireExecutedGrantAsync(scope, state, authorization, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false)
             : await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
         if (scopeBound)
         {

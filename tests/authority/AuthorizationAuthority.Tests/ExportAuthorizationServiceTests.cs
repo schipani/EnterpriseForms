@@ -28,7 +28,7 @@ public sealed class ExportAuthorizationServiceTests
     private static List<SecurityJournalEntry> ExportJournal(ExportWorld w) => w.Store.Journal.Where(j => j.JournalEventKind.StartsWith("Export", StringComparison.Ordinal)).ToList();
 
     [Fact]
-    public async Task C17AFrozenOrganizationAuthorizesNoNewExportExceptTheGovernanceExportOfItsOffboarding()
+    public async Task C17AFrozenOrganizationAuthorizesNoExportOutsideItsOffboardingExportStage()
     {
         using var w = new ExportWorld();
         w.AddRecord(w.FormA);
@@ -36,12 +36,14 @@ public sealed class ExportAuthorizationServiceTests
         w.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze of this organization
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.OrganizationWriteFrozen);
         Assert.Empty(w.Store.ExportAuthorizations);
-        // A preview is a read; the governance intents of the offboarding Export stage are never refused by the fence.
-        Assert.NotNull(await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview), Guid.CreateVersion7(), Ct));
+        // C17 review C17-B1: while frozen nothing else is authorized, previews included; only the Organization-scope full export of a case that
+        // awaits its Export stage passes (OrganizationOffboardingTests), never a MigrationPackage or a Form-scope export.
+        await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.OrganizationWriteFrozen);
         foreach (var intent in new[] { "FullTenantAuthorized", "MigrationPackage" })
         {
             var refusal = await Record.ExceptionAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit) with { ExportIntent = intent }, Guid.CreateVersion7(), Ct));
-            Assert.False(refusal is AuthorityException { ErrorCode: AuthorityErrorCodes.OrganizationWriteFrozen }, intent);
+            Assert.True(refusal is AuthorityException, intent);
+            Assert.Empty(w.Store.ExportAuthorizations);
         }
 
         // Another organization's freeze leaves this organization's exports alone.
