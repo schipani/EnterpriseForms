@@ -2,41 +2,30 @@ import { errorTitle, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Button, Card, Checkbox, DataTable, LoadingBlock, ProgressBar, Select, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { isTerminalMigration, MIGRATION_CHUNK_BYTES, migrationImportKeys, useMigrationImportApi, type MigrationIdentityClaim, type MigrationImportApi, type MigrationImportJob } from "../api/migrationImportApi";
+import { isTerminalMigration, migrationImportKeys, useMigrationImportApi, type MigrationIdentityClaim, type MigrationImportJob } from "../api/migrationImportApi";
+import { migrationOf, toRunnerJob } from "../api/migrationRunnerAdapter";
 import { lookup, useText } from "../i18n";
 import { importErrorMessage } from "../model/importText";
 import { formatBytesShort } from "../model/units";
+import { useMigrationRunner, useMigrationRunnerEntry } from "./ImportRunnerProvider";
+import type { ImportRunnerEntry } from "../model/importRunner";
 
 const IGNORE = "__ignore__";
 
-/** Sends the package in acknowledged 4 MiB chunks (already received chunks are acknowledged again), then completes and verifies it. */
-async function sendPackage(api: MigrationImportApi, id: string, file: File, onProgress: (sent: number) => void, signal: AbortSignal): Promise<MigrationImportJob> {
-  const count = Math.max(1, Math.ceil(file.size / MIGRATION_CHUNK_BYTES));
-  for (let chunk = 1; chunk <= count; chunk++) {
-    signal.throwIfAborted();
-    const start = (chunk - 1) * MIGRATION_CHUNK_BYTES;
-    const bytes = await file.slice(start, Math.min(file.size, start + MIGRATION_CHUNK_BYTES)).arrayBuffer();
-    await api.chunk(id, chunk, bytes, signal);
-    onProgress(Math.min(file.size, start + bytes.byteLength));
-  }
-
-  return api.complete(id, count, file.size);
-}
-
 function PackageChooser({ busy, onChosen }: { busy: boolean; onChosen: (file: File) => void }) {
   const t = useText();
-  const input = useRef<HTMLInputElement>(null);
+  const [input, setInput] = useState<HTMLInputElement | null>(null);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}>
+        <Button variant="secondary" disabled={busy} onClick={() => input?.click()}>
           {t("imports.migration.choosePackage")}
         </Button>
       </div>
       <input
-        ref={input}
+        ref={setInput}
         type="file"
         className="sr-only"
         aria-label={t("imports.migration.choosePackageLabel")}
@@ -52,36 +41,39 @@ function PackageChooser({ busy, onChosen }: { busy: boolean; onChosen: (file: Fi
   );
 }
 
-function useUpload() {
-  const api = useMigrationImportApi();
-  const [sent, setSent] = useState<{ sent: number; total: number } | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const upload = useMutation({
-    mutationFn: async ({ id, file }: { id: string; file: File }) => {
-      abort.current = new AbortController();
-      setSent({ sent: 0, total: file.size });
-      return sendPackage(api, id, file, (value) => setSent({ sent: value, total: file.size }), abort.current.signal);
-    },
-    onSettled: () => setSent(null),
-  });
-  return { upload, sent };
+/** The package transfer of this tab's runner (ADR-PB-007: the app shell owns it, so moving around the application does not stop it). */
+function TransferProgress({ entry }: { entry: ImportRunnerEntry | undefined }) {
+  const t = useText();
+  const transfer = entry?.transfer;
+  if (!transfer || transfer.phase === "done") return null;
+  if (transfer.phase === "failed") {
+    return (
+      <StatusMessage tone="danger" title={t("imports.migration.transferFailedTitle")}>
+        {errorTitle(transfer.errorCode ?? "") ?? t("imports.migration.transferFailedText")}
+      </StatusMessage>
+    );
+  }
+
+  return <ProgressBar label={t("imports.migration.sending")} value={transfer.sentBytes} max={Math.max(1, transfer.totalBytes)} />;
 }
 
 /** PG-076 (Phase C17): start a migration import of a signed package (designers; the server checks the designer role). */
 export function StartMigrationImport() {
   const t = useText();
   const api = useMigrationImportApi();
+  const runner = useMigrationRunner();
+  const session = useSession();
+  const organizationId = session.session?.organizationId ?? null;
   const navigate = useNavigate();
-  const { upload, sent } = useUpload();
   const create = useMutation({
     mutationFn: async (file: File) => {
       const job = await api.create();
+      // The app-shell runner sends the package (acknowledged chunks, then completion and verification) and keeps going across pages.
+      runner?.upload(toRunnerJob(job, organizationId), file);
       void navigate({ to: "/app/imports/new", search: { migration: job.migrationImportJobId }, replace: true });
-      return upload.mutateAsync({ id: job.migrationImportJobId, file });
+      return job;
     },
   });
-  const failure = create.error ?? upload.error;
   return (
     <Card title={t("imports.migration.startTitle")}>
       <div className="flex flex-col gap-3">
@@ -92,10 +84,9 @@ export function StartMigrationImport() {
           <li>{t("imports.migration.startDocuments")}</li>
         </ul>
         <PackageChooser busy={create.isPending} onChosen={(file) => create.mutate(file)} />
-        {sent ? <ProgressBar label={t("imports.migration.sending")} value={sent.sent} max={Math.max(1, sent.total)} /> : null}
-        {failure ? (
-          <StatusMessage tone="danger" title={importErrorMessage(failure).title}>
-            {importErrorMessage(failure).detail}
+        {create.error ? (
+          <StatusMessage tone="danger" title={importErrorMessage(create.error).title}>
+            {importErrorMessage(create.error).detail}
           </StatusMessage>
         ) : null}
       </div>
@@ -111,20 +102,31 @@ function usageLabel(usage: string): string {
   return lookup(`imports.migration.usage.${usage}`) ?? usage;
 }
 
+function newer(a: MigrationImportJob | null | undefined, b: MigrationImportJob | null | undefined): MigrationImportJob | null {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return Number(b.migrationJobRevision) > Number(a.migrationJobRevision) ? b : a;
+}
+
 /** One migration import (`?migration=`): verification summary, identity mapping review and approval, the run and its results. */
 export function MigrationImportView({ migrationImportJobId }: { migrationImportJobId: string }) {
   const t = useText();
   const api = useMigrationImportApi();
+  const runner = useMigrationRunner();
+  const entry = useMigrationRunnerEntry(migrationImportJobId);
   const session = useSession();
   const organizationId = session.session?.organizationId ?? null;
   const queryClient = useQueryClient();
   const job = useQuery({ queryKey: migrationImportKeys.job(organizationId, migrationImportJobId), queryFn: ({ signal }) => api.get(migrationImportJobId, signal) });
-  const { upload, sent } = useUpload();
-  const setJob = (value: MigrationImportJob) => queryClient.setQueryData(migrationImportKeys.job(organizationId, migrationImportJobId), value);
+  const setJob = (value: MigrationImportJob) => {
+    queryClient.setQueryData(migrationImportKeys.job(organizationId, migrationImportJobId), value);
+    runner?.observe(toRunnerJob(value, organizationId));
+  };
 
   if (job.isPending) return <LoadingBlock label={t("imports.migration.loading")} />;
   if (job.isError) return <ErrorPanel error={job.error} onRetry={() => void job.refetch()} />;
-  const current = job.data;
+  const current = newer(job.data, migrationOf(entry?.job)) ?? job.data;
+  const transferring = entry?.transfer && entry.transfer.phase !== "done" && entry.transfer.phase !== "failed";
   return (
     <div className="flex flex-col gap-4">
       <Card title={t("imports.migration.jobTitle")}>
@@ -139,6 +141,12 @@ export function MigrationImportView({ migrationImportJobId }: { migrationImportJ
               <dd>{t("imports.migration.contentsValue", { forms: current.formCount, versions: current.versionCount, records: current.recordCount, revisions: current.historyRevisionCount })}</dd>
               <dt className="font-semibold">{t("imports.migration.documents")}</dt>
               <dd>{t("imports.migration.documentsValue", { count: current.documentCount })}</dd>
+              {current.excludedChallengedRecordCount > 0 ? (
+                <>
+                  <dt className="font-semibold">{t("imports.migration.excluded")}</dt>
+                  <dd>{t("imports.migration.excludedValue", { count: current.excludedChallengedRecordCount })}</dd>
+                </>
+              ) : null}
             </>
           ) : null}
         </dl>
@@ -152,18 +160,15 @@ export function MigrationImportView({ migrationImportJobId }: { migrationImportJ
       {current.migrationJobState === "Created" ? (
         <Card title={t("imports.migration.resumeTitle")}>
           <p className="text-sm">{t("imports.migration.resumeText")}</p>
-          <PackageChooser busy={upload.isPending} onChosen={(file) => upload.mutate({ id: migrationImportJobId, file }, { onSuccess: setJob })} />
-          {sent ? <ProgressBar label={t("imports.migration.sending")} value={sent.sent} max={Math.max(1, sent.total)} /> : null}
-          {upload.error ? (
-            <StatusMessage tone="danger" title={importErrorMessage(upload.error).title}>
-              {importErrorMessage(upload.error).detail}
-            </StatusMessage>
-          ) : null}
+          <PackageChooser busy={Boolean(transferring)} onChosen={(file) => runner?.upload(toRunnerJob(current, organizationId), file)} />
+          <TransferProgress entry={entry} />
         </Card>
       ) : null}
 
-      {current.migrationJobState === "Verified" || current.migrationJobState === "MappingApproved" ? <IdentityMappingStep job={current} onJob={setJob} /> : null}
-      {current.migrationJobState === "MappingApproved" || current.migrationJobState === "Running" ? <MigrationRunStep job={current} onJob={setJob} /> : null}
+      {current.migrationJobState === "Verified" || current.migrationJobState === "MappingApproved" ? (
+        <IdentityMappingStep job={current} onJob={(value) => { setJob(value); if (value.migrationJobState === "MappingApproved") runner?.track(toRunnerJob(value, organizationId)); }} />
+      ) : null}
+      {current.migrationJobState === "MappingApproved" || current.migrationJobState === "Running" ? <MigrationRunStep job={current} entry={entry} /> : null}
       {isTerminalMigration(current.migrationJobState) && current.migrationJobState !== "Failed" ? <MigrationResults job={current} /> : null}
     </div>
   );
@@ -218,6 +223,7 @@ function IdentityMappingStep({ job, onJob }: { job: MigrationImportJob; onJob: (
                 <span>
                   {row.displayNameClaim ?? t("imports.migration.unnamedClaim")}
                   {row.emailAddressClaim ? <span className="block text-muted">{row.emailAddressClaim}</span> : null}
+                  {row.subjectIdentifierClaim ? <span className="block break-all text-muted">{t("imports.migration.subjectClaim", { subject: row.subjectIdentifierClaim })}</span> : null}
                   <span className="block text-muted">{row.principalKind === "Team" ? t("imports.migration.kindTeam") : t("imports.migration.kindUser")}</span>
                 </span>
               ) },
@@ -277,29 +283,14 @@ function IdentityMappingStep({ job, onJob }: { job: MigrationImportJob; onJob: (
   );
 }
 
-function MigrationRunStep({ job, onJob }: { job: MigrationImportJob; onJob: (job: MigrationImportJob) => void }) {
+/** Processing runs in the app-shell runner (it continues while the person moves around the application and pauses when every tab is closed). */
+function MigrationRunStep({ job, entry }: { job: MigrationImportJob; entry: ImportRunnerEntry | undefined }) {
   const t = useText();
-  const api = useMigrationImportApi();
-  const abort = useRef<AbortController | null>(null);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const run = async () => {
-    abort.current = new AbortController();
-    setRunning(true);
-    setError(null);
-    try {
-      for (;;) {
-        const next = await api.advance(job.migrationImportJobId, abort.current.signal);
-        onJob(next);
-        if (isTerminalMigration(next.migrationJobState)) break;
-      }
-    } catch (failure) {
-      if (!abort.current.signal.aborted) setError(failure);
-    } finally {
-      setRunning(false);
-    }
-  };
+  const runner = useMigrationRunner();
+  const session = useSession();
+  const organizationId = session.session?.organizationId ?? null;
+  const phase = entry?.phase ?? "idle";
+  const active = phase === "queued" || phase === "advancing" || phase === "backing-off" || phase === "waiting-for-other-tab";
   const total = job.formCount + job.versionCount + job.recordCount + job.historyRevisionCount;
   const done = job.importedFormCount + job.publishedVersionCount + job.importedRevisionCount;
   return (
@@ -311,18 +302,21 @@ function MigrationRunStep({ job, onJob }: { job: MigrationImportJob; onJob: (job
           {t("imports.migration.progressValue", { forms: job.importedFormCount, versions: job.publishedVersionCount, records: job.importedRecordCount, revisions: job.importedRevisionCount })}
         </p>
         <div className="flex flex-wrap gap-3">
-          <Button busy={running} disabled={running} onClick={() => void run()}>
-            {job.migrationJobState === "Running" ? t("imports.migration.continue") : t("imports.migration.run")}
-          </Button>
-          {running ? (
-            <Button variant="secondary" onClick={() => abort.current?.abort()}>
+          {active ? (
+            <Button variant="secondary" onClick={() => runner?.pauseHere(job.migrationImportJobId)}>
               {t("imports.migration.pause")}
             </Button>
-          ) : null}
+          ) : (
+            <Button
+              onClick={() => (phase === "paused-here" || phase === "stopped" ? runner?.continueHere(job.migrationImportJobId) : runner?.track(toRunnerJob(job, organizationId)))}
+            >
+              {job.migrationJobState === "Running" ? t("imports.migration.continue") : t("imports.migration.run")}
+            </Button>
+          )}
         </div>
-        {error ? (
-          <StatusMessage tone="danger" title={importErrorMessage(error).title}>
-            {importErrorMessage(error).detail}
+        {entry?.lastErrorCode ? (
+          <StatusMessage tone="warning" title={t("imports.migration.runStoppedTitle")}>
+            {errorTitle(entry.lastErrorCode) ?? entry.lastErrorCode}
           </StatusMessage>
         ) : null}
       </div>

@@ -62,28 +62,49 @@ public sealed class C17MigrationImportTests
 
         Assert.Equal(MigrationImportJobStates.Completed, done.MigrationJobState);
         Assert.Equal((2, 3, 2, 4), (done.ImportedFormCount, done.PublishedVersionCount, done.ImportedRecordCount, done.ImportedRevisionCount));
+        Assert.Equal(2, job.DocumentCount);
+        Assert.Equal(2, job.ExcludedChallengedRecordCount); // passphrase-protected records left out by the exporter: reported, not an error
+        Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
 
         // Forms: new ids, the same stable keys; versions published in order with every source id rewritten.
         var caseForm = world.Forms.Single(f => f.Name == "Case");
         Assert.NotEqual(package.CaseForm, caseForm.Id);
-        Assert.Equal(["family_name", "notes", "status"], caseForm.Fields.Select(f => f.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(["evidence", "family_name", "notes", "phone", "status"], caseForm.Fields.Select(f => f.Key).Order(StringComparer.Ordinal));
         Assert.Equal(2, caseForm.Published.Count);
         Assert.All(world.Forms.SelectMany(f => f.Published), layout => Assert.DoesNotContain(package.SourceIds, id => layout.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase)));
         Assert.Contains(caseForm.Fields.Single(f => f.Key == "family_name").Id.ToString("D"), caseForm.Published[1], StringComparison.Ordinal);
 
-        // History: the root record was created from revision 1 and updated twice, in order, with explicit clears; the child under its parent.
+        // History: created from revision 1 while the imported version 1 was current, then only the changes of each later revision, each under
+        // the imported counterpart of its version (revision 3 under version 2); phone (dropped by version 2) stays stored and is never sent again.
         var root = world.Records.Single(r => r.ParentId is null);
         Assert.Equal(["Tremblay", "Tremblay-Roy", "Roy"], root.Revisions.Select(v => v.GetValueOrDefault("family_name")));
-        Assert.Equal("open", root.Revisions[0]["status"]);
+        Assert.Equal([1, 1, 2], root.PublishedVersionsAtRevision);
+        Assert.Equal(("open", "555-0100"), (root.Revisions[0]["status"], root.Revisions[0]["phone"]));
+        Assert.False(root.Revisions[1].ContainsKey("status"));
         Assert.Equal(string.Empty, root.Revisions[2]["status"]);
+        Assert.All(root.Revisions.Skip(1), revision => Assert.False(revision.ContainsKey("phone")));
+        Assert.Equal(0, done.SkippedValueCount);
+
+        // Documents: both versions through the upload pipeline, in order, with the verified bytes; version 2 replaces version 1's attachment.
+        Assert.Equal(2, world.Documents.Sessions.Count);
+        Assert.Equal(package.DocumentV1, world.Documents.Bytes(world.Documents.Sessions[0]));
+        Assert.Equal(package.DocumentV2, world.Documents.Bytes(world.Documents.Sessions[1]));
+        Assert.Null(world.Documents.Sessions[0].Replaces);
+        Assert.Equal(world.Documents.Sessions[0].Response.FileAttachmentId, world.Documents.Sessions[1].Replaces);
+        Assert.All(world.Documents.Sessions, session => Assert.Equal(UploadSessionStates.Committed, session.Response.SessionState));
+        Assert.Equal(0, done.SkippedDocumentCount);
+
+        // Lifecycle: the root's Submitted status through the normal transition, after its content and children.
+        Assert.Equal([(root.Id, "Submit")], world.Transitions);
         var child = world.Records.Single(r => r.ParentId is not null);
         Assert.Equal(root.Id, child.ParentId);
         Assert.Equal(world.Relationships.Single(), child.RelationshipId);
 
         // Provenance: one marker per committed revision, the source actor and time as metadata, never the native actor.
+        // Target revisions: 1 create, 2 update, 3 document v1, 4 update, 5 document v2, 6 Submit.
         var provenance = world.Provenance.Where(p => p.FormRecordId == root.Id).OrderBy(p => p.ContentRevision).ToList();
-        Assert.Equal([1L, 2L, 3L], provenance.Select(p => p.ContentRevision));
-        Assert.Equal([1L, 2L, 3L], provenance.Select(p => p.SourceContentRevision));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L, 6L], provenance.Select(p => p.ContentRevision));
+        Assert.Equal([1L, 2L, 2L, 3L, 3L, 3L], provenance.Select(p => p.SourceContentRevision));
         Assert.All(provenance, p => Assert.Equal((Importer, Organization), (p.ImportedByUserId, p.SourceOrganizationId)));
         Assert.Equal(package.Author, provenance[1].SourceActorPrincipalId);
         Assert.Equal(package.EditedOn, provenance[1].SourceAcceptedOn);
@@ -206,6 +227,11 @@ public sealed class C17MigrationImportTests
         Assert.Empty(tampered.Forms);
         Assert.Equal(0, tampered.WriterCalls);
 
+        // A document whose bytes differ from the signed manifest is refused when the package is completed, before anything is created.
+        var document = new World(package, edit: (name, bytes) => name.StartsWith("documents/", StringComparison.Ordinal) && name.EndsWith("/2/evidence.pdf", StringComparison.Ordinal) ? bytes.Select((b, i) => i == 0 ? (byte)(b ^ 1) : b).ToArray() : bytes, editAfterListing: true);
+        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await document.RefusedAsync()).ErrorCode);
+        Assert.Equal(0, document.WriterCalls);
+
         // An AuthorizedProjection archive is not a migration package.
         using var projection = new Package { Intent = "AuthorizedProjection" };
         Assert.Equal(MigrationPackageErrorCodes.IntentNotSupported, (await new World(projection).RefusedAsync()).ErrorCode);
@@ -256,6 +282,12 @@ public sealed class C17MigrationImportTests
         public Guid Closed { get; } = Guid.CreateVersion7();
         public Guid Witnesses { get; } = Guid.CreateVersion7();
         public Guid Street { get; } = Guid.CreateVersion7();
+        public Guid Phone { get; } = Guid.CreateVersion7();
+        public Guid Evidence { get; } = Guid.CreateVersion7();
+        public Guid Attachment { get; } = Guid.CreateVersion7();
+        public byte[] DocumentV1 { get; set; } = Encoding.UTF8.GetBytes("%PDF-1.7 first version of the evidence");
+        public byte[] DocumentV2 { get; set; } = Encoding.UTF8.GetBytes("%PDF-1.7 second version of the evidence, longer");
+        public string RootStatus { get; set; } = "Submitted";
         public Guid Relationship { get; } = Guid.CreateVersion7();
         public Guid CaseV1 { get; } = Guid.CreateVersion7();
         public Guid CaseV2 { get; } = Guid.CreateVersion7();
@@ -263,7 +295,7 @@ public sealed class C17MigrationImportTests
         public Guid Root { get; } = Guid.CreateVersion7();
         public Guid Child { get; } = Guid.CreateVersion7();
 
-        public IReadOnlyList<Guid> SourceIds => [CaseForm, AddressForm, FamilyName, Notes, Status, Open, Closed, Witnesses, Street, Relationship];
+        public IReadOnlyList<Guid> SourceIds => [CaseForm, AddressForm, FamilyName, Notes, Status, Open, Closed, Witnesses, Street, Relationship, Phone, Evidence];
 
         public void Dispose() => Key.Dispose();
 
@@ -286,13 +318,13 @@ public sealed class C17MigrationImportTests
         private static object Claim(Guid? id) => id is { } user ? new { principalKind = "User", sourcePrincipalId = user } : null!;
 
         private static JsonObject RecordEntry(Guid record, Guid form, Guid version, long revision, Guid operation, IEnumerable<object> values, IEnumerable<Guid> children, IEnumerable<object> childLinks,
-            Guid? owner, Guid? creator, object? provenance = null)
+            Guid? owner, Guid? creator, object? provenance = null, IEnumerable<object>? documents = null, string status = "Draft", DateTimeOffset? submittedOn = null, object? parentLink = null)
         {
             var node = JsonSerializer.SerializeToNode(new
             {
                 schemaVersion = 2, formRecordId = record, formDefinitionId = form, formVersionId = version, contentRevision = revision, committedOperationId = operation,
-                projection = "Complete", recordStatus = "Draft", submittedOn = (DateTimeOffset?)null, dateTimeTimeZone = "America/Toronto",
-                values, childFormRecordIds = children, documents = Array.Empty<object>(), ownerClaim = owner is null ? null : Claim(owner), createdByClaim = creator is null ? null : Claim(creator), childLinks,
+                projection = "Complete", recordStatus = status, submittedOn, dateTimeTimeZone = "America/Toronto",
+                values, childFormRecordIds = children, documents = documents ?? Array.Empty<object>(), ownerClaim = owner is null ? null : Claim(owner), createdByClaim = creator is null ? null : Claim(creator), parentLink,
             })!.AsObject();
             if (provenance is not null)
             {
@@ -314,7 +346,7 @@ public sealed class C17MigrationImportTests
             var listed = new List<object>();
             void Add(string name, object content)
             {
-                var data = JsonSerializer.SerializeToUtf8Bytes(content, Web);
+                var data = content as byte[] ?? JsonSerializer.SerializeToUtf8Bytes(content, Web);
                 if (!editAfterListing)
                 {
                     data = edit?.Invoke(name, data) ?? data;
@@ -326,23 +358,31 @@ public sealed class C17MigrationImportTests
 
             var witnessEntry = Guid.CreateVersion7();
             var ops = new[] { Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7() };
-            var rootValues = new object[] { Value(FamilyName, null, "String", "Roy"), Value(Notes, witnessEntry, "String", "seen at noon") };
+            // Phone is placed in version 1 only: its value stays stored (retained) in later revisions and is never sent again.
+            var rootValues = new object[] { Value(FamilyName, null, "String", "Roy"), Value(Notes, witnessEntry, "String", "seen at noon"), Value(Phone, null, "String", "555-0100") };
+            var doc1 = new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/1/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1), retainedVersion = true };
+            var doc2 = new { fileAttachmentId = Attachment, versionNumber = 2, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/2/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2), retainedVersion = false };
             var childValues = new object[] { Value(Street, null, "String", "1 rue Principale") };
-            var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [new { childFormRecordId = Child, formRelationshipDefinitionId = Relationship, listSortOrder = 1L }], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author);
-            var childEntry = RecordEntry(Child, AddressForm, AddressV1, 1, ops[3], childValues, [], [], null, Author);
-            var history1 = RecordEntry(Root, CaseForm, CaseV1, 1, ops[0], [Value(FamilyName, null, "String", "Tremblay"), Value(Status, null, "Option", Open.ToString("D"), Open)], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+            var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+                documents: [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
+            var childEntry = RecordEntry(Child, AddressForm, AddressV1, 1, ops[3], childValues, [], [], null, Author, parentLink: new { parentFormRecordId = Root, formRelationshipDefinitionId = Relationship, listSortOrder = 1L });
+            var history1 = RecordEntry(Root, CaseForm, CaseV1, 1, ops[0], [Value(FamilyName, null, "String", "Tremblay"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100")], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
                 new { acceptedOn = EditedOn.AddDays(-1), actorClaim = (object?)null, actorKind = "Unknown" });
-            var history2 = RecordEntry(Root, CaseForm, CaseV1, 2, ops[1], [Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open)], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
-                new { acceptedOn = EditedOn, actorClaim = Claim(Author), actorKind = "User" });
+            var history2 = RecordEntry(Root, CaseForm, CaseV1, 2, ops[1], [Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100")], [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+                new { acceptedOn = EditedOn, actorClaim = Claim(Author), actorKind = "User" }, documents: [new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence }]);
 
             Add(ExportEntryNames.Record(Root), rootEntry);
             Add(ExportEntryNames.Record(Child), childEntry);
+            Add(doc1.entryName, DocumentV1);
+            Add(doc2.entryName, DocumentV2);
             Add("layouts/" + CaseV2.ToString("D") + ".json", new { formVersionId = CaseV2 });
             Add("definitions/forms/" + CaseForm.ToString("D") + ".json", new
             {
                 schemaVersion = 1, formDefinitionId = CaseForm, formDefinitionName = "Case", formDefinitionDescription = "", nameSourceLanguageCode = "en", versionBehavior = "Latest", lifecycleStatus = "Active", currentFormVersionId = CaseV2,
                 fields = new object[]
                 {
+                    new { fieldDefinitionId = Phone, fieldKey = "phone", fieldDisplayName = "Phone", fieldDescription = "", fieldDataType = "String", fieldClassification = "Internal", fieldProtectionMode = "Standard", isSearchable = false, lifecycleStatus = "Available", optionSelectionMode = "Single", groupDefinitionId = (Guid?)null, options = Array.Empty<object>() },
+                    new { fieldDefinitionId = Evidence, fieldKey = "evidence", fieldDisplayName = "Evidence", fieldDescription = "", fieldDataType = "File", fieldClassification = "Confidential", fieldProtectionMode = "ApplicationEncrypted", isSearchable = false, lifecycleStatus = "Available", optionSelectionMode = "Single", groupDefinitionId = (Guid?)null, options = Array.Empty<object>() },
                     new { fieldDefinitionId = FamilyName, fieldKey = "family_name", fieldDisplayName = "Family name", fieldDescription = "", fieldDataType = "String", fieldClassification = "Confidential", fieldProtectionMode = "ApplicationEncrypted", isSearchable = false, lifecycleStatus = "Available", optionSelectionMode = "Single", groupDefinitionId = (Guid?)null, options = Array.Empty<object>() },
                     new { fieldDefinitionId = Notes, fieldKey = "notes", fieldDisplayName = "Notes", fieldDescription = "", fieldDataType = "String", fieldClassification = "Confidential", fieldProtectionMode = "ApplicationEncrypted", isSearchable = false, lifecycleStatus = "Available", optionSelectionMode = "Single", groupDefinitionId = (Guid?)Witnesses, options = Array.Empty<object>() },
                     new { fieldDefinitionId = Status, fieldKey = "status", fieldDisplayName = "Status", fieldDescription = "", fieldDataType = "Option", fieldClassification = "Internal", fieldProtectionMode = "Standard", isSearchable = false, lifecycleStatus = "Available", optionSelectionMode = "Single", groupDefinitionId = (Guid?)null,
@@ -352,8 +392,8 @@ public sealed class C17MigrationImportTests
                 relationships = new[] { new { formRelationshipDefinitionId = Relationship, relationshipDefinitionKey = "addresses", relationshipDisplayName = "Addresses", childFormDefinitionId = AddressForm, minimumChildCount = 0, maximumChildCount = 250, lifecycleStatus = "Active" } },
                 versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, layoutSchemaVersion = 1, publishedOn = EditedOn, changeReason = "first", restoredFromFormVersionId = (Guid?)null }, new { formVersionId = CaseV2, versionNumber = 2, layoutSchemaVersion = 1, publishedOn = EditedOn, changeReason = "second", restoredFromFormVersionId = (Guid?)null } },
             });
-            Add("definitions/versions/" + CaseV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV1, formDefinitionId = CaseForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"))) });
-            Add("definitions/versions/" + CaseV2.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV2, formDefinitionId = CaseForm, versionNumber = 2, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Notes, "Notes"))) });
+            Add("definitions/versions/" + CaseV1.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV1, formDefinitionId = CaseForm, versionNumber = 1, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Phone, "Phone"), (Evidence, "Evidence"))) });
+            Add("definitions/versions/" + CaseV2.ToString("D") + ".json", new { schemaVersion = 1, formVersionId = CaseV2, formDefinitionId = CaseForm, versionNumber = 2, layoutSchemaVersion = 1, layout = JsonNode.Parse(Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Notes, "Notes"), (Evidence, "Evidence"))) });
             Add("definitions/forms/" + AddressForm.ToString("D") + ".json", new
             {
                 schemaVersion = 1, formDefinitionId = AddressForm, formDefinitionName = "Address", formDefinitionDescription = "", nameSourceLanguageCode = "fr", versionBehavior = "Latest", lifecycleStatus = "Active", currentFormVersionId = AddressV1,
@@ -365,7 +405,7 @@ public sealed class C17MigrationImportTests
             Add("identities/principals.json", new
             {
                 schemaVersion = 1,
-                users = new[] { OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author, Author }.Distinct().Select(u => new { sourceUserId = u, displayNameClaim = "Person " + u.ToString("N")[..6], emailAddressClaim = (string?)null }).ToArray(),
+                users = new[] { OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author, Author }.Distinct().Select(u => new { sourceUserId = u, displayNameClaim = "Person " + u.ToString("N")[..6], emailAddressClaim = (string?)null, subjectIdentifierClaim = "subject-" + u.ToString("N")[..6] }).ToArray(),
                 teams = Array.Empty<object>(),
             });
             Add("history/" + Root.ToString("D") + "/1.json", history1);
@@ -389,12 +429,16 @@ public sealed class C17MigrationImportTests
                 {
                     formRecordId = r.Id, formDefinitionId = r.Form, formVersionId = r.Version, contentRevision = r.Revision, committedOperationId = r.Op, merkleRoot = new string('a', 64), leafCount = 3L,
                     items = r.Values.Select(v => JsonSerializer.SerializeToNode(v)!).Select(v => new { itemKind = (string)v["itemKind"]!, itemId = (Guid)v["itemId"]!, fieldDefinitionId = (Guid)v["fieldDefinitionId"]!, formRecordGroupId = (Guid?)v["formRecordGroupId"] }).ToArray(),
-                    documents = Array.Empty<object>(), childFormRecordIds = r.Children,
+                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } } : Array.Empty<object>(), childFormRecordIds = r.Children,
                 }).ToArray(),
-                documents = Array.Empty<object>(),
+                documents = new object[]
+                {
+                    new { fileAttachmentId = Attachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1) },
+                    new { fileAttachmentId = Attachment, versionNumber = 2, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2) },
+                },
                 entries = listed,
                 lossy = false,
-                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 0 },
+                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 2 },
                 definitions = new[]
                 {
                     new { formDefinitionId = CaseForm, entryName = "definitions/forms/" + CaseForm.ToString("D") + ".json", versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, entryName = "definitions/versions/" + CaseV1.ToString("D") + ".json" }, new { formVersionId = CaseV2, versionNumber = 2, entryName = "definitions/versions/" + CaseV2.ToString("D") + ".json" } } },
@@ -460,12 +504,17 @@ public sealed class C17MigrationImportTests
             var exportKeys = keys ?? package.Keys();
             var exports = C12ExportWorld.Create<IExportAuthorizationAuthority>((m, _) => m.Name == nameof(IExportAuthorizationAuthority.GetSigningKeysAsync) ? Task.FromResult(exportKeys) : throw new NotSupportedException(m.Name));
             var scanner = C12ExportWorld.Create<IFileMalwareScanner>((m, _) => Task.FromResult(new ScanResult(ScanVerdicts.Clean, "test", null, null)));
-            Service = new MigrationImportService(store, authority, Identity, exports, scanner, new MigrationPackageStore(store, cipher, storage, clock), new FormWriter(this), new RecordWriter(this), new ImportOptions(), clock);
+            Documents = new DocumentWriter(this);
+            Service = new MigrationImportService(store, authority, Identity, exports, scanner, new MigrationPackageStore(store, cipher, storage, clock), new FormWriter(this), new RecordWriter(this), Documents, new ImportOptions(), clock);
         }
 
         public MigrationImportService Service { get; }
 
         public FakeIdentityAuthority Identity { get; }
+
+        public DocumentWriter Documents { get; }
+
+        public List<(Guid RecordId, string Transition)> Transitions { get; } = [];
 
         public List<FormState> Forms { get; } = [];
 
@@ -603,6 +652,8 @@ public sealed class C17MigrationImportTests
         public Guid? RelationshipId { get; init; }
         public Guid CreatedBy { get; init; }
         public List<Dictionary<string, string>> Revisions { get; } = [];
+        public List<int> PublishedVersionsAtRevision { get; } = [];
+        public int ContentRevision { get; set; }
     }
 
     private sealed class FormWriter(World world) : IMigrationFormWriter
@@ -690,12 +741,78 @@ public sealed class C17MigrationImportTests
         }
     }
 
+    /// <summary>
+    /// The upload pipeline stand-in: Begin, chunks, Complete (Processing), the Worker (a session found again is Processed), Commit (a content
+    /// revision of its record). Replacement versions keep their attachment.
+    /// </summary>
+    internal sealed class DocumentWriter(World world) : IImportDocumentWriter
+    {
+        public sealed class Session
+        {
+            public required UploadSessionResponse Response { get; set; }
+            public required string Key { get; init; }
+            public Guid? Replaces { get; init; }
+            public SortedDictionary<int, byte[]> Chunks { get; } = [];
+        }
+
+        public List<Session> Sessions { get; } = [];
+
+        public byte[] Bytes(Session session) => session.Chunks.Values.SelectMany(c => c).ToArray();
+
+        public Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            var session = Sessions.SingleOrDefault(s => s.Key == idempotencyKey);
+            if (session?.Response.SessionState == UploadSessionStates.Processing)
+            {
+                session.Response = session.Response with { SessionState = UploadSessionStates.Processed, FileAttachmentId = session.Replaces ?? Guid.CreateVersion7() };
+            }
+
+            return Task.FromResult(session?.Response);
+        }
+
+        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            world.WriterCalls++;
+            var response = new UploadSessionResponse(Guid.CreateVersion7(), request.FormRecordId, request.FieldDefinitionId, request.OriginalFileName, request.SizeBytes, IImportDocumentWriter.ChunkSizeBytes,
+                (int)Math.Max(1, (request.SizeBytes + IImportDocumentWriter.ChunkSizeBytes - 1) / IImportDocumentWriter.ChunkSizeBytes), [], 0, UploadSessionStates.Open, null, "Upload", DateTimeOffset.UtcNow.AddHours(1), null, null, null);
+            Sessions.Add(new Session { Response = response, Key = idempotencyKey, Replaces = request.ReplacesFileAttachmentId });
+            return Task.FromResult(response);
+        }
+
+        public async Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken)
+        {
+            using var buffer = new MemoryStream();
+            await content.CopyToAsync(buffer, cancellationToken);
+            Sessions.Single(s => s.Response.UploadSessionId == uploadSessionId).Chunks[chunkIndex] = buffer.ToArray();
+        }
+
+        public Task<UploadSessionResponse> CompleteAsync(RequestContext context, Guid uploadSessionId, CancellationToken cancellationToken)
+        {
+            var session = Sessions.Single(s => s.Response.UploadSessionId == uploadSessionId);
+            session.Response = session.Response with { SessionState = UploadSessionStates.Processing };
+            return Task.FromResult(session.Response);
+        }
+
+        public Task<UploadSessionResponse> GetAsync(RequestContext context, Guid uploadSessionId, CancellationToken cancellationToken) =>
+            Task.FromResult(Sessions.Single(s => s.Response.UploadSessionId == uploadSessionId).Response);
+
+        public Task<UploadSessionResponse> CommitAsync(RequestContext context, Guid uploadSessionId, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            world.WriterCalls++;
+            var session = Sessions.Single(s => s.Response.UploadSessionId == uploadSessionId);
+            Assert.Equal(UploadSessionStates.Processed, session.Response.SessionState);
+            session.Response = session.Response with { SessionState = UploadSessionStates.Committed };
+            world.Records.Single(r => r.Id == session.Response.FormRecordId).ContentRevision++;
+            return Task.FromResult(session.Response);
+        }
+    }
+
     private sealed class RecordWriter(World world) : IMigrationRecordWriter
     {
         private readonly Dictionary<string, FormRecordResponse> replies = [];
 
         private static FormRecordResponse Response(RecordState record) =>
-            new(record.Id, Organization, record.FormId, "Draft", record.Revisions.Count, Guid.CreateVersion7(), 7, true, [], "Committed",
+            new(record.Id, Organization, record.FormId, "Draft", record.ContentRevision, Guid.CreateVersion7(), 7, true, [], "Committed",
                 [new RecordGroupResponse(Guid.CreateVersion7(), "witnesses", [new RecordOccurrenceResponse(Guid.CreateVersion7(), 1)])]);
 
         private FormRecordResponse Create(RequestContext context, Guid form, Guid? parent, Guid? relationship, IReadOnlyDictionary<string, string> values, string key)
@@ -706,8 +823,9 @@ public sealed class C17MigrationImportTests
                 return replay;
             }
 
-            var record = new RecordState { Id = Guid.CreateVersion7(), FormId = form, ParentId = parent, RelationshipId = relationship, CreatedBy = context.LocalUserId };
+            var record = new RecordState { Id = Guid.CreateVersion7(), FormId = form, ParentId = parent, RelationshipId = relationship, CreatedBy = context.LocalUserId, ContentRevision = 1 };
             record.Revisions.Add(new Dictionary<string, string>(values));
+            record.PublishedVersionsAtRevision.Add(world.Forms.SingleOrDefault(f => f.Id == form)?.Published.Count ?? -1);
             world.Records.Add(record);
             return replies[key] = Response(record);
         }
@@ -727,13 +845,28 @@ public sealed class C17MigrationImportTests
             }
 
             var record = world.Records.Single(r => r.Id == formRecordId);
-            if (request.ExpectedContentRevision != record.Revisions.Count)
+            if (request.ExpectedContentRevision != record.ContentRevision)
             {
                 throw new BusinessException("CONTENT_REVISION_CONFLICT", 409);
             }
 
+            record.ContentRevision++;
             record.Revisions.Add(new Dictionary<string, string>(request.Values));
+            record.PublishedVersionsAtRevision.Add(world.Forms.Single(f => f.Id == record.FormId).Published.Count);
             return Task.FromResult(replies[idempotencyKey] = Response(record));
+        }
+
+        public Task<long> ContentRevisionAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult((long)world.Records.Single(r => r.Id == formRecordId).ContentRevision);
+
+        public Task<RecordLifecycleResponse> TransitionAsync(RequestContext context, Guid formRecordId, string transition, RecordLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            world.WriterCalls++;
+            var record = world.Records.Single(r => r.Id == formRecordId);
+            Assert.Equal(record.ContentRevision, request.ExpectedContentRevision);
+            record.ContentRevision++;
+            world.Transitions.Add((formRecordId, transition));
+            return Task.FromResult(new RecordLifecycleResponse(formRecordId, transition, "Draft", transition == "Submit" ? "Submitted" : "Archived", DateTimeOffset.UtcNow, record.ContentRevision, Guid.CreateVersion7(), "\"e\"", []));
         }
 
         public Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken)

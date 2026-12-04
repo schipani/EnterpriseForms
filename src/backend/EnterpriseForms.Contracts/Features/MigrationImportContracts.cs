@@ -22,6 +22,7 @@ public sealed record MigrationIdentityClaimResponse(
     Guid SourcePrincipalId,
     string? DisplayNameClaim,
     string? EmailAddressClaim,
+    string? SubjectIdentifierClaim,
     IReadOnlyList<string> Usages,
     int RecordCount,
     Guid? TargetPrincipalId,
@@ -38,6 +39,10 @@ public sealed record UpdateMigrationIdentityMappingRequest(IReadOnlyList<Migrati
 /// <summary>Approve the mapping (step-up; If-Match). Owner mappings need an Organization Owner.</summary>
 public sealed record ApproveMigrationImportRequest(bool UseDevelopmentStepUp = false);
 
+/// <summary>
+/// <c>ExcludedChallengedRecordCount</c> (job response): records the exporting organization left out of the package because a record access
+/// challenge protected them (a count only, from the signed manifest; never an error).
+/// </summary>
 /// <summary>One record or form that could not be imported (source identifier and a code; never a value).</summary>
 public sealed record MigrationImportIssueResponse(Guid SourceEntityId, string Code);
 
@@ -48,6 +53,7 @@ public sealed record MigrationImportJobResponse(
     string ETag,
     long PackageBytes,
     int ReceivedChunkCount,
+    IReadOnlyList<int> ReceivedChunkNumbers,
     Guid? SourceOrganizationId,
     bool IsCrossOrganization,
     string? PackageIntent,
@@ -68,6 +74,7 @@ public sealed record MigrationImportJobResponse(
     int FailedItemCount,
     int SkippedDocumentCount,
     int SkippedValueCount,
+    int ExcludedChallengedRecordCount,
     string? LastErrorCode,
     DateTimeOffset CreatedOn,
     DateTimeOffset? TerminalOn,

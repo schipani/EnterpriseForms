@@ -1,6 +1,8 @@
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.FormDesigner;
 using EnterpriseForms.Application.Features.FormRecords.CreateFormRecord;
+using EnterpriseForms.Application.Features.FormRecords.Lifecycle;
+using EnterpriseForms.Application.Features.FormRecords.Projection;
 using EnterpriseForms.Application.Features.FormRecords.TransferOwnership;
 using EnterpriseForms.Application.Features.FormRecords.UpdateFormRecord;
 using EnterpriseForms.Contracts.Features;
@@ -45,6 +47,12 @@ public interface IMigrationRecordWriter
     Task<FormRecordResponse> UpdateAsync(RequestContext context, Guid formRecordId, UpdateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken);
 
     Task<CommandStatusResponse> TransferOwnershipAsync(RequestContext context, Guid formRecordId, TransferOwnershipRequest request, string idempotencyKey, CancellationToken cancellationToken);
+
+    /// <summary>The record's current accepted content revision from a verified Edit read (after a document commit, before the next change).</summary>
+    Task<long> ContentRevisionAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>A normal lifecycle transition (<c>Submit</c>, <c>Archive</c>, ...).</summary>
+    Task<RecordLifecycleResponse> TransitionAsync(RequestContext context, Guid formRecordId, string transition, RecordLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken);
 }
 
 public sealed class MigrationFormWriter(FormDesignerHandlers designer) : IMigrationFormWriter
@@ -74,8 +82,14 @@ public sealed class MigrationFormWriter(FormDesignerHandlers designer) : IMigrat
         designer.PublishAsync(context, formDefinitionId, request, cancellationToken);
 }
 
-public sealed class MigrationRecordWriter(CreateFormRecordHandler create, UpdateFormRecordHandler update, TransferOwnershipHandler transfer) : IMigrationRecordWriter
+public sealed class MigrationRecordWriter(CreateFormRecordHandler create, UpdateFormRecordHandler update, TransferOwnershipHandler transfer, VerifiedRecordReader reader, RecordLifecycleHandler lifecycle) : IMigrationRecordWriter
 {
+    public async Task<long> ContentRevisionAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken) =>
+        (await reader.ReadAsync(context, formRecordId, Common.Authority.ProtectedAction.Edit, cancellationToken).ConfigureAwait(false)).Head.CommittedContentRevision;
+
+    public Task<RecordLifecycleResponse> TransitionAsync(RequestContext context, Guid formRecordId, string transition, RecordLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        lifecycle.HandleAsync(context, formRecordId, transition, request, idempotencyKey, cancellationToken);
+
     public Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         create.HandleAsync(context, formDefinitionId, request, idempotencyKey, cancellationToken);
 

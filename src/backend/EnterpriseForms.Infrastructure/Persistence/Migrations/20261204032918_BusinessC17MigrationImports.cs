@@ -8,6 +8,86 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class BusinessC17MigrationImports : Migration
     {
+        /// <summary>
+        /// Phase C17 (OD-AI-15/16): schema-owned guards like the C13 import guards. <c>migration_import_jobs</c>: identity columns are immutable;
+        /// every update strictly increases the revision; the state machine is forward-only (the same table as
+        /// <c>MigrationImportJobStates.Transitions</c>; a same-state update only while not terminal); the verified package binding (source
+        /// organization, intent, manifest digest, export job) is set once; <c>terminal_on</c> is set once. <c>migration_import_job_parts</c>:
+        /// identity is immutable and a committed part never changes. <c>imported_record_revisions</c>: insert-only provenance (no UPDATE).
+        /// The runtime grants are unchanged: no DELETE on any of them.
+        /// </summary>
+        private const string GuardSql = """
+            CREATE FUNCTION public.migration_import_jobs_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.migration_import_job_id IS DISTINCT FROM OLD.migration_import_job_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                   OR NEW.requested_by_user_id IS DISTINCT FROM OLD.requested_by_user_id OR NEW.idempotency_key_digest IS DISTINCT FROM OLD.idempotency_key_digest
+                   OR NEW.created_on IS DISTINCT FROM OLD.created_on THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_IDENTITY_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.migration_job_revision <= OLD.migration_job_revision THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_REVISION_NOT_INCREASED' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.package_manifest_sha256 IS NOT NULL AND (
+                       NEW.package_manifest_sha256 IS DISTINCT FROM OLD.package_manifest_sha256 OR NEW.source_organization_id IS DISTINCT FROM OLD.source_organization_id
+                       OR NEW.package_intent_name IS DISTINCT FROM OLD.package_intent_name OR NEW.source_export_job_id IS DISTINCT FROM OLD.source_export_job_id
+                       OR NEW.is_cross_organization IS DISTINCT FROM OLD.is_cross_organization OR NEW.package_byte_length IS DISTINCT FROM OLD.package_byte_length
+                       OR NEW.received_part_count IS DISTINCT FROM OLD.received_part_count) THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_PACKAGE_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.terminal_on IS NOT NULL THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_TERMINAL' USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.migration_job_state = OLD.migration_job_state THEN
+                    RETURN NEW;
+                END IF;
+                IF (OLD.migration_job_state, NEW.migration_job_state) NOT IN (
+                    ('Created','Verified'), ('Created','Failed'), ('Created','Cancelled'),
+                    ('Verified','MappingApproved'), ('Verified','Failed'), ('Verified','Cancelled'),
+                    ('MappingApproved','Verified'), ('MappingApproved','Running'), ('MappingApproved','Failed'), ('MappingApproved','Cancelled'),
+                    ('Running','Completed'), ('Running','PartiallyCompleted'), ('Running','Failed'), ('Running','Cancelled')) THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_TRANSITION_REFUSED' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+
+            CREATE TRIGGER trg_migration_import_jobs_guard BEFORE UPDATE ON migration_import_jobs FOR EACH ROW EXECUTE FUNCTION public.migration_import_jobs_guard();
+
+            CREATE FUNCTION public.migration_import_job_parts_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.migration_import_job_part_id IS DISTINCT FROM OLD.migration_import_job_part_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                   OR NEW.migration_import_job_id IS DISTINCT FROM OLD.migration_import_job_id OR NEW.part_sequence_number IS DISTINCT FROM OLD.part_sequence_number
+                   OR NEW.part_attempt_id IS DISTINCT FROM OLD.part_attempt_id OR NEW.storage_object_key IS DISTINCT FROM OLD.storage_object_key
+                   OR NEW.part_created_on IS DISTINCT FROM OLD.part_created_on THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_PART_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.part_committed_on IS NOT NULL AND to_jsonb(NEW) IS DISTINCT FROM to_jsonb(OLD) THEN
+                    RAISE EXCEPTION 'MIGRATION_IMPORT_JOB_PART_COMMITTED_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+
+            CREATE TRIGGER trg_migration_import_job_parts_guard BEFORE UPDATE ON migration_import_job_parts FOR EACH ROW EXECUTE FUNCTION public.migration_import_job_parts_guard();
+
+            CREATE FUNCTION public.imported_record_revisions_insert_only_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                RAISE EXCEPTION 'IMPORTED_RECORD_REVISION_INSERT_ONLY' USING ERRCODE = 'check_violation';
+            END
+            $guard$;
+
+            CREATE TRIGGER trg_imported_record_revisions_guard BEFORE UPDATE ON imported_record_revisions FOR EACH ROW EXECUTE FUNCTION public.imported_record_revisions_insert_only_guard();
+
+            REVOKE ALL ON FUNCTION public.migration_import_jobs_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION public.migration_import_job_parts_guard() FROM PUBLIC;
+            REVOKE ALL ON FUNCTION public.imported_record_revisions_insert_only_guard() FROM PUBLIC;
+            """;
+
+        private const string DropGuardSql = "DROP TRIGGER IF EXISTS trg_imported_record_revisions_guard ON imported_record_revisions; DROP TRIGGER IF EXISTS trg_migration_import_job_parts_guard ON migration_import_job_parts; DROP TRIGGER IF EXISTS trg_migration_import_jobs_guard ON migration_import_jobs; DROP FUNCTION IF EXISTS public.imported_record_revisions_insert_only_guard(); DROP FUNCTION IF EXISTS public.migration_import_job_parts_guard(); DROP FUNCTION IF EXISTS public.migration_import_jobs_guard();";
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
@@ -209,11 +289,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 table: "migration_import_jobs",
                 columns: new[] { "tenant_id", "requested_by_user_id", "idempotency_key_digest" },
                 unique: true);
+
+            migrationBuilder.Sql(GuardSql);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(DropGuardSql);
+
             migrationBuilder.DropTable(
                 name: "imported_record_revisions");
 

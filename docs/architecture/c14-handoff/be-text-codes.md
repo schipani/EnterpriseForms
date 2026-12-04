@@ -111,7 +111,11 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED` | — | — | Owner mappings of a migration import must be approved by an Organization Owner | Authority pass-through (C17 ImportIdentityMappingService) |
 | `IMPORT_IDENTITY_TARGET_UNAVAILABLE` | — | — | A mapped person or team is not an active user or team of this organization | L-MIGI (C17 Imports); Authority pass-through (C17 ImportIdentityMappingService) |
 | `MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED` | — | — | A migration import creates forms: the designer role is required | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING` | — | — | A document version of the package has no file content in the package and was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_DOCUMENT_REFUSED` | — | — | A document version of the package was refused by the upload steps and was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_DOCUMENT_REJECTED` | — | — | A document version of the package was rejected by the malware scan or the content check and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_FORM_REFUSED` | — | — | A form of the migration package could not be created | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_LIFECYCLE_REFUSED` | — | — | The record was imported, but its status from the package could not be applied | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_MAPPING_INCOMPLETE` | — | — | Map or ignore every person and team of the package, then approve the mapping | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_MAPPING_INVALID` | — | — | The identity mapping does not match the package's people and teams | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_NOT_FOUND` | — | — | Migration import not found | L-MIGI (C17 Imports) |

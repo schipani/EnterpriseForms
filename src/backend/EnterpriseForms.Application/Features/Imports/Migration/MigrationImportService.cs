@@ -30,6 +30,10 @@ public static class MigrationImportErrorCodes
     public const string RecordRefused = "MIGRATION_IMPORT_RECORD_REFUSED";
     public const string ParentNotImported = "MIGRATION_IMPORT_PARENT_NOT_IMPORTED";
     public const string OwnerTransferRefused = "MIGRATION_IMPORT_OWNER_TRANSFER_REFUSED";
+    public const string DocumentBytesMissing = "MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING";
+    public const string DocumentRefused = "MIGRATION_IMPORT_DOCUMENT_REFUSED";
+    public const string DocumentRejected = "MIGRATION_IMPORT_DOCUMENT_REJECTED";
+    public const string LifecycleRefused = "MIGRATION_IMPORT_LIFECYCLE_REFUSED";
 }
 
 /// <summary>
@@ -47,7 +51,7 @@ public static class MigrationImportErrorCodes
 /// row (the original actor and time are provenance only); finally approved owner mappings as ordinary TransferOwnership commands.</item>
 /// </list>
 /// Source identifiers, owner, share and permission claims in the package never become grants: nothing is written except through those paths.
-/// Documents of the package are not imported by this version (counted and reported).
+/// Document versions go through the existing upload pipeline (Begin, chunks, Complete, the Worker's scan and encryption, Commit).
 /// </summary>
 public sealed class MigrationImportService(
     IBusinessStore store,
@@ -58,6 +62,7 @@ public sealed class MigrationImportService(
     MigrationPackageStore packages,
     IMigrationFormWriter forms,
     IMigrationRecordWriter records,
+    IImportDocumentWriter documents,
     ImportOptions options,
     TimeProvider clock)
 {
@@ -184,9 +189,10 @@ public sealed class MigrationImportService(
             tracked.PackageVersionCount = package.Versions.Count;
             tracked.PackageRecordCount = package.Records.Count;
             tracked.PackageHistoryRevisionCount = package.HistoryRevisionCount;
-            tracked.PackageDocumentCount = package.DocumentCount;
+            tracked.PackageDocumentCount = package.Documents.Count;
             var claims = MigrationImportRules.Claims(package);
             tracked.IdentityClaimCount = claims.Count;
+            tracked.MigrationProgressJson = new MigrationImportProgress { ExcludedChallengedRecordCount = package.ExcludedChallengedRecordCount }.Serialize();
             if (claims.Count == 0)
             {
                 // Nothing to map: the (empty) mapping is saved and still needs the step-up approval before execution.
@@ -199,7 +205,7 @@ public sealed class MigrationImportService(
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.MigrationImportVerified, "migration package verified (signature, manifest, entries, organization binding)", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
                 metadata: new { migrationImportJobId = jobId, sourceOrganizationId = package.SourceOrganizationId, crossOrganization = tracked.IsCrossOrganization, packageIntent = package.Statement.Intent, manifestSha256 = package.Statement.ManifestSha256, formCount = package.Forms.Count, recordCount = package.Records.Count });
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return ToResponse(tracked);
+            return await ResponseAsync(tracked, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -225,10 +231,9 @@ public sealed class MigrationImportService(
         return new MigrationIdentityMappingResponse(jobId, claims.Select(c =>
         {
             var target = saved.GetValueOrDefault((c.Kind, c.SourceId));
-            var (name, email) = c.Kind == "User"
-                ? (users.GetValueOrDefault(c.SourceId)?.DisplayNameClaim, users.GetValueOrDefault(c.SourceId)?.EmailAddressClaim)
-                : (teams.GetValueOrDefault(c.SourceId)?.TeamNameClaim, null);
-            return new MigrationIdentityClaimResponse(c.Kind, c.SourceId, name, email, c.Usages.Order(StringComparer.Ordinal).ToList(), c.RecordCount, target, target is { } t ? available.Contains((c.Kind, t)) : null);
+            var user = c.Kind == "User" ? users.GetValueOrDefault(c.SourceId) : null;
+            var name = c.Kind == "User" ? user?.DisplayNameClaim : teams.GetValueOrDefault(c.SourceId)?.TeamNameClaim;
+            return new MigrationIdentityClaimResponse(c.Kind, c.SourceId, string.IsNullOrEmpty(name) ? null : name, user?.EmailAddressClaim, user?.SubjectIdentifierClaim, c.Usages.Order(StringComparer.Ordinal).ToList(), c.RecordCount, target, target is { } t ? available.Contains((c.Kind, t)) : null);
         }).ToList(), resolution.CallerMayApproveOwnerMappings, ETag(job));
     }
 
@@ -323,17 +328,25 @@ public sealed class MigrationImportService(
 
     // ---------------------------------------------------------------- execution
 
-    /// <summary>One bounded step (at most 25 operations or about 10 s) under the importer's own authority; idempotent on retry.</summary>
+    /// <summary>
+    /// One bounded step (at most 25 writes or about 10 s) under the importer's own authority; idempotent on retry. Phases: definitions;
+    /// versions and record history interleaved (each source revision is replayed while the imported counterpart of the form version it used
+    /// is the current one, so its values validate against that version and values of fields a later version removed are kept, never re-sent);
+    /// documents through the existing upload pipeline (scan, encrypt, commit; a step that meets a version still in the Worker ends and the
+    /// next step continues); deactivated options; record lifecycle status; approved owners.
+    /// </summary>
     public async Task<MigrationImportJobResponse> AdvanceAsync(RequestContext context, Guid jobId, CancellationToken cancellationToken)
     {
         ImportJobLifecycle.RequireSession(context);
         var job = await LoadAsync(context, jobId, cancellationToken).ConfigureAwait(false);
         if (job.MigrationJobState is not (MigrationImportJobStates.MappingApproved or MigrationImportJobStates.Running))
         {
-            return MigrationImportJobStates.IsTerminal(job.MigrationJobState) ? ToResponse(job) : throw new BusinessException(MigrationImportErrorCodes.StateInvalid, 409, "approve the identity mapping before running the import");
+            return MigrationImportJobStates.IsTerminal(job.MigrationJobState)
+                ? await ResponseAsync(job, cancellationToken).ConfigureAwait(false)
+                : throw new BusinessException(MigrationImportErrorCodes.StateInvalid, 409, "approve the identity mapping before running the import");
         }
 
-        var package = await ReadAsync(context, job, await CommittedPartsAsync(jobId, cancellationToken).ConfigureAwait(false), scan: false, cancellationToken).ConfigureAwait(false);
+        var (package, bytes) = await ReadWithBytesAsync(context, job, await CommittedPartsAsync(jobId, cancellationToken).ConfigureAwait(false), scan: false, cancellationToken).ConfigureAwait(false);
         if (package.Statement.ManifestSha256 != job.PackageManifestSha256 || MigrationImportRules.MappingDigest(jobId, MigrationImportRules.ParseMapping(job.IdentityMappingJson)) != job.IdentityMappingDigestHex)
         {
             throw new BusinessException(MigrationImportErrorCodes.PackageChanged, 423, "the staged package or the stored mapping no longer matches what was verified and approved");
@@ -341,10 +354,12 @@ public sealed class MigrationImportService(
 
         var progress = MigrationImportProgress.Parse(job.MigrationProgressJson);
         var mapping = MigrationImportRules.ParseMapping(job.IdentityMappingJson).ToDictionary(m => (m.PrincipalKind, m.SourcePrincipalId), m => m.TargetPrincipalId);
-        var budget = new StepBudget(clock, StepOperationBudget, StepTimeBudget);
-        var done = await RunFormsAsync(context, job, package, progress, budget, cancellationToken).ConfigureAwait(false)
-                   && await RunRecordsAsync(context, job, package, progress, mapping, budget, cancellationToken).ConfigureAwait(false)
-                   && await RunOwnersAsync(context, job, package, progress, mapping, budget, cancellationToken).ConfigureAwait(false);
+        var run = new StepRun(context, job, package, bytes, progress, mapping, new StepBudget(clock, StepOperationBudget, StepTimeBudget));
+        var done = await RunDefinitionsAsync(run, cancellationToken).ConfigureAwait(false)
+                   && await RunVersionsAndRecordsAsync(run, cancellationToken).ConfigureAwait(false)
+                   && await RunOptionDeactivationAsync(run, cancellationToken).ConfigureAwait(false)
+                   && await RunLifecycleAsync(run, cancellationToken).ConfigureAwait(false)
+                   && await RunOwnersAsync(run, cancellationToken).ConfigureAwait(false);
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var tracked = await RequireJobAsync(scope, context, jobId, cancellationToken).ConfigureAwait(false);
@@ -354,14 +369,14 @@ public sealed class MigrationImportService(
         tracked.ImportedRecordCount = progress.Records.Count(r => !progress.Failed.ContainsKey(r.Key));
         tracked.ImportedRevisionCount = progress.RevisionsDone.Values.Sum();
         tracked.AppliedOwnerCount = progress.OwnersApplied.Count;
-        tracked.FailedItemCount = progress.Failed.Count;
-        tracked.SkippedDocumentCount = package.DocumentCount;
+        tracked.FailedItemCount = progress.Failed.Count + progress.Notes.Count;
+        tracked.SkippedDocumentCount = progress.SkippedDocumentCount;
         if (tracked.MigrationJobState == MigrationImportJobStates.MappingApproved)
         {
             Transition(tracked, MigrationImportJobStates.Running, null);
         }
 
-        foreach (var (recordId, revisions) in budget.Provenance)
+        foreach (var (recordId, revisions) in run.Budget.Provenance)
         {
             foreach (var provenance in revisions)
             {
@@ -374,7 +389,8 @@ public sealed class MigrationImportService(
 
         if (done)
         {
-            var state = progress.Failed.Count == 0 ? MigrationImportJobStates.Completed : MigrationImportJobStates.PartiallyCompleted;
+            var state = progress.Failed.Count == 0 && progress.Notes.Count == 0 && progress.SkippedDocumentCount == 0 && progress.SkippedValueCount == 0
+                ? MigrationImportJobStates.Completed : MigrationImportJobStates.PartiallyCompleted;
             Transition(tracked, state, null);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, state == MigrationImportJobStates.Completed ? AuditActions.MigrationImportCompleted : AuditActions.MigrationImportPartiallyCompleted,
                 "migration import ended", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
@@ -382,7 +398,7 @@ public sealed class MigrationImportService(
         }
 
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return ToResponse(tracked);
+        return await ResponseAsync(tracked, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<MigrationImportJobResponse> CancelAsync(RequestContext context, Guid jobId, CancellationToken cancellationToken)
@@ -403,19 +419,29 @@ public sealed class MigrationImportService(
     }
 
     public async Task<MigrationImportJobResponse> GetAsync(RequestContext context, Guid jobId, CancellationToken cancellationToken) =>
-        ToResponse(await LoadAsync(context, jobId, cancellationToken).ConfigureAwait(false));
+        await ResponseAsync(await LoadAsync(context, jobId, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
     public async Task<MigrationImportJobPageResponse> ListAsync(RequestContext context, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        return new MigrationImportJobPageResponse((await scope.GetMigrationImportJobsOfRequesterAsync(context.OrganizationId, context.LocalUserId, 50, cancellationToken).ConfigureAwait(false)).Select(ToResponse).ToList());
+        return new MigrationImportJobPageResponse((await scope.GetMigrationImportJobsOfRequesterAsync(context.OrganizationId, context.LocalUserId, 50, cancellationToken).ConfigureAwait(false)).Select(j => ToResponse(j)).ToList());
     }
 
-    // ---------------------------------------------------------------- forms
-
-    private async Task<bool> RunFormsAsync(RequestContext context, MigrationImportJob job, MigrationPackage package, MigrationImportProgress progress, StepBudget budget, CancellationToken cancellationToken)
+    /// <summary>The state of one step: the caller, the job, the verified package and its bytes, the cursor and the budget.</summary>
+    private sealed record StepRun(RequestContext Context, MigrationImportJob Job, MigrationPackage Package, IImportSourceBytes Bytes, MigrationImportProgress Progress,
+        Dictionary<(string, Guid), Guid?> Mapping, StepBudget Budget)
     {
-        // 1. Definitions: the form, its groups, its fields (with options) — keyed by the stable keys, re-found by key after a crash.
+        public Dictionary<Guid, (IReadOnlySet<string> Fields, IReadOnlySet<string> Groups)> Placed { get; } = [];
+    }
+
+    // ---------------------------------------------------------------- definitions
+
+    private async Task<bool> RunDefinitionsAsync(StepRun run, CancellationToken cancellationToken)
+    {
+        var (context, job, package, progress, budget) = (run.Context, run.Job, run.Package, run.Progress, run.Budget);
+
+        // The form, its groups, its fields with every option active (options deactivated in the source are deactivated only after every
+        // record revision is replayed, so historical selections still validate), keyed by the stable keys and re-found by key after a crash.
         foreach (var form in package.Forms)
         {
             if (progress.Forms.ContainsKey(form.FormDefinitionId) && form.Fields.All(f => progress.Fields.ContainsKey(f.FieldDefinitionId)))
@@ -445,17 +471,10 @@ public sealed class MigrationImportService(
             {
                 if (!existingFields.TryGetValue(field.FieldKey, out var target))
                 {
-                    var activeOptions = field.FieldDataType == "Option" ? (field.Options ?? []).OrderBy(o => o.OptionSortOrder).Select(o => new CreateFieldOptionRequest(o.OptionKey, o.OptionDisplayText)).ToList() : null;
-                    target = await forms.AddFieldAsync(context, targetForm, new AddFieldDefinitionRequest(field.FieldKey, field.FieldDisplayName, field.FieldDescription ?? string.Empty, field.FieldDataType, activeOptions,
+                    var options = field.FieldDataType == "Option" ? (field.Options ?? []).OrderBy(o => o.OptionSortOrder).Select(o => new CreateFieldOptionRequest(o.OptionKey, o.OptionDisplayText)).ToList() : null;
+                    target = await forms.AddFieldAsync(context, targetForm, new AddFieldDefinitionRequest(field.FieldKey, field.FieldDisplayName, field.FieldDescription ?? string.Empty, field.FieldDataType, options,
                         field.FieldClassification, field.FieldProtectionMode, field.FieldDataType == "Option" ? field.OptionSelectionMode : null, null,
                         field.GroupDefinitionId is { } g ? progress.Groups[g] : null), cancellationToken).ConfigureAwait(false);
-                    var inactive = (field.Options ?? []).Where(o => !o.IsActive).Select(o => o.OptionKey).ToHashSet(StringComparer.Ordinal);
-                    if (inactive.Count > 0)
-                    {
-                        // Deactivated options stay deactivated (stable keys; historical values still resolve).
-                        target = await forms.UpdateOptionsAsync(context, targetForm, target.FieldDefinitionId, new UpdateFieldOptionsRequest(target.Options.Select(o =>
-                            new FieldOptionChange(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, !inactive.Contains(o.OptionKey))).ToList()), cancellationToken).ConfigureAwait(false);
-                    }
                 }
 
                 progress.Fields[field.FieldDefinitionId] = target.FieldDefinitionId;
@@ -470,7 +489,7 @@ public sealed class MigrationImportService(
             }
         }
 
-        // 2. Relationship definitions (both forms exist now), by key.
+        // Relationship definitions (both forms exist now), by key.
         foreach (var form in package.Forms.Where(f => !progress.FormsWithRelationships.Contains(f.FormDefinitionId)))
         {
             if (!budget.Take())
@@ -496,41 +515,6 @@ public sealed class MigrationImportService(
             progress.FormsWithRelationships.Add(form.FormDefinitionId);
         }
 
-        // 3. Every published version in ascending order through the normal draft save and publish.
-        var idMap = IdMap(progress);
-        foreach (var form in package.Forms)
-        {
-            foreach (var version in form.Versions.OrderBy(v => v.VersionNumber))
-            {
-                if (progress.Versions.ContainsKey(version.FormVersionId))
-                {
-                    continue;
-                }
-
-                if (!budget.Take())
-                {
-                    return false;
-                }
-
-                var target = progress.Forms[form.FormDefinitionId];
-                var detail = await forms.GetFormAsync(context, target, cancellationToken).ConfigureAwait(false);
-                var currentNumber = detail.CurrentVersion?.VersionNumber ?? 0;
-                var publishedSoFar = progress.Versions.Keys.Count(v => form.Versions.Any(fv => fv.FormVersionId == v));
-                if (currentNumber > publishedSoFar && detail.CurrentVersion is { } already)
-                {
-                    // A crash after the publish and before the progress was saved: the target already holds this version.
-                    progress.Versions[version.FormVersionId] = already.FormVersionId;
-                    continue;
-                }
-
-                var layout = MigrationImportRules.RewriteLayout(package.Versions[version.FormVersionId].Layout, idMap);
-                var draft = await forms.SaveDraftAsync(context, target, new SaveDraftRequest(detail.Draft?.DraftRevision ?? 0, layout), cancellationToken).ConfigureAwait(false);
-                var published = await forms.PublishAsync(context, target, new PublishFormRequest(draft.DraftRevision, currentNumber,
-                    string.Create(CultureInfo.InvariantCulture, $"Imported from a migration package (source version {version.VersionNumber})")), cancellationToken).ConfigureAwait(false);
-                progress.Versions[version.FormVersionId] = published.FormVersionId;
-            }
-        }
-
         return true;
     }
 
@@ -548,116 +532,500 @@ public sealed class MigrationImportService(
         return map;
     }
 
-    // ---------------------------------------------------------------- records
+    // ---------------------------------------------------------------- versions and records
 
-    private async Task<bool> RunRecordsAsync(RequestContext context, MigrationImportJob job, MigrationPackage package, MigrationImportProgress progress, Dictionary<(string, Guid), Guid?> mapping, StepBudget budget, CancellationToken cancellationToken)
+    private enum Replay
     {
-        var formsById = package.Forms.ToDictionary(f => f.FormDefinitionId);
-        var placed = new Dictionary<Guid, IReadOnlySet<Guid>>();
-        async Task<IReadOnlySet<Guid>> PlacedAsync(MigrationFormDefinition form)
-        {
-            if (!placed.TryGetValue(form.FormDefinitionId, out var set))
-            {
-                var detail = await forms.GetFormAsync(context, progress.Forms[form.FormDefinitionId], cancellationToken).ConfigureAwait(false);
-                var targetToSource = form.Fields.Where(f => progress.Fields.ContainsKey(f.FieldDefinitionId)).ToDictionary(f => progress.Fields[f.FieldDefinitionId], f => f.FieldDefinitionId);
-                placed[form.FormDefinitionId] = set = MigrationImportRules.PlacedFieldIds(detail.CurrentVersion?.LayoutJson ?? string.Empty, targetToSource);
-            }
+        Advanced,
+        Blocked,
+        Waiting,
+        OutOfBudget,
+    }
 
-            return set;
+    private async Task<bool> RunVersionsAndRecordsAsync(StepRun run, CancellationToken cancellationToken)
+    {
+        var (package, progress) = (run.Package, run.Progress);
+        var recordsByForm = package.Records.GroupBy(r => r.Current.FormDefinitionId).ToDictionary(g => g.Key, g => g.ToList());
+        var numbers = package.Versions.ToDictionary(v => v.Key, v => v.Value.VersionNumber);
+        int NextNumber(MigrationPackageRecord record)
+        {
+            var revisions = Revisions(record);
+            var index = progress.RevisionsDone.GetValueOrDefault(record.Current.FormRecordId);
+            return index < revisions.Count ? numbers[revisions[index].FormVersionId] : int.MaxValue;
         }
 
-        foreach (var record in package.Records)
+        bool Finished(MigrationPackageRecord record) =>
+            progress.Failed.ContainsKey(record.Current.FormRecordId) || progress.RevisionsDone.GetValueOrDefault(record.Current.FormRecordId) >= Revisions(record).Count;
+
+        while (true)
         {
-            var sourceId = record.Current.FormRecordId;
-            var revisions = record.History.Append(record.Current).ToList();
-            if (progress.Failed.ContainsKey(sourceId) || progress.RevisionsDone.GetValueOrDefault(sourceId) >= revisions.Count)
+            var progressed = false;
+            foreach (var form in package.Forms)
             {
-                continue;
+                var ordered = form.Versions.OrderBy(v => v.VersionNumber).ToList();
+                var published = ordered.Count(v => progress.Versions.ContainsKey(v.FormVersionId));
+                var currentNumber = published == 0 ? 0 : ordered[published - 1].VersionNumber;
+                var formRecords = recordsByForm.GetValueOrDefault(form.FormDefinitionId) ?? [];
+                if (published > 0)
+                {
+                    foreach (var record in formRecords)
+                    {
+                        while (true)
+                        {
+                            var outcome = await ReplayNextAsync(run, record, form, currentNumber, numbers, cancellationToken).ConfigureAwait(false);
+                            if (outcome == Replay.Advanced)
+                            {
+                                progressed = true;
+                                continue;
+                            }
+
+                            if (outcome is Replay.Waiting or Replay.OutOfBudget)
+                            {
+                                return false;
+                            }
+
+                            break;
+                        }
+                    }
+                }
+
+                // The next version is published once no record of this form still needs the current one (or an earlier one).
+                if (published < ordered.Count && !formRecords.Any(r => !Finished(r) && NextNumber(r) <= currentNumber))
+                {
+                    if (!run.Budget.Take())
+                    {
+                        return false;
+                    }
+
+                    await PublishAsync(run, form, ordered[published], cancellationToken).ConfigureAwait(false);
+                    run.Placed.Remove(form.FormDefinitionId);
+                    progressed = true;
+                }
             }
 
-            if (record.ParentFormRecordId is { } parent && (progress.Failed.ContainsKey(parent) || !progress.Records.ContainsKey(parent)))
+            if (package.Forms.All(f => f.Versions.All(v => progress.Versions.ContainsKey(v.FormVersionId))) && package.Records.All(Finished))
+            {
+                return true;
+            }
+
+            if (!progressed)
+            {
+                // Nothing can move (a parent that is never created): the remaining records are reported, never forced.
+                foreach (var record in package.Records.Where(r => !Finished(r)))
+                {
+                    progress.Failed[record.Current.FormRecordId] = MigrationImportErrorCodes.ParentNotImported;
+                }
+            }
+        }
+    }
+
+    private async Task PublishAsync(StepRun run, MigrationFormDefinition form, MigrationVersionInfo version, CancellationToken cancellationToken)
+    {
+        var (context, progress) = (run.Context, run.Progress);
+        var target = progress.Forms[form.FormDefinitionId];
+        var detail = await forms.GetFormAsync(context, target, cancellationToken).ConfigureAwait(false);
+        var currentNumber = detail.CurrentVersion?.VersionNumber ?? 0;
+        var publishedSoFar = form.Versions.Count(v => progress.Versions.ContainsKey(v.FormVersionId));
+        if (currentNumber > publishedSoFar && detail.CurrentVersion is { } already)
+        {
+            // A crash after the publish and before the progress was saved: the target already holds this version.
+            progress.Versions[version.FormVersionId] = already.FormVersionId;
+            return;
+        }
+
+        var layout = MigrationImportRules.RewriteLayout(run.Package.Versions[version.FormVersionId].Layout, IdMap(progress));
+        var draft = await forms.SaveDraftAsync(context, target, new SaveDraftRequest(detail.Draft?.DraftRevision ?? 0, layout), cancellationToken).ConfigureAwait(false);
+        var published = await forms.PublishAsync(context, target, new PublishFormRequest(draft.DraftRevision, currentNumber,
+            string.Create(CultureInfo.InvariantCulture, $"Imported from a migration package (source version {version.VersionNumber})")), cancellationToken).ConfigureAwait(false);
+        progress.Versions[version.FormVersionId] = published.FormVersionId;
+    }
+
+    private static List<MigrationRecordEntry> Revisions(MigrationPackageRecord record) => record.History.Append(record.Current).ToList();
+
+    /// <summary>The field and repeating-section keys placed in the target form's current version (where values may be written now).</summary>
+    private async Task<(IReadOnlySet<string> Fields, IReadOnlySet<string> Groups)> PlacedAsync(StepRun run, MigrationFormDefinition form, CancellationToken cancellationToken)
+    {
+        if (!run.Placed.TryGetValue(form.FormDefinitionId, out var placed))
+        {
+            var detail = await forms.GetFormAsync(run.Context, run.Progress.Forms[form.FormDefinitionId], cancellationToken).ConfigureAwait(false);
+            var targetToSource = form.Fields.Where(f => run.Progress.Fields.ContainsKey(f.FieldDefinitionId)).ToDictionary(f => run.Progress.Fields[f.FieldDefinitionId], f => f.FieldDefinitionId);
+            var sourceIds = MigrationImportRules.PlacedFieldIds(detail.CurrentVersion?.LayoutJson ?? string.Empty, targetToSource);
+            var groupKeys = (form.Groups ?? []).ToDictionary(g => g.GroupDefinitionId, g => g.GroupKey);
+            var fields = form.Fields.Where(f => sourceIds.Contains(f.FieldDefinitionId)).ToList();
+            placed = (fields.Select(f => f.FieldKey).ToHashSet(StringComparer.Ordinal),
+                fields.Where(f => f.GroupDefinitionId is { } g && groupKeys.ContainsKey(g)).Select(f => groupKeys[f.GroupDefinitionId!.Value]).ToHashSet(StringComparer.Ordinal));
+            run.Placed[form.FormDefinitionId] = placed;
+        }
+
+        return placed;
+    }
+
+    /// <summary>Replays the record's next revision when the imported counterpart of its form version (or a later one) is current: values, then its new document versions.</summary>
+    private async Task<Replay> ReplayNextAsync(StepRun run, MigrationPackageRecord record, MigrationFormDefinition form, int currentNumber, Dictionary<Guid, int> numbers, CancellationToken cancellationToken)
+    {
+        var (context, job, progress, budget) = (run.Context, run.Job, run.Progress, run.Budget);
+        var sourceId = record.Current.FormRecordId;
+        var revisions = Revisions(record);
+        var index = progress.RevisionsDone.GetValueOrDefault(sourceId);
+        if (progress.Failed.ContainsKey(sourceId) || index >= revisions.Count || numbers[revisions[index].FormVersionId] > currentNumber)
+        {
+            return Replay.Blocked;
+        }
+
+        if (index == 0 && record.ParentFormRecordId is { } parentId)
+        {
+            if (progress.Failed.ContainsKey(parentId))
             {
                 progress.Failed[sourceId] = MigrationImportErrorCodes.ParentNotImported;
-                continue;
+                return Replay.Blocked;
             }
 
-            var form = formsById[record.Current.FormDefinitionId];
-            var placedFields = await PlacedAsync(form).ConfigureAwait(false);
-            var occurrences = progress.Occurrences.TryGetValue(sourceId, out var known) ? known : progress.Occurrences[sourceId] = [];
-            for (var index = progress.RevisionsDone.GetValueOrDefault(sourceId); index < revisions.Count; index++)
+            if (!progress.Records.ContainsKey(parentId))
             {
-                if (!budget.Take())
+                return Replay.Blocked;
+            }
+        }
+
+        var revision = revisions[index];
+        var stage = sourceId.ToString("N") + ":" + index.ToString(CultureInfo.InvariantCulture);
+        if (!progress.Occurrences.TryGetValue(sourceId, out var occurrences))
+        {
+            progress.Occurrences[sourceId] = occurrences = [];
+        }
+
+        if (!progress.ValuesDone.Contains(stage))
+        {
+            if (!budget.Take())
+            {
+                return Replay.OutOfBudget;
+            }
+
+            var (placedFields, placedGroups) = await PlacedAsync(run, form, cancellationToken).ConfigureAwait(false);
+            var mapped = MigrationImportRules.MapRevision(revision, form);
+            var previous = index == 0 ? null : MigrationImportRules.MapRevision(revisions[index - 1], form);
+            var key = MigrationImportRules.Key(job.MigrationImportJobId, "revision", sourceId, revision.ContentRevision);
+            var change = MigrationImportRules.ChangeOf(mapped, previous, placedFields, placedGroups, occurrences);
+            FormRecordResponse? response = null;
+            try
+            {
+                if (index == 0)
+                {
+                    response = record.ParentFormRecordId is { } parent
+                        ? await records.CreateChildAsync(context, progress.Records[parent], new CreateChildRecordRequest(progress.Relationships[record.ParentRelationshipDefinitionId!.Value], change.Values, change.Groups), key, cancellationToken).ConfigureAwait(false)
+                        : await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(change.Values, null, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                    progress.Records[sourceId] = response.FormRecordId;
+                }
+                else if (change.Values.Count > 0 || change.Groups.Count > 0)
+                {
+                    response = await records.UpdateAsync(context, progress.Records[sourceId], new UpdateFormRecordRequest(progress.TargetRevisions[sourceId], change.Values, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (BusinessException refused) when (refused.HttpStatusCode is >= 400 and < 500 and not 401 and not 409 and not 412 and not 423 and not 429)
+            {
+                // A data refusal of the normal path for this record (validation, availability, protection floor): reported, never forced.
+                progress.Failed[sourceId] = SafeCode(refused.ErrorCode, MigrationImportErrorCodes.RecordRefused);
+                return Replay.Blocked;
+            }
+
+            progress.SkippedValueCount += mapped.InvalidValues + change.OffLayoutChanges;
+            if (response is not null)
+            {
+                MigrationImportRules.RecordOccurrences(mapped, response, occurrences);
+                progress.TargetRevisions[sourceId] = response.ContentRevision;
+                AddProvenance(run, record, revision, index, response.FormRecordId, response.ContentRevision, response.CommittedOperationId);
+            }
+
+            progress.ValuesDone.Add(stage);
+        }
+
+        // The document versions this revision added, in attachment and version order, through the existing upload pipeline.
+        var before = index == 0 ? [] : (revisions[index - 1].Documents ?? []).Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();
+        foreach (var reference in (revision.Documents ?? []).Where(d => !before.Contains((d.FileAttachmentId, d.VersionNumber))).OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber))
+        {
+            var outcome = await DocumentAsync(run, record, revision, index, reference.FileAttachmentId, reference.VersionNumber, cancellationToken).ConfigureAwait(false);
+            if (outcome != Replay.Advanced)
+            {
+                return outcome;
+            }
+        }
+
+        progress.RevisionsDone[sourceId] = index + 1;
+        return Replay.Advanced;
+    }
+
+    private void AddProvenance(StepRun run, MigrationPackageRecord record, MigrationRecordEntry revision, int index, Guid targetRecordId, long contentRevision, Guid? operationId)
+    {
+        var actor = revision.ActorClaim ?? (index == 0 ? record.Current.CreatedByClaim : null);
+        run.Budget.AddProvenance(targetRecordId, new ImportedRecordRevision
+        {
+            ImportedRecordRevisionId = Guid.CreateVersion7(),
+            TenantId = run.Context.OrganizationId,
+            FormRecordId = targetRecordId,
+            ContentRevision = contentRevision,
+            CommittedOperationId = operationId,
+            MigrationImportJobId = run.Job.MigrationImportJobId,
+            SourceOrganizationId = run.Package.SourceOrganizationId,
+            SourceFormRecordId = record.Current.FormRecordId,
+            SourceContentRevision = revision.ContentRevision,
+            SourceActorKindName = revision.ActorKind is ImportedRevisionActorKinds.User or ImportedRevisionActorKinds.ProtectionMigration ? revision.ActorKind
+                : actor is { PrincipalKind: "User" } ? ImportedRevisionActorKinds.User : ImportedRevisionActorKinds.Unknown,
+            SourceActorPrincipalId = actor?.SourcePrincipalId,
+            MappedActorUserId = actor is { PrincipalKind: "User" } ? run.Mapping.GetValueOrDefault(("User", actor.SourcePrincipalId)) : null,
+            SourceAcceptedOn = revision.AcceptedOn,
+            ImportedOn = clock.GetUtcNow(),
+            ImportedByUserId = run.Context.LocalUserId,
+        });
+    }
+
+    private static string SafeCode(string? code, string fallback) =>
+        code is { Length: > 0 and <= 64 } c && c.All(ch => char.IsAsciiLetterUpper(ch) || char.IsAsciiDigit(ch) || ch == '_') ? c : fallback;
+
+    // ---------------------------------------------------------------- documents
+
+    private const int MaximumDocumentAttempts = 3;
+
+    /// <summary>
+    /// One document version through the existing upload pipeline under the importer's context (Begin with every check of the interactive
+    /// path, the verified bytes in the pipeline's chunks, Complete, the Worker's scan and encryption, Commit). Deterministic keys make every
+    /// call resumable; a version still in the Worker ends the step (Waiting). A rejected or refused version is reported and its later versions
+    /// are not imported; bytes that differ from the signed manifest stop the step (423).
+    /// </summary>
+    private async Task<Replay> DocumentAsync(StepRun run, MigrationPackageRecord record, MigrationRecordEntry revision, int index, Guid sourceAttachmentId, int versionNumber, CancellationToken cancellationToken)
+    {
+        var (context, job, progress) = (run.Context, run.Job, run.Progress);
+        var documentKey = sourceAttachmentId.ToString("N") + ":" + versionNumber.ToString(CultureInfo.InvariantCulture);
+        if (progress.DocumentsDone.ContainsKey(documentKey))
+        {
+            return Replay.Advanced;
+        }
+
+        Replay Skip(string code)
+        {
+            progress.DocumentsDone[documentKey] = Guid.Empty;
+            progress.SkippedDocumentCount++;
+            progress.Notes.TryAdd(sourceAttachmentId, code);
+            return Replay.Advanced;
+        }
+
+        if (!run.Package.Documents.TryGetValue((sourceAttachmentId, versionNumber), out var document))
+        {
+            return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
+        }
+
+        Guid? replaces = null;
+        if (versionNumber > 1)
+        {
+            if (!progress.Attachments.TryGetValue(sourceAttachmentId, out var existing))
+            {
+                return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
+            }
+
+            replaces = existing;
+        }
+
+        if (!progress.Fields.TryGetValue(document.FieldDefinitionId, out var targetField))
+        {
+            return Skip(MigrationImportErrorCodes.DocumentRefused);
+        }
+
+        var targetRecord = progress.Records[record.Current.FormRecordId];
+        if (!run.Budget.Take())
+        {
+            return Replay.OutOfBudget;
+        }
+
+        var attempt = progress.DocumentAttempts.GetValueOrDefault(documentKey);
+        while (true)
+        {
+            if (attempt > MaximumDocumentAttempts)
+            {
+                return Skip(MigrationImportErrorCodes.DocumentRefused);
+            }
+
+            var key = MigrationImportRules.Key(job.MigrationImportJobId, "document", sourceAttachmentId, versionNumber, attempt);
+            UploadSessionResponse? upload;
+            try
+            {
+                upload = await documents.FindAsync(context, key, cancellationToken).ConfigureAwait(false);
+                if (upload is not null && (upload.SessionState is UploadSessionStates.Expired or UploadSessionStates.Failed or UploadSessionStates.Cancelled
+                    || (upload.SessionState == UploadSessionStates.Open && upload.SessionExpiresOn <= clock.GetUtcNow())))
+                {
+                    progress.DocumentAttempts[documentKey] = ++attempt;
+                    continue;
+                }
+
+                upload ??= await documents.BeginAsync(context, new BeginUploadRequest(targetRecord, targetField, document.FileName, document.ContentType, document.ByteLength, replaces), key, cancellationToken).ConfigureAwait(false);
+                if (upload.FormRecordId != targetRecord || upload.FieldDefinitionId != targetField || upload.DeclaredSizeBytes != document.ByteLength || upload.ChunkSizeBytes != IImportDocumentWriter.ChunkSizeBytes)
+                {
+                    throw new BusinessException(ImportErrorCodes.DocumentEvidenceMismatch, 423, "an upload session under this import's key does not belong to this document version");
+                }
+
+                if (upload.SessionState == UploadSessionStates.Open)
+                {
+                    await SendDocumentAsync(run, upload, document, cancellationToken).ConfigureAwait(false);
+                    upload = await documents.CompleteAsync(context, upload.UploadSessionId, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (upload.SessionState is UploadSessionStates.Completed or UploadSessionStates.Processing)
+                {
+                    return Replay.Waiting; // the Worker scans and encrypts; a later step continues
+                }
+
+                if (upload.SessionState == UploadSessionStates.Rejected)
+                {
+                    return Skip(MigrationImportErrorCodes.DocumentRejected);
+                }
+
+                if (upload.SessionState == UploadSessionStates.Processed)
+                {
+                    upload = await documents.CommitAsync(context, upload.UploadSessionId, key, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (upload.SessionState != UploadSessionStates.Committed)
+                {
+                    progress.DocumentAttempts[documentKey] = ++attempt;
+                    continue;
+                }
+            }
+            catch (BusinessException ex) when (ex.ErrorCode is "UPLOAD_SESSION_NOT_OPEN" or "UPLOAD_SESSION_EXPIRED" or "UPLOAD_NOT_PROCESSED")
+            {
+                return Replay.Waiting; // the session moved on meanwhile; the next step reads it again
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode is >= 400 and < 500 and not 401 and not 409 and not 412 and not 423 and not 429)
+            {
+                return Skip(SafeCode(ex.ErrorCode, MigrationImportErrorCodes.DocumentRefused));
+            }
+
+            var produced = upload.FileAttachmentId ?? throw new BusinessException(ImportErrorCodes.DocumentEvidenceMismatch, 423, "a committed document version has no attachment");
+            if (replaces is { } expected && produced != expected)
+            {
+                throw new BusinessException(ImportErrorCodes.DocumentEvidenceMismatch, 423, "a replacement version was committed to another attachment");
+            }
+
+            progress.Attachments[sourceAttachmentId] = produced;
+            progress.DocumentsDone[documentKey] = produced;
+            var revisionNow = await records.ContentRevisionAsync(context, targetRecord, cancellationToken).ConfigureAwait(false);
+            progress.TargetRevisions[record.Current.FormRecordId] = revisionNow;
+            AddProvenance(run, record, revision, index, targetRecord, revisionNow, null);
+            return Replay.Advanced;
+        }
+    }
+
+    /// <summary>The bytes are checked against the signed manifest first, then sent in the pipeline's chunks (the chunks it holds are skipped) and hashed again.</summary>
+    private async Task SendDocumentAsync(StepRun run, UploadSessionResponse upload, MigrationDocumentVersion document, CancellationToken cancellationToken)
+    {
+        if (!await ImportDocumentTransfer.MatchesAsync(run.Bytes, document.DataOffset, document.ByteLength, document.Sha256Hex, IImportDocumentWriter.ChunkSizeBytes, cancellationToken).ConfigureAwait(false))
+        {
+            throw new BusinessException(ImportErrorCodes.DocumentTampered, 423, "a document of the staged package does not match the signed manifest");
+        }
+
+        var sent = await ImportDocumentTransfer.SendAsync(run.Bytes, document.DataOffset, document.ByteLength, IImportDocumentWriter.ChunkSizeBytes, upload.ReceivedChunkIndexes.ToHashSet(),
+            async (chunkIndex, window) =>
+            {
+                var copy = window.ToArray();
+                try
+                {
+                    using var content = new MemoryStream(copy, writable: false);
+                    await documents.AcceptChunkAsync(run.Context, upload.UploadSessionId, chunkIndex, content, copy.Length, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(copy);
+                }
+            },
+            null, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(sent, document.Sha256Hex, StringComparison.Ordinal))
+        {
+            throw new BusinessException(ImportErrorCodes.DocumentTampered, 423, "a document of the staged package does not match the signed manifest");
+        }
+    }
+
+    // ---------------------------------------------------------------- options, lifecycle and owners
+
+    /// <summary>Options the source had deactivated are deactivated now that every revision is replayed (stable keys; stored values still resolve).</summary>
+    private async Task<bool> RunOptionDeactivationAsync(StepRun run, CancellationToken cancellationToken)
+    {
+        foreach (var form in run.Package.Forms)
+        {
+            foreach (var field in form.Fields.Where(f => (f.Options ?? []).Any(o => !o.IsActive) && !run.Progress.OptionsDeactivated.Contains(f.FieldDefinitionId)))
+            {
+                if (!run.Budget.Take())
                 {
                     return false;
                 }
 
-                var revision = revisions[index];
-                var mapped = MigrationImportRules.MapRevision(revision, form, placedFields);
-                var previous = index == 0 ? null : MigrationImportRules.MapRevision(revisions[index - 1], form, placedFields);
-                var key = MigrationImportRules.Key(job.MigrationImportJobId, "revision", sourceId, revision.ContentRevision);
-                FormRecordResponse response;
+                var target = run.Progress.Forms[form.FormDefinitionId];
+                var current = (await forms.GetFormAsync(run.Context, target, cancellationToken).ConfigureAwait(false)).Fields.Single(f => f.FieldDefinitionId == run.Progress.Fields[field.FieldDefinitionId]);
+                var inactive = (field.Options ?? []).Where(o => !o.IsActive).Select(o => o.OptionKey).ToHashSet(StringComparer.Ordinal);
                 try
                 {
-                    if (index == 0)
-                    {
-                        response = record.ParentFormRecordId is { } parentId
-                            ? await records.CreateChildAsync(context, progress.Records[parentId], new CreateChildRecordRequest(progress.Relationships[record.ParentRelationshipDefinitionId!.Value], mapped.Values, MigrationImportRules.CreateGroupsOf(mapped)), key, cancellationToken).ConfigureAwait(false)
-                            : await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(mapped.Values, null, MigrationImportRules.CreateGroupsOf(mapped)), key, cancellationToken).ConfigureAwait(false);
-                        progress.Records[sourceId] = response.FormRecordId;
-                    }
-                    else
-                    {
-                        var (values, groups) = MigrationImportRules.UpdateOf(mapped, previous, occurrences);
-                        response = await records.UpdateAsync(context, progress.Records[sourceId], new UpdateFormRecordRequest(progress.TargetRevisions[sourceId], values, groups), key, cancellationToken).ConfigureAwait(false);
-                    }
+                    await forms.UpdateOptionsAsync(run.Context, target, current.FieldDefinitionId, new UpdateFieldOptionsRequest(current.Options.Select(o =>
+                        new FieldOptionChange(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive && !inactive.Contains(o.OptionKey))).ToList()), cancellationToken).ConfigureAwait(false);
                 }
                 catch (BusinessException refused) when (refused.HttpStatusCode is >= 400 and < 500 and not 401 and not 409 and not 412 and not 423 and not 429)
                 {
-                    // A data refusal of the normal path for this record (validation, availability, protection floor): reported, never forced.
-                    progress.Failed[sourceId] = refused.ErrorCode is { Length: <= 64 } code && code.All(ch => char.IsAsciiLetterUpper(ch) || char.IsAsciiDigit(ch) || ch == '_') ? code : MigrationImportErrorCodes.RecordRefused;
-                    break;
+                    run.Progress.Notes.TryAdd(field.FieldDefinitionId, SafeCode(refused.ErrorCode, MigrationImportErrorCodes.FormRefused));
                 }
 
-                MigrationImportRules.RecordOccurrences(mapped, response, occurrences);
-                progress.RevisionsDone[sourceId] = index + 1;
-                progress.TargetRevisions[sourceId] = response.ContentRevision;
-                progress.SkippedValueCount += mapped.SkippedValues;
-                budget.AddProvenance(response.FormRecordId, new ImportedRecordRevision
-                {
-                    ImportedRecordRevisionId = Guid.CreateVersion7(),
-                    TenantId = context.OrganizationId,
-                    FormRecordId = response.FormRecordId,
-                    ContentRevision = response.ContentRevision,
-                    CommittedOperationId = response.CommittedOperationId,
-                    MigrationImportJobId = job.MigrationImportJobId,
-                    SourceOrganizationId = package.SourceOrganizationId,
-                    SourceFormRecordId = sourceId,
-                    SourceContentRevision = revision.ContentRevision,
-                    SourceActorKindName = ActorKind(revision, ActorOf(revision, index, record)),
-                    SourceActorPrincipalId = ActorOf(revision, index, record)?.SourcePrincipalId,
-                    MappedActorUserId = ActorOf(revision, index, record) is { PrincipalKind: "User" } actor ? mapping.GetValueOrDefault(("User", actor.SourcePrincipalId)) : null,
-                    SourceAcceptedOn = revision.AcceptedOn,
-                    ImportedOn = clock.GetUtcNow(),
-                    ImportedByUserId = context.LocalUserId,
-                });
+                run.Progress.OptionsDeactivated.Add(field.FieldDefinitionId);
             }
         }
 
         return true;
     }
 
-    /// <summary>The source actor of a revision: its actor claim, or for the first revision without one the record's creator claim.</summary>
-    private static MigrationPrincipalClaim? ActorOf(MigrationRecordEntry revision, int index, MigrationPackageRecord record) =>
-        revision.ActorClaim ?? (index == 0 ? record.Current.CreatedByClaim : null);
-
-    private static string ActorKind(MigrationRecordEntry revision, MigrationPrincipalClaim? claim) =>
-        revision.ActorKind is ImportedRevisionActorKinds.User or ImportedRevisionActorKinds.ProtectionMigration ? revision.ActorKind
-        : claim is { PrincipalKind: "User" } ? ImportedRevisionActorKinds.User : ImportedRevisionActorKinds.Unknown;
-
-    // ---------------------------------------------------------------- owners
-
-    private async Task<bool> RunOwnersAsync(RequestContext context, MigrationImportJob job, MigrationPackage package, MigrationImportProgress progress, Dictionary<(string, Guid), Guid?> mapping, StepBudget budget, CancellationToken cancellationToken)
+    /// <summary>
+    /// The source's final lifecycle status through the normal lifecycle transitions, children first (a Submitted or Archived parent locks its
+    /// children). Submitted: Submit; Archived: Submit then Archive when the source had been submitted, otherwise Archive.
+    /// </summary>
+    private async Task<bool> RunLifecycleAsync(StepRun run, CancellationToken cancellationToken)
     {
+        foreach (var record in Enumerable.Reverse(run.Package.Records))
+        {
+            var sourceId = record.Current.FormRecordId;
+            if (run.Progress.LifecycleDone.Contains(sourceId) || run.Progress.Failed.ContainsKey(sourceId) || !run.Progress.Records.TryGetValue(sourceId, out var target))
+            {
+                continue;
+            }
+
+            string[] transitions = record.Current.RecordStatus switch
+            {
+                "Submitted" => ["Submit"],
+                "Archived" => record.Current.SubmittedOn is null ? ["Archive"] : ["Submit", "Archive"],
+                _ => [],
+            };
+            foreach (var transition in transitions.Skip(run.Progress.LifecycleSteps.GetValueOrDefault(sourceId)))
+            {
+                if (!run.Budget.Take())
+                {
+                    return false;
+                }
+
+                try
+                {
+                    var revision = await records.ContentRevisionAsync(run.Context, target, cancellationToken).ConfigureAwait(false);
+                    var result = await records.TransitionAsync(run.Context, target, transition, new RecordLifecycleRequest(revision),
+                        MigrationImportRules.Key(run.Job.MigrationImportJobId, "lifecycle", sourceId, transition), cancellationToken).ConfigureAwait(false);
+                    AddProvenance(run, record, record.Current, -1, target, result.ContentRevision, result.CommittedOperationId);
+                }
+                catch (BusinessException refused) when (refused.HttpStatusCode is >= 400 and < 500 and not 401 and not 409 and not 412 and not 423 and not 429)
+                {
+                    run.Progress.Notes.TryAdd(sourceId, SafeCode(refused.ErrorCode, MigrationImportErrorCodes.LifecycleRefused));
+                    break;
+                }
+
+                run.Progress.LifecycleSteps[sourceId] = run.Progress.LifecycleSteps.GetValueOrDefault(sourceId) + 1;
+            }
+
+            run.Progress.LifecycleDone.Add(sourceId);
+        }
+
+        return true;
+    }
+
+    private async Task<bool> RunOwnersAsync(StepRun run, CancellationToken cancellationToken)
+    {
+        var (context, job, package, progress, mapping, budget) = (run.Context, run.Job, run.Package, run.Progress, run.Mapping, run.Budget);
         foreach (var record in package.Records.Where(r => r.ParentFormRecordId is null && r.Current.OwnerClaim is not null))
         {
             var sourceId = record.Current.FormRecordId;
@@ -702,7 +1070,10 @@ public sealed class MigrationImportService(
 
     // ---------------------------------------------------------------- helpers
 
-    private async Task<MigrationPackage> ReadAsync(RequestContext context, MigrationImportJob job, IReadOnlyList<MigrationImportJobPart> committed, bool scan, CancellationToken cancellationToken)
+    private async Task<MigrationPackage> ReadAsync(RequestContext context, MigrationImportJob job, IReadOnlyList<MigrationImportJobPart> committed, bool scan, CancellationToken cancellationToken) =>
+        (await ReadWithBytesAsync(context, job, committed, scan, cancellationToken).ConfigureAwait(false)).Package;
+
+    private async Task<(MigrationPackage Package, IImportSourceBytes Bytes)> ReadWithBytesAsync(RequestContext context, MigrationImportJob job, IReadOnlyList<MigrationImportJobPart> committed, bool scan, CancellationToken cancellationToken)
     {
         AuthorityExportSigningKeys keys;
         try
@@ -717,8 +1088,10 @@ public sealed class MigrationImportService(
         var bytes = packages.Open(job, committed.Where(p => p.PartCommittedOn is not null).GroupBy(p => p.PartSequenceNumber).Select(g => g.First()).ToList());
         try
         {
-            return await ArchiveImportReader.ReadMigrationPackageAsync(bytes, new MigrationPackageExpectations(context.OrganizationId, keys, options.TrustedSealKeyFingerprints), options.Limits(),
-                scan ? ScanEntryAsync : static (_, _) => Task.CompletedTask, cancellationToken).ConfigureAwait(false);
+            // At completion (scan) every JSON entry is scanned and every document entry's bytes are hashed against the signed manifest.
+            var package = await ArchiveImportReader.ReadMigrationPackageAsync(bytes, new MigrationPackageExpectations(context.OrganizationId, keys, options.TrustedSealKeyFingerprints), options.Limits(),
+                scan ? ScanEntryAsync : static (_, _) => Task.CompletedTask, cancellationToken, verifyDocumentBytes: scan).ConfigureAwait(false);
+            return (package, bytes);
         }
         catch (ImportIntegrityException integrity)
         {
@@ -808,15 +1181,21 @@ public sealed class MigrationImportService(
     public static string ETag(MigrationImportJob job) =>
         "\"" + job.MigrationImportJobId.ToString("D") + ":" + job.MigrationJobRevision.ToString(CultureInfo.InvariantCulture) + "\"";
 
-    public static MigrationImportJobResponse ToResponse(MigrationImportJob job)
+    /// <summary>The response with the chunk numbers received so far (the app-shell transfer resumes from them).</summary>
+    private async Task<MigrationImportJobResponse> ResponseAsync(MigrationImportJob job, CancellationToken cancellationToken) =>
+        ToResponse(job, (await CommittedPartsAsync(job.MigrationImportJobId, cancellationToken).ConfigureAwait(false)).Select(p => p.PartSequenceNumber).Distinct().Order().ToList());
+
+    public static MigrationImportJobResponse ToResponse(MigrationImportJob job, IReadOnlyList<int>? receivedChunkNumbers = null)
     {
         var progress = MigrationImportProgress.Parse(job.MigrationProgressJson);
         return new MigrationImportJobResponse(job.MigrationImportJobId, job.MigrationJobState, job.MigrationJobRevision, ETag(job), job.PackageByteLength, job.ReceivedPartCount,
+            receivedChunkNumbers ?? [],
             job.SourceOrganizationId, job.IsCrossOrganization, job.PackageIntentName, job.PackageFormCount, job.PackageVersionCount, job.PackageRecordCount, job.PackageHistoryRevisionCount,
             job.PackageDocumentCount, job.IdentityClaimCount, job.IdentityMappingJson is not null, job.IdentityMappingApprovedOn, job.ImportedFormCount, job.PublishedVersionCount,
             job.ImportedRecordCount, job.ImportedRevisionCount, job.AppliedOwnerCount, job.IgnoredClaimCount, job.FailedItemCount, job.SkippedDocumentCount, progress.SkippedValueCount,
+            progress.ExcludedChallengedRecordCount,
             job.LastErrorCode, job.CreatedOn, job.TerminalOn,
-            progress.Failed.Take(200).Select(f => new MigrationImportIssueResponse(f.Key, f.Value)).ToList());
+            progress.Failed.Concat(progress.Notes).Take(200).Select(f => new MigrationImportIssueResponse(f.Key, f.Value)).ToList());
     }
 
     /// <summary>The operation and time budget of one step, and the provenance rows the step produced.</summary>

@@ -57,10 +57,36 @@ public sealed class MigrationImportProgress
 
     public HashSet<Guid> OwnersApplied { get; set; } = [];
 
+    /// <summary>Revisions (<c>{record:N}:{index}</c>) whose values are committed; their new document versions may still be in progress.</summary>
+    public HashSet<string> ValuesDone { get; set; } = [];
+
+    /// <summary>Document versions (<c>{attachment:N}:{version}</c>) done: the target attachment, or empty when reported instead of imported.</summary>
+    public Dictionary<string, Guid> DocumentsDone { get; set; } = [];
+
+    /// <summary>Source attachment → target attachment (later versions replace it).</summary>
+    public Dictionary<Guid, Guid> Attachments { get; set; } = [];
+
+    /// <summary>Upload attempts per document version (an expired or failed session is begun again under the next attempt's key).</summary>
+    public Dictionary<string, int> DocumentAttempts { get; set; } = [];
+
+    public int SkippedDocumentCount { get; set; }
+
+    public HashSet<Guid> OptionsDeactivated { get; set; } = [];
+
+    public HashSet<Guid> LifecycleDone { get; set; } = [];
+
+    public Dictionary<Guid, int> LifecycleSteps { get; set; } = [];
+
+    /// <summary>Items reported but not fatal for their record (a document, a lifecycle transition, an option deactivation): source id → code.</summary>
+    public Dictionary<Guid, string> Notes { get; set; } = [];
+
     /// <summary>Per source record (or form): the refusal code; descendants of a failed record are not imported.</summary>
     public Dictionary<Guid, string> Failed { get; set; } = [];
 
     public int SkippedValueCount { get; set; }
+
+    /// <summary>Records the package left out because a record access challenge protected them (signed count; reported, never an error).</summary>
+    public int ExcludedChallengedRecordCount { get; set; }
 
     private static readonly JsonSerializerOptions Options_ = new(JsonSerializerDefaults.Web);
 
@@ -180,11 +206,14 @@ public static class MigrationImportRules
         }
     }
 
-    /// <summary>The wire values of one package revision for the target form, by field key, and its repeating entries in source order.</summary>
-    public sealed record MappedRevision(Dictionary<string, string> Values, Dictionary<string, List<(Guid SourceOccurrenceId, Dictionary<string, string> Values)>> Groups, int SkippedValues);
+    public sealed record MappedRevision(Dictionary<string, string> Values, Dictionary<string, List<(Guid SourceOccurrenceId, Dictionary<string, string> Values)>> Groups, int InvalidValues);
 
-    /// <param name="placedFieldIds">Source field ids placed in the target form's current version (values of other fields are not importable through the normal path and are counted).</param>
-    public static MappedRevision MapRevision(MigrationRecordEntry entry, MigrationFormDefinition form, IReadOnlySet<Guid> placedFieldIds)
+    /// <summary>
+    /// Every value of one package revision as the target's wire values, by field key, and its repeating entries in source order. File values
+    /// are documents (imported through the upload pipeline) and are not values here. <see cref="MappedRevision.InvalidValues"/> counts only
+    /// values the package itself makes unusable (a field or option the package's definition does not hold, a non-scalar value).
+    /// </summary>
+    public static MappedRevision MapRevision(MigrationRecordEntry entry, MigrationFormDefinition form)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(form);
@@ -193,7 +222,7 @@ public static class MigrationImportRules
         var optionKeys = form.Fields.SelectMany(f => (f.Options ?? []).Select(o => (o.FieldOptionId, o.OptionKey))).ToDictionary(o => o.FieldOptionId, o => o.OptionKey);
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var groups = new Dictionary<string, List<(Guid, Dictionary<string, string>)>>(StringComparer.Ordinal);
-        var skipped = 0;
+        var invalid = 0;
         foreach (var byOccurrence in entry.Values.GroupBy(v => v.FormRecordGroupId))
         {
             var target = values;
@@ -202,7 +231,7 @@ public static class MigrationImportRules
                 var first = byOccurrence.First();
                 if (!fields.TryGetValue(first.FieldDefinitionId, out var groupField) || groupField.GroupDefinitionId is not { } groupId || !groupKeys.TryGetValue(groupId, out var groupKey))
                 {
-                    skipped += byOccurrence.Count();
+                    invalid += byOccurrence.Count();
                     continue;
                 }
 
@@ -217,16 +246,21 @@ public static class MigrationImportRules
 
             foreach (var byField in byOccurrence.GroupBy(v => v.FieldDefinitionId))
             {
-                if (!fields.TryGetValue(byField.Key, out var field) || field.FieldDataType == "File" || !placedFieldIds.Contains(field.FieldDefinitionId))
+                if (!fields.TryGetValue(byField.Key, out var field))
                 {
-                    skipped += byField.Count();
+                    invalid += byField.Count();
+                    continue;
+                }
+
+                if (field.FieldDataType == "File")
+                {
                     continue;
                 }
 
                 if (field.FieldDataType == "Option")
                 {
                     var keys = byField.Where(v => v.FieldOptionId is { } id && optionKeys.ContainsKey(id)).Select(v => optionKeys[v.FieldOptionId!.Value]).ToList();
-                    skipped += byField.Count() - keys.Count;
+                    invalid += byField.Count() - keys.Count;
                     if (keys.Count > 0)
                     {
                         target[field.FieldKey] = string.Join(',', keys);
@@ -246,7 +280,7 @@ public static class MigrationImportRules
                 };
                 if (text is null)
                 {
-                    skipped++;
+                    invalid++;
                     continue;
                 }
 
@@ -254,44 +288,76 @@ public static class MigrationImportRules
             }
         }
 
-        return new MappedRevision(values, groups, skipped);
+        return new MappedRevision(values, groups, invalid);
     }
 
     /// <summary>
-    /// The update request of a later revision: every value of the revision, an explicit clear (empty) for a top-level value the previous
-    /// revision had and this one has not, and for every repeating section of either revision its complete entry list (kept entries by their
-    /// target id, new entries without one; omitted entries are removed).
+    /// The change one revision makes, as the request of the normal create or update path under the form version that is current when it is
+    /// replayed (the counterpart of the version the source revision used). A first revision sends its values; a later one sends only what
+    /// changed: a new or changed value, an explicit clear (empty) of a value the previous revision had, and for a changed repeating section
+    /// its complete entry list (kept entries by their target id, new entries without one, omitted entries removed). A value that did not
+    /// change is never sent, so values of fields a later version no longer places stay stored as they are (retained), exactly as in the
+    /// source. <see cref="Change.OffLayoutChanges"/> counts changes to fields the current version does not place (a malformed history).
     /// </summary>
-    public static (Dictionary<string, string> Values, List<RecordGroupValuesRequest> Groups) UpdateOf(MappedRevision current, MappedRevision? previous, IReadOnlyDictionary<Guid, Guid> occurrences)
+    public sealed record Change(Dictionary<string, string> Values, List<RecordGroupValuesRequest> Groups, int OffLayoutChanges);
+
+    public static Change ChangeOf(MappedRevision current, MappedRevision? previous, IReadOnlySet<string> placedFields, IReadOnlySet<string> placedGroups, IReadOnlyDictionary<Guid, Guid> occurrences)
     {
-        var values = new Dictionary<string, string>(current.Values, StringComparer.Ordinal);
-        foreach (var key in previous?.Values.Keys ?? Enumerable.Empty<string>())
+        ArgumentNullException.ThrowIfNull(current);
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var offLayout = 0;
+        foreach (var key in current.Values.Keys.Union(previous?.Values.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal))
         {
-            values.TryAdd(key, string.Empty);
+            var now = current.Values.GetValueOrDefault(key);
+            var before = previous?.Values.GetValueOrDefault(key);
+            if (string.Equals(now, before, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!placedFields.Contains(key))
+            {
+                offLayout++;
+                continue;
+            }
+
+            values[key] = now ?? string.Empty;
         }
 
-        var groupKeys = current.Groups.Keys.Union(previous?.Groups.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal).Order(StringComparer.Ordinal);
-        var groups = groupKeys.Select(key => new RecordGroupValuesRequest(key,
-            (current.Groups.GetValueOrDefault(key) ?? []).Select(o => new RecordOccurrenceValuesRequest(occurrences.TryGetValue(o.SourceOccurrenceId, out var target) ? target : null, ClearedOf(o.Values, previous, key, o.SourceOccurrenceId))).ToList()))
-            .ToList();
-        return (values, groups);
-    }
-
-    private static Dictionary<string, string> ClearedOf(Dictionary<string, string> values, MappedRevision? previous, string groupKey, Guid occurrence)
-    {
-        var result = new Dictionary<string, string>(values, StringComparer.Ordinal);
-        var before = previous?.Groups.GetValueOrDefault(groupKey)?.FirstOrDefault(o => o.SourceOccurrenceId == occurrence).Values;
-        foreach (var key in before?.Keys ?? Enumerable.Empty<string>())
+        var groups = new List<RecordGroupValuesRequest>();
+        foreach (var groupKey in current.Groups.Keys.Union(previous?.Groups.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
-            result.TryAdd(key, string.Empty);
+            var now = current.Groups.GetValueOrDefault(groupKey) ?? [];
+            var before = previous?.Groups.GetValueOrDefault(groupKey) ?? [];
+            if (SameEntries(now, before))
+            {
+                continue;
+            }
+
+            if (!placedGroups.Contains(groupKey))
+            {
+                offLayout += Math.Max(1, now.Sum(o => o.Values.Count));
+                continue;
+            }
+
+            groups.Add(new RecordGroupValuesRequest(groupKey, now.Select(o =>
+            {
+                var entryValues = new Dictionary<string, string>(o.Values, StringComparer.Ordinal);
+                foreach (var key in before.FirstOrDefault(b => b.SourceOccurrenceId == o.SourceOccurrenceId).Values?.Keys ?? Enumerable.Empty<string>())
+                {
+                    entryValues.TryAdd(key, string.Empty);
+                }
+
+                return new RecordOccurrenceValuesRequest(previous is not null && occurrences.TryGetValue(o.SourceOccurrenceId, out var target) ? target : null, entryValues);
+            }).ToList()));
         }
 
-        return result;
+        return new Change(values, groups, offLayout);
     }
 
-    public static List<RecordGroupValuesRequest> CreateGroupsOf(MappedRevision revision) =>
-        revision.Groups.OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => new RecordGroupValuesRequest(g.Key, g.Value.Select(o => new RecordOccurrenceValuesRequest(null, o.Values)).ToList())).ToList();
+    private static bool SameEntries(List<(Guid SourceOccurrenceId, Dictionary<string, string> Values)> now, List<(Guid SourceOccurrenceId, Dictionary<string, string> Values)> before) =>
+        now.Count == before.Count && now.Zip(before).All(p => p.First.SourceOccurrenceId == p.Second.SourceOccurrenceId
+            && p.First.Values.Count == p.Second.Values.Count && p.First.Values.All(v => p.Second.Values.TryGetValue(v.Key, out var other) && string.Equals(v.Value, other, StringComparison.Ordinal)));
 
     /// <summary>Maps the response's entries (display order) to the revision's source entries (source order) section by section.</summary>
     public static void RecordOccurrences(MappedRevision revision, FormRecordResponse response, Dictionary<Guid, Guid> occurrences)

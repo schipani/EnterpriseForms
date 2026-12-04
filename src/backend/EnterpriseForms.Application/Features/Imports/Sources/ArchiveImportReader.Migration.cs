@@ -36,7 +36,7 @@ public static partial class ArchiveImportReader
         MaxDepth = 64,
     };
 
-    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded);
+    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount);
 
     private sealed record MigrationManifestVersion(Guid FormVersionId, int VersionNumber, string EntryName);
 
@@ -69,7 +69,8 @@ public static partial class ArchiveImportReader
         MigrationPackageExpectations expected,
         ImportSourceLimits limits,
         Func<ReadOnlyMemory<byte>, CancellationToken, Task> scanJsonEntry,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyDocumentBytes = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
@@ -264,13 +265,83 @@ public static partial class ArchiveImportReader
             long sortOrder = 0;
             if (parentId is { } parent)
             {
-                var link = currentEntries[parent].ChildLinks?.FirstOrDefault(l => l.ChildFormRecordId == recordId)
-                           ?? throw Invalid("a child record has no signed link from its parent", rowNumber: rowNumber);
+                // Format revision 2: the child's own parent link (from its signed header) must name the parent whose signed child list holds it.
+                var link = current.ParentLink is { } parentLink && parentLink.ParentFormRecordId == parent
+                    ? parentLink
+                    : throw Invalid("a child record's parent link does not match its parent", rowNumber: rowNumber);
                 relationship = link.FormRelationshipDefinitionId;
                 sortOrder = link.ListSortOrder;
             }
+            else if (current.ParentLink is not null)
+            {
+                throw Invalid("a record names a parent the package does not list it under", rowNumber: rowNumber);
+            }
 
             records.Add(new MigrationPackageRecord(current, history, parentId, relationship, sortOrder));
+        }
+
+        // Documents: every document entry is a version the signed manifest lists, referenced by its record (current or history) with an
+        // equal field, size and SHA-256; with scanning (completion) every entry's bytes are hashed against the manifest before anything is used.
+        var manifestDocuments = new Dictionary<(Guid, int), ExportManifestDocumentV1>();
+        foreach (var document in manifest.Documents)
+        {
+            if (!manifestDocuments.TryAdd((document.FileAttachmentId, document.VersionNumber), document) || !manifestRecords.ContainsKey(document.FormRecordId))
+            {
+                throw Invalid("the manifest lists a document version twice or for a record the package does not contain");
+            }
+        }
+
+        var documents = new Dictionary<(Guid, int), MigrationDocumentVersion>();
+        foreach (var record in records)
+        {
+            // The record entry carries every exported version (current and retained) with its entry; history entries reference versions only.
+            foreach (var reference in record.Current.Documents ?? [])
+            {
+                if (!manifestDocuments.TryGetValue((reference.FileAttachmentId, reference.VersionNumber), out var listedDocument))
+                {
+                    continue; // a history reference to a version whose bytes were not exported: reported by the import, never invented
+                }
+
+                if (reference.EntryName is null)
+                {
+                    throw Invalid("a record entry's document has no entry name", rowNumber: records.IndexOf(record) + 1);
+                }
+
+                var expectedPrefix = DocumentsPrefix + reference.FileAttachmentId.ToString("D") + "/" + reference.VersionNumber.ToString(CultureInfo.InvariantCulture) + "/";
+                var zip = byName.GetValueOrDefault(reference.EntryName);
+                if (zip is null || listedDocument.FormRecordId != record.Current.FormRecordId || !reference.EntryName.StartsWith(expectedPrefix, StringComparison.Ordinal)
+                    || zip.Kind != EntryKind.Document || zip.Size != listedDocument.ByteLength
+                    || listed[zip.Name].Sha256 != listedDocument.Sha256 || reference.Sha256 != listedDocument.Sha256 || reference.ByteLength != listedDocument.ByteLength
+                    || reference.EntryName is null)
+                {
+                    throw Invalid("a record's document does not match the manifest", zip?.Index, records.IndexOf(record) + 1);
+                }
+
+                var version = new MigrationDocumentVersion(reference.FileAttachmentId, reference.VersionNumber, reference.FieldDefinitionId, reference.EntryName![expectedPrefix.Length..],
+                    listedDocument.ContentType, listedDocument.Sha256, listedDocument.ByteLength, zip.DataOffset, zip.Index);
+                if (documents.TryGetValue((reference.FileAttachmentId, reference.VersionNumber), out var known) && known.FieldDefinitionId != version.FieldDefinitionId)
+                {
+                    throw Invalid("a document version is referenced with two fields", zip.Index);
+                }
+
+                documents[(reference.FileAttachmentId, reference.VersionNumber)] = version;
+            }
+        }
+
+        if (documents.Count != manifestDocuments.Count || entries.Count(e => e.Kind == EntryKind.Document) != documents.Count || documents.Count > limits.MaximumDocumentEntries)
+        {
+            throw Invalid("a document entry is not referenced by its record");
+        }
+
+        if (verifyDocumentBytes)
+        {
+            foreach (var document in documents.Values)
+            {
+                if (!await ImportDocumentTransfer.MatchesAsync(source, document.DataOffset, document.ByteLength, document.Sha256Hex, DocumentVerificationWindowBytes, cancellationToken).ConfigureAwait(false))
+                {
+                    throw Invalid("a document entry does not match its SHA-256 in the signed manifest", document.EntryIndex);
+                }
+            }
         }
 
         // Every governance entry is consumed exactly once (no unlisted or orphan definition, version or history entry).
@@ -280,7 +351,8 @@ public static partial class ArchiveImportReader
             throw Invalid("the package contains a definition, version or history entry its manifest does not reference");
         }
 
-        return new MigrationPackage(statement, governance.TargetOrganizationId, governance.TargetApprovedByUserId, forms, versions, records, identities, manifest.Documents.Count);
+        return new MigrationPackage(statement, governance.TargetOrganizationId, governance.TargetApprovedByUserId, forms, versions, records, identities, manifest.Documents.Count, documents,
+            governance.ExcludedChallengedRecordCount);
     }
 
     private static (EntryKind Kind, Guid? EntityId, int? VersionNumber)? ClassifyMigration(string name)

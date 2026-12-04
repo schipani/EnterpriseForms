@@ -21,6 +21,7 @@ export interface MigrationImportJob {
   eTag: string;
   packageBytes: number | string;
   receivedChunkCount: number;
+  receivedChunkNumbers: number[];
   sourceOrganizationId?: string | null;
   isCrossOrganization: boolean;
   packageIntent?: string | null;
@@ -41,6 +42,7 @@ export interface MigrationImportJob {
   failedItemCount: number;
   skippedDocumentCount: number;
   skippedValueCount: number;
+  excludedChallengedRecordCount: number;
   lastErrorCode?: string | null;
   createdOn: string;
   terminalOn?: string | null;
@@ -54,6 +56,7 @@ export interface MigrationIdentityClaim {
   sourcePrincipalId: string;
   displayNameClaim?: string | null;
   emailAddressClaim?: string | null;
+  subjectIdentifierClaim?: string | null;
   usages: MigrationClaimUsage[];
   recordCount: number;
   targetPrincipalId?: string | null;
@@ -93,6 +96,8 @@ export function createMigrationImportApi(coordinator: IRequestCoordinator) {
   return {
     create: (idempotencyKey: string = newKey()) =>
       coordinator.execute<MigrationImportJob>({ lane: "interactive-write", method: "POST", endpointKey: "migrationImports.create", payload: {}, idempotencyKey, resourceKey: "migration-imports" }).then((r) => r.result),
+    list: (signal?: AbortSignal) =>
+      coordinator.execute<{ jobs: MigrationImportJob[] }>({ lane: "background-read", method: "GET", endpointKey: "migrationImports.list" }, signal).then((r) => r.result),
     get: (id: string, signal?: AbortSignal) =>
       coordinator.execute<MigrationImportJob>({ lane: "interactive-read", method: "GET", endpointKey: "migrationImports.get", pathParams: { migrationImportJobId: id } }, signal).then((r) => r.result),
     /** One acknowledged package chunk (1-based; 4 MiB except the last) on the file-transfer lane. */

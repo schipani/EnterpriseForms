@@ -52,7 +52,14 @@ public sealed record MigrationFormDefinition(
 /// <summary><c>definitions/versions/{formVersionId}.json</c>: the immutable published layout as a JSON value.</summary>
 public sealed record MigrationVersionEntry(int SchemaVersion, Guid FormVersionId, Guid FormDefinitionId, int VersionNumber, int LayoutSchemaVersion, JsonElement Layout);
 
-public sealed record MigrationChildLink(Guid ChildFormRecordId, Guid FormRelationshipDefinitionId, long ListSortOrder);
+/// <summary>An exported child's link to its exported parent, from the child's own signed header (format revision 2).</summary>
+public sealed record MigrationParentLink(Guid ParentFormRecordId, Guid FormRelationshipDefinitionId, long ListSortOrder);
+
+/// <summary>
+/// A document reference of a record entry (<c>records/*.json</c>: with its entry name, type, size and SHA-256) or of a history entry
+/// (<c>history/*.json</c>: attachment, version and field only).
+/// </summary>
+public sealed record MigrationDocumentReference(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string? EntryName = null, string? ContentType = null, long? ByteLength = null, string? Sha256 = null);
 
 /// <summary><c>records/{id}.json</c> schema 2 and <c>history/{id}/{revision}.json</c> (with provenance members).</summary>
 public sealed record MigrationRecordEntry(
@@ -68,15 +75,15 @@ public sealed record MigrationRecordEntry(
     string? DateTimeTimeZone,
     IReadOnlyList<ExportRecordValueV1> Values,
     IReadOnlyList<Guid>? ChildFormRecordIds,
-    IReadOnlyList<ExportRecordDocumentV1>? Documents,
+    IReadOnlyList<MigrationDocumentReference>? Documents,
     MigrationPrincipalClaim? OwnerClaim,
     MigrationPrincipalClaim? CreatedByClaim,
-    IReadOnlyList<MigrationChildLink>? ChildLinks,
+    MigrationParentLink? ParentLink,
     DateTimeOffset? AcceptedOn = null,
     MigrationPrincipalClaim? ActorClaim = null,
     string? ActorKind = null);
 
-public sealed record MigrationIdentityUser(Guid SourceUserId, string? DisplayNameClaim, string? EmailAddressClaim);
+public sealed record MigrationIdentityUser(Guid SourceUserId, string? DisplayNameClaim, string? EmailAddressClaim, string? SubjectIdentifierClaim = null);
 
 public sealed record MigrationIdentityTeam(Guid SourceTeamId, string? TeamNameClaim);
 
@@ -85,6 +92,13 @@ public sealed record MigrationIdentities(int SchemaVersion, IReadOnlyList<Migrat
 
 /// <summary>One record of the package: its current revision, its earlier revisions (ascending) and its signed parent link.</summary>
 public sealed record MigrationPackageRecord(MigrationRecordEntry Current, IReadOnlyList<MigrationRecordEntry> History, Guid? ParentFormRecordId, Guid? ParentRelationshipDefinitionId, long ListSortOrder);
+
+/// <summary>
+/// One document version whose bytes the package carries, verified against the signed manifest (entry, size, SHA-256). <see cref="FileName"/> is
+/// the sanitized entry segment (customer data, passed only to the document pipeline); <see cref="ContentType"/> is the source's verified type,
+/// passed as the declared type (the Worker's content sniffing decides).
+/// </summary>
+public sealed record MigrationDocumentVersion(Guid SourceAttachmentId, int VersionNumber, Guid FieldDefinitionId, string FileName, string ContentType, string Sha256Hex, long ByteLength, long DataOffset, int EntryIndex);
 
 /// <summary>The verified package (in memory only; never stored).</summary>
 public sealed record MigrationPackage(
@@ -95,7 +109,9 @@ public sealed record MigrationPackage(
     IReadOnlyDictionary<Guid, MigrationVersionEntry> Versions,
     IReadOnlyList<MigrationPackageRecord> Records,
     MigrationIdentities Identities,
-    int DocumentCount)
+    int DocumentCount,
+    IReadOnlyDictionary<(Guid SourceAttachmentId, int VersionNumber), MigrationDocumentVersion> Documents,
+    int ExcludedChallengedRecordCount = 0)
 {
     public Guid SourceOrganizationId => Statement.OrganizationId;
 
