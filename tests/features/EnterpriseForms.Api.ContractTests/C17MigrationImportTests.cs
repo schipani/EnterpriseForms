@@ -12,6 +12,7 @@ using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Application.Features.Imports;
 using EnterpriseForms.Application.Features.Imports.Migration;
 using EnterpriseForms.Application.Features.Imports.Ports;
+using EnterpriseForms.Application.Features.Imports.Sources;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Documents;
@@ -35,6 +36,7 @@ public sealed class C17MigrationImportTests
     private const string KeyName = "export-manifest-seal-v1";
     private const string SessionDigest = "c2Vzc2lvbi1hLWRpZ2VzdC0wMDAwMDAwMDAwMDAwMDA=";
     private static readonly CancellationToken Ct = CancellationToken.None;
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private static readonly Guid Organization = Guid.CreateVersion7();
     private static readonly Guid OtherOrganization = Guid.CreateVersion7();
@@ -86,7 +88,7 @@ public sealed class C17MigrationImportTests
         Assert.Equal(package.Author, provenance[1].SourceActorPrincipalId);
         Assert.Equal(package.EditedOn, provenance[1].SourceAcceptedOn);
         Assert.Null(provenance[1].MappedActorUserId);
-        Assert.Contains(world.Audit, a => a.AuditAction == AuditActions.RecordRevisionImported);
+        Assert.Contains(world.Audit, a => a.EventAction == AuditActions.RecordRevisionImported);
 
         // Replaying a step after completion changes nothing (every write is keyed).
         var calls = world.WriterCalls;
@@ -166,20 +168,20 @@ public sealed class C17MigrationImportTests
         using (var foreign = new Package { SourceOrganization = OtherOrganization })
         {
             var refused = await new World(foreign).RefusedAsync();
-            Assert.Equal(MigrationPackageErrorCodes.TargetOrganizationMismatch, refused.Code);
+            Assert.Equal(MigrationPackageErrorCodes.TargetOrganizationMismatch, refused.ErrorCode);
         }
 
         // Destined here, but this organization never approved.
         using (var unapproved = new Package { SourceOrganization = OtherOrganization, TargetOrganization = Organization })
         {
             var refused = await new World(unapproved).RefusedAsync();
-            Assert.Equal(MigrationPackageErrorCodes.CrossOrganizationNotApproved, refused.Code);
+            Assert.Equal(MigrationPackageErrorCodes.CrossOrganizationNotApproved, refused.ErrorCode);
         }
 
         // Destined for a third organization although exported from this one.
         using (var elsewhere = new Package { TargetOrganization = OtherOrganization, TargetApprovedBy = Guid.CreateVersion7() })
         {
-            Assert.Equal(MigrationPackageErrorCodes.TargetOrganizationMismatch, (await new World(elsewhere).RefusedAsync()).Code);
+            Assert.Equal(MigrationPackageErrorCodes.TargetOrganizationMismatch, (await new World(elsewhere).RefusedAsync()).ErrorCode);
         }
 
         using var approved = new Package { SourceOrganization = OtherOrganization, TargetOrganization = Organization, TargetApprovedBy = Guid.CreateVersion7() };
@@ -196,17 +198,17 @@ public sealed class C17MigrationImportTests
         using (var otherKey = new Package())
         {
             var world = new World(package, keys: otherKey.Keys());
-            Assert.Equal("IMPORT_ARCHIVE_SIGNATURE_INVALID", (await world.RefusedAsync()).Code);
+            Assert.Equal("IMPORT_ARCHIVE_SIGNATURE_INVALID", (await world.RefusedAsync()).ErrorCode);
         }
 
         var tampered = new World(package, edit: (name, bytes) => name.StartsWith("history/", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("Tremblay-Roy", "Tremblay-Rox", StringComparison.Ordinal)) : bytes, editAfterListing: true);
-        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await tampered.RefusedAsync()).Code);
+        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await tampered.RefusedAsync()).ErrorCode);
         Assert.Empty(tampered.Forms);
         Assert.Equal(0, tampered.WriterCalls);
 
         // An AuthorizedProjection archive is not a migration package.
         using var projection = new Package { Intent = "AuthorizedProjection" };
-        Assert.Equal(MigrationPackageErrorCodes.IntentNotSupported, (await new World(projection).RefusedAsync()).Code);
+        Assert.Equal(MigrationPackageErrorCodes.IntentNotSupported, (await new World(projection).RefusedAsync()).ErrorCode);
     }
 
     [Fact]
@@ -283,7 +285,7 @@ public sealed class C17MigrationImportTests
 
         private static object Claim(Guid? id) => id is { } user ? new { principalKind = "User", sourcePrincipalId = user } : null!;
 
-        private object RecordEntry(Guid record, Guid form, Guid version, long revision, Guid operation, IEnumerable<object> values, IEnumerable<Guid> children, IEnumerable<object> childLinks,
+        private static JsonObject RecordEntry(Guid record, Guid form, Guid version, long revision, Guid operation, IEnumerable<object> values, IEnumerable<Guid> children, IEnumerable<object> childLinks,
             Guid? owner, Guid? creator, object? provenance = null)
         {
             var node = JsonSerializer.SerializeToNode(new
@@ -312,7 +314,7 @@ public sealed class C17MigrationImportTests
             var listed = new List<object>();
             void Add(string name, object content)
             {
-                var data = JsonSerializer.SerializeToUtf8Bytes(content, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var data = JsonSerializer.SerializeToUtf8Bytes(content, Web);
                 if (!editAfterListing)
                 {
                     data = edit?.Invoke(name, data) ?? data;
@@ -401,7 +403,7 @@ public sealed class C17MigrationImportTests
                 histories = new[] { new { formRecordId = Root, revisions = new[] { new { contentRevision = 1L, committedOperationId = ops[0], entryName = "history/" + Root.ToString("D") + "/1.json" }, new { contentRevision = 2L, committedOperationId = ops[1], entryName = "history/" + Root.ToString("D") + "/2.json" } } } },
                 identitiesEntryName = "identities/principals.json",
             };
-            var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, Web);
             var statement = new ExportManifestStatementV1(SourceOrganization, job, authorization, requester, recordSetDigest, Sha(manifestBytes), null, new string('b', 64), Intent, "JsonArchive", publishedOn, KeyName, 1);
             var statementBytes = ExportManifestSealV1.Serialize(statement);
             var signature = Key.SignData(statementBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
@@ -607,7 +609,7 @@ public sealed class C17MigrationImportTests
     {
         private FormState Form(Guid id) => world.Forms.Single(f => f.Id == id);
 
-        private FormDefinitionDetailResponse Detail(FormState form) => new(
+        private static FormDefinitionDetailResponse Detail(FormState form) => new(
             new FormDefinitionSummaryResponse(form.Id, form.Name, string.Empty, "Active", form.Published.Count == 0 ? null : form.Published.Count, form.VersionIds.LastOrDefault(), true, true, true, DateTimeOffset.UtcNow, 1),
             form.Fields.Select(f => new FieldDefinitionResponse(f.Id, f.Key, f.Key, string.Empty, "String", "Internal", "Available", f.Options)).ToList(),
             form.Published.Count == 0 ? null : new FormVersionResponse(form.VersionIds[^1], form.Published.Count, 1, form.Published[^1], "c", null, DateTimeOffset.UtcNow, Importer),
@@ -692,7 +694,7 @@ public sealed class C17MigrationImportTests
     {
         private readonly Dictionary<string, FormRecordResponse> replies = [];
 
-        private FormRecordResponse Response(RecordState record) =>
+        private static FormRecordResponse Response(RecordState record) =>
             new(record.Id, Organization, record.FormId, "Draft", record.Revisions.Count, Guid.CreateVersion7(), 7, true, [], "Committed",
                 [new RecordGroupResponse(Guid.CreateVersion7(), "witnesses", [new RecordOccurrenceResponse(Guid.CreateVersion7(), 1)])]);
 
