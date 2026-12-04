@@ -150,6 +150,12 @@ public sealed class FieldDefinition
 
     /// <summary>The repeating group the field belongs to (values stored per occurrence); permanent from creation, null for top-level fields.</summary>
     public Guid? GroupDefinitionId { get; set; }
+
+    /// <summary>
+    /// Phase C16 (CLAUDE.md §2.2): the organization concept a designer mapped this field to explicitly (same storage type, Public or
+    /// Internal standard storage only), or null. Search metadata only: it confers no search or read permission.
+    /// </summary>
+    public Guid? FieldConceptId { get; set; }
 }
 
 /// <summary>

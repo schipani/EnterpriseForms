@@ -83,6 +83,13 @@ export const ENDPOINTS = {
   "search.capabilities": { method: "GET", path: "/api/v1/form-records/search-capabilities" },
   "search.fieldSearch": { method: "POST", path: "/api/v1/form-records/field-search" },
   "search.fieldSearchPage": { method: "POST", path: "/api/v1/form-records/field-search/page" },
+  // Phase C16: search across forms (all text fields or a field concept) and the organization field concepts.
+  "search.crossFormCapabilities": { method: "GET", path: "/api/v1/form-records/cross-form-search-capabilities" },
+  "search.crossFormSearch": { method: "POST", path: "/api/v1/form-records/cross-form-search" },
+  "fieldConcepts.list": { method: "GET", path: "/api/v1/field-concepts" },
+  "fieldConcepts.create": { method: "POST", path: "/api/v1/field-concepts" },
+  "fieldConcepts.update": { method: "PATCH", path: "/api/v1/field-concepts/{fieldConceptId}" },
+  "fieldConcepts.setFieldConcept": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/concept" },
   "records.versions": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions" },
   "records.version": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}" },
   "records.restorePreview": { method: "GET", path: "/api/v1/form-records/{formRecordId}/versions/{contentRevision}/restore-preview" },

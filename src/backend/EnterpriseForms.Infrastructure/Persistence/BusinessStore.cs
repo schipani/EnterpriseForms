@@ -183,6 +183,20 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
 
         public void AddOptionListItem(OptionListItem item) => context.OptionListItems.Add(item);
 
+        public Task<List<FieldConcept>> GetFieldConceptsAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            context.FieldConcepts.AsNoTracking().Where(c => c.TenantId == tenantId).OrderBy(c => c.ConceptDisplayName).ThenBy(c => c.ConceptKey).ToListAsync(cancellationToken);
+
+        public Task<FieldConcept?> FindFieldConceptAsync(Guid tenantId, Guid fieldConceptId, CancellationToken cancellationToken) =>
+            context.FieldConcepts.FirstOrDefaultAsync(c => c.TenantId == tenantId && c.FieldConceptId == fieldConceptId, cancellationToken);
+
+        public Task<List<FieldDefinition>> GetFieldsMappedToConceptsAsync(Guid tenantId, IReadOnlyCollection<Guid> fieldConceptIds, CancellationToken cancellationToken) =>
+            context.FieldDefinitions.AsNoTracking()
+                .Where(f => f.FieldConceptId != null && fieldConceptIds.Contains(f.FieldConceptId.Value)
+                            && context.FormDefinitions.Any(d => d.FormDefinitionId == f.FormDefinitionId && d.TenantId == tenantId))
+                .ToListAsync(cancellationToken);
+
+        public void AddFieldConcept(FieldConcept concept) => context.FieldConcepts.Add(concept);
+
         public Task<FormVersion?> FindFormVersionAsync(Guid formVersionId, CancellationToken cancellationToken) =>
             context.FormVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FormVersionId == formVersionId, cancellationToken);
 

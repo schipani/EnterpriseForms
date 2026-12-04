@@ -160,6 +160,17 @@ public interface IBusinessScope : IAsyncDisposable
 
     void AddOptionListItem(OptionListItem item);
 
+    // Phase C16 (CLAUDE.md §2.2): organization field concepts and the fields mapped to them (search metadata; never record data).
+    Task<List<FieldConcept>> GetFieldConceptsAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Tracked lookup (the concept is edited through it).</summary>
+    Task<FieldConcept?> FindFieldConceptAsync(Guid tenantId, Guid fieldConceptId, CancellationToken cancellationToken);
+
+    /// <summary>The fields mapped to any of the given concepts, of forms of the organization only (untracked).</summary>
+    Task<List<FieldDefinition>> GetFieldsMappedToConceptsAsync(Guid tenantId, IReadOnlyCollection<Guid> fieldConceptIds, CancellationToken cancellationToken);
+
+    void AddFieldConcept(FieldConcept concept);
+
     Task<FormVersion?> FindFormVersionAsync(Guid formVersionId, CancellationToken cancellationToken);
 
     /// <summary>The given versions without their layout JSON (catalog summaries need only the version numbers).</summary>

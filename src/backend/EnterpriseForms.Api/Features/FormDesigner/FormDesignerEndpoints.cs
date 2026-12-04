@@ -220,6 +220,7 @@ public static class FormDesignerEndpoints
             .WithName("UpdateOptionList")
             .WithSummary("Renames a list and adds, relabels, reorders or deactivates its items (expected revision required; keys permanent, nothing deleted). Fields and published versions are unaffected until a field syncs.");
 
+        endpoints.MapFieldConceptEndpoints(); // Phase C16
         return endpoints;
     }
 }

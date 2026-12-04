@@ -96,6 +96,9 @@ public static class BusinessInfrastructureRegistration
             [configuration["TrustAuthority:WorkloadSharedKeyBase64"], configuration["UserAuthentication:SharedKeyBase64"], configuration["TeamMembershipReconciler:SharedKeyBase64"]]));
         services.AddSingleton<FormDesignerHandlers>();
         services.AddSingleton<OptionListHandlers>();
+        // Phase C16: organization field concepts (FormDesigner) and the read port cross-form search uses (search never reads the store itself).
+        services.AddSingleton<EnterpriseForms.Application.Features.FormDesigner.FieldConcepts.FieldConceptHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Search.CrossFormSearch.IFieldConceptSearchSource>(sp => sp.GetRequiredService<EnterpriseForms.Application.Features.FormDesigner.FieldConcepts.FieldConceptHandlers>());
         services.AddSingleton<FormAccessHandlers>();
         services.AddSingleton<SecurityPolicyHandlers>();
         services.AddSingleton<SecurityAdministratorsHandlers>();
