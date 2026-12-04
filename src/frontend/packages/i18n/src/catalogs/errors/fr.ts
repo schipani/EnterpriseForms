@@ -869,4 +869,7 @@ export const fr = {
   "errors.code.RETENTION_PURGE_PROPOSAL_CONFLICT": "Cette proposition d'élimination n'attend plus de décision",
   "errors.code.RECORD_PURGED": "Le contenu de cette fiche a été supprimé conformément à la politique de conservation de l'organisation",
   "errors.code.CONTENT_DISPOSED_BY_RETENTION": "Cette version antérieure du document a été supprimée conformément à la politique de conservation de l'organisation",
+  "errors.code.RETENTION_PURGE_AUTHORIZATION_CONFLICT": "Cette autorisation d'élimination n'est plus ouverte ; actualisez la page et réessayez",
+  "errors.code.RETENTION_PURGE_PERMISSION_REQUIRED": "Vous n'avez pas l'autorisation de proposer ou de trancher des éliminations",
+  "errors.code.RETENTION_RECORD_QUARANTINED": "Cette fiche est en quarantaine et ne peut pas être éliminée tant qu'elle n'est pas rapprochée",
 } as const satisfies Translation<typeof en>;

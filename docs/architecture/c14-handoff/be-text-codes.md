@@ -106,6 +106,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_PERMISSION_REQUIRED` | — | — | You are not allowed to change these options | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_RECOVERY_BLOCKED` | — | — | This catalogue is held for recovery; nothing that depends on it can change until it is reconciled | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CONTENT_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy | L-RET (C16 Retention) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
 | `IMPORT_MAC_KEY_VERSION_CHANGED` | — | — | The duplicate-detection key changed since the rotation was requested. Request a new rotation. | L-IMPREC (C16 Imports) |
@@ -115,8 +116,20 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_OPERATOR_APPROVAL_NOT_FOUND` | — | — | The operator approval was not found | Authority pass-through (C16) |
 | `IMPORT_RELEASE_EVIDENCE_UNAVAILABLE` | — | — | The Authorization Authority has not yet confirmed that the import ended, or its evidence is incomplete. Try again later. | L-IMPREC (C16 Imports) |
 | `IMPORT_RELEASE_TENANT_MISMATCH` | — | — | The import's rows belong to another organization. Its source keys stay held. | L-IMPREC (C16 Imports) |
+| `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Retention) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
+| `RECORD_PURGED` | — | — | This record's content was deleted under the organization's retention policy | L-RET (C16 Retention); Authority pass-through (C16) |
 | `RECORD_REGISTRATION_ABANDONED` | — | — | This record never received accepted content and its creation was abandoned. Create a new record. | Authority pass-through (C16) |
+| `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Retention) |
+| `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Retention) |
+| `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Retention) |
+| `RETENTION_PURGE_AUTHORIZATION_CONFLICT` | — | — | This purge authorization is no longer open; reload and try again | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_PURGE_PERMISSION_REQUIRED` | — | — | You do not have permission to propose or decide retention purges | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_PURGE_PROPOSAL_CONFLICT` | — | — | This purge proposal is no longer awaiting a decision | L-RET (C16 Retention) |
+| `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Retention) |
+| `RETENTION_RECORD_QUARANTINED` | — | — | This record is quarantined and cannot be purged until it is reconciled | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Retention) |
 | `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `IDEMPOTENCY_KEY_INVALID` | — | The request key is missing or too long | L-BE-CAT (C14b Organizations) |
@@ -694,6 +707,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `CHILD_RECORD_UNLINKED` | Child record unlinked | A child record was unlinked from its parent; its data is retained. | L-BE-TEXT (Audit) |
 | `DECRYPTION_FAILED` | Decryption failed | A protected value or document could not be decrypted; nothing was released. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOADED` | Document downloaded | An authorized document download was released. | L-BE-TEXT (Audit) |
+| `DOCUMENT_DOWNLOAD_COMPLETED` | Document download sent | The server finished sending the document to the client. This does not show that the client saved or opened it. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOAD_FAILED` | Document download stopped | A streaming download was stopped because the Authority re-check no longer released the document (CONS-23). | L-BE-TEXT (Audit) |
 | `DOCUMENT_PROCESSED` | Document processed | A document was scanned clean and encrypted and awaits its manifest commit. | L-BE-TEXT (Audit) |
 | `DOCUMENT_READY` | Document added | A document version was committed into the record manifest. | L-BE-TEXT (Audit) |
@@ -1021,6 +1035,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `optionSelectionMode` | — | Code | Option selection | L-BE-TEXT (Audit) |
 | `organizationDefaultsHeadRevision` | — | Count | Organization defaults head revision | L-BE-TEXT (Audit) |
 | `originalRequestId` | — | Identifier | Original request | L-BE-TEXT (Audit) |
+| `parentGroupDefinitionId` | — | Identifier | Parent repeating group | L-BE-TEXT (Audit) |
 | `parentOptionListId` | — | Identifier | Parent list | L-BE-TEXT (Audit) |
 | `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
 | `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
@@ -1052,6 +1067,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
 | `previousFieldConceptId` | — | Identifier | Previous concept | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousGroupDefinitionId` | — | Identifier | Previous repeating group | L-BE-TEXT (Audit) |
 | `previousLifecycleStatus` | — | Code | Previous lifecycle | L-LIFE (C16 Audit) |
 | `previousMacKeyVersion` | — | Count | Previous key version | L-IMPREC (C16 Imports) |
 | `previousNameSourceLanguage` | — | Code | Previous name source language | L-BE-TEXT (Audit) |
@@ -1361,12 +1377,14 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 
 | Value | Kind | English meaning | Owner lane |
 |---|---|---|---|
+| `ArchiveFormDefinition` | timelineKind | Archive Form Definition | L-BE-TEXT |
 | `ImportOperatorApprovalApproved` | timelineKind | Import operator approval approved | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalCompleted` | timelineKind | Import operator approval executed | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalRejected` | timelineKind | Import operator approval rejected | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalRequested` | timelineKind | Import operator approval requested | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalWithdrawn` | timelineKind | Import operator approval withdrawn | L-IMPREC (C16 Imports) |
 | `RecordRegistrationAbandoned` | timelineKind | Record registration abandoned | L-IMPREC (C16 Imports) |
+| `UnarchiveFormDefinition` | timelineKind | Unarchive Form Definition | L-BE-TEXT |
 | `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
 | `actor_authority_user_id` | timelineDetailKey | Actor authority user id | L-BE-TEXT |

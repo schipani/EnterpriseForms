@@ -873,4 +873,7 @@ export const en = {
   "errors.code.RETENTION_PURGE_PROPOSAL_CONFLICT": "This purge proposal is no longer awaiting a decision",
   "errors.code.RECORD_PURGED": "This record's content was deleted under the organization's retention policy",
   "errors.code.CONTENT_DISPOSED_BY_RETENTION": "This earlier document version was deleted under the organization's retention policy",
+  "errors.code.RETENTION_PURGE_AUTHORIZATION_CONFLICT": "This purge authorization is no longer open; reload and try again",
+  "errors.code.RETENTION_PURGE_PERMISSION_REQUIRED": "You do not have permission to propose or decide retention purges",
+  "errors.code.RETENTION_RECORD_QUARANTINED": "This record is quarantined and cannot be purged until it is reconciled",
 } as const satisfies Catalog;
