@@ -126,6 +126,8 @@ public sealed class RecordChallengeService(
         {
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+            // C17: an offboarding organization accepts no challenge change (verification stays allowed: it is a read gate).
+            OrganizationOffboarding.OrganizationWriteFence.Require(state);
             var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
             OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
             var now = clock.GetUtcNow();
@@ -254,6 +256,7 @@ public sealed class RecordChallengeService(
         await RequireManagerAsync(actor, request.OrganizationId, formRecordId, request.StepUpEvidence, correlationId, cancellationToken).ConfigureAwait(false);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var now = clock.GetUtcNow();

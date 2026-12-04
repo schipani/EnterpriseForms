@@ -28,6 +28,29 @@ public sealed class ExportAuthorizationServiceTests
     private static List<SecurityJournalEntry> ExportJournal(ExportWorld w) => w.Store.Journal.Where(j => j.JournalEventKind.StartsWith("Export", StringComparison.Ordinal)).ToList();
 
     [Fact]
+    public async Task C17AFrozenOrganizationAuthorizesNoNewExportExceptTheGovernanceExportOfItsOffboarding()
+    {
+        using var w = new ExportWorld();
+        w.AddRecord(w.FormA);
+        w.AllowExport(w.FormA, w.Owner);
+        w.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze of this organization
+        await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.OrganizationWriteFrozen);
+        Assert.Empty(w.Store.ExportAuthorizations);
+        // A preview is a read; the governance intents of the offboarding Export stage are never refused by the fence.
+        Assert.NotNull(await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Preview), Guid.CreateVersion7(), Ct));
+        foreach (var intent in new[] { "FullTenantAuthorized", "MigrationPackage" })
+        {
+            var refusal = await Record.ExceptionAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit) with { ExportIntent = intent }, Guid.CreateVersion7(), Ct));
+            Assert.False(refusal is AuthorityException { ErrorCode: AuthorityErrorCodes.OrganizationWriteFrozen }, intent);
+        }
+
+        // Another organization's freeze leaves this organization's exports alone.
+        w.State.OrganizationWriteFenceEnabled = false;
+        w.Store.Organizations.Single(o => o.OrganizationId == w.OtherOrg).OrganizationWriteFenceEnabled = true;
+        Assert.NotNull((await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit), Guid.CreateVersion7(), Ct)).ExportAuthorizationId);
+    }
+
+    [Fact]
     public async Task PreviewResolvesTheFormFromAuthorityFactsAndPersistsNothing()
     {
         using var w = new ExportWorld();

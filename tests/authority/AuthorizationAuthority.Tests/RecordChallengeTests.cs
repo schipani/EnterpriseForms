@@ -71,6 +71,22 @@ public sealed class RecordChallengeTests
     // ---- management ----
 
     [Fact]
+    public async Task C17AFrozenOrganizationRefusesChallengeChangesButStillVerifiesAndAnotherOrganizationsFreezeChangesNothing()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        w.W.State.OrganizationWriteFenceEnabled = true; // the offboarding freeze of this organization
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, (await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, "another long enough passphrase", expected: 1))).ErrorCode);
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.RevokeUnlocksAsync(w.Actor(w.W.Owner), w.Record, new RevokeRecordUnlocksRequest(w.W.Org, HumanCommandMarker), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.NotNull(await w.VerifyAsync(w.W.Owner, Secret)); // verification is a read gate, never fenced
+
+        // Only the organization's own fence counts: another organization's freeze leaves this one writable.
+        w.W.State.OrganizationWriteFenceEnabled = false;
+        w.W.Store.Organizations.Single(o => o.OrganizationId == w.W.OtherOrg).OrganizationWriteFenceEnabled = true;
+        Assert.False((await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Disable, null, expected: 1)).IsChallengeEnabled);
+    }
+
+    [Fact]
     public async Task OnlyTheOwnerWithStepUpManagesTheChallengeAndNothingSecretIsStoredOrJournaled()
     {
         using var w = new World();
