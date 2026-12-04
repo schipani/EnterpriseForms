@@ -80,7 +80,10 @@ public sealed class BusinessProblemHandler : IExceptionHandler
             case AuthorityClientException ex when RecordChallengeDenial.IsChallengeRequired(ex):
                 // Phase C15: the Authority's content gate refused because the record is locked; always the 403 the client unlocks from,
                 // whatever status a content route of the Authority used (the single business mapping of this denial).
-                problem = Build(StatusCodes.Status403Forbidden, RecordChallengeErrorCodes.Required, "this record is protected by an access challenge; unlock it to continue");
+                // Phase C15 outstanding (OD-AI-2): a required passphrase nobody set up yet is its own 403 code (unlocking cannot help).
+                problem = ex.ErrorCode == RecordChallengeErrorCodes.SetupRequired
+                    ? Build(StatusCodes.Status403Forbidden, RecordChallengeErrorCodes.SetupRequired, "this record must be protected by a passphrase that its owner has not set up yet")
+                    : Build(StatusCodes.Status403Forbidden, RecordChallengeErrorCodes.Required, "this record is protected by an access challenge; unlock it to continue");
                 problem.Extensions["retryable"] = false;
                 break;
             case AuthorityClientException ex:

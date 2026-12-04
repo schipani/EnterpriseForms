@@ -577,6 +577,67 @@ public sealed class C15RecordChallengeContractTests : IDisposable
 
         private Task<T> Answer<T>(T? value)
             where T : class => Refusal is { } refusal ? Task.FromException<T>(refusal) : Task.FromResult(value!);
+
+        // ---- Phase C15 outstanding ----
+
+        public FormRecordSecurityPolicyState? FormPolicy { get; set; }
+
+        public OrganizationRecordSecurityPolicyState? OrganizationPolicy { get; set; }
+
+        public RecordChallengeRecoveryRequestState? Recovery { get; set; }
+
+        public RecordChallengeRecoveryRequestList? RecoveryList { get; set; }
+
+        public ConcurrentQueue<(string Operation, object? Command, string? Key)> PolicyCalls { get; } = new();
+
+        public Task<FormRecordSecurityPolicyState> GetFormRecordSecurityPolicyAsync(DelegatedUserContext user, Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("GetForm", formDefinitionId, null));
+            return Answer(FormPolicy);
+        }
+
+        public Task<FormRecordSecurityPolicyState> UpdateFormRecordSecurityPolicyAsync(DelegatedUserContext user, Guid formDefinitionId, UpdateRecordSecurityPolicyCommand command, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("UpdateForm", command, idempotencyKey));
+            return Answer(FormPolicy);
+        }
+
+        public Task<OrganizationRecordSecurityPolicyState> GetOrganizationRecordSecurityPolicyAsync(DelegatedUserContext user, Guid organizationId, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("GetOrganization", organizationId, null));
+            return Answer(OrganizationPolicy);
+        }
+
+        public Task<OrganizationRecordSecurityPolicyState> UpdateOrganizationRecordSecurityPolicyAsync(DelegatedUserContext user, UpdateRecordSecurityPolicyCommand command, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("UpdateOrganization", command, idempotencyKey));
+            return Answer(OrganizationPolicy);
+        }
+
+        public Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("Request", command, null));
+            return Answer(Recovery);
+        }
+
+        public Task<RecordChallengeRecoveryRequestList> ListRecordChallengeRecoveryRequestsAsync(DelegatedUserContext user, Guid organizationId, string? status, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue(("List", status, null));
+            return Answer(RecoveryList);
+        }
+
+        public Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+        {
+            Users.Enqueue(user);
+            PolicyCalls.Enqueue((decision, command, null));
+            return Answer(Recovery);
+        }
     }
 
     /// <summary>The business store as the handlers use it: one scope per audit event, captured on commit.</summary>

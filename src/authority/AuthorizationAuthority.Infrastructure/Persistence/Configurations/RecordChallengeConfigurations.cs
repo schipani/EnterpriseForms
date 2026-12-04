@@ -69,3 +69,56 @@ public sealed class RecordChallengeAttemptConfiguration : IEntityTypeConfigurati
         });
     }
 }
+
+/// <summary>Phase C15 outstanding (OD-AI-1): one record security policy per organization and per form (Authority-held minimums).</summary>
+public sealed class RecordSecurityPolicyConfiguration : IEntityTypeConfiguration<RecordSecurityPolicy>
+{
+    public void Configure(EntityTypeBuilder<RecordSecurityPolicy> builder)
+    {
+        builder.MapSnakeCase("record_security_policies");
+        builder.HasKey(e => e.RecordSecurityPolicyId);
+        builder.Property(e => e.PolicyScopeName).HasMaxLength(20);
+        builder.Property(e => e.ChallengeRequirementName).HasMaxLength(20);
+        builder.Property(e => e.DiscoveryModeName).HasMaxLength(30);
+        builder.Property(e => e.LastPolicyIdempotencyKey).HasMaxLength(200);
+        builder.HasIndex(e => new { e.OrganizationId, e.PolicyScopeName, e.FormDefinitionId }).IsUnique().AreNullsDistinct(false).HasDatabaseName("uq_record_security_policy_scope");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_record_security_policy_org");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_record_security_policy_scope",
+                "(policy_scope_name = 'Organization' AND form_definition_id IS NULL) OR (policy_scope_name = 'Form' AND form_definition_id IS NOT NULL)");
+            t.HasCheckConstraint("ck_record_security_policy_values",
+                "challenge_requirement_name IN ('Optional', 'Required') AND discovery_mode_name IN ('AuthorizedListing', 'Concealed') AND policy_revision >= 1");
+            t.HasCheckConstraint("ck_record_security_policy_idempotency",
+                "(last_policy_idempotency_key IS NULL) = (last_policy_request_digest IS NULL) AND (last_policy_request_digest IS NULL OR octet_length(last_policy_request_digest) = 32)");
+        });
+    }
+}
+
+/// <summary>Phase C15 outstanding (OD-AI-5): dual-control lost-passphrase recovery requests (never deleted by the runtime).</summary>
+public sealed class RecordChallengeRecoveryRequestConfiguration : IEntityTypeConfiguration<RecordChallengeRecoveryRequest>
+{
+    public void Configure(EntityTypeBuilder<RecordChallengeRecoveryRequest> builder)
+    {
+        builder.MapSnakeCase("record_challenge_recovery_requests");
+        builder.HasKey(e => e.RecordChallengeRecoveryRequestId);
+        builder.Property(e => e.RecoveryRequestReason).HasMaxLength(500);
+        builder.Property(e => e.RecoveryStatusName).HasMaxLength(20);
+        builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId, e.RecoveryRequestedOn }).HasDatabaseName("ix_record_challenge_recovery_record");
+        builder.HasIndex(e => new { e.OrganizationId, e.RecoveryStatusName, e.RecoveryRequestedOn }).HasDatabaseName("ix_record_challenge_recovery_status");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_record_challenge_recovery_org");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_record_challenge_recovery_status",
+                "recovery_status_name IN ('Requested', 'Approved', 'Rejected', 'Withdrawn', 'Expired', 'Completed')");
+            t.HasCheckConstraint("ck_record_challenge_recovery_reason", "char_length(recovery_request_reason) BETWEEN 10 AND 500");
+            t.HasCheckConstraint("ck_record_challenge_recovery_times", "recovery_request_expires_on > recovery_requested_on");
+            t.HasCheckConstraint("ck_record_challenge_recovery_decision",
+                "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL))"
+                + " AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id)"
+                + " AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL)"
+                + " AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired'))"
+                + " AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+        });
+    }
+}

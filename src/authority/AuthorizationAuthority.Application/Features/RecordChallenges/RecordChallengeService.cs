@@ -18,7 +18,9 @@ namespace AuthorizationAuthority.Application.Features.RecordChallenges;
 /// <list type="bullet">
 /// <item><b>GetState</b>: discover on the record, else the concealment 404.</item>
 /// <item><b>Configure</b> (Enable, Rotate, Disable) and <b>RevokeUnlocks</b>: <c>transfer_ownership</c> on the record (the owner user or an
-/// active owning-team member) and step-up. Enable, Rotate and Disable increment the policy version and revoke every unlock.</item>
+/// active owning-team member) and step-up. Enable, Rotate and Disable increment the policy version and revoke every unlock. Phase C15
+/// outstanding: Rotate and Disable need the caller's own unlock of the record (OD-AI-4) unless a Rotate completes an approved recovery
+/// (OD-AI-5); Disable is refused while the record's effective requirement is Required (OD-AI-2).</item>
 /// <item><b>Verify</b>: the caller's own access to the record first (else the concealment 404, and the passphrase is never evaluated),
 /// then the durable throttle (counted before hashing), then Argon2id outside any lock, then an unlock bound to the user, the live session,
 /// the policy version and the authorization revision. Every failure is the same generic <c>RECORD_CHALLENGE_FAILED</c>. C15 review
@@ -80,6 +82,11 @@ public sealed class RecordChallengeService(
             throw AuthorityException.Invalid("challenge_action must be Enable, Rotate or Disable");
         }
 
+        if (request.RecoveryRequestId is not null && action != RecordChallengeActions.Rotate)
+        {
+            throw AuthorityException.Invalid("recovery_request_id is accepted with Rotate only");
+        }
+
         await RequireManagerAsync(actor, request.OrganizationId, formRecordId, request.StepUpEvidence, correlationId, cancellationToken).ConfigureAwait(false);
 
         string? secret = null;
@@ -99,7 +106,7 @@ public sealed class RecordChallengeService(
             throw AuthorityException.Invalid("unlock_lifetime_minutes must be 5, 15 or 30 (Enable or Rotate only)");
         }
 
-        var digest = RequestDigest(request.OrganizationId, formRecordId, action, request.UnlockLifetimeMinutes, request.ExpectedChallengePolicyVersion);
+        var digest = RequestDigest(request.OrganizationId, formRecordId, action, request.UnlockLifetimeMinutes, request.ExpectedChallengePolicyVersion, request.RecoveryRequestId);
 
         // The new hash is computed before the organization lock (a refused command wastes one hash, never holds the lock for it).
         var hashed = secret is null ? null : await hashing.RunAsync(() => hasher.Hash(secret), cancellationToken).ConfigureAwait(false);
@@ -181,9 +188,34 @@ public sealed class RecordChallengeService(
             throw new AuthorityException(RecordChallengeErrorCodes.VersionConflict, 409, false, "the record's challenge changed; reload it");
         }
 
-        if (action == RecordChallengeActions.Disable && IsChallengeMandatory(state, formRecordId))
+        if (action == RecordChallengeActions.Disable && await IsChallengeMandatoryAsync(scope, state, formRecordId, cancellationToken).ConfigureAwait(false))
         {
             throw new AuthorityException(RecordChallengeErrorCodes.Mandatory, 409, false, "the record's challenge is mandatory and cannot be disabled");
+        }
+
+        // OD-AI-4: changing or removing an enabled passphrase needs knowledge of it — the caller's own valid unlock of THIS record's challenge
+        // in this session — unless (OD-AI-5) a Rotate completes the caller's approved lost-passphrase recovery within its window.
+        RecordChallengeRecoveryRequest? recovery = null;
+        if (request.RecoveryRequestId is { } recoveryId)
+        {
+            recovery = await scope.RecordChallenges.FindRecoveryRequestAsync(state.OrganizationId, recoveryId, cancellationToken).ConfigureAwait(false);
+            if (recovery is null || recovery.FormRecordId != formRecordId || recovery.RequestedByUserId != bound.AuthorityUserId)
+            {
+                throw new AuthorityException(RecordChallengeErrorCodes.RecoveryNotAllowed, 403, false, "the recovery request does not allow this change");
+            }
+
+            if (RecordChallengeRecoveryService.EffectiveStatus(recovery, now) != RecordChallengeRecoveryStatuses.Approved)
+            {
+                throw new AuthorityException(RecordChallengeErrorCodes.RecoveryConflict, 409, false, "the recovery request is not approved or its window has passed");
+            }
+        }
+        else if (action != RecordChallengeActions.Enable && challenge is not null)
+        {
+            var session = await RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, bound.Actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
+            if (!(await RecordChallengeGate.ValidUnlocksAsync(scope, state, bound.AuthorityUserId, session, [challenge], now, cancellationToken).ConfigureAwait(false)).ContainsKey(formRecordId))
+            {
+                throw new AuthorityException(RecordChallengeErrorCodes.UnlockRequired, 403, false, "unlock the record with its current passphrase before changing or removing it");
+            }
         }
 
         if (challenge is null)
@@ -230,6 +262,14 @@ public sealed class RecordChallengeService(
         challenge.ChallengeModifiedByUserId = bound.AuthorityUserId;
         challenge.LastConfigureIdempotencyKey = idempotencyKey;
         challenge.LastConfigureRequestDigest = digest;
+        if (recovery is not null)
+        {
+            // OD-AI-5: the approved recovery is used once; completion revokes every unlock and resets every attempt counter (below).
+            recovery.RecoveryStatusName = RecordChallengeRecoveryStatuses.Completed;
+            recovery.RecoveryCompletedOn = now;
+            revocationReason = RecordUnlockRevocationReasons.RecoveryCompleted;
+        }
+
         var revoked = await RevokeUnlocksAsync(scope, state.OrganizationId, formRecordId, revocationReason, now, cancellationToken).ConfigureAwait(false);
 
         // C15 review minor 3: a new (or no) passphrase restarts every attempt counter of the record, so the owner can end a lockout that
@@ -243,6 +283,12 @@ public sealed class RecordChallengeService(
 
         AuditJournal.Append(scope, state, journalKind, new ChallengeChangedBody(formRecordId, bound.AuthorityUserId, challenge.ChallengePolicyVersion, challenge.IsChallengeEnabled,
             challenge.IsChallengeEnabled ? challenge.UnlockLifetimeMinutes : null, revoked, correlationId), clock);
+        if (recovery is not null)
+        {
+            AuditJournal.Append(scope, state, RecordChallengeJournalKinds.RecoveryCompleted, new RecordChallengeRecoveryService.RecoveryTransitionBody(recovery.RecordChallengeRecoveryRequestId, formRecordId,
+                bound.AuthorityUserId, RecordChallengeRecoveryStatuses.Completed, correlationId), clock);
+        }
+
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return await ToStateAsync(scope, state, bound, formRecordId, true, cancellationToken).ConfigureAwait(false);
     }
@@ -399,15 +445,11 @@ public sealed class RecordChallengeService(
     }
 
     /// <summary>
-    /// The single hook for a mandatory challenge minimum. Always false in C15: the form-designer minimum (<c>challengePolicy</c>) and the
-    /// organization-mandated challenge are deferred (they need Authority anchoring under G21); when they exist, Disable is refused here.
+    /// The single hook for a mandatory challenge minimum (Phase C15 outstanding, OD-AI-2): true when the record's effective requirement — the
+    /// strictest of its organization's and its form's Authority-held policy — is Required; Disable is then refused.
     /// </summary>
-    internal static bool IsChallengeMandatory(OrganizationAuthorizationState state, Guid formRecordId)
-    {
-        _ = state;
-        _ = formRecordId;
-        return false;
-    }
+    internal static async Task<bool> IsChallengeMandatoryAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid formRecordId, CancellationToken cancellationToken) =>
+        (await RecordChallengeGate.ProtectionOfAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false)).Requirement == RecordChallengeRequirements.Required;
 
     /// <summary>(discover, manage = transfer_ownership, access = read or discover) at one projection-verified decision, without the challenge gate.</summary>
     private async Task<(bool Discover, bool Manage, bool Access)> DecideAsync(VerifiedActor actor, Guid organizationId, Guid formRecordId, Guid correlationId, CancellationToken cancellationToken)
@@ -475,8 +517,21 @@ public sealed class RecordChallengeService(
             }
         }
 
+        // Phase C15 outstanding: the effective policy, whether the record still needs its required challenge, and (for managers) the
+        // record's live recovery request.
+        var protection = await RecordChallengeGate.ProtectionOfAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        RecordChallengeRecoverySummary? recovery = null;
+        if (manage)
+        {
+            var live = (await scope.RecordChallenges.GetRecoveryRequestsOfRecordAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(r => RecordChallengeRecoveryService.EffectiveStatus(r, now) is RecordChallengeRecoveryStatuses.Requested or RecordChallengeRecoveryStatuses.Approved);
+            recovery = live is null ? null : new RecordChallengeRecoverySummary(live.RecordChallengeRecoveryRequestId, RecordChallengeRecoveryService.EffectiveStatus(live, now),
+                live.RecoveryRequestExpiresOn, live.RecoveryCompletionDeadline, live.RequestedByUserId == bound.AuthorityUserId);
+        }
+
         return new RecordChallengeState(state.OrganizationId, formRecordId, challenge?.IsChallengeEnabled ?? false, challenge?.ChallengeTypeName ?? RecordChallengeTypes.Passphrase,
-            challenge?.ChallengePolicyVersion ?? 0, challenge?.UnlockLifetimeMinutes ?? DefaultUnlockLifetimeMinutes, manage, unlockExpiresOn, lockedOutUntil, protectedByAncestor);
+            challenge?.ChallengePolicyVersion ?? 0, challenge?.UnlockLifetimeMinutes ?? DefaultUnlockLifetimeMinutes, manage, unlockExpiresOn, lockedOutUntil, protectedByAncestor,
+            protection.Requirement, protection.Discovery, protection.IsSetupRequired, recovery);
     }
 
     private static void Apply(RecordAccessChallenge challenge, ChallengeSecretHash hashed, int unlockLifetimeMinutes)
@@ -545,9 +600,10 @@ public sealed class RecordChallengeService(
     private static DateTimeOffset? Max(DateTimeOffset? a, DateTimeOffset? b) => a is null ? b : b is null ? a : a > b ? a : b;
 
     /// <summary>SHA-256 over the canonical configure request WITHOUT the passphrase (never a fast hash of the secret).</summary>
-    private static byte[] RequestDigest(Guid organizationId, Guid formRecordId, string action, int? lifetime, long? expectedVersion) =>
+    private static byte[] RequestDigest(Guid organizationId, Guid formRecordId, string action, int? lifetime, long? expectedVersion, Guid? recoveryRequestId) =>
         SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-            $"RecordChallengeConfigure/v1|{organizationId:D}|{formRecordId:D}|{action}|{lifetime?.ToString(CultureInfo.InvariantCulture) ?? "-"}|{expectedVersion?.ToString(CultureInfo.InvariantCulture) ?? "-"}")));
+            $"RecordChallengeConfigure/v1|{organizationId:D}|{formRecordId:D}|{action}|{lifetime?.ToString(CultureInfo.InvariantCulture) ?? "-"}|{expectedVersion?.ToString(CultureInfo.InvariantCulture) ?? "-"}")
+            + (recoveryRequestId is { } recovery ? string.Create(CultureInfo.InvariantCulture, $"|recovery:{recovery:D}") : string.Empty)));
 
     private static AuthorityException NotFound() => new(AuthorityErrorCodes.NotFound, 404, false);
 
@@ -594,8 +650,23 @@ public static class RecordChallengeErrorCodes
     /// <summary>409: the expected policy version or the enabled state does not match (reload the state).</summary>
     public const string VersionConflict = "RECORD_CHALLENGE_VERSION_CONFLICT";
 
-    /// <summary>409: the challenge is mandatory and cannot be disabled (unreachable in C15: no mandatory minimum exists yet).</summary>
+    /// <summary>409: the challenge is mandatory (the record's effective requirement is Required) and cannot be disabled.</summary>
     public const string Mandatory = "RECORD_CHALLENGE_MANDATORY";
+
+    /// <summary>403 (Phase C15 outstanding, OD-AI-2): the record requires a challenge that is not set up yet (a content denial reason).</summary>
+    public const string SetupRequired = RecordChallengeGate.SetupRequired;
+
+    /// <summary>403 (OD-AI-4): Rotate and Disable need the caller's own valid unlock of the record's challenge in this session.</summary>
+    public const string UnlockRequired = "RECORD_CHALLENGE_UNLOCK_REQUIRED";
+
+    /// <summary>403 (OD-AI-5): the recovery action is not allowed for the caller (e.g. approving one's own request).</summary>
+    public const string RecoveryNotAllowed = "RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED";
+
+    /// <summary>409 (OD-AI-5): an open request exists, or the request is in the wrong state or expired.</summary>
+    public const string RecoveryConflict = "RECORD_CHALLENGE_RECOVERY_CONFLICT";
+
+    /// <summary>409: the expected record security policy revision does not match (reload the policy).</summary>
+    public const string PolicyVersionConflict = "RECORD_SECURITY_POLICY_VERSION_CONFLICT";
 }
 
 /// <summary>Phase C15: audit-stream event kinds of record challenges (identifiers, codes, counts and times only).</summary>
@@ -608,4 +679,12 @@ public static class RecordChallengeJournalKinds
     public const string UnlockSucceeded = "RecordUnlockSucceeded";
     public const string UnlockFailed = "RecordUnlockFailed";
     public const string LockedOut = "RecordChallengeLockedOut";
+
+    // Phase C15 outstanding (OD-AI-1, OD-AI-5)
+    public const string SecurityPolicyChanged = "RecordSecurityPolicyChanged";
+    public const string RecoveryRequested = "RecordChallengeRecoveryRequested";
+    public const string RecoveryApproved = "RecordChallengeRecoveryApproved";
+    public const string RecoveryRejected = "RecordChallengeRecoveryRejected";
+    public const string RecoveryWithdrawn = "RecordChallengeRecoveryWithdrawn";
+    public const string RecoveryCompleted = "RecordChallengeRecoveryCompleted";
 }

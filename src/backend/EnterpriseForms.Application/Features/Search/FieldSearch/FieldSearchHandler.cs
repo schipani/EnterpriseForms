@@ -45,10 +45,24 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
     public const string ScopeIndexedCode = "FIELD_SEARCH_SCOPE_INDEXED";
 
     /// <summary>C14: the safe parameters of the scope statement (counts only), or null for a cursor issued before C14.</summary>
-    public static IReadOnlyDictionary<string, object>? ScopeParameters(long? scopeRecordCount, long? pendingCreationCount) =>
-        scopeRecordCount is { } records
-            ? new Dictionary<string, object>(StringComparer.Ordinal) { ["scopeRecordCount"] = records, ["pendingCreationCount"] = pendingCreationCount ?? 0 }
-            : null;
+    /// <param name="challengeLockedRecordCount">Phase C15 outstanding (OD-AI-6, C15-D-15): the records protected by a passphrase the caller has not
+    /// unlocked, which were not searched (never Concealed records, which are outside the scope entirely); a parameter of its own so the
+    /// client renders the notice in the viewer's language. Absent from cursors issued before it existed.</param>
+    public static IReadOnlyDictionary<string, object>? ScopeParameters(long? scopeRecordCount, long? pendingCreationCount, long? challengeLockedRecordCount = null)
+    {
+        if (scopeRecordCount is not { } records)
+        {
+            return null;
+        }
+
+        var parameters = new Dictionary<string, object>(StringComparer.Ordinal) { ["scopeRecordCount"] = records, ["pendingCreationCount"] = pendingCreationCount ?? 0 };
+        if (challengeLockedRecordCount is { } locked)
+        {
+            parameters["challengeLockedRecordCount"] = locked;
+        }
+
+        return parameters;
+    }
 
     /// <summary>
     /// Searchable fields only with an active approval and the caller's query permission; the not-searchable list only for
@@ -293,7 +307,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
                         + ". Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched."
                         + statementNote;
         var cursor = new FieldSearchCursor(context.OrganizationId, context.LocalUserId, request.FormDefinitionId, scope.SearchCatalogueSnapshotId, scope.AuthorizationRevision, Digest(request), request.PageSize,
-            scope.SnapshotExpiresOn, statement, ordered, statementNote is null ? ScopeVerifiedCode : ScopeVerifiedIndexFallbackCode, scope.Records.Count, scope.RecordsWithoutContent);
+            scope.SnapshotExpiresOn, statement, ordered, statementNote is null ? ScopeVerifiedCode : ScopeVerifiedIndexFallbackCode, scope.Records.Count, scope.RecordsWithoutContent, scope.RecordsLockedByChallenge);
         return (await PageResponseAsync(context, cursor, 0, cancellationToken).ConfigureAwait(false), ordered.Select(m => m.FormRecordId).ToList());
     }
 
@@ -435,7 +449,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         var next = offset + page.Count < cursor.Matches.Count ? cursor.Encode(cursors, offset + page.Count, now) : null;
         var previous = offset > 0 ? cursor.Encode(cursors, Math.Max(0, offset - cursor.PageSize), now) : null;
         return new FieldSearchResponse(items, cursor.Matches.Count, cursor.Matches.Count == 0 ? 0 : offset + 1, cursor.PageSize, cursor.SearchCatalogueSnapshotId.ToString("D"), cursor.AuthorizationRevision,
-            CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.VerifiedScan, cursor.ScopeStatementCode, ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount));
+            CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.VerifiedScan, cursor.ScopeStatementCode, ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount, cursor.ChallengeLockedRecordCount));
     }
 
     /// <summary>Digest of everything that shaped the result (kept inside the protected cursor; never logged).</summary>

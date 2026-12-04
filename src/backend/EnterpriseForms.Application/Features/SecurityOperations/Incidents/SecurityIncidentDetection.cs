@@ -56,7 +56,7 @@ public static partial class SecurityIncidentClassifier
     public static string? FromVerificationFailure(string? failureReasonCode) => failureReasonCode switch
     {
         // Phase C15: a record locked by an access challenge is an access refusal, never integrity evidence.
-        "NO_COMMITTED_CONTENT" or "HEAD_CHANGED" or RecordChallengeErrorCodes.Required => null,
+        "NO_COMMITTED_CONTENT" or "HEAD_CHANGED" or RecordChallengeErrorCodes.Required or RecordChallengeErrorCodes.SetupRequired => null,
         _ => SecurityIncidentTypes.ConfirmedIntegrityMismatch,
     };
 

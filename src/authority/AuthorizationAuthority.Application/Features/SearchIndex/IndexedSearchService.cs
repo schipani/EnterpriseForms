@@ -101,6 +101,13 @@ public sealed partial class IndexedSearchService(
             }
 
             var discoverableIds = Ids(discoverable);
+            // Phase C15 outstanding (OD-AI-3): Concealed records locked for the caller are outside the scope entirely (no match, no count).
+            var concealed = await RecordChallenges.RecordChallengeGate.ConcealedLockedAsync(scope, state, bound.AuthorityUserId, session, discoverableIds, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
+            if (concealed.Count > 0)
+            {
+                discoverableIds = discoverableIds.Where(id => !concealed.Contains(id)).ToList();
+            }
+
             var ownedIds = Ids(owned).ToHashSet();
             // Assigned in the reader block; read only after it completed without a projection contradiction (which throws below).
             SearchQueryStateFacts facts = null!;

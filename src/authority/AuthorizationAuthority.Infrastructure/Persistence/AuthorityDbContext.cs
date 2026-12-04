@@ -181,6 +181,12 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>();
 
+    /// <summary>Phase C15 outstanding (OD-AI-1): organization and form record security minimums.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy> RecordSecurityPolicies => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>();
+
+    /// <summary>Phase C15 outstanding (OD-AI-5): dual-control lost-passphrase recovery requests.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest> RecordChallengeRecoveryRequests => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
