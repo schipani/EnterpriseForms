@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Application.Features.FormRecords.Staging;
 using EnterpriseForms.Application.Features.FormRecords.Values;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.FormRecords;
+using EnterpriseForms.Infrastructure.Features.Documents;
 using EnterpriseForms.Infrastructure.Features.FormRecords;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -140,11 +142,11 @@ public sealed class C16NestedRepeatingGroupsTests
 
         // A nested section is only ever written inside its parent entry.
         var outside = Fails(() => f.Write(state, [Phones(Phone(null, "999"))]), "INVALID_REQUEST");
-        Assert.Equal("NESTED_SECTION_OUTSIDE_ENTRY", outside.Reason!.Code);
+        Assert.Equal("NESTED_SECTION_OUTSIDE_ENTRY", outside.Reason!.ReasonCode);
 
         // A record-level section cannot be nested inside an entry.
         var wrong = Fails(() => f.Write(state, [People(new CandidateBuilder.OccurrenceWrite(people[0].FormRecordGroupId, new Dictionary<string, string>(), [People(Entry(null, "Cy"))]))]), "INVALID_REQUEST");
-        Assert.Equal("NOT_A_NESTED_SECTION", wrong.Reason!.Code);
+        Assert.Equal("NOT_A_NESTED_SECTION", wrong.Reason!.ReasonCode);
     }
 
     [Fact]
@@ -162,7 +164,7 @@ public sealed class C16NestedRepeatingGroupsTests
 
         // The per-parent bound is enforced when a parent's nested list changes.
         var bound = Fails(() => f.Write(kept, [People(new CandidateBuilder.OccurrenceWrite(people[1].FormRecordGroupId, new Dictionary<string, string>(), [Phones()]))]), "GROUP_OCCURRENCE_COUNT");
-        Assert.Equal("ENTRY_COUNT_OUT_OF_RANGE", bound.Reason!.Code);
+        Assert.Equal("ENTRY_COUNT_OUT_OF_RANGE", bound.Reason!.ReasonCode);
     }
 
     [Fact]
@@ -197,9 +199,13 @@ public sealed class C16NestedRepeatingGroupsTests
     }
 
     private static void Validate(FormLayout layout, Fixture f, IReadOnlyList<GroupDefinition>? groups = null) =>
-        FormRules.ValidateLayout(layout, f.Fields.ToDictionary(x => x.FieldDefinitionId), [], (groups ?? f.Groups).Select(g => g.GroupDefinitionId).ToHashSet(), (groups ?? f.Groups).ToDictionary(g => g.GroupDefinitionId, g => g.ParentGroupDefinitionId));
+        FormRules.ValidateLayout(layout, f.Fields.ToDictionary(x => x.FieldDefinitionId), NoOptions, (groups ?? f.Groups).Select(g => g.GroupDefinitionId).ToHashSet(), (groups ?? f.Groups).ToDictionary(g => g.GroupDefinitionId, g => g.ParentGroupDefinitionId));
 
-    private static string ReasonOf(Action action) => Fails(action, "LAYOUT_INVALID").Reason!.Code;
+    private static readonly Dictionary<Guid, List<FieldOption>> NoOptions = [];
+
+    private static readonly string[] LoopReasons = ["GROUP_NESTING_CYCLE", "GROUP_NESTING_TOO_DEEP"];
+
+    private static string ReasonOf(Action action) => Fails(action, "LAYOUT_INVALID").Reason!.ReasonCode;
 
     [Fact]
     public void NestingIsAtMostThreeLevelsAcyclicPlacedAndFixedByTheCatalogue()
@@ -211,11 +217,11 @@ public sealed class C16NestedRepeatingGroupsTests
         var extra = Group("extras", f.Notes);
         var extraField = Field("extra_text", extra);
         var deep = f.Layout with { Sections = [.. f.Layout.Sections, Section(extra, 0, Element(extraField))] };
-        Assert.Equal("GROUP_NESTING_TOO_DEEP", ReasonOf(() => FormRules.ValidateLayout(deep, f.Fields.Append(extraField).ToDictionary(x => x.FieldDefinitionId), [], f.Groups.Append(extra).Select(g => g.GroupDefinitionId).ToHashSet())));
+        Assert.Equal("GROUP_NESTING_TOO_DEEP", ReasonOf(() => FormRules.ValidateLayout(deep, f.Fields.Append(extraField).ToDictionary(x => x.FieldDefinitionId), NoOptions, f.Groups.Append(extra).Select(g => g.GroupDefinitionId).ToHashSet())));
 
         // A loop: people inside notes.
         var loop = f.Layout with { Sections = [f.Layout.Sections[0] with { Repeat = f.Layout.Sections[0].Repeat! with { ParentGroupDefinitionId = f.Notes.GroupDefinitionId } }, f.Layout.Sections[1], f.Layout.Sections[2]] };
-        Assert.Contains(ReasonOf(() => FormRules.ValidateLayout(loop, f.Fields.ToDictionary(x => x.FieldDefinitionId), [], f.Groups.Select(g => g.GroupDefinitionId).ToHashSet())), new[] { "GROUP_NESTING_CYCLE", "GROUP_NESTING_TOO_DEEP" });
+        Assert.Contains(ReasonOf(() => FormRules.ValidateLayout(loop, f.Fields.ToDictionary(x => x.FieldDefinitionId), NoOptions, f.Groups.Select(g => g.GroupDefinitionId).ToHashSet())), LoopReasons);
 
         // The parent section must be placed.
         var orphan = f.Layout with { Sections = [f.Layout.Sections[1]] };
@@ -234,6 +240,6 @@ public sealed class C16NestedRepeatingGroupsTests
         Assert.Equal(1, GroupNesting.Depth(f.People.GroupDefinitionId, parents));
         Assert.Equal(3, GroupNesting.Depth(f.Notes.GroupDefinitionId, parents));
         var unknownParent = new Dictionary<Guid, Guid?> { [f.People.GroupDefinitionId] = Guid.CreateVersion7() };
-        Assert.Equal("GROUP_NESTING_CYCLE", Assert.Throws<BusinessException>(() => GroupNesting.Depth(f.People.GroupDefinitionId, unknownParent)).Reason!.Code);
+        Assert.Equal("GROUP_NESTING_CYCLE", Assert.Throws<BusinessException>(() => GroupNesting.Depth(f.People.GroupDefinitionId, unknownParent)).Reason!.ReasonCode);
     }
 }

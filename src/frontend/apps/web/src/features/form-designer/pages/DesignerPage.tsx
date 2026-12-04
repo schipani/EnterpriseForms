@@ -1,4 +1,4 @@
-import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
+import type { FieldDefinitionResponse, GroupDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type CrossScopeMoveRequest, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
 import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
@@ -218,7 +218,7 @@ export function DesignerPage() {
     mutationFn: async ({ sectionIndex, existingGroupDefinitionId, parentGroupDefinitionId }: { sectionIndex: number; existingGroupDefinitionId: string | null; parentGroupDefinitionId: string | null }) => {
       if (existingGroupDefinitionId) {
         // An existing group keeps the parent it was created with (C16: nesting is permanent).
-        const existing = (detail.data?.groups ?? []).find((group) => group.groupDefinitionId === existingGroupDefinitionId);
+        const existing: GroupDefinitionResponse | undefined = (detail.data?.groups ?? []).find((group) => group.groupDefinitionId === existingGroupDefinitionId);
         return { sectionIndex, groupDefinitionId: existingGroupDefinitionId, parentGroupDefinitionId: existing?.parentGroupDefinitionId ?? null };
       }
       const section = layout!.sections[sectionIndex]!;

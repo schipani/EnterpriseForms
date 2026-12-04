@@ -122,9 +122,9 @@ export function DesignerCanvas(props: DesignerCanvasProps) {
     if (!change) {
       return false;
     }
-    const found = findElement(layout, key);
-    const field = found?.element.kind === "field" ? props.fields.find((candidate) => candidate.fieldDefinitionId === found.element.fieldDefinitionId) : undefined;
-    props.onCrossScopeMove!({ ...change, label: (found?.element.kind === "field" && found.element.label) || field?.fieldKey || key, targetSectionTitle: sectionTitle(layout.sections[sectionIndex]!), commit: () => apply(move(true), key, message) });
+    const element = findElement(layout, key)?.element;
+    const field = element?.kind === "field" ? props.fields.find((candidate) => candidate.fieldDefinitionId === element.fieldDefinitionId) : undefined;
+    props.onCrossScopeMove!({ ...change, label: (element?.kind === "field" && element.label) || field?.fieldKey || key, targetSectionTitle: sectionTitle(layout.sections[sectionIndex]!), commit: () => apply(move(true), key, message) });
     return true;
   };
 
@@ -667,7 +667,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
  * is a slider — Arrow keys change the width by one column (Left/Right follow the inline direction), Home/End jump to the
  * narrowest/widest width; every change is announced by the canvas. A refused width changes nothing.
  */
-function ResizeHandle({ label, span, max, column, rtl, onResize }: { label: string; span: number; max: number; column: number; rtl: boolean; onResize: (span: number) => void }) {
+export function ResizeHandle({ label, span, max, column, rtl, onResize }: { label: string; span: number; max: number; column: number; rtl: boolean; onResize: (span: number) => void }) {
   const t = useText();
   const [preview, setPreview] = useState<number | null>(null);
   const start = useRef<{ pointerX: number; columnWidth: number } | null>(null);
