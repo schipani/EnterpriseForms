@@ -2705,6 +2705,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/current/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: retention policies per category, legal holds, purge proposals and runs (Organization Owner or Security Administrator). */
+        get: operations["GetRetentionOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/policies/{retentionCategoryName}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Phase C16: sets or disables a category's retention period (Organization Owner only). No policy or a disabled one = retain indefinitely. 409 RETENTION_REVISION_CONFLICT; 422 RETENTION_PERIOD_INVALID. */
+        put: operations["UpdateRetentionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: places a legal hold on the organization, a form or a record; nothing in its scope can be purged while active (checked at execution). */
+        post: operations["PlaceLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/holds/{legalHoldId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: releases an active legal hold (reason required; 409 RETENTION_REVISION_CONFLICT when stale). */
+        post: operations["ReleaseLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/eligibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: eligible and held item counts per category under the current policies (no change). */
+        post: operations["PreviewRetentionEligibility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: proposes a purge; the cut-offs are frozen from the enabled policies. 422 RETENTION_POLICY_REQUIRED when no enabled policy covers the categories. */
+        post: operations["ProposeRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: approves (step-up) or rejects a proposal; the proposer cannot decide (403 RETENTION_PURGE_SELF_APPROVAL_REFUSED). Approval queues the purge run. */
+        post: operations["DecideRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: the proposer withdraws an undecided proposal. */
+        post: operations["WithdrawRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/runs/{retentionPurgeRunId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: a purge run with its per-category counts and the per-item disposition report (identifiers and outcomes only). */
+        get: operations["GetRetentionRunReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-records/search-capabilities": {
         parameters: {
             query?: never;
@@ -3200,6 +3353,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-governance-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's data-governance grants (as source, or as the target of a cross-organization migration package), newest first. Organization owners and security administrators only (403 otherwise). */
+        get: operations["ListDataGovernanceGrants"];
+        put?: never;
+        /** An organization owner (step-up) requests independent data-governance approval of a FullTenantAuthorized or MigrationPackage export (scope Organization or Form; MigrationPackage may name a target organization and include record history; reason 10..500). Expires 24 h after the request unless executed. */
+        post: operations["RequestDataGovernanceGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved). */
+        post: operations["ApproveDataGovernanceGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved). */
+        post: operations["ApproveDataGovernanceGrantAsTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved). */
+        post: operations["RejectDataGovernanceGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved). */
+        post: operations["WithdrawDataGovernanceGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved). */
+        post: operations["RevokeDataGovernanceGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports": {
         parameters: {
             query?: never;
@@ -3423,6 +3679,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organization/offboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's latest offboarding case as the Authority reports it (state, stage awaited, stage times, whether it can still be withdrawn, receipt availability), and whether the caller may request offboarding. Owners only (and owners named on the case after revocation); no case for anyone else. */
+        get: operations["GetOrganizationOffboarding"];
+        put?: never;
+        /** Requests offboarding of the organization (enabled Organization Owner, step-up, explanation of 10 to 500 characters, Idempotency-Key). Nothing changes until two platform operators approve; the owners can withdraw until the organization is frozen. */
+        post: operations["RequestOrganizationOffboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/offboarding/{caseId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraws the case (any enabled owner, step-up, explanation) while the organization is not frozen; 409 OFFBOARDING_IRREVERSIBLE afterwards. */
+        post: operations["WithdrawOrganizationOffboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/offboarding/{caseId}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The operator-signed receipt of a completed case: retained and disposed classes with their PB-13 statuses and scheduled deletion dates, the receipt SHA-256 and the operator attestations. No record content. Every read and every refused read is recorded by the Authority; 404 for anyone else. */
+        get: operations["GetOrganizationOffboardingReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own migration imports, newest first (at most 50). */
+        get: operations["ListMigrationImports"];
+        put?: never;
+        /** Creates a migration import of a signed MigrationPackage or full organization archive (Idempotency-Key required). Requires the designer role (403 MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED). At most 2 open migration imports per user (429 IMPORT_LIMIT_REACHED). */
+        post: operations["CreateMigrationImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/package/chunks/{chunkNumber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** One acknowledged package chunk (1-based; 4 MiB except the last), encrypted at rest under import-staging. A chunk already received is acknowledged again, never replaced. */
+        put: operations["UploadMigrationPackageChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/package/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the upload and verifies the package: the ES256 statement against the pinned Authority keys, a governance intent, the manifest and every entry, and the organization binding (another organization's package only when its signed grant names this organization and this organization approved it; 422 MIGRATION_PACKAGE_TARGET_MISMATCH or MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED). The signature confers nothing. */
+        post: operations["CompleteMigrationPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/identity-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The package's user and team claims (read from the importer's own staged package; never stored as text), their usages and the saved mapping with the Authority's availability of each target. Importer only; no-store. */
+        get: operations["GetMigrationIdentityMapping"];
+        /** Saves the complete identity mapping (If-Match): every claim mapped to an active user or team of this organization of the same kind, or ignored (null). The Authority decides availability (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE). A saved mapping needs a new approval. */
+        put: operations["UpdateMigrationIdentityMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: owners are applied later as ordinary ownership transfers. */
+        post: operations["ApproveMigrationImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Runs one bounded step under the importer's own authority (at most 25 operations or about 10 s): form definitions and published versions through the normal designer path, records and their history as successive content revisions through the normal create and update paths (imported-provenance recorded), then approved owners as ownership transfers. Idempotent; 423 when the staged package changed. */
+        post: operations["AdvanceMigrationImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels the migration import; nothing already committed is rolled back. */
+        post: operations["CancelMigrationImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration-imports/{migrationImportJobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the caller's migration imports: state, package counts, progress counts and issues (source identifiers and codes only). */
+        get: operations["GetMigrationImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3527,6 +3973,10 @@ export interface components {
             approvalScope?: null | string;
         };
         ApproveImportRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
+        ApproveMigrationImportRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
         };
@@ -3898,6 +4348,12 @@ export interface components {
             /** Format: int64 */
             sourceBytes: number | string;
         };
+        CompleteMigrationPackageRequest: {
+            /** Format: int32 */
+            chunkCount: number | string;
+            /** Format: int64 */
+            packageBytes: number | string;
+        };
         ConfigureRecordChallengeRequest: {
             challengeAction: string;
             challengeSecret?: null | string;
@@ -3934,6 +4390,18 @@ export interface components {
             };
             groups?: null | components["schemas"]["RecordGroupValuesRequest"][];
         };
+        CreateDataGovernanceGrantRequest: {
+            exportIntent: string;
+            grantScopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            /** Format: uuid */
+            targetOrganizationId: null | string;
+            recordHistoryIncluded: boolean;
+            grantRequestReason: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         CreateExportDownloadAuthorizationRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
@@ -3951,6 +4419,10 @@ export interface components {
             presentationIanaTimeZoneId: string;
             /** @default false */
             useDevelopmentStepUp: boolean;
+            /** Format: uuid */
+            dataGovernanceGrantId?: null | string;
+            /** @default false */
+            recordHistoryIncluded: boolean;
         };
         CreateFieldOptionRequest: {
             optionKey: string;
@@ -4146,6 +4618,44 @@ export interface components {
             minimumColumnSpan: number | string;
             dataEndpointKey: string;
         };
+        DataGovernanceGrantListResponse: {
+            items: components["schemas"]["DataGovernanceGrantResponse"][];
+        };
+        DataGovernanceGrantResponse: {
+            /** Format: uuid */
+            dataGovernanceGrantId: string;
+            /** Format: uuid */
+            organizationId: string;
+            exportIntent: string;
+            grantScopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            /** Format: uuid */
+            targetOrganizationId: null | string;
+            recordHistoryIncluded: boolean;
+            grantRequestReason: string;
+            requestedByDisplayName: null | string;
+            /** Format: date-time */
+            grantRequestedOn: string;
+            /** Format: date-time */
+            grantExpiresOn: string;
+            grantStatus: string;
+            approvedByDisplayName: null | string;
+            /** Format: date-time */
+            grantDecidedOn: null | string;
+            targetApproved: boolean;
+            /** Format: uuid */
+            executedExportJobId: null | string;
+            /** Format: date-time */
+            grantExecutedOn: null | string;
+            /** Format: date-time */
+            grantRevokedOn: null | string;
+            isCallerRequester: boolean;
+            canDecide: boolean;
+            canApproveAsTarget: boolean;
+            canRevoke: boolean;
+            canWithdraw: boolean;
+        };
         DateFormatCatalogResponse: {
             catalogVersion: string;
             presets: components["schemas"]["DateFormatPresetEntry"][];
@@ -4163,8 +4673,17 @@ export interface components {
             /** Format: int32 */
             displaySortOrder: number | string;
         };
+        DecideDataGovernanceGrantRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         DecideRecordChallengeRecoveryRequest: {
             useDevelopmentStepUp?: null | boolean;
+        };
+        DecideRetentionPurgeRequest: {
+            approve: boolean;
+            decisionReasonText: null | string;
+            useDevelopmentStepUp: null | boolean;
         };
         DevelopmentLoginRequest: {
             personaKey: string;
@@ -4295,6 +4814,15 @@ export interface components {
             /** Format: date-time */
             terminalOn: null | string;
             lossy: boolean;
+            /** Format: uuid */
+            dataGovernanceGrantId?: null | string;
+            /** @default false */
+            recordHistoryIncluded: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            excludedChallengedRecordCount: number | string;
         };
         ExportManifestSignatureDocument: {
             statementBase64: string;
@@ -4354,6 +4882,11 @@ export interface components {
             /** Format: int64 */
             maximumArtifactBytes: number | string;
             lossy: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            excludedChallengedRecordCount: number | string;
         };
         ExportScopeRequest: {
             exportIntent: string;
@@ -4366,6 +4899,10 @@ export interface components {
             relatedRecordsIncluded: boolean;
             selectedFieldDefinitionIds: null | string[];
             presentationIanaTimeZoneId: string;
+            /** Format: uuid */
+            dataGovernanceGrantId?: null | string;
+            /** @default false */
+            recordHistoryIncluded: boolean;
         };
         ExportSigningKeyResponse: {
             keyName: string;
@@ -5141,6 +5678,27 @@ export interface components {
             hasChanges: boolean;
             changes: components["schemas"]["LayoutChangeResponse"][];
         };
+        LegalHoldResponse: {
+            /** Format: uuid */
+            legalHoldId: string;
+            holdScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formDefinitionName: null | string;
+            /** Format: uuid */
+            formRecordId: null | string;
+            holdReasonText: string;
+            holdStatusName: string;
+            /** Format: uuid */
+            placedByUserId: string;
+            placedByDisplayName: null | string;
+            /** Format: date-time */
+            placedOn: string;
+            /** Format: date-time */
+            releasedOn: null | string;
+            /** Format: int64 */
+            holdRevision: number | string;
+        };
         ListDependenciesResponse: {
             /** Format: int64 */
             policyRevision: number | string;
@@ -5260,6 +5818,109 @@ export interface components {
             cancelledOn?: null | string;
             /** @default false */
             canChange: boolean;
+        };
+        MigrationIdentityClaimResponse: {
+            principalKind: string;
+            /** Format: uuid */
+            sourcePrincipalId: string;
+            displayNameClaim: null | string;
+            emailAddressClaim: null | string;
+            subjectIdentifierClaim: null | string;
+            usages: string[];
+            /** Format: int32 */
+            recordCount: number | string;
+            /** Format: uuid */
+            targetPrincipalId: null | string;
+            targetAvailable: null | boolean;
+        };
+        MigrationIdentityMappingEntry: {
+            principalKind: string;
+            /** Format: uuid */
+            sourcePrincipalId: string;
+            /** Format: uuid */
+            targetPrincipalId: null | string;
+        };
+        MigrationIdentityMappingResponse: {
+            /** Format: uuid */
+            migrationImportJobId: string;
+            claims: components["schemas"]["MigrationIdentityClaimResponse"][];
+            callerMayApproveOwnerMappings: boolean;
+            eTag: string;
+        };
+        MigrationImportIssueResponse: {
+            /** Format: uuid */
+            sourceEntityId: string;
+            code: string;
+        };
+        MigrationImportJobPageResponse: {
+            jobs: components["schemas"]["MigrationImportJobResponse"][];
+        };
+        MigrationImportJobResponse: {
+            /** Format: uuid */
+            migrationImportJobId: string;
+            migrationJobState: string;
+            /** Format: int64 */
+            migrationJobRevision: number | string;
+            eTag: string;
+            /** Format: int64 */
+            packageBytes: number | string;
+            /** Format: int32 */
+            receivedChunkCount: number | string;
+            receivedChunkNumbers: (number | string)[];
+            /** Format: uuid */
+            sourceOrganizationId: null | string;
+            isCrossOrganization: boolean;
+            packageIntent: null | string;
+            /** Format: int32 */
+            formCount: number | string;
+            /** Format: int32 */
+            versionCount: number | string;
+            /** Format: int32 */
+            recordCount: number | string;
+            /** Format: int32 */
+            historyRevisionCount: number | string;
+            /** Format: int32 */
+            documentCount: number | string;
+            /** Format: int32 */
+            identityClaimCount: number | string;
+            mappingSaved: boolean;
+            /** Format: date-time */
+            mappingApprovedOn: null | string;
+            /** Format: int32 */
+            importedFormCount: number | string;
+            /** Format: int32 */
+            publishedVersionCount: number | string;
+            /** Format: int32 */
+            importedRecordCount: number | string;
+            /** Format: int32 */
+            importedRevisionCount: number | string;
+            /** Format: int32 */
+            appliedOwnerCount: number | string;
+            /** Format: int32 */
+            ignoredClaimCount: number | string;
+            /** Format: int32 */
+            failedItemCount: number | string;
+            /** Format: int32 */
+            skippedDocumentCount: number | string;
+            /** Format: int32 */
+            skippedValueCount: number | string;
+            /** Format: int32 */
+            excludedChallengedRecordCount: number | string;
+            lastErrorCode: null | string;
+            /** Format: date-time */
+            createdOn: string;
+            /** Format: date-time */
+            terminalOn: null | string;
+            issues: components["schemas"]["MigrationImportIssueResponse"][];
+        };
+        MigrationPackageChunkReceiptResponse: {
+            /** Format: uuid */
+            migrationImportJobId: string;
+            /** Format: int32 */
+            chunkNumber: number | string;
+            /** Format: int64 */
+            chunkBytes: number | string;
+            receivedChunkNumbers: (number | string)[];
         };
         MyAccessEntryResponse: {
             /** Format: uuid */
@@ -5466,6 +6127,81 @@ export interface components {
             /** Format: date-time */
             recoveryRestrictionsUntil?: null | string;
         };
+        OrganizationOffboardingAttestationResponse: {
+            /** Format: uuid */
+            platformOperatorId: string;
+            evidenceSha256: string;
+            /** Format: date-time */
+            recordedOn: string;
+        };
+        OrganizationOffboardingCaseResponse: {
+            /** Format: uuid */
+            caseId: string;
+            state: string;
+            interruptedState: null | string;
+            nextStage: null | string;
+            canWithdraw: boolean;
+            /** Format: uuid */
+            requestedByUserId: string;
+            requestedByDisplayName: string;
+            reason: string;
+            /** Format: date-time */
+            requestedOn: string;
+            /** Format: date-time */
+            verifiedOn: null | string;
+            /** Format: date-time */
+            approvedOn: null | string;
+            /** Format: date-time */
+            frozenOn: null | string;
+            /** Format: date-time */
+            exportedOn: null | string;
+            /** Format: uuid */
+            exportJobId: null | string;
+            /** Format: date-time */
+            holdsEvaluatedOn: null | string;
+            legalHoldDetermination: null | string;
+            /** Format: date-time */
+            revokedOn: null | string;
+            /** Format: date-time */
+            dispositionAuthorizedOn: null | string;
+            /** Format: date-time */
+            dispositionReportedOn: null | string;
+            /** Format: date-time */
+            completedOn: null | string;
+            /** Format: date-time */
+            closedOn: null | string;
+            closureReason: null | string;
+            receiptAvailable: boolean;
+            /** Format: int64 */
+            caseRevision: number | string;
+        };
+        OrganizationOffboardingReceiptClassResponse: {
+            className: string;
+            status: string;
+            /** Format: date-time */
+            scheduledDeletionOn: null | string;
+            evidenceSource: string;
+            /** Format: int32 */
+            deletedCount: null | number | string;
+            /** Format: int32 */
+            retainedCount: null | number | string;
+            noteCode: null | string;
+        };
+        OrganizationOffboardingReceiptResponse: {
+            /** Format: uuid */
+            caseId: string;
+            receiptJson: string;
+            receiptSha256: string;
+            classes: components["schemas"]["OrganizationOffboardingReceiptClassResponse"][];
+            attestations: components["schemas"]["OrganizationOffboardingAttestationResponse"][];
+            /** Format: date-time */
+            completedOn: string;
+        };
+        OrganizationOffboardingStatusResponse: {
+            case: null | components["schemas"]["OrganizationOffboardingCaseResponse"];
+            canRequest: boolean;
+            stepUpOperational: boolean;
+        };
         OrganizationOverviewAuthentication: {
             authenticationRequirementName: string;
             authenticationRolloutStatus: string;
@@ -5633,6 +6369,14 @@ export interface components {
             /** Format: date-time */
             objectedOn: string;
         };
+        PlaceLegalHoldRequest: {
+            holdScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            /** Format: uuid */
+            formRecordId: null | string;
+            holdReasonText: string;
+        };
         PresenceHeartbeatRequest: {
             /** Format: int32 */
             interactionAgeSeconds: number | string;
@@ -5662,6 +6406,13 @@ export interface components {
             reason_parameters?: null | {
                 [key: string]: boolean | number | string;
             };
+        };
+        ProposeRetentionPurgeRequest: {
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            categoryNames: string[];
+            proposalReasonText: string;
         };
         PublishFormRequest: {
             /** Format: int64 */
@@ -6138,6 +6889,8 @@ export interface components {
             projection: components["schemas"]["RecordProjectionResponse"];
             /** Format: int64 */
             currentContentRevision: number | string;
+            /** Format: int32 */
+            retentionDisposedValueCount?: number | string;
         };
         RelationshipDefinitionResponse: {
             /** Format: uuid */
@@ -6158,6 +6911,11 @@ export interface components {
             childFormNameTranslations?: null | {
                 [key: string]: components["schemas"]["FormNameTranslationResponse"];
             };
+        };
+        ReleaseLegalHoldRequest: {
+            releaseReasonText: string;
+            /** Format: int64 */
+            expectedHoldRevision: number | string;
         };
         RemoveDocumentRequest: {
             /** Format: int64 */
@@ -6199,6 +6957,10 @@ export interface components {
         };
         RequestFieldProtectionReconciliationRequest: {
             requestReason: string;
+        };
+        RequestOrganizationOffboardingRequest: {
+            reason: string;
+            useDevelopmentStepUp: boolean;
         };
         ResolveImportDuplicatesRequest: {
             choices: components["schemas"]["ImportDuplicateChoice"][];
@@ -6263,6 +7025,116 @@ export interface components {
         RestoreVersionRequest: {
             /** Format: uuid */
             fromFormVersionId: string;
+        };
+        RetentionCategoryCountsResponse: {
+            retentionCategoryName: string;
+            /** Format: int32 */
+            deletedCount: number | string;
+            /** Format: int32 */
+            retainedByLegalHoldCount: number | string;
+            /** Format: int32 */
+            retainedByImmutableAuditPolicyCount: number | string;
+            /** Format: int32 */
+            exceptionRequiresManualReviewCount: number | string;
+        };
+        RetentionDispositionItemResponse: {
+            retentionCategoryName: string;
+            disposedEntityTypeName: string;
+            /** Format: uuid */
+            disposedEntityId: string;
+            dispositionOutcomeName: string;
+            dispositionReasonCode: null | string;
+            /** Format: date-time */
+            dispositionRecordedOn: string;
+        };
+        RetentionEligibilityCategoryResponse: {
+            retentionCategoryName: string;
+            hasPolicy: boolean;
+            /** Format: int32 */
+            eligibleCount: number | string;
+            /** Format: int32 */
+            retainedByLegalHoldCount: number | string;
+            countIsCapped: boolean;
+            /** Format: date-time */
+            cutoff: null | string;
+        };
+        RetentionEligibilityRequest: {
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            categoryNames: string[];
+        };
+        RetentionEligibilityResponse: {
+            categories: components["schemas"]["RetentionEligibilityCategoryResponse"][];
+            /** Format: int32 */
+            retainedAuditEventCount: number | string;
+        };
+        RetentionOverviewResponse: {
+            canManagePolicies: boolean;
+            canAdminister: boolean;
+            policies: components["schemas"]["RetentionPolicyResponse"][];
+            holds: components["schemas"]["LegalHoldResponse"][];
+            proposals: components["schemas"]["RetentionPurgeProposalResponse"][];
+            runs: components["schemas"]["RetentionPurgeRunResponse"][];
+        };
+        RetentionPolicyResponse: {
+            retentionCategoryName: string;
+            /** Format: int32 */
+            retentionPeriodDays: null | number | string;
+            isPolicyEnabled: boolean;
+            /** Format: int64 */
+            policyRevision: number | string;
+            /** Format: date-time */
+            modifiedOn: null | string;
+        };
+        RetentionPurgeProposalResponse: {
+            /** Format: uuid */
+            retentionPurgeProposalId: string;
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formDefinitionName: null | string;
+            categoryNames: string[];
+            proposalStatusName: string;
+            proposalReasonText: string;
+            /** Format: int32 */
+            estimatedItemCount: number | string;
+            /** Format: uuid */
+            proposedByUserId: string;
+            proposedByDisplayName: null | string;
+            /** Format: date-time */
+            proposedOn: string;
+            /** Format: date-time */
+            proposalExpiresOn: string;
+            /** Format: uuid */
+            decidedByUserId: null | string;
+            decidedByDisplayName: null | string;
+            /** Format: date-time */
+            decidedOn: null | string;
+            isCallerProposer: boolean;
+            /** Format: uuid */
+            retentionPurgeRunId: null | string;
+        };
+        RetentionPurgeRunResponse: {
+            /** Format: uuid */
+            retentionPurgeRunId: string;
+            /** Format: uuid */
+            retentionPurgeProposalId: null | string;
+            dispositionBasisName: string;
+            runStatusName: string;
+            /** Format: date-time */
+            runQueuedOn: string;
+            /** Format: date-time */
+            runStartedOn: null | string;
+            /** Format: date-time */
+            runCompletedOn: null | string;
+            lastErrorCode: null | string;
+            categories: components["schemas"]["RetentionCategoryCountsResponse"][];
+        };
+        RetentionRunReportResponse: {
+            run: components["schemas"]["RetentionPurgeRunResponse"];
+            items: components["schemas"]["RetentionDispositionItemResponse"][];
+            itemsTruncated: boolean;
         };
         RetryFieldProtectionMigrationRequest: {
             retryReason: string;
@@ -6951,6 +7823,9 @@ export interface components {
                 [key: string]: number | string;
             };
         };
+        UpdateMigrationIdentityMappingRequest: {
+            entries: components["schemas"]["MigrationIdentityMappingEntry"][];
+        };
         UpdateOptionAffinitiesRequest: {
             catalogTypeKey: string;
             affinities: components["schemas"]["OptionAffinityEntryRequest"][];
@@ -7008,6 +7883,13 @@ export interface components {
             /** Format: int64 */
             expectedPolicyRevision?: null | number | string;
             useDevelopmentStepUp?: null | boolean;
+        };
+        UpdateRetentionPolicyRequest: {
+            /** Format: int32 */
+            retentionPeriodDays: null | number | string;
+            isPolicyEnabled: boolean;
+            /** Format: int64 */
+            expectedPolicyRevision: null | number | string;
         };
         UpdateSecurityIncidentRequest: {
             /** Format: int64 */
@@ -7209,6 +8091,10 @@ export interface components {
         };
         WithdrawFieldSearchRequest: {
             reason: null | string;
+        };
+        WithdrawOrganizationOffboardingRequest: {
+            reason: string;
+            useDevelopmentStepUp: boolean;
         };
     };
     responses: never;
@@ -12537,6 +13423,283 @@ export interface operations {
             };
         };
     };
+    GetRetentionOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionOverviewResponse"];
+                };
+            };
+        };
+    };
+    UpdateRetentionPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionCategoryName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetentionPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPolicyResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PlaceLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceLegalHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReleaseLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legalHoldId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseLegalHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PreviewRetentionEligibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionEligibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionEligibilityResponse"];
+                };
+            };
+        };
+    };
+    ProposeRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeRetentionPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DecideRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeProposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRetentionPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeProposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+        };
+    };
+    GetRetentionRunReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRunReportResponse"];
+                };
+            };
+        };
+    };
     GetFieldSearchCapabilities: {
         parameters: {
             query: {
@@ -13707,6 +14870,351 @@ export interface operations {
             };
         };
     };
+    ListDataGovernanceGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantListResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RequestDataGovernanceGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ApproveDataGovernanceGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataGovernanceGrantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ApproveDataGovernanceGrantAsTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataGovernanceGrantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RejectDataGovernanceGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataGovernanceGrantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawDataGovernanceGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataGovernanceGrantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RevokeDataGovernanceGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataGovernanceGrantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDataGovernanceGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataGovernanceGrantResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListImports: {
         parameters: {
             query?: {
@@ -14573,6 +16081,682 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetOrganizationOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOffboardingStatusResponse"];
+                };
+            };
+        };
+    };
+    RequestOrganizationOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestOrganizationOffboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOffboardingStatusResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawOrganizationOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawOrganizationOffboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOffboardingStatusResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetOrganizationOffboardingReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOffboardingReceiptResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListMigrationImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobPageResponse"];
+                };
+            };
+        };
+    };
+    CreateMigrationImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UploadMigrationPackageChunk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+                chunkNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["Stream"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationPackageChunkReceiptResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CompleteMigrationPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteMigrationPackageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetMigrationIdentityMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationIdentityMappingResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateMigrationIdentityMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMigrationIdentityMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ApproveMigrationImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveMigrationImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdvanceMigrationImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelMigrationImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetMigrationImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                migrationImportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
