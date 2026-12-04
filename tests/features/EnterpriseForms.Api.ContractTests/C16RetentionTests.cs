@@ -94,8 +94,10 @@ public sealed class C16RetentionTests
         var report = await w.Engine.ReportAsync(run, Ct);
         Assert.Equal(1, report.Single(c => c.CategoryName == RetentionCategories.ArchivedRecords).DeletedCount);
         var evidence = report.Single(c => c.CategoryName == RetentionCategories.ImmutableSecurityEvidence);
-        Assert.Equal((0, auditBefore), (evidence.DeletedCount, evidence.RetainedByImmutableAuditPolicyCount));
-        Assert.True(await w.Store.CountAuditEventsAsync(C16RetentionWorld.Organization, Ct) > auditBefore); // nothing removed; the completion is audited
+        // Every audit event is retained (none removed; the completion itself is audited) and reported as never disposed.
+        var auditAfter = await w.Store.CountAuditEventsAsync(C16RetentionWorld.Organization, Ct);
+        Assert.True(auditAfter > auditBefore);
+        Assert.Equal((0, auditAfter), (evidence.DeletedCount, evidence.RetainedByImmutableAuditPolicyCount));
         Assert.Contains(w.Store.Audit, a => a.EventAction == AuditActions.RetentionPurgeCompleted);
     }
 
@@ -210,9 +212,7 @@ public sealed class C16RetentionTests
         // The offboarding flow holds its own Approved Authority authorization (basis OrganizationOffboarding).
         w.Authority.Authorizations[operation] = new AuthorityRetentionPurgeAuthorization(operation, C16RetentionWorld.Organization, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('a', 64),
             C16RetentionWorld.Owner, DateTimeOffset.UtcNow, C16RetentionWorld.SecurityAdministrator, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
-        IRetentionDispositionService port = w.Engine;
-
-        var result = await port.DisposeAsync(new RetentionDispositionRequest(C16RetentionWorld.Organization, operation, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, C16RetentionWorld.Owner), Ct);
+        var result = await ((IRetentionDispositionService)w.Engine).DisposeAsync(new RetentionDispositionRequest(C16RetentionWorld.Organization, operation, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, C16RetentionWorld.Owner), Ct);
 
         Assert.True(result.IsComplete);
         Assert.Equal("Deleted", archived.RecordStatus); // no retention period applies under offboarding

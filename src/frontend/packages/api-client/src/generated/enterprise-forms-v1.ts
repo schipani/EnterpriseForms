@@ -2584,6 +2584,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/current/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: retention policies per category, legal holds, purge proposals and runs (Organization Owner or Security Administrator). */
+        get: operations["GetRetentionOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/policies/{retentionCategoryName}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Phase C16: sets or disables a category's retention period (Organization Owner only). No policy or a disabled one = retain indefinitely. 409 RETENTION_REVISION_CONFLICT; 422 RETENTION_PERIOD_INVALID. */
+        put: operations["UpdateRetentionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: places a legal hold on the organization, a form or a record; nothing in its scope can be purged while active (checked at execution). */
+        post: operations["PlaceLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/holds/{legalHoldId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: releases an active legal hold (reason required; 409 RETENTION_REVISION_CONFLICT when stale). */
+        post: operations["ReleaseLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/eligibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: eligible and held item counts per category under the current policies (no change). */
+        post: operations["PreviewRetentionEligibility"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: proposes a purge; the cut-offs are frozen from the enabled policies. 422 RETENTION_POLICY_REQUIRED when no enabled policy covers the categories. */
+        post: operations["ProposeRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: approves (step-up) or rejects a proposal; the proposer cannot decide (403 RETENTION_PURGE_SELF_APPROVAL_REFUSED). Approval queues the purge run. */
+        post: operations["DecideRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: the proposer withdraws an undecided proposal. */
+        post: operations["WithdrawRetentionPurge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/retention/runs/{retentionPurgeRunId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: a purge run with its per-category counts and the per-item disposition report (identifiers and outcomes only). */
+        get: operations["GetRetentionRunReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-records/search-capabilities": {
         parameters: {
             query?: never;
@@ -4037,6 +4190,11 @@ export interface components {
             /** Format: int32 */
             displaySortOrder: number | string;
         };
+        DecideRetentionPurgeRequest: {
+            approve: boolean;
+            decisionReasonText: null | string;
+            useDevelopmentStepUp: null | boolean;
+        };
         DevelopmentLoginRequest: {
             personaKey: string;
         };
@@ -4995,6 +5153,27 @@ export interface components {
             hasChanges: boolean;
             changes: components["schemas"]["LayoutChangeResponse"][];
         };
+        LegalHoldResponse: {
+            /** Format: uuid */
+            legalHoldId: string;
+            holdScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formDefinitionName: null | string;
+            /** Format: uuid */
+            formRecordId: null | string;
+            holdReasonText: string;
+            holdStatusName: string;
+            /** Format: uuid */
+            placedByUserId: string;
+            placedByDisplayName: null | string;
+            /** Format: date-time */
+            placedOn: string;
+            /** Format: date-time */
+            releasedOn: null | string;
+            /** Format: int64 */
+            holdRevision: number | string;
+        };
         ListDependenciesResponse: {
             /** Format: int64 */
             policyRevision: number | string;
@@ -5478,6 +5657,14 @@ export interface components {
             /** Format: date-time */
             objectedOn: string;
         };
+        PlaceLegalHoldRequest: {
+            holdScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            /** Format: uuid */
+            formRecordId: null | string;
+            holdReasonText: string;
+        };
         PresenceHeartbeatRequest: {
             /** Format: int32 */
             interactionAgeSeconds: number | string;
@@ -5507,6 +5694,13 @@ export interface components {
             reason_parameters?: null | {
                 [key: string]: boolean | number | string;
             };
+        };
+        ProposeRetentionPurgeRequest: {
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            categoryNames: string[];
+            proposalReasonText: string;
         };
         PublishFormRequest: {
             /** Format: int64 */
@@ -5944,6 +6138,8 @@ export interface components {
             projection: components["schemas"]["RecordProjectionResponse"];
             /** Format: int64 */
             currentContentRevision: number | string;
+            /** Format: int32 */
+            retentionDisposedValueCount?: number | string;
         };
         RelationshipDefinitionResponse: {
             /** Format: uuid */
@@ -5964,6 +6160,11 @@ export interface components {
             childFormNameTranslations?: null | {
                 [key: string]: components["schemas"]["FormNameTranslationResponse"];
             };
+        };
+        ReleaseLegalHoldRequest: {
+            releaseReasonText: string;
+            /** Format: int64 */
+            expectedHoldRevision: number | string;
         };
         RemoveDocumentRequest: {
             /** Format: int64 */
@@ -6069,6 +6270,116 @@ export interface components {
         RestoreVersionRequest: {
             /** Format: uuid */
             fromFormVersionId: string;
+        };
+        RetentionCategoryCountsResponse: {
+            retentionCategoryName: string;
+            /** Format: int32 */
+            deletedCount: number | string;
+            /** Format: int32 */
+            retainedByLegalHoldCount: number | string;
+            /** Format: int32 */
+            retainedByImmutableAuditPolicyCount: number | string;
+            /** Format: int32 */
+            exceptionRequiresManualReviewCount: number | string;
+        };
+        RetentionDispositionItemResponse: {
+            retentionCategoryName: string;
+            disposedEntityTypeName: string;
+            /** Format: uuid */
+            disposedEntityId: string;
+            dispositionOutcomeName: string;
+            dispositionReasonCode: null | string;
+            /** Format: date-time */
+            dispositionRecordedOn: string;
+        };
+        RetentionEligibilityCategoryResponse: {
+            retentionCategoryName: string;
+            hasPolicy: boolean;
+            /** Format: int32 */
+            eligibleCount: number | string;
+            /** Format: int32 */
+            retainedByLegalHoldCount: number | string;
+            countIsCapped: boolean;
+            /** Format: date-time */
+            cutoff: null | string;
+        };
+        RetentionEligibilityRequest: {
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            categoryNames: string[];
+        };
+        RetentionEligibilityResponse: {
+            categories: components["schemas"]["RetentionEligibilityCategoryResponse"][];
+            /** Format: int32 */
+            retainedAuditEventCount: number | string;
+        };
+        RetentionOverviewResponse: {
+            canManagePolicies: boolean;
+            canAdminister: boolean;
+            policies: components["schemas"]["RetentionPolicyResponse"][];
+            holds: components["schemas"]["LegalHoldResponse"][];
+            proposals: components["schemas"]["RetentionPurgeProposalResponse"][];
+            runs: components["schemas"]["RetentionPurgeRunResponse"][];
+        };
+        RetentionPolicyResponse: {
+            retentionCategoryName: string;
+            /** Format: int32 */
+            retentionPeriodDays: null | number | string;
+            isPolicyEnabled: boolean;
+            /** Format: int64 */
+            policyRevision: number | string;
+            /** Format: date-time */
+            modifiedOn: null | string;
+        };
+        RetentionPurgeProposalResponse: {
+            /** Format: uuid */
+            retentionPurgeProposalId: string;
+            proposalScopeName: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formDefinitionName: null | string;
+            categoryNames: string[];
+            proposalStatusName: string;
+            proposalReasonText: string;
+            /** Format: int32 */
+            estimatedItemCount: number | string;
+            /** Format: uuid */
+            proposedByUserId: string;
+            proposedByDisplayName: null | string;
+            /** Format: date-time */
+            proposedOn: string;
+            /** Format: date-time */
+            proposalExpiresOn: string;
+            /** Format: uuid */
+            decidedByUserId: null | string;
+            decidedByDisplayName: null | string;
+            /** Format: date-time */
+            decidedOn: null | string;
+            isCallerProposer: boolean;
+            /** Format: uuid */
+            retentionPurgeRunId: null | string;
+        };
+        RetentionPurgeRunResponse: {
+            /** Format: uuid */
+            retentionPurgeRunId: string;
+            /** Format: uuid */
+            retentionPurgeProposalId: null | string;
+            dispositionBasisName: string;
+            runStatusName: string;
+            /** Format: date-time */
+            runQueuedOn: string;
+            /** Format: date-time */
+            runStartedOn: null | string;
+            /** Format: date-time */
+            runCompletedOn: null | string;
+            lastErrorCode: null | string;
+            categories: components["schemas"]["RetentionCategoryCountsResponse"][];
+        };
+        RetentionRunReportResponse: {
+            run: components["schemas"]["RetentionPurgeRunResponse"];
+            items: components["schemas"]["RetentionDispositionItemResponse"][];
+            itemsTruncated: boolean;
         };
         RetryFieldProtectionMigrationRequest: {
             retryReason: string;
@@ -6807,6 +7118,13 @@ export interface components {
             revokeUserIds: null | string[];
             /** @default false */
             useDevelopmentStepUp: boolean;
+        };
+        UpdateRetentionPolicyRequest: {
+            /** Format: int32 */
+            retentionPeriodDays: null | number | string;
+            isPolicyEnabled: boolean;
+            /** Format: int64 */
+            expectedPolicyRevision: null | number | string;
         };
         UpdateSecurityIncidentRequest: {
             /** Format: int64 */
@@ -12114,6 +12432,283 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DirectoryUserResponse"][];
+                };
+            };
+        };
+    };
+    GetRetentionOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionOverviewResponse"];
+                };
+            };
+        };
+    };
+    UpdateRetentionPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionCategoryName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRetentionPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPolicyResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PlaceLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceLegalHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReleaseLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legalHoldId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseLegalHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PreviewRetentionEligibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionEligibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionEligibilityResponse"];
+                };
+            };
+        };
+    };
+    ProposeRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeRetentionPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DecideRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeProposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRetentionPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawRetentionPurge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeProposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPurgeProposalResponse"];
+                };
+            };
+        };
+    };
+    GetRetentionRunReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRunReportResponse"];
                 };
             };
         };

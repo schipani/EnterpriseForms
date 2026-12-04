@@ -5,15 +5,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
 import { OrganizationLayout } from "../components/OrganizationLayout";
-import { useText, type OrganizationsTextKey } from "../i18n";
+import { has, lookup, useText } from "../i18n";
 
 /** The configurable categories, in display order (stable identifiers from the server). */
 const CATEGORIES = ["ArchivedRecords", "DeletedRecords", "SoftDeletedAttachmentVersions", "PreEncryptionPlaintextHistory", "ResolvedAccessRequests", "ImportJobMetadata", "ExportJobMetadata"] as const;
 const QUERY_KEY = ["organization", "retention"] as const;
 
+/** A server code rendered from the catalogue; an unknown code is shown as the code itself (never a key path). */
+function codeText(prefix: string, code: string): string {
+  const key = `${prefix}.${code}`;
+  return has(key) ? (lookup(key) ?? code) : code;
+}
+
 function useCategoryText() {
-  const t = useText();
-  return (category: string) => t(`organizations.retention.category.${category}` as OrganizationsTextKey);
+  useText(); // re-render on a language change
+  return (category: string) => codeText("organizations.retention.category", category);
 }
 
 /**
@@ -122,7 +128,7 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
     },
   });
   const targetReady = scope === "Organization" || (scope === "Form" ? formId.trim().length > 0 : recordId.trim().length > 0);
-  const scopeText = (value: string) => t(`organizations.retention.holds.scope.${value}` as OrganizationsTextKey);
+  const scopeText = (value: string) => codeText("organizations.retention.holds.scope", value);
   return (
     <Card title={<span id="retention-holds-heading">{t("organizations.retention.holds.title")}</span>} aria-labelledby="retention-holds-heading">
       <p className="text-sm text-muted">{t("organizations.retention.holds.intro")}</p>
@@ -146,7 +152,7 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
                 </div>
               ),
             },
-            { key: "status", header: t("organizations.retention.holds.status"), render: (hold) => <Badge tone={hold.holdStatusName === "Active" ? "warning" : "neutral"}>{t(`organizations.retention.holds.status.${hold.holdStatusName}` as OrganizationsTextKey)}</Badge> },
+            { key: "status", header: t("organizations.retention.holds.status"), render: (hold) => <Badge tone={hold.holdStatusName === "Active" ? "warning" : "neutral"}>{codeText("organizations.retention.holds.status", hold.holdStatusName)}</Badge> },
             {
               key: "actions",
               header: <span className="sr-only">{t("organizations.retention.holds.release")}</span>,
@@ -322,7 +328,7 @@ function ProposalsCard({ proposals }: { proposals: RetentionPurgeProposalRespons
             },
             { key: "proposer", header: t("organizations.retention.proposals.proposedBy"), render: (proposal) => `${proposal.proposedByDisplayName ?? "—"} (${formatter.date(proposal.proposedOn)})` },
             { key: "items", header: t("organizations.retention.proposals.items"), render: (proposal) => formatter.number(Number(proposal.estimatedItemCount)) },
-            { key: "status", header: t("organizations.retention.proposals.status"), render: (proposal) => <Badge tone={proposal.proposalStatusName === "Approved" ? "success" : proposal.proposalStatusName === "Proposed" ? "warning" : "neutral"}>{t(`organizations.retention.proposals.status.${proposal.proposalStatusName}` as OrganizationsTextKey)}</Badge> },
+            { key: "status", header: t("organizations.retention.proposals.status"), render: (proposal) => <Badge tone={proposal.proposalStatusName === "Approved" ? "success" : proposal.proposalStatusName === "Proposed" ? "warning" : "neutral"}>{codeText("organizations.retention.proposals.status", proposal.proposalStatusName)}</Badge> },
             {
               key: "actions",
               header: <span className="sr-only">{t("organizations.retention.proposals.status")}</span>,
@@ -411,7 +417,7 @@ function RunsCard({ runs }: { runs: RetentionPurgeRunResponse[] }) {
           rowKey={(run) => run.retentionPurgeRunId}
           columns={[
             { key: "queued", header: t("organizations.retention.runs.queued"), isRowHeader: true, render: (run) => formatter.date(run.runQueuedOn) },
-            { key: "status", header: t("organizations.retention.runs.status"), render: (run) => <Badge tone={run.runStatusName === "Completed" ? "success" : run.runStatusName === "Failed" ? "danger" : "info"}>{t(`organizations.retention.runs.status.${run.runStatusName}` as OrganizationsTextKey)}</Badge> },
+            { key: "status", header: t("organizations.retention.runs.status"), render: (run) => <Badge tone={run.runStatusName === "Completed" ? "success" : run.runStatusName === "Failed" ? "danger" : "info"}>{codeText("organizations.retention.runs.status", run.runStatusName)}</Badge> },
             { key: "totals", header: t("organizations.retention.report.outcome"), render: totals },
             {
               key: "actions",
@@ -437,7 +443,7 @@ function RunReportDialog({ run, onClose }: { run: RetentionPurgeRunResponse; onC
   const formatter = useFormatter();
   const categoryText = useCategoryText();
   const report = useQuery({ queryKey: [...QUERY_KEY, "run", run.retentionPurgeRunId], queryFn: ({ signal }) => api.organization.retentionRunReport(run.retentionPurgeRunId, signal).then((r) => r.result) });
-  const outcomeText = (outcome: string) => t(`organizations.retention.outcome.${outcome}` as OrganizationsTextKey);
+  const outcomeText = (outcome: string) => codeText("organizations.retention.outcome", outcome);
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())} title={t("organizations.retention.report.title")} size="large" footer={<Button variant="secondary" onClick={onClose}>{t("organizations.retention.report.close")}</Button>}>
       <DataTable
