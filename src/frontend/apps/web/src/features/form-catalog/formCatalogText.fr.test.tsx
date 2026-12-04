@@ -32,6 +32,8 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useApi: () => api,
   useSession: () => ({ hasCapability: () => true }),
+  // Phase C16: the archived-forms list and archive/unarchive go through the request coordinator (not used while archived forms are hidden).
+  useRuntime: () => ({ coordinator: { execute: vi.fn() } }),
 }));
 
 vi.mock("@tanstack/react-router", () => ({

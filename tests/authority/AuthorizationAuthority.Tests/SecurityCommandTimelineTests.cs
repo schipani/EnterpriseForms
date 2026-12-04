@@ -138,6 +138,9 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
         ["UpdateFieldSearchers"] = ["form_definition_id", "added_searchers", "removed_searchers"],
         ["UpdateRecordExporters"] = ["form_definition_id", "added_exporters", "removed_exporters"],
         ["UpdateRecordImporters"] = ["form_definition_id", "added_importers", "removed_importers"],
+        // Phase C16 (OD-AI-7): form archive and unarchive show the form only.
+        ["ArchiveFormDefinition"] = ["form_definition_id"],
+        ["UnarchiveFormDefinition"] = ["form_definition_id"],
         ["TransferOwnership"] = ["form_record_id", "new_owner"],
         ["CreateShare"] = ["form_record_id", "record_share_id", "recipient", "recipient_role"],
         ["RevokeShare"] = ["form_record_id", "record_share_id"],

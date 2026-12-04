@@ -4,7 +4,7 @@ import { Button, Checkbox, Dialog, StatusMessage, TextInput } from "@enterprisef
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { useText } from "../i18n";
+import { useText } from "./i18n";
 import { useFormLifecycleApi } from "./formLifecycleApi";
 
 export interface ArchiveFormTarget {
@@ -57,7 +57,7 @@ export function ArchiveFormDialog({ target, onClose, onDone }: { target: Archive
     onClose();
   };
   const trimmed = reason.trim();
-  const reasonProblem = trimmed.length < REASON_MINIMUM || trimmed.length > REASON_MAXIMUM ? t("designer.lifecycle.reasonProblem", { minLength: REASON_MINIMUM, maxLength: REASON_MAXIMUM }) : null;
+  const reasonProblem = trimmed.length < REASON_MINIMUM || trimmed.length > REASON_MAXIMUM ? t("formLifecycle.form.reasonProblem", { minLength: REASON_MINIMUM, maxLength: REASON_MAXIMUM }) : null;
   const archiving = target ? !target.archived : true;
   const submit = () => {
     setTouched(true);
@@ -70,29 +70,29 @@ export function ArchiveFormDialog({ target, onClose, onDone }: { target: Archive
     <Dialog
       open={target !== null}
       onOpenChange={(open) => (open ? undefined : close())}
-      title={t(archiving ? "designer.lifecycle.archiveTitle" : "designer.lifecycle.unarchiveTitle")}
-      description={t(archiving ? "designer.lifecycle.archiveDescription" : "designer.lifecycle.unarchiveDescription")}
+      title={t(archiving ? "formLifecycle.form.archiveTitle" : "formLifecycle.form.unarchiveTitle")}
+      description={t(archiving ? "formLifecycle.form.archiveDescription" : "formLifecycle.form.unarchiveDescription")}
       locked={change.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={change.isPending}>
-            {t("designer.rename.cancel")}
+            {t("formLifecycle.common.cancel")}
           </Button>
           <Button variant={archiving ? "danger" : "primary"} busy={change.isPending} disabled={!stepUp} onClick={submit}>
-            {t(archiving ? "designer.lifecycle.archiveConfirm" : "designer.lifecycle.unarchiveConfirm")}
+            {t(archiving ? "formLifecycle.form.archiveConfirm" : "formLifecycle.form.unarchiveConfirm")}
           </Button>
         </>
       }
     >
       <p className="m-0 text-sm">
-        <span className="font-medium">{t("designer.lifecycle.formLabel")}</span>{" "}
+        <span className="font-medium">{t("formLifecycle.form.formLabel")}</span>{" "}
         <bdi className="break-words" {...(target?.formNameSourceLanguage ? langAttributes(target.formNameSourceLanguage) : { dir: "auto" as const })}>
           {target?.formDefinitionName}
         </bdi>
       </p>
       {archiving ? (
-        <StatusMessage tone="warning" title={t("designer.lifecycle.archiveWarningTitle")}>
-          {t("designer.lifecycle.archiveWarning")}
+        <StatusMessage tone="warning" title={t("formLifecycle.form.archiveWarningTitle")}>
+          {t("formLifecycle.form.archiveWarning")}
         </StatusMessage>
       ) : null}
       <form
@@ -102,16 +102,16 @@ export function ArchiveFormDialog({ target, onClose, onDone }: { target: Archive
         }}
       >
         <TextInput
-          label={t("designer.lifecycle.reason")}
+          label={t("formLifecycle.form.reason")}
           value={reason}
           required
           maxLength={REASON_MAXIMUM}
-          helpText={t("designer.lifecycle.reasonHelp", { minLength: REASON_MINIMUM, maxLength: REASON_MAXIMUM })}
+          helpText={t("formLifecycle.form.reasonHelp", { minLength: REASON_MINIMUM, maxLength: REASON_MAXIMUM })}
           error={touched && reasonProblem ? reasonProblem : undefined}
           onChange={(event) => setReason(event.target.value)}
         />
       </form>
-      <Checkbox label={t("designer.lifecycle.stepUpLabel")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText={t("designer.lifecycle.stepUpHelp")} />
+      <Checkbox label={t("formLifecycle.form.stepUpLabel")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText={t("formLifecycle.form.stepUpHelp")} />
       {change.isError ? <ErrorPanel error={change.error} /> : null}
     </Dialog>
   );

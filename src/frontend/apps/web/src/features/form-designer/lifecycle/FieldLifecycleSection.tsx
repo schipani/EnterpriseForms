@@ -3,7 +3,7 @@ import { Badge, Button, StatusMessage, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
-import { useText } from "../i18n";
+import { useText } from "./i18n";
 import { useFormLifecycleApi, type FieldLifecycleStatus } from "./formLifecycleApi";
 
 /** The badge tone of a field lifecycle code (Deprecated warns, Retired is a hard stop for new versions). */
@@ -12,15 +12,15 @@ export function fieldLifecycleTone(status: string): "neutral" | "warning" | "dan
 }
 
 const WARNING_KEY = {
-  Available: "designer.lifecycle.reinstateWarning",
-  Deprecated: "designer.lifecycle.deprecateWarning",
-  Retired: "designer.lifecycle.retireWarning",
+  Available: "formLifecycle.field.reinstateWarning",
+  Deprecated: "formLifecycle.field.deprecateWarning",
+  Retired: "formLifecycle.field.retireWarning",
 } as const satisfies Record<FieldLifecycleStatus, string>;
 
 const ACTION_KEY = {
-  Available: "designer.lifecycle.reinstate",
-  Deprecated: "designer.lifecycle.deprecate",
-  Retired: "designer.lifecycle.retire",
+  Available: "formLifecycle.field.reinstate",
+  Deprecated: "formLifecycle.field.deprecate",
+  Retired: "formLifecycle.field.retire",
 } as const satisfies Record<FieldLifecycleStatus, string>;
 
 /**
@@ -47,15 +47,15 @@ export function FieldLifecycleSection({ formDefinitionId, field, canDesign, plac
   return (
     <section aria-labelledby={`field-lifecycle-${field.fieldDefinitionId}`} className="flex flex-col gap-3 border-t border-line pt-3">
       <h3 id={`field-lifecycle-${field.fieldDefinitionId}`} className="m-0 text-sm font-semibold">
-        {t("designer.lifecycle.fieldHeading")}
+        {t("formLifecycle.field.fieldHeading")}
       </h3>
       <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
-        <Badge tone={fieldLifecycleTone(current)}>{current === "Retired" ? t("designer.fields.lifecycle.Retired") : current === "Deprecated" ? t("designer.fields.lifecycle.Deprecated") : current === "Available" ? t("designer.fields.lifecycle.Available") : current}</Badge>
-        <span className="text-muted">{t(current === "Retired" ? "designer.lifecycle.retiredNow" : current === "Deprecated" ? "designer.lifecycle.deprecatedNow" : "designer.lifecycle.availableNow")}</span>
+        <Badge tone={fieldLifecycleTone(current)}>{current === "Retired" ? t("formLifecycle.status.Retired") : current === "Deprecated" ? t("formLifecycle.status.Deprecated") : current === "Available" ? t("formLifecycle.status.Available") : current}</Badge>
+        <span className="text-muted">{t(current === "Retired" ? "formLifecycle.field.retiredNow" : current === "Deprecated" ? "formLifecycle.field.deprecatedNow" : "formLifecycle.field.availableNow")}</span>
       </p>
       {current === "Retired" && placed ? (
-        <StatusMessage tone="danger" title={t("designer.lifecycle.retiredPlacedTitle")}>
-          {t("designer.lifecycle.retiredPlaced")}
+        <StatusMessage tone="danger" title={t("formLifecycle.field.retiredPlacedTitle")}>
+          {t("formLifecycle.field.retiredPlaced")}
         </StatusMessage>
       ) : null}
       {canDesign && pending === null ? (
@@ -72,10 +72,10 @@ export function FieldLifecycleSection({ formDefinitionId, field, canDesign, plac
           <StatusMessage tone={pending === "Available" ? "info" : "warning"} title={t(ACTION_KEY[pending])}>
             {t(WARNING_KEY[pending])}
           </StatusMessage>
-          <TextInput label={t("designer.lifecycle.fieldReason")} value={reason} maxLength={500} helpText={t("designer.lifecycle.fieldReasonHelp")} onChange={(event) => setReason(event.target.value)} />
+          <TextInput label={t("formLifecycle.field.fieldReason")} value={reason} maxLength={500} helpText={t("formLifecycle.field.fieldReasonHelp")} onChange={(event) => setReason(event.target.value)} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={pending === "Retired" ? "danger" : "primary"} busy={change.isPending} onClick={() => change.mutate(pending)}>
-              {t("designer.lifecycle.confirm", { action: t(ACTION_KEY[pending]) })}
+              {t("formLifecycle.field.confirm", { action: t(ACTION_KEY[pending]) })}
             </Button>
             <Button
               size="sm"
@@ -86,7 +86,7 @@ export function FieldLifecycleSection({ formDefinitionId, field, canDesign, plac
                 setPending(null);
               }}
             >
-              {t("designer.rename.cancel")}
+              {t("formLifecycle.common.cancel")}
             </Button>
           </div>
         </div>

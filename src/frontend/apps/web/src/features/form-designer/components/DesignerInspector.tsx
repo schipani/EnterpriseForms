@@ -12,6 +12,7 @@ import { t as textNow, useText, type DesignerPageText } from "../i18n";
 import { codeLabel, fieldTypeLabel, type PlainTextKey } from "./AddFieldDialog";
 import { fieldLifecycleLabel } from "./EditFieldDialog";
 import { FieldLifecycleSection } from "../lifecycle/FieldLifecycleSection";
+import { useText as useLifecycleText } from "../lifecycle/i18n";
 
 /** An exact desktop cell of a section (FD-01): a new or existing field placed here keeps this row and column. */
 export interface PlacementTarget {
@@ -706,6 +707,7 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
   // A section that allows multiple entries offers only its group's fields; every other section only record-level fields.
   const groupId = section.repeat?.groupDefinitionId ?? null;
   // Phase C16 (OD-AI-8): retired fields are never offered; deprecated ones only when the designer asks for them (with a warning).
+  const lifecycleText = useLifecycleText();
   const [showDeprecated, setShowDeprecated] = useState(false);
   const hasDeprecated = fields.some((field) => field.lifecycleStatus === "Deprecated" && !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId);
   const options = [
@@ -750,7 +752,7 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
       <Select label={t("designer.inspector.placeExisting")} value={choice} onValueChange={setChoice} options={options} placeholder={t(options.length === 0 ? "designer.inspector.everyFieldPlaced" : "designer.inspector.chooseField")} disabled={options.length === 0} />
       {hasDeprecated ? (
         <Checkbox
-          label={t("designer.lifecycle.showDeprecated")}
+          label={lifecycleText("formLifecycle.field.showDeprecated")}
           checked={showDeprecated}
           onCheckedChange={(checked) => {
             setShowDeprecated(checked === true);
@@ -761,8 +763,8 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
         />
       ) : null}
       {choice && fields.some((field) => `field:${field.fieldDefinitionId}` === choice && field.lifecycleStatus === "Deprecated") ? (
-        <StatusMessage tone="warning" title={t("designer.lifecycle.deprecatedChosenTitle")}>
-          {t("designer.lifecycle.deprecatedChosen")}
+        <StatusMessage tone="warning" title={lifecycleText("formLifecycle.field.deprecatedChosenTitle")}>
+          {lifecycleText("formLifecycle.field.deprecatedChosen")}
         </StatusMessage>
       ) : null}
       <Select

@@ -63,7 +63,7 @@ public sealed class FormArchiveTests
         Assert.Equal(before + 1, world.State.AuthorizationRevision);
         var command = world.Store.Commands.Single(c => c.SecurityCommandId == status.CommandId);
         Assert.Equal(nameof(SecurityCommandKind.ArchiveFormDefinition), command.CommandKindName);
-        Assert.DoesNotContain("step_up", command.CommandPayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(HumanCommandStepUpGate.SyntheticStepUpEvidence, command.CommandPayloadJson, StringComparison.Ordinal); // stripped (null), as for exporters
         Assert.Contains(world.FormA.ToString("D"), command.CommandPayloadJson, StringComparison.Ordinal);
         Assert.Equal(ResourceLifecycleStates.Active, Form(world.FormB).ResourceLifecycleState); // only the named form
     }
@@ -109,7 +109,7 @@ public sealed class FormArchiveTests
         // Without the import permission the answer stays the undisclosing permission refusal.
         var other = await Assert.ThrowsAsync<AuthorityException>(() => world.Service.CheckPermissionAsync(ImportWorld.Actor(world.Other), new CheckImportPermissionRequest(world.Org, [world.FormA]), Guid.CreateVersion7(), ImportWorld.Ct));
         Assert.Equal(ImportErrorCodes.PermissionRequired, other.ErrorCode);
-        var approval = await Assert.ThrowsAsync<AuthorityException>(() => world.ApproveAsync(world.Approval([world.Root(1, "/0")])));
+        var approval = await Assert.ThrowsAsync<AuthorityException>(() => world.ApproveAsync(world.Approval([world.Root(1, "r/1")])));
         Assert.Equal(AuthorityErrorCodes.FormArchived, approval.ErrorCode);
     }
 
