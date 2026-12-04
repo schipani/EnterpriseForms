@@ -20,6 +20,10 @@ internal sealed class ImportAuthorizationStore(AuthorityDbContext context) : IIm
 
     public void AddIdentityMappingApproval(ImportIdentityMappingApproval approval) => context.ImportIdentityMappingApprovals.Add(approval);
 
+    public async Task<List<ImportIdentityMappingApproval>> GetIdentityMappingApprovalsAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
+        await context.ImportIdentityMappingApprovals.AsNoTracking().Where(a => a.OrganizationId == organizationId && a.MigrationImportJobId == migrationImportJobId)
+            .OrderByDescending(a => a.ApprovedOn).ThenByDescending(a => a.ImportIdentityMappingApprovalId).ToListAsync(cancellationToken).ConfigureAwait(false);
+
     public async Task<ImportIdentityMappingApproval?> FindLatestIdentityMappingApprovalAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
         await context.ImportIdentityMappingApprovals.AsNoTracking().Where(a => a.OrganizationId == organizationId && a.MigrationImportJobId == migrationImportJobId)
             .OrderByDescending(a => a.ApprovedOn).ThenByDescending(a => a.ImportIdentityMappingApprovalId).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);

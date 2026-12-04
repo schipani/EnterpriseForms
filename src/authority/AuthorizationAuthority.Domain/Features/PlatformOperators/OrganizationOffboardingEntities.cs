@@ -67,6 +67,12 @@ public sealed class OrganizationOffboardingCase
     /// <summary>C17-M5: how many Active Authority-held legal holds the snapshot contains.</summary>
     public int? LegalHoldSnapshotCount { get; set; }
 
+    /// <summary>
+    /// C17 re-review 2 N-1: the ids of the holds in the bound snapshot (canonical JSON array, sorted). A re-evaluation must keep every one of
+    /// them: holds are not replayed after a restore, so a hold that disappeared is a reason for manual review, never a smaller snapshot.
+    /// </summary>
+    public string? LegalHoldSnapshotHoldIdsJson { get; set; }
+
     /// <summary>C17 re-review R-4: when two operators last re-evaluated the holds (the snapshot may change only together with this time).</summary>
     public DateTimeOffset? LegalHoldsReevaluatedOn { get; set; }
 

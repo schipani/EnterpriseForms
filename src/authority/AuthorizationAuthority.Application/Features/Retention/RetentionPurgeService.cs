@@ -70,16 +70,12 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
-        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis is not (RetentionDispositionBasisNames.RetentionPolicy or RetentionDispositionBasisNames.OrganizationOffboarding)
+        // C17: an ordinary proposal is a RetentionPolicy purge only; the OrganizationOffboarding basis is conferred solely by the organization's
+        // offboarding case (two platform operators), so it is refused here like any other unsupported basis (one validation, before anything else).
+        if (request.RetentionPurgeAuthorizationId == Guid.Empty || request.DispositionBasis != RetentionDispositionBasisNames.RetentionPolicy
             || request.AuthorizationScopeDigestHex is null || !DigestHex().IsMatch(request.AuthorizationScopeDigestHex))
         {
-            throw AuthorityException.Invalid("retention_purge_authorization_id, disposition_basis (RetentionPolicy|OrganizationOffboarding) and a lower-case SHA-256 authorization_scope_digest_hex are required");
-        }
-
-        if (request.DispositionBasis == RetentionDispositionBasisNames.OrganizationOffboarding)
-        {
-            // C17: only an offboarding case whose disposition two platform operators authorized confers this basis.
-            throw OutOfScope("an OrganizationOffboarding disposition is authorized only by the organization's offboarding case");
+            throw AuthorityException.Invalid("retention_purge_authorization_id, disposition_basis RetentionPolicy (an offboarding disposition is authorized only by the offboarding case) and a lower-case SHA-256 authorization_scope_digest_hex are required");
         }
 
         var (scopeKind, formId, categories, cutoffs) = ValidateScope(request);

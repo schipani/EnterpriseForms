@@ -108,14 +108,18 @@ public sealed class ExportManifestSchemaVersionTests
         Assert.False(ExportManifestJsonV1.IsSupportedSchemaVersion(4));
     }
 
-    /// <summary>Phase C17 (format §4): schema 3 = schema 2 plus the governance members.</summary>
+    /// <summary>
+    /// Phase C17 (format §4): schema 3 = schema 2 plus the governance members. Review C17-m5/m6: each definition version carries its layout
+    /// digest and each history revision its accepted leaf count and value items (all required in schema 3).
+    /// </summary>
     private static readonly string V3Vector = V2Vector
         .Replace("\"schemaVersion\":2", "\"schemaVersion\":3", StringComparison.Ordinal)
         .Replace("\"intent\":\"AuthorizedProjection\"", "\"intent\":\"MigrationPackage\"", StringComparison.Ordinal)
         .Replace("}]}", "}],\"governance\":{\"dataGovernanceGrantId\":\"" + Auth + "\",\"grantScopeKind\":\"Organization\",\"scopeFormDefinitionId\":null,\"approvedByUserId\":\"" + User + "\"," +
             "\"targetOrganizationId\":null,\"targetApprovedByUserId\":null,\"recordHistoryIncluded\":true,\"excludedChallengedRecordCount\":0}," +
-            "\"definitions\":[{\"formDefinitionId\":\"" + Form + "\",\"entryName\":\"definitions/forms/" + Form + ".json\",\"versions\":[{\"formVersionId\":\"" + Version + "\",\"versionNumber\":1,\"entryName\":\"definitions/versions/" + Version + ".json\"}]}]," +
-            "\"histories\":[{\"formRecordId\":\"" + Record + "\",\"revisions\":[{\"contentRevision\":2,\"committedOperationId\":\"" + Operation + "\",\"entryName\":\"history/" + Record + "/2.json\"}]}]," +
+            "\"definitions\":[{\"formDefinitionId\":\"" + Form + "\",\"entryName\":\"definitions/forms/" + Form + ".json\",\"versions\":[{\"formVersionId\":\"" + Version + "\",\"versionNumber\":1,\"entryName\":\"definitions/versions/" + Version + ".json\",\"layoutDigest\":\"" + Digest + "\"}]}]," +
+            "\"histories\":[{\"formRecordId\":\"" + Record + "\",\"revisions\":[{\"contentRevision\":2,\"committedOperationId\":\"" + Operation + "\",\"entryName\":\"history/" + Record + "/2.json\",\"leafCount\":2," +
+            "\"items\":[{\"itemKind\":\"FieldValue\",\"itemId\":\"" + Item + "\",\"fieldDefinitionId\":\"" + Field + "\",\"formRecordGroupId\":null}]}]}]," +
             "\"identitiesEntryName\":\"identities/principals.json\"}", StringComparison.Ordinal);
 
     [Fact]

@@ -248,7 +248,9 @@ class AllowlistFile(unittest.TestCase):
         secbl01_obs1 = "SECBL01_OBS1_CHARACTERIZE=1 not set (timing-dependent real-endpoint test)"
         authority = REPO / "tests" / "authority" / "AuthorizationAuthority.Tests"
         # Changing these numbers is deliberate: every new authorized skip needs review of both files.
-        counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0}
+        # C17 re-review R-1: the real PostgreSQL replay test, opt-in through a disposable server (one test, its own reason).
+        c17_postgres = "C17_PG_ADMIN not set (a disposable PostgreSQL 18 server)"
+        counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)
             if re.match(vault, reason):
@@ -261,7 +263,11 @@ class AllowlistFile(unittest.TestCase):
             declaring = [path for path in sorted(authority.glob("*.cs"))
                          if re.search(rf"\bclass {re.escape(test_class)}\b", path.read_text(encoding="utf-8"))]
             self.assertTrue(declaring, f"{test}: no source file declares class {test_class}")
-            if reason == secbl01_obs1:
+            if reason == c17_postgres:
+                counts["c17_postgres"] += 1
+                self.assertEqual("OffboardingReplayPostgresTests", test_class, test)
+                self.assertTrue(any(reason in path.read_text(encoding="utf-8") for path in declaring), f"{test}: the reason must be the test's own Assert.Skip* text")
+            elif reason == secbl01_obs1:
                 counts["secbl01_obs1"] += 1
                 self.assertEqual("ArchiveDeliveryOutageCharacterizationTests", test_class, test)
                 self.assertTrue(any(reason in path.read_text(encoding="utf-8") for path in declaring), f"{test}: the reason must be the test's own Assert.Skip* text")
@@ -275,8 +281,8 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 16, "secbl01_stores": 204, "secbl01_obs1": 3}, counts)
-        self.assertEqual(223, len(allowed))
+        self.assertEqual({"vault": 16, "secbl01_stores": 204, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(224, len(allowed))
 
 
 if __name__ == "__main__":

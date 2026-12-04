@@ -855,6 +855,81 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(AuthorityErrorCodes.OffboardingStageNotAvailable, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent)));
     }
 
+    // ---- C17 re-review 2: N-1, N-2, N-3 ----
+
+    [Fact]
+    public async Task C17N1AHoldLostInARestoreCannotBeReEvaluatedAway()
+    {
+        var hold = Hold(RetentionLegalHoldScopes.Record, recordId: record);
+        store.RetentionLegalHolds.Add(hold);
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked, LegalHoldDeterminations.HoldsPresent);
+        Assert.Contains(hold.RetentionLegalHoldId.ToString("D"), Case(caseId).LegalHoldSnapshotHoldIdsJson, StringComparison.Ordinal);
+
+        // AuthorityDb restored to before the hold (holds are not replayed): the case still binds it, the organization no longer has it.
+        store.RetentionLegalHolds.Remove(hold);
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.AuthorizeDisposition)));
+
+        // Two operators cannot bind a smaller snapshot without it, even while placing another hold: the case needs manual review.
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.ReevaluateHolds)));
+        placeHold = (RetentionLegalHoldScopes.Organization, null, null);
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent)));
+        placeHold = null;
+        Assert.Equal(1, Case(caseId).LegalHoldSnapshotCount);
+        Assert.Null(Case(caseId).DispositionAuthorizedOn);
+    }
+
+    [Fact]
+    public async Task C17N2AHoldPlacedAfterADisposalDoesNotTurnThatDisposalIntoAViolation()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        var form = Guid.CreateVersion7();
+        store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ParentResourceEntityId = form,
+            ResourceLifecycleState = ResourceLifecycleStates.Active, ResourceRegisteredOn = clock.GetUtcNow(),
+        });
+
+        // The record was purged under the case; a Form hold on its form is placed by the operators afterwards.
+        store.RecordContentDispositions.Add(new RecordContentDisposition
+        {
+            RecordContentDispositionId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, DispositionKindName = RecordContentDispositionKinds.RecordPurged,
+            DisposedBeforeContentRevision = 3, RetentionPurgeAuthorizationId = caseId, ContentDisposedOn = clock.GetUtcNow(),
+        });
+        clock.Advance(TimeSpan.FromMinutes(5));
+        store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormDefinition, ResourceEntityId = form, ResourceLifecycleState = ResourceLifecycleStates.Active,
+            ResourceRegisteredOn = clock.GetUtcNow(),
+        });
+        placeHold = (RetentionLegalHoldScopes.Form, form, null);
+        await StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent);
+        placeHold = null;
+
+        var report = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(recordsDeleted: 1)), Guid.CreateVersion7(), Ct);
+        Assert.NotEqual(OffboardingStates.Failed, report.State);
+        Assert.DoesNotContain("HELD_RECORD_DISPOSED", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task C17N3AnApprovalGivenBeforeAReEvaluationDoesNotCountAfterIt()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        Assert.Equal("ApprovalRecorded", (await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition)).Outcome);
+
+        // The holds change and are re-evaluated: Alice's open approval of the old snapshot is closed.
+        store.RetentionLegalHolds.Add(Hold(RetentionLegalHoldScopes.Form, form: Guid.CreateVersion7()));
+        await DecideAsync(casey, caseId, OffboardingDecisions.Approve, OffboardingStages.ReevaluateHolds, hold: LegalHoldDeterminations.HoldsPresent);
+        await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.ReevaluateHolds, hold: LegalHoldDeterminations.HoldsPresent);
+        Assert.Equal(OnboardingApprovalStates.Invalidated, store.OffboardingApprovals.Single(a => a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && a.PlatformOperatorId == alice.Id).ApprovalStateName);
+
+        // Blake's approval alone does not authorize the disposition; a fresh second approval against the new snapshot does.
+        Assert.Equal("ApprovalRecorded", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition)).Outcome);
+        Assert.Null(Case(caseId).DispositionAuthorizedOn);
+        Assert.Equal("StageCompleted", (await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition)).Outcome);
+        Assert.NotNull(Case(caseId).DispositionAuthorizedOn);
+    }
+
     // ---- C17 review: B1, M1, M2, M9 ----
 
     private DataGovernanceGrant Grant(string status, Guid? executedExport = null) => new()

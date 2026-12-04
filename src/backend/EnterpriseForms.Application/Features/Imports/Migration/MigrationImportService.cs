@@ -729,7 +729,8 @@ public sealed class MigrationImportService(
                     }
                     else
                     {
-                        response = await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(change.Values, null, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                        response = await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(change.Values, null, change.Groups), key, cancellationToken,
+                            new FormRecords.CreateFormRecord.MigrationRecordProvenance(job.MigrationImportJobId, sourceId)).ConfigureAwait(false);
                     }
 
                     progress.Records[sourceId] = response.FormRecordId;

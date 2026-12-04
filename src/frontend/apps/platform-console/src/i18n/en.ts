@@ -800,7 +800,7 @@ export const en = {
   "console.offboarding.stage.Complete": "Sign the receipt",
   "console.offboarding.stage.ReevaluateHolds": "Re-evaluate legal holds",
   "console.offboarding.reevaluate.title": "Re-evaluate legal holds",
-  "console.offboarding.reevaluate.lead": "If a legal hold was placed or released after the holds were evaluated, the disposition stops until two operators evaluate them again. You can also place a hold here: after access is revoked, no one in the organization can.",
+  "console.offboarding.reevaluate.lead": "If a legal hold was placed after the holds were evaluated, the disposition stops until two operators evaluate them again. Holds cannot be released while the organization is being offboarded, and a hold that was bound before must still be there. You can also place a hold here: after access is revoked, no one in the organization can.",
   "console.offboarding.reevaluate.placeHold": "Place a legal hold",
   "console.offboarding.reevaluate.placeHoldHelp": "Optional. The hold is placed when the second operator approves.",
   "console.offboarding.reevaluate.scope.None": "No new hold",

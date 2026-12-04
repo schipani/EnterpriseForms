@@ -242,6 +242,16 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // C17 re-review 2 (N-1, N-4, N-6): the bound hold ids written only with a re-evaluation, the grant guard bounding a target approval
+        // by the request and the database clock, and the approval-time source owners (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204192625_AuthorityC17HoldIdsAndOwnerSnapshot", ids[^1]);
+        var holdIds = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204192625_AuthorityC17HoldIdsAndOwnerSnapshot.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, holdIds, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", holdIds, StringComparison.Ordinal);
+        Assert.Contains("NEW.target_approved_on < OLD.grant_requested_on OR NEW.target_approved_on > statement_timestamp() + interval '5 minutes'", holdIds, StringComparison.Ordinal);
+        Assert.Contains("OLD.legal_hold_snapshot_hold_ids_json IS NOT NULL AND NEW.legal_hold_snapshot_hold_ids_json IS DISTINCT FROM OLD.legal_hold_snapshot_hold_ids_json", holdIds, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // C17 re-review (R-1, R-4, m10): the grant guard compares a target approval with its own time (replayable), the case guard lets the hold
         // snapshot change only with a later re-evaluation, the re-evaluation approvals and the operator-placed holds (not SECURITY DEFINER).
         Assert.Equal("20261204185028_AuthorityC17ReplayStepsAndHoldReevaluation", ids[^1]);

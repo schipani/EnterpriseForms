@@ -879,7 +879,8 @@ public sealed class C17MigrationImportTests
             return replies[key] = Response(record);
         }
 
-        public Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        public Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken,
+            Application.Features.FormRecords.CreateFormRecord.MigrationRecordProvenance? migration = null) =>
             Task.FromResult(Create(context, formDefinitionId, null, null, request.Values, idempotencyKey));
 
         public Task<FormRecordResponse> CreateChildAsync(RequestContext context, Guid parentFormRecordId, CreateChildRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>

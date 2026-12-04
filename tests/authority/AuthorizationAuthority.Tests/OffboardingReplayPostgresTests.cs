@@ -19,7 +19,7 @@ namespace AuthorizationAuthority.Tests;
 /// AuthorityDb is restored two and more steps back (a TEMPLATE copy taken while the case was Frozen and the grant Requested); the platform
 /// journal replay then re-applies the archived steps (Export, EvaluateHolds, Revoke and the grant's target approval and approval) one by one,
 /// which the case and grant guards accept, while a collapsed jump is refused. The grant's target approval is replayed after the grant
-/// expired, which the guard accepts because it compares the approval's own time. Gated on <c>C17_PG_ADMIN</c> (an administrative connection
+/// expired, which the guard accepts because it compares the approval's own time (bounded by the request and the database clock, N-4). Gated on <c>C17_PG_ADMIN</c> (an administrative connection
 /// string to a disposable PostgreSQL 18 server; the test creates and drops its own databases and runtime role).
 /// </summary>
 public sealed class OffboardingReplayPostgresTests
@@ -97,7 +97,7 @@ public sealed class OffboardingReplayPostgresTests
                 context.Add(new DataGovernanceGrant
                 {
                     DataGovernanceGrantId = grantId, OrganizationId = org, ExportIntentName = ExportIntents.MigrationPackage, TargetOrganizationId = Guid.CreateVersion7(),
-                    GrantRequestReason = "Migrate the organization to its new tenant", RequestedByUserId = owner, GrantRequestedOn = now.AddHours(-2), GrantExpiresOn = now.AddSeconds(5),
+                    GrantRequestReason = "Migrate the organization to its new tenant", RequestedByUserId = owner, GrantRequestedOn = now.AddHours(-2), GrantExpiresOn = now.AddMinutes(-30),
                 });
                 await context.SaveChangesAsync(Ct);
             }
@@ -131,7 +131,8 @@ public sealed class OffboardingReplayPostgresTests
             }
 
             var approver = Guid.CreateVersion7();
-            await StepAsync("GrantTargetApproved", (_, g) => { g!.TargetApprovedByUserId = Guid.CreateVersion7(); g.TargetApprovedOn = DateTimeOffset.UtcNow; g.GrantRevision++; }, grant: true);
+            // The target approval was recorded (an hour before) while the grant was open; the grant has expired since (no timing dependence).
+            await StepAsync("GrantTargetApproved", (_, g) => { g!.TargetApprovedByUserId = Guid.CreateVersion7(); g.TargetApprovedOn = now.AddMinutes(-90); g.GrantRevision++; }, grant: true);
             await StepAsync("GrantApproved", (_, g) => { g!.GrantStatusName = DataGovernanceGrantStatuses.Approved; g.ApprovedByUserId = approver; g.GrantDecidedOn = DateTimeOffset.UtcNow; g.GrantRevision++; }, grant: true);
             await StepAsync("OffboardingExportCompleted", (c, _) => { c!.OffboardingStateName = OffboardingStates.Exported; c.OffboardingExportedOn = DateTimeOffset.UtcNow; c.CaseRowRevision++; }, grant: false);
             await StepAsync("OffboardingEvaluateHoldsCompleted", (c, _) =>
@@ -145,9 +146,6 @@ public sealed class OffboardingReplayPostgresTests
                 c.CaseRowRevision++;
             }, grant: false);
             await StepAsync("OffboardingRevokeCompleted", (c, _) => { c!.OffboardingStateName = OffboardingStates.Revoked; c.AccessRevokedOn = DateTimeOffset.UtcNow; c.CaseRowRevision++; }, grant: false);
-
-            // The grant has expired by now; its target approval (recorded before the expiry) must still replay.
-            await Task.Delay(TimeSpan.FromSeconds(6), Ct);
 
             // A collapsed jump from the restored state is refused by the case guard (the reason the replay writes step by step).
             var collapsed = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Database(Admin!, restored),
@@ -167,6 +165,24 @@ public sealed class OffboardingReplayPostgresTests
             Assert.Equal(DataGovernanceGrantStatuses.Revoked, replayedGrant.GrantStatusName); // approved, then revoked again by the replayed revocation
             Assert.NotNull(replayedGrant.TargetApprovedOn);
             Assert.True((await check.Set<OrganizationAuthorizationState>().AsNoTracking().SingleAsync(s => s.OrganizationId == org, Ct)).OrganizationWriteFenceEnabled);
+
+            // C17 re-review 2 N-4: a target approval lies between the request and the database clock: backdated before the request, or
+            // dated in the future, it is refused even before the expiry.
+            var open = Guid.CreateVersion7();
+            await ExecuteAsync(Database(Admin!, restored), $"""
+                INSERT INTO authority.data_governance_grants (data_governance_grant_id, organization_id, export_intent_name, grant_scope_kind_name, target_organization_id, record_history_included,
+                    grant_request_reason, requested_by_user_id, grant_requested_on, grant_expires_on, grant_status_name, grant_revision)
+                VALUES ('{open:D}', '{org:D}', 'MigrationPackage', 'Organization', '{Guid.CreateVersion7():D}', FALSE, 'Migrate the organization to its new tenant', '{owner:D}', now() - interval '1 hour', now() + interval '1 hour', 'Requested', 1)
+                """);
+            foreach (var when in new[] { "now() - interval '2 hours'", "now() + interval '1 hour'" })
+            {
+                var refused = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Database(Admin!, restored),
+                    $"UPDATE authority.data_governance_grants SET target_approved_by_user_id = '{Guid.CreateVersion7():D}', target_approved_on = {when}, grant_revision = 2 WHERE data_governance_grant_id = '{open:D}'"));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
+            }
+
+            await ExecuteAsync(Database(Admin!, restored),
+                $"UPDATE authority.data_governance_grants SET target_approved_by_user_id = '{Guid.CreateVersion7():D}', target_approved_on = now(), grant_revision = 2 WHERE data_governance_grant_id = '{open:D}'");
         }
         finally
         {

@@ -49,6 +49,7 @@ public sealed class ImportIdentityMappingApprovalConfiguration : IEntityTypeConf
         builder.MapSnakeCase("import_identity_mapping_approvals");
         builder.HasKey(e => e.ImportIdentityMappingApprovalId);
         builder.Property(e => e.ApprovedMappingJson).HasColumnType("jsonb");
+        builder.Property(e => e.SourceRecordOwnersJson).HasColumnType("jsonb").HasDefaultValue("{}");
         builder.HasIndex(e => new { e.OrganizationId, e.MigrationImportJobId, e.ApprovedOn }).HasDatabaseName("ix_import_identity_mapping_approval_job");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_import_identity_mapping_approval_org");
         builder.HasOne<IdentityBinding>().WithMany().HasForeignKey(e => e.ApprovedByIdentityBindingId).HasConstraintName("fk_import_identity_mapping_approval_binding").OnDelete(DeleteBehavior.Restrict);

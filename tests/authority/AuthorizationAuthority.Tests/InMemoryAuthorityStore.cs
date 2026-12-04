@@ -550,6 +550,10 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public void AddIdentityMappingApproval(ImportIdentityMappingApproval approval) => owner.IdentityMappingApprovals.Add(approval);
 
+        public Task<List<ImportIdentityMappingApproval>> GetIdentityMappingApprovalsAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.IdentityMappingApprovals.Where(a => a.OrganizationId == organizationId && a.MigrationImportJobId == migrationImportJobId)
+                .OrderByDescending(a => a.ApprovedOn).ThenByDescending(a => a.ImportIdentityMappingApprovalId).ToList());
+
         public Task<ImportIdentityMappingApproval?> FindLatestIdentityMappingApprovalAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.IdentityMappingApprovals.Where(a => a.OrganizationId == organizationId && a.MigrationImportJobId == migrationImportJobId)
                 .OrderByDescending(a => a.ApprovedOn).ThenByDescending(a => a.ImportIdentityMappingApprovalId).FirstOrDefault());

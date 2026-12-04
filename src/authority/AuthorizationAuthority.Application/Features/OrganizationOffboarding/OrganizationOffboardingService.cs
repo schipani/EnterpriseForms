@@ -622,6 +622,19 @@ public sealed partial class OrganizationOffboardingService(
                     // C17-M5: the determination is bound to the Authority-held holds (the only holds a disposition observes): Active holds
                     // mean HoldsPresent, none means NoHoldsKnown (a hold known only outside the Authority must be placed there first).
                     var activeHolds = await c.Scope.Retention.GetLegalHoldsAsync(c.Case.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
+                    if (next == OffboardingStages.ReevaluateHolds)
+                    {
+                        // C17 re-review 2 N-1: holds are not replayed after a restore and are never released while the organization is fenced,
+                        // so a bound hold that is no longer Active means a lost or tampered hold: never a smaller snapshot, manual review instead.
+                        var bound = HoldIds(c.Case.LegalHoldSnapshotHoldIdsJson);
+                        var current = activeHolds.Select(h => h.RetentionLegalHoldId).ToHashSet();
+                        if (bound.Any(id => !current.Contains(id)))
+                        {
+                            throw new AuthorityException(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, 409, false,
+                                "a legal hold bound at the last evaluation is no longer Active (lost in a restore or altered): fail the case for manual review; the holds cannot be re-evaluated without it");
+                        }
+                    }
+
                     if ((activeHolds.Count > 0 || placing) != (determination == LegalHoldDeterminations.HoldsPresent))
                     {
                         throw new AuthorityException(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, 409, false,
@@ -712,6 +725,10 @@ public sealed partial class OrganizationOffboardingService(
             place_hold_form_definition_id = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Input.PlaceHoldFormDefinitionId : null,
             place_hold_form_record_id = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Input.PlaceHoldFormRecordId : null,
             current_legal_hold_snapshot_digest_hex = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Case.LegalHoldSnapshotDigestHex : null,
+            // C17 re-review 2 N-3: approvals of the later stages bind the hold snapshot, so an approval given before a re-evaluation no
+            // longer counts after it (the statement differs).
+            bound_legal_hold_snapshot_digest_hex = c.Decision is OffboardingDecisions.Approve or OffboardingDecisions.Withdraw
+                && c.Stage is OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition or OffboardingStages.Complete ? c.Case.LegalHoldSnapshotDigestHex : null,
             receipt_sha256 = receiptJson is null ? null : Convert.ToHexStringLower(CanonicalJson.Digest(receiptJson)),
         };
         var json = CanonicalJson.Serialize(statement);
@@ -771,6 +788,20 @@ public sealed partial class OrganizationOffboardingService(
                 }
 
                 var effect = await CompleteStageAsync(c, stage, plan, valid, cancellationToken).ConfigureAwait(false);
+                if (stage == OffboardingStages.ReevaluateHolds)
+                {
+                    // C17 re-review 2 N-3: open approvals of the later stages were given against the previous hold snapshot; they are closed.
+                    foreach (var stale in c.Approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid
+                                 && a.OffboardingStageName is OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition or OffboardingStages.Complete))
+                    {
+                        Close(stale, OnboardingApprovalStates.Invalidated, PlatformApprovalClosureReasons.RequestChanged, now);
+                        if (!touched.Contains(stale))
+                        {
+                            touched.Add(stale);
+                        }
+                    }
+                }
+
                 return new Applied("StageCompleted", "Offboarding" + stage + "Completed", effect, touched,
                     new SecurityAlert("Offboarding" + stage + "Completed", stage is OffboardingStages.Freeze or OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition ? "Critical" : "High",
                         offboardingCase.OrganizationId, offboardingCase.OrganizationOffboardingCaseId, offboardingCase.RevocationSecurityCommandId,
@@ -943,6 +974,7 @@ public sealed partial class OrganizationOffboardingService(
                 var holds = await c.Scope.Retention.GetLegalHoldsAsync(offboardingCase.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
                 offboardingCase.LegalHoldSnapshotDigestHex = RetentionPurgeService.LegalHoldSnapshotDigest(holds);
                 offboardingCase.LegalHoldSnapshotCount = holds.Count;
+                offboardingCase.LegalHoldSnapshotHoldIdsJson = HoldIdsJson(holds);
                 return new { legal_hold_determination = offboardingCase.LegalHoldDeterminationName, legal_hold_snapshot_digest_hex = offboardingCase.LegalHoldSnapshotDigestHex, legal_hold_snapshot_count = holds.Count };
             case OffboardingStages.ReevaluateHolds:
             {
@@ -956,6 +988,7 @@ public sealed partial class OrganizationOffboardingService(
                 offboardingCase.LegalHoldReferenceText = c.Input.LegalHoldReference!.Trim();
                 offboardingCase.LegalHoldSnapshotDigestHex = RetentionPurgeService.LegalHoldSnapshotDigest(current);
                 offboardingCase.LegalHoldSnapshotCount = current.Count;
+                offboardingCase.LegalHoldSnapshotHoldIdsJson = HoldIdsJson(current);
                 offboardingCase.LegalHoldsReevaluatedOn = now;
                 return new
                 {
@@ -1245,6 +1278,12 @@ public sealed partial class OrganizationOffboardingService(
 
     private sealed record DispositionVerification(string Json, List<string> Mismatches);
 
+    /// <summary>C17 re-review 2 N-1: the sorted ids of a hold snapshot (canonical JSON array).</summary>
+    private static string HoldIdsJson(IEnumerable<Domain.Features.Retention.RetentionLegalHold> holds) =>
+        CanonicalJson.Serialize(holds.Where(h => h.HoldStatusName == Domain.Features.Retention.RetentionLegalHoldStates.Active).Select(h => h.RetentionLegalHoldId).Order().ToList());
+
+    private static List<Guid> HoldIds(string? json) => string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<List<Guid>>(json, CanonicalJson.Options) ?? [];
+
     private static int? VerificationCount(string? json, string property)
     {
         if (json is null)
@@ -1279,8 +1318,22 @@ public sealed partial class OrganizationOffboardingService(
             mismatches.Add("LEGAL_HOLDS_CHANGED_SINCE_EVALUATION");
         }
 
-        var organizationHold = holds.Any(h => h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Organization);
-        if (organizationHold && categories.Any(x => x.DeletedCount > 0))
+        // C17 re-review 2 N-2: a disposal counts against a hold only when it happened after the hold was placed (a hold placed later, while
+        // re-evaluating, cannot undo legitimate earlier disposals). Business-only deletions carry no time: they count against an
+        // organization hold that existed before the disposition was authorized.
+        var organizationHolds = holds.Where(h => h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Organization).ToList();
+        var organizationHold = organizationHolds.Count > 0;
+        var caseDisposals = new List<Domain.Features.Retention.RecordContentDisposition>();
+        foreach (var kind in new[] { Domain.Features.Retention.RecordContentDispositionKinds.RecordPurged, Domain.Features.Retention.RecordContentDispositionKinds.AttachmentVersionDisposed,
+                     Domain.Features.Retention.RecordContentDispositionKinds.FieldHistoryDisposed })
+        {
+            caseDisposals.AddRange((await scope.Retention.GetOrganizationDispositionsAsync(organizationId, kind, cancellationToken).ConfigureAwait(false))
+                .Where(d => d.RetentionPurgeAuthorizationId == c.OrganizationOffboardingCaseId));
+        }
+
+        if (organizationHolds.Any(h => caseDisposals.Any(d => d.ContentDisposedOn >= h.HoldPlacedOn)
+                                       || (c.DispositionAuthorizedOn is { } authorizedOn && h.HoldPlacedOn <= authorizedOn
+                                           && categories.Any(x => !AuthorityVerifiedCategories.Contains(x.CategoryName) && x.DeletedCount > 0))))
         {
             mismatches.Add("DELETED_UNDER_ORGANIZATION_HOLD");
         }
@@ -1301,11 +1354,14 @@ public sealed partial class OrganizationOffboardingService(
         var withContent = heads.Where(h => h.CommittedOperationId is not null && h.CommittedContentRevision > 0).Select(h => h.FormRecordId).ToHashSet();
         var remaining = remainingAll.Where(r => withContent.Contains(r.ResourceEntityId)).ToList();
         var withoutContent = remainingAll.Count - remaining.Count;
-        bool Held(AuthorityResource r) => holds.Any(h => h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Organization
+        bool Covers(Domain.Features.Retention.RetentionLegalHold h, AuthorityResource r) => h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Organization
             || (h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Form && h.FormDefinitionId == r.ParentResourceEntityId)
-            || (h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Record && h.FormRecordId == r.ResourceEntityId));
+            || (h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Record && h.FormRecordId == r.ResourceEntityId);
+        bool Held(AuthorityResource r) => holds.Any(h => Covers(h, r));
         var coveredRemaining = remainingAll.Count(Held);
-        var heldDisposed = records.Count(r => purgedByCase.Contains(r.ResourceEntityId) && Held(r));
+        var purgeTimes = caseDisposals.Where(d => d.DispositionKindName == Domain.Features.Retention.RecordContentDispositionKinds.RecordPurged)
+            .GroupBy(d => d.FormRecordId).ToDictionary(g => g.Key, g => g.Min(d => d.ContentDisposedOn));
+        var heldDisposed = records.Count(r => purgeTimes.TryGetValue(r.ResourceEntityId, out var purgedOn) && holds.Any(h => Covers(h, r) && purgedOn >= h.HoldPlacedOn));
 
         OffboardingDispositionCategory Category(string name) => byName.TryGetValue(name, out var found) ? found : new OffboardingDispositionCategory(name, 0, 0, 0, 0);
         var archived = Category(OffboardingDispositionCategories.ArchivedRecords);

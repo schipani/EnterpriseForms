@@ -782,7 +782,7 @@ export const fr = {
   "console.offboarding.stage.Complete": "Signer le reçu",
   "console.offboarding.stage.ReevaluateHolds": "Réévaluer les suspensions légales",
   "console.offboarding.reevaluate.title": "Réévaluer les suspensions légales",
-  "console.offboarding.reevaluate.lead": "Si une suspension légale a été mise en place ou levée après l'évaluation des suspensions, la disposition s'arrête jusqu'à ce que deux opérateurs les évaluent de nouveau. Vous pouvez aussi mettre en place une suspension ici : une fois les accès révoqués, personne dans l'organisation ne le peut.",
+  "console.offboarding.reevaluate.lead": "Si une suspension légale a été mise en place après l'évaluation des suspensions, la disposition s'arrête jusqu'à ce que deux opérateurs les évaluent de nouveau. Les suspensions ne peuvent pas être levées pendant le départ de l'organisation, et une suspension déjà prise en compte doit toujours être présente. Vous pouvez aussi mettre en place une suspension ici : une fois les accès révoqués, personne dans l'organisation ne le peut.",
   "console.offboarding.reevaluate.placeHold": "Mettre en place une suspension légale",
   "console.offboarding.reevaluate.placeHoldHelp": "Facultatif. La suspension est mise en place lorsque le second opérateur approuve.",
   "console.offboarding.reevaluate.scope.None": "Aucune nouvelle suspension",

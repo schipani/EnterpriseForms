@@ -84,7 +84,7 @@ public sealed class OffboardingRetentionReconciliationTests
         var service = Create(h);
 
         // No ordinary proposal can name the offboarding basis (it would bypass the operators' ceremony).
-        Assert.Equal(RetentionErrorCodes.OutOfScope, await RefusedAsync(() => service.ProposeAsync(ContentHistoryTests.Harness.Actor(h.Owner),
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, await RefusedAsync(() => service.ProposeAsync(ContentHistoryTests.Harness.Actor(h.Owner),
             new ProposeRetentionPurgeRequest(h.Org, Guid.CreateVersion7(), RetentionDispositionBasisNames.OrganizationOffboarding, Digest, RetentionScopeKinds.Organization, null,
                 [RetentionAuthorizedCategories.DeletedRecords], []), Guid.CreateVersion7(), Ct)));
 

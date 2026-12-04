@@ -39,6 +39,13 @@ public sealed class ImportIdentityMappingApproval
     public DateTimeOffset ApprovedOn { get; set; }
 
     public DateTimeOffset ApprovalExpiresOn { get; set; }
+
+    /// <summary>
+    /// C17 re-review 2 N-6: the owners of the package's records as the Authority held them in the source organization when the mapping
+    /// was approved (canonical JSON: source record id → owner claims "User:id" / "Team:id"). A transfer is checked against this snapshot,
+    /// not the live source graph, so a later change or offboarding of the source does not block it.
+    /// </summary>
+    public string SourceRecordOwnersJson { get; set; } = "{}";
 }
 
 /// <summary>One approved mapping entry: a source claim of the package and its target principal in the importing organization.</summary>

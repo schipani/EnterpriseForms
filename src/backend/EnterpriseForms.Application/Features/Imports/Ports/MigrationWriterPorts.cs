@@ -40,7 +40,8 @@ public interface IMigrationFormWriter
 /// </summary>
 public interface IMigrationRecordWriter
 {
-    Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken);
+    Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken,
+        FormRecords.CreateFormRecord.MigrationRecordProvenance? migration = null);
 
     Task<FormRecordResponse> CreateChildAsync(RequestContext context, Guid parentFormRecordId, CreateChildRecordRequest request, string idempotencyKey, CancellationToken cancellationToken);
 
@@ -93,8 +94,9 @@ public sealed class MigrationRecordWriter(CreateFormRecordHandler create, Update
     public Task<RecordLifecycleResponse> TransitionAsync(RequestContext context, Guid formRecordId, string transition, RecordLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         lifecycle.HandleAsync(context, formRecordId, transition, request, idempotencyKey, cancellationToken);
 
-    public Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
-        create.HandleAsync(context, formDefinitionId, request, idempotencyKey, cancellationToken);
+    public Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken,
+        FormRecords.CreateFormRecord.MigrationRecordProvenance? migration = null) =>
+        create.HandleAsync(context, formDefinitionId, request, idempotencyKey, migration, cancellationToken);
 
     public Task<FormRecordResponse> CreateChildAsync(RequestContext context, Guid parentFormRecordId, CreateChildRecordRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         create.CreateChildAsync(context, parentFormRecordId, request, idempotencyKey, cancellationToken);

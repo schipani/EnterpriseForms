@@ -169,7 +169,7 @@ public sealed class ImportIdentityMappingServiceTests
         var job = Guid.CreateVersion7();
         await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner),
             Approval(job, [User(world.Other, owner: true, source: sourceOwner), User(world.Designer, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
-        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner, job: job);
 
         // No approval for the named job, another claim, a non-owner entry, another target, another actor: refused.
         await RefusedAsync(world.OrganizationOwner, record, Migrated(record, Guid.CreateVersion7(), sourceOwner, world.Other));
@@ -191,7 +191,7 @@ public sealed class ImportIdentityMappingServiceTests
         var job = Guid.CreateVersion7();
         await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(job, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
 
-        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner, job: job);
         Assert.Equal(24, world.Options.IdentityMappingApprovalLifetimeHours); // C17 re-review R-7: a day by default, not a week
         world.Clock.Advance(TimeSpan.FromHours(world.Options.IdentityMappingApprovalLifetimeHours + 1));
         await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
@@ -203,29 +203,47 @@ public sealed class ImportIdentityMappingServiceTests
     }
 
     [Fact]
-    public async Task C17R7AMigrationTransferIsBoundToTheJobsOwnImportedRecordAndThePackagesOwnerClaim()
+    public async Task C17N6AMigrationTransferAppliesOnlyToTheImportedCounterpartOfTheNamedPackageRecordAndItsApprovalTimeOwner()
     {
         var job = Guid.CreateVersion7();
-        var before = ImportedRecordOwnedBy(world.OrganizationOwner); // registered before the approval
-        world.Clock.Advance(TimeSpan.FromMinutes(1));
         await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner),
             Approval(job, [User(world.Other, owner: true, source: sourceOwner), User(world.Designer, owner: true, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
 
-        // A record the approver already owned (registered before the approval) is not one this job imported.
-        await RefusedAsync(world.OrganizationOwner, before, Migrated(before, job, sourceOwner, world.Other));
+        // A record the approver created in the ordinary way (no migration provenance) is not the import's counterpart.
+        var ordinary = ImportedRecordOwnedBy(world.OrganizationOwner);
+        await RefusedAsync(world.OrganizationOwner, ordinary, Migrated(ordinary, job, sourceOwner, world.Other));
 
-        // A record another person registered after the approval (then handed to the approver) is not either.
+        // The job's record of another package record, or registered by another person, is not either.
+        var otherSource = ImportedRecordOwnedBy(world.OrganizationOwner, job: job, source: Guid.CreateVersion7());
+        await RefusedAsync(world.OrganizationOwner, otherSource, Migrated(otherSource, job, sourceOwner, world.Other));
         world.AddUser(world.Org, world.Importer);
-        var foreign = ImportedRecordOwnedBy(world.OrganizationOwner, registeredBy: world.Importer);
+        var foreign = ImportedRecordOwnedBy(world.OrganizationOwner, registeredBy: world.Importer, job: job);
         await RefusedAsync(world.OrganizationOwner, foreign, Migrated(foreign, job, sourceOwner, world.Other));
 
-        // The job's own record, but naming a source record outside the package, or a claim that does not own the source record.
-        var imported = ImportedRecordOwnedBy(world.OrganizationOwner);
-        await RefusedAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceOwner, world.Other, source: Guid.CreateVersion7()));
+        // The counterpart, but a claim that did not own the package record when the mapping was approved (only marked owner-type).
+        var imported = ImportedRecordOwnedBy(world.OrganizationOwner, job: job);
         await RefusedAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceReader, world.Designer));
 
+        // The owners are those recorded with the approval: a later change in the source organization (here its owner edge is gone, as
+        // after the source's own offboarding) does not block the transfer.
+        world.Store.Edges.RemoveAll(e => e.OrganizationId == world.OtherOrg && e.ResourceEntityId == sourceRecord);
         await SubmitAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceOwner, world.Other));
         Assert.Contains(world.Store.Edges, e => e.ResourceEntityId == imported && e.RelationshipName == "owner" && e.SubjectEntityId == world.Other && e.RemovedBySecurityCommandId is null);
+    }
+
+    [Fact]
+    public async Task C17N6ARecordImportedUnderAnEarlierApprovalIsTransferredUnderTheJobsReApproval()
+    {
+        var job = Guid.CreateVersion7();
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(job, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner, job: job);
+
+        // The job paused past the approval's lifetime: refused until the mapping is approved again, then accepted.
+        world.Clock.Advance(TimeSpan.FromHours(world.Options.IdentityMappingApprovalLifetimeHours + 1));
+        await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(job, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
+        await SubmitAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
+        Assert.Contains(world.Store.Edges, e => e.ResourceEntityId == record && e.RelationshipName == "owner" && e.SubjectEntityId == world.Other && e.RemovedBySecurityCommandId is null);
     }
 
     [Fact]
@@ -236,8 +254,11 @@ public sealed class ImportIdentityMappingServiceTests
         Assert.Equal(AuthorityErrorCodes.StepUpRequired, refused.ErrorCode);
     }
 
-    /// <summary>A record registered now by <paramref name="registeredBy"/> (default: the owner) through a registration command (C17 re-review R-7).</summary>
-    private Guid ImportedRecordOwnedBy(Guid owner, Guid? registeredBy = null)
+    /// <summary>
+    /// A record registered now by <paramref name="registeredBy"/> (default: the owner) through a registration command; with a
+    /// <paramref name="job"/>, the command carries the migration provenance (the job and <paramref name="source"/>, default the package record).
+    /// </summary>
+    private Guid ImportedRecordOwnedBy(Guid owner, Guid? registeredBy = null, Guid? job = null, Guid? source = null)
     {
         var record = Guid.CreateVersion7();
         var binding = world.Store.Bindings.Single(b => b.OrganizationId == world.Org && b.AuthorityUserId == (registeredBy ?? owner));
@@ -246,6 +267,7 @@ public sealed class ImportIdentityMappingServiceTests
             SecurityCommandId = Guid.CreateVersion7(), OrganizationId = world.Org, ActorIdentityBindingId = binding.IdentityBindingId, CommandKindName = "RegisterFormRecord",
             CommandIdempotencyKey = "register-" + record.ToString("N"), CommandRequestDigest = new byte[32], CommandStateName = SecurityCommandStates.Effective, CommandCreatedOn = world.Clock.GetUtcNow(),
             CommandModifiedOn = world.Clock.GetUtcNow(),
+            CommandPayloadJson = CanonicalJson.Serialize(new RegisterRecordPayload(record, world.FormA, MigrationImportJobId: job, MigrationSourceFormRecordId: job is null ? null : source ?? sourceRecord)),
         };
         world.Store.Commands.Add(command);
         world.AddResource(ResourceTypeNames.FormRecord, record, world.FormA);

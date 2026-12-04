@@ -143,6 +143,10 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
             ApprovedByIdentityBindingId = bound.Binding.IdentityBindingId,
             ApprovedOn = now,
             ApprovalExpiresOn = now.AddHours(options.IdentityMappingApprovalLifetimeHours),
+            SourceRecordOwnersJson = CanonicalJson.Serialize(exportedRecords.Order().ToDictionary(id => id, id => sourceGraph.EdgesOf(ResourceTypeNames.FormRecord, id, "owner")
+                .Where(e => e.SubjectTypeName is ResourceTypeNames.User or ResourceTypeNames.Team)
+                .Select(e => (e.SubjectTypeName == ResourceTypeNames.User ? ImportIdentityPrincipalKinds.User : ImportIdentityPrincipalKinds.Team) + ":" + e.SubjectEntityId.ToString("D"))
+                .Order(StringComparer.Ordinal).ToList())),
         };
         scope.ImportAuthorizations.AddIdentityMappingApproval(approval);
         AuditJournal.Append(scope, state, ApprovedJournalKind, new ApprovedBody(request.MigrationImportJobId, bound.AuthorityUserId, request.MappingDigestHex, mapped, ownerMappings,
@@ -153,52 +157,60 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
     }
 
     /// <summary>
-    /// Review C17-M7: a migration import's ownership transfer is accepted only when the job's latest live approval holds an owner-type entry for
-    /// the named source claim with exactly this new owner, the actor is the approver (whose approval was stepped up) and the approver still
-    /// holds <c>organization_owner</c>. Returns normally when covered; refuses with <c>IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED</c> otherwise.
+    /// Review C17-M7 and re-review 2 N-6: a migration import's ownership transfer is accepted only when:
+    /// <list type="bullet">
+    /// <item>a live identity mapping approval of the job, by this actor (who still holds <c>organization_owner</c>), has an owner-type entry for
+    /// the named source claim with exactly this new owner (any unexpired approval of the job, so a re-approval does not strand earlier records);</item>
+    /// <item>the record is the import's counterpart of the named package record: it was registered by this actor with the job and that source
+    /// record as its migration provenance (the registration command carries both);</item>
+    /// <item>the named claim owned that source record in the source organization when the approval was made (the owners the Authority
+    /// recorded with the approval, not the live source graph, which may since have changed or been offboarded).</item>
+    /// </list>
+    /// Refuses with <c>IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED</c> otherwise.
     /// </summary>
-    /// <remarks>
-    /// C17 re-review R-7: the transfer is also bound to the job's own imported record and the package's claim for it: the record was
-    /// registered by the approver's own binding after the approval, and the named source record is one of the published package's records
-    /// whose owner in the source organization's graph is the named claim. Without that binding an approver could move any record they own.
-    /// </remarks>
     public static async Task RequireOwnerMappingAsync(IAuthorityScope scope, Guid organizationId, Guid actorUserId, DesiredStateGraph graph, Guid migrationImportJobId, string? sourcePrincipalKind,
         Guid? sourcePrincipalId, Guid? newOwnerUserId, Guid? newOwnerTeamId, DateTimeOffset now, CancellationToken cancellationToken, Guid? formRecordId = null, Guid? sourceFormRecordId = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(graph);
-        var approval = await scope.ImportAuthorizations.FindLatestIdentityMappingApprovalAsync(organizationId, migrationImportJobId, cancellationToken).ConfigureAwait(false);
         var (targetKind, targetId) = newOwnerUserId is { } user ? (ImportIdentityPrincipalKinds.User, user) : (ImportIdentityPrincipalKinds.Team, newOwnerTeamId ?? Guid.Empty);
-        var covered = approval is not null && approval.ApprovalExpiresOn > now && approval.ApprovedByAuthorityUserId == actorUserId
-                      && graph.HasOrganizationRole(organizationId, actorUserId, OrganizationRoleNames.OrganizationOwner)
-                      && (System.Text.Json.JsonSerializer.Deserialize<List<ImportIdentityMappingApprovalEntry>>(approval.ApprovedMappingJson, CanonicalJson.Options) ?? []).Any(e =>
-                          e.IsOwnerMapping && e.SourcePrincipalKind == sourcePrincipalKind && e.SourcePrincipalId == sourcePrincipalId && e.TargetPrincipalKind == targetKind && e.TargetPrincipalId == targetId);
-        if (!covered)
+        var claim = sourcePrincipalKind + ":" + sourcePrincipalId?.ToString("D");
+        var approvals = graph.HasOrganizationRole(organizationId, actorUserId, OrganizationRoleNames.OrganizationOwner)
+            ? await scope.ImportAuthorizations.GetIdentityMappingApprovalsAsync(organizationId, migrationImportJobId, cancellationToken).ConfigureAwait(false)
+            : [];
+        var covering = approvals.Where(a => a.ApprovalExpiresOn > now && a.ApprovedByAuthorityUserId == actorUserId
+                && (System.Text.Json.JsonSerializer.Deserialize<List<ImportIdentityMappingApprovalEntry>>(a.ApprovedMappingJson, CanonicalJson.Options) ?? []).Any(e =>
+                    e.IsOwnerMapping && e.SourcePrincipalKind == sourcePrincipalKind && e.SourcePrincipalId == sourcePrincipalId && e.TargetPrincipalKind == targetKind && e.TargetPrincipalId == targetId))
+            .ToList();
+        if (covering.Count == 0)
         {
-            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the transfer is not covered by an owner-type entry of the migration import's live identity mapping approval");
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the transfer is not covered by an owner-type entry of a live identity mapping approval of the migration import");
         }
 
-        // R-7: the job's own imported record, registered by the approver after the approval.
+        // N-6: the import's counterpart of the named package record, registered by this actor with that provenance.
         var resource = formRecordId is { } recordId ? await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormRecord, recordId, cancellationToken).ConfigureAwait(false) : null;
         var registering = resource?.RegisteredBySecurityCommandId is { } commandId ? await scope.FindCommandAsync(commandId, cancellationToken).ConfigureAwait(false) : null;
-        if (registering is null || registering.ActorIdentityBindingId != approval!.ApprovedByIdentityBindingId || registering.CommandCreatedOn < approval.ApprovedOn)
+        var registeringBinding = registering is null ? null : await scope.FindIdentityBindingByIdAsync(registering.ActorIdentityBindingId, cancellationToken).ConfigureAwait(false);
+        RegisterRecordPayload? provenance = null;
+        try
         {
-            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the record was not imported by this migration import's approver after the approval");
+            provenance = registering is null ? null : System.Text.Json.JsonSerializer.Deserialize<RegisterRecordPayload>(registering.CommandPayloadJson, CanonicalJson.Options);
+        }
+        catch (System.Text.Json.JsonException)
+        {
         }
 
-        // R-7: the package's claim for that record: a record of the published package whose source owner is the named claim.
-        var export = await scope.Exports.FindAsync(approval.SourceExportAuthorizationId, cancellationToken).ConfigureAwait(false);
-        var packageRecords = export is null ? [] : (System.Text.Json.JsonSerializer.Deserialize<List<ExportResolvedRecord>>(export.ResolvedRecordsJson, CanonicalJson.Options) ?? []).Select(r => r.FormRecordId).ToHashSet();
-        if (export is null || sourceFormRecordId is not { } sourceRecord || !packageRecords.Contains(sourceRecord))
+        if (registeringBinding?.AuthorityUserId != actorUserId || provenance?.MigrationImportJobId != migrationImportJobId || sourceFormRecordId is not { } sourceRecord
+            || provenance.MigrationSourceFormRecordId != sourceRecord)
         {
-            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the source record is not a record of the migration package");
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the record is not this migration import's counterpart of the named package record");
         }
 
-        var sourceGraph = export.OrganizationId == organizationId ? graph : new DesiredStateGraph(await scope.GetActiveEdgesAsync(export.OrganizationId, cancellationToken).ConfigureAwait(false));
-        var claimType = sourcePrincipalKind == ImportIdentityPrincipalKinds.User ? ResourceTypeNames.User : ResourceTypeNames.Team;
-        if (!sourceGraph.EdgesOf(ResourceTypeNames.FormRecord, sourceRecord, "owner").Any(e => e.SubjectTypeName == claimType && e.SubjectEntityId == sourcePrincipalId))
+        // N-6: the named claim owned the source record when the covering approval was made (Authority-recorded with the approval).
+        if (!covering.Any(a => (System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, List<string>>>(a.SourceRecordOwnersJson, CanonicalJson.Options) ?? []).TryGetValue(sourceRecord, out var owners)
+                               && owners.Contains(claim, StringComparer.Ordinal)))
         {
-            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the named claim is not the source record's owner in the migration package's organization");
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the named claim did not own the package record when the mapping was approved");
         }
     }
 

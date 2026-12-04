@@ -2092,6 +2092,13 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("source_export_authorization_id");
 
+                    b.Property<string>("SourceRecordOwnersJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("source_record_owners_json");
+
                     b.HasKey("ImportIdentityMappingApprovalId");
 
                     b.HasIndex("ApprovedByIdentityBindingId");
@@ -3355,6 +3362,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("legal_hold_snapshot_digest_hex");
+
+                    b.Property<string>("LegalHoldSnapshotHoldIdsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("legal_hold_snapshot_hold_ids_json");
 
                     b.Property<DateTimeOffset?>("LegalHoldsReevaluatedOn")
                         .HasColumnType("timestamp with time zone")

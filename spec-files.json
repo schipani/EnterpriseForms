@@ -1229,8 +1229,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "d106ad00ba7e0871fc94cf52f1d9a1e66e1f679e9f5d99c5fc4ad20764726457",
-      "bytes": 240063
+      "sha256": "7825071da032a1d1aa27e4e7ab893c86f2095f0d3586b9f05f96a566c8cbd10a",
+      "bytes": 240613
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
@@ -1274,8 +1274,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "81baccb7269b344c817888d0df8a00ab77b07468e8fd4d10ae1a9a25496e33e2",
-      "bytes": 15916
+      "sha256": "009cb6ba692ea15e5178179224a8977eaa76ed44ca05136007536f9dec30a3db",
+      "bytes": 16498
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",
