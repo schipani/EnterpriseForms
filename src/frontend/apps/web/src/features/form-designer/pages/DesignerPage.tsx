@@ -16,6 +16,8 @@ import { DesignerInspector, newElementFor, type DesignerInspectorProps, type Pla
 import { EditFieldDialog, fieldLifecycleLabel, type FieldEditSubmission } from "../components/EditFieldDialog";
 import { FieldConfigModal } from "../components/FieldConfigModal";
 import { OptionListsDialog } from "../components/OptionListsDialog";
+import { FieldConceptsDialog } from "../fieldConcepts/FieldConceptsDialog";
+import { useText as useConceptText } from "../fieldConcepts/i18n";
 import { FormAccessPanel } from "../components/FormAccessPanel";
 import { GridOperationDialog } from "../components/GridOperationDialog";
 import { RemoveSectionDialog } from "../components/RemoveSectionDialog";
@@ -124,6 +126,9 @@ export function DesignerPage() {
   const [createAt, setCreateAt] = useState<{ kind: "field" | "documents"; target: PlacementTarget | null } | null>(null);
   const [editFieldId, setEditFieldId] = useState<string | null>(null);
   const [optionListsOpen, setOptionListsOpen] = useState(false);
+  // Phase C16: organization search concepts (list, rename, retire/reactivate; the server requires the organization design permission).
+  const [conceptsOpen, setConceptsOpen] = useState(false);
+  const conceptText = useConceptText();
   // Phase C3 designer UX refinement: the quick inspector has no tabs of its own any more; "Configure Field" and the
   // Rules overview both open the full workspace in FieldConfigModal, landing on the tab named here.
   const [configTarget, setConfigTarget] = useState<{ key: string; tab: string } | null>(null);
@@ -743,6 +748,9 @@ export function DesignerPage() {
             <Button size="sm" variant="secondary" onClick={() => setOptionListsOpen(true)}>
               {t("designer.fields.optionLists")}
             </Button>
+            <Button size="sm" variant="secondary" onClick={() => setConceptsOpen(true)}>
+              {conceptText("designer.fieldConcepts.open")}
+            </Button>
             <Button size="sm" variant="secondary" onClick={() => setCreateAt({ kind: "documents", target: null })}>
               {t("designer.addField.titleDocuments")}
             </Button>
@@ -1148,6 +1156,7 @@ export function DesignerPage() {
         />
       ) : null}
       {optionListsOpen ? <OptionListsDialog open onOpenChange={setOptionListsOpen} canDesign={canDesign} /> : null}
+      {conceptsOpen ? <FieldConceptsDialog open onOpenChange={setConceptsOpen} /> : null}
       {createAt ? (
         <AddFieldDialog
           kind={createAt.kind}
