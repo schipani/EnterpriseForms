@@ -10,7 +10,8 @@ function job(state: MigrationImportJob["migrationJobState"], extra: Partial<Migr
   return { migrationImportJobId: "0190a000-0000-7000-8000-0000000000aa", migrationJobState: state, migrationJobRevision: 1, eTag: '"x:1"', packageBytes: 10, receivedChunkCount: 0, receivedChunkNumbers: [],
     isCrossOrganization: false, formCount: 0, versionCount: 0, recordCount: 0, historyRevisionCount: 0, documentCount: 0, identityClaimCount: 0, mappingSaved: false, importedFormCount: 0,
     publishedVersionCount: 0, importedRecordCount: 0, importedRevisionCount: 0, appliedOwnerCount: 0, ignoredClaimCount: 0, failedItemCount: 0, skippedDocumentCount: 0, skippedValueCount: 0,
-    excludedChallengedRecordCount: 0, createdOn: new Date().toISOString(), issues: [], ...extra };
+    excludedChallengedRecordCount: 0, createdOn: new Date().toISOString(), issues: [], sourceOrganizationId: null, packageIntent: null, mappingApprovedOn: null,
+    lastErrorCode: null, terminalOn: null, ...extra };
 }
 
 describe("migration runner adapter", () => {

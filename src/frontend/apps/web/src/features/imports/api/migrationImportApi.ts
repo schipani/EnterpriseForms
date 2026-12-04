@@ -1,80 +1,40 @@
+import type {
+  MigrationIdentityClaimResponse,
+  MigrationIdentityMappingEntry as GeneratedMigrationIdentityMappingEntry,
+  MigrationIdentityMappingResponse,
+  MigrationImportIssueResponse,
+  MigrationImportJobResponse,
+} from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
 
 /**
- * Phase C17 (OD-AI-15, OD-AI-16): migration package imports. The wire types mirror the business public contract
- * (`MigrationImportContracts.cs`) by hand, in one file, so the generated client types can replace them once the OpenAPI artifact carries
- * them. Every decision is the server's and the Authority's; this module only sends the importer's choices.
+ * Phase C17 (OD-AI-15, OD-AI-16): migration package imports. Wire types come from the generated client; the enumerations (string on
+ * the wire) are narrowed to their closed unions and the counts (JSON numbers) to numbers here. Every decision is the server's and the
+ * Authority's; this module only sends the importer's choices.
  */
 export type MigrationImportState = "Created" | "Verified" | "MappingApproved" | "Running" | "Completed" | "PartiallyCompleted" | "Failed" | "Cancelled";
 
-export interface MigrationImportIssue {
-  sourceEntityId: string;
-  code: string;
-}
+/** The generated contract types integers as `number | string` (lenient input handling); the server writes JSON numbers. */
+type Counts<T> = { [K in keyof T]: [T[K]] extends [number | string] ? (number extends T[K] ? (string extends T[K] ? number : T[K]) : T[K]) : T[K] };
 
-export interface MigrationImportJob {
-  migrationImportJobId: string;
+export type MigrationImportIssue = MigrationImportIssueResponse;
+
+export type MigrationImportJob = Omit<Counts<MigrationImportJobResponse>, "migrationJobState" | "receivedChunkNumbers"> & {
   migrationJobState: MigrationImportState;
-  migrationJobRevision: number | string;
-  eTag: string;
-  packageBytes: number | string;
-  receivedChunkCount: number;
   receivedChunkNumbers: number[];
-  sourceOrganizationId?: string | null;
-  isCrossOrganization: boolean;
-  packageIntent?: string | null;
-  formCount: number;
-  versionCount: number;
-  recordCount: number;
-  historyRevisionCount: number;
-  documentCount: number;
-  identityClaimCount: number;
-  mappingSaved: boolean;
-  mappingApprovedOn?: string | null;
-  importedFormCount: number;
-  publishedVersionCount: number;
-  importedRecordCount: number;
-  importedRevisionCount: number;
-  appliedOwnerCount: number;
-  ignoredClaimCount: number;
-  failedItemCount: number;
-  skippedDocumentCount: number;
-  skippedValueCount: number;
-  excludedChallengedRecordCount: number;
-  lastErrorCode?: string | null;
-  createdOn: string;
-  terminalOn?: string | null;
-  issues: MigrationImportIssue[];
-}
+};
 
 export type MigrationClaimUsage = "Owner" | "ChildOwner" | "CreatedBy" | "RevisionActor";
 
-export interface MigrationIdentityClaim {
-  principalKind: "User" | "Team";
-  sourcePrincipalId: string;
-  displayNameClaim?: string | null;
-  emailAddressClaim?: string | null;
-  subjectIdentifierClaim?: string | null;
-  usages: MigrationClaimUsage[];
-  recordCount: number;
-  targetPrincipalId?: string | null;
-  targetAvailable?: boolean | null;
-}
+type PrincipalKind = "User" | "Team";
 
-export interface MigrationIdentityMapping {
-  migrationImportJobId: string;
-  claims: MigrationIdentityClaim[];
-  callerMayApproveOwnerMappings: boolean;
-  eTag: string;
-}
+export type MigrationIdentityClaim = Omit<Counts<MigrationIdentityClaimResponse>, "principalKind" | "usages"> & { principalKind: PrincipalKind; usages: MigrationClaimUsage[] };
 
-export interface MigrationIdentityMappingEntry {
-  principalKind: "User" | "Team";
-  sourcePrincipalId: string;
-  targetPrincipalId: string | null;
-}
+export type MigrationIdentityMapping = Omit<MigrationIdentityMappingResponse, "claims"> & { claims: MigrationIdentityClaim[] };
+
+export type MigrationIdentityMappingEntry = Omit<GeneratedMigrationIdentityMappingEntry, "principalKind"> & { principalKind: PrincipalKind };
 
 export const MIGRATION_CHUNK_BYTES = 4 * 1024 * 1024;
 

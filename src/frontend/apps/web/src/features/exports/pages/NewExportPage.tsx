@@ -116,6 +116,7 @@ export function NewExportPage() {
         // The picker lists every readable field; the chosen subset is bound at submission.
         selectedFieldDefinitionIds: null,
         presentationIanaTimeZoneId: timeZone,
+        recordHistoryIncluded: false, // history only in a governance MigrationPackage (GovernanceExportBuilder)
       }
     : null;
   // The time zone changes neither the counts nor the field picker, so the preview always asks in the effective zone: choosing another

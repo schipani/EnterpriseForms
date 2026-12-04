@@ -191,7 +191,7 @@ const decisionPath: Record<DecisionKind, string> = { approve: "/approvals", with
 const requestPath = (organizationId: string, requestId: string) => `/organizations/${encodeURIComponent(organizationId)}/membership-requests/${encodeURIComponent(requestId)}`;
 
 export const consoleApi = {
-  // C17 organization offboarding (types in ./offboardingTypes until the generated client includes them).
+  // C17 organization offboarding (generated types re-exported from ./offboardingTypes).
   offboardingQueue: ({ status, cursor, limit }: { status: string; cursor?: string | undefined; limit: number }) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (status !== "All") {

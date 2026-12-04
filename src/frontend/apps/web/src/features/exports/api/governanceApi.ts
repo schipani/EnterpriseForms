@@ -1,3 +1,7 @@
+import type {
+  CreateDataGovernanceGrantRequest as GeneratedCreateDataGovernanceGrantRequest,
+  DataGovernanceGrantResponse as GeneratedDataGovernanceGrantResponse,
+} from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
@@ -5,62 +9,17 @@ import { useMemo } from "react";
 /**
  * Phase C17 (OD-AI-15): data-governance grants of the FullTenantAuthorized and MigrationPackage export intents.
  *
- * The wire types below mirror the business public contract by hand (one file, so the generated client types can replace them once the
- * OpenAPI artifact carries them). Every decision (roles, self-approval, expiry, target approval, single use, revocation) is the server's.
+ * Wire types come from the generated client; the enumerations (string on the wire) are narrowed to their closed unions here. Every
+ * decision (roles, self-approval, expiry, target approval, single use, revocation) is the server's.
  */
 export type GovernanceIntent = "FullTenantAuthorized" | "MigrationPackage";
 export type GrantScopeKind = "Organization" | "Form";
 export type GrantStatus = "Requested" | "Approved" | "Rejected" | "Withdrawn" | "Revoked" | "Executed" | "Expired";
 export type GrantDecision = "approve" | "approve-target" | "reject" | "withdraw" | "revoke";
 
-export interface DataGovernanceGrantResponse {
-  dataGovernanceGrantId: string;
-  organizationId: string;
-  exportIntent: GovernanceIntent;
-  grantScopeKind: GrantScopeKind;
-  formDefinitionId?: string | null;
-  targetOrganizationId?: string | null;
-  recordHistoryIncluded: boolean;
-  grantRequestReason: string;
-  requestedByDisplayName?: string | null;
-  grantRequestedOn: string;
-  grantExpiresOn: string;
-  grantStatus: GrantStatus;
-  approvedByDisplayName?: string | null;
-  grantDecidedOn?: string | null;
-  targetApproved: boolean;
-  executedExportJobId?: string | null;
-  grantExecutedOn?: string | null;
-  grantRevokedOn?: string | null;
-  isCallerRequester: boolean;
-  canDecide: boolean;
-  canApproveAsTarget: boolean;
-  canRevoke: boolean;
-  canWithdraw: boolean;
-}
-
-export interface CreateDataGovernanceGrantRequest {
-  exportIntent: GovernanceIntent;
-  grantScopeKind: GrantScopeKind;
-  formDefinitionId: string | null;
-  targetOrganizationId: string | null;
-  recordHistoryIncluded: boolean;
-  grantRequestReason: string;
-  useDevelopmentStepUp: boolean;
-}
-
-/** The members a governance export adds to the export scope and submission (optional until the generated client carries them). */
-export interface GovernanceExportFields {
-  dataGovernanceGrantId?: string | null;
-  recordHistoryIncluded?: boolean;
-}
-
-/** The members a governance export adds to the job and preview responses. */
-export interface GovernanceJobFields {
-  dataGovernanceGrantId?: string | null;
-  recordHistoryIncluded?: boolean;
-  excludedChallengedRecordCount?: number;
-}
+type GrantEnums = { exportIntent: GovernanceIntent; grantScopeKind: GrantScopeKind };
+export type DataGovernanceGrantResponse = Omit<GeneratedDataGovernanceGrantResponse, "exportIntent" | "grantScopeKind" | "grantStatus"> & GrantEnums & { grantStatus: GrantStatus };
+export type CreateDataGovernanceGrantRequest = Omit<GeneratedCreateDataGovernanceGrantRequest, "exportIntent" | "grantScopeKind"> & GrantEnums;
 
 export const GRANT_REASON_MINIMUM_LENGTH = 10;
 export const GRANT_REASON_MAXIMUM_LENGTH = 500;

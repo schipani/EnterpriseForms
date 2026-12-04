@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { dataGovernanceGrantsQueryKey, isUsableGrant, useDataGovernanceApi, type GovernanceExportFields, type GovernanceIntent } from "../api/governanceApi";
+import { dataGovernanceGrantsQueryKey, isUsableGrant, useDataGovernanceApi, type GovernanceIntent } from "../api/governanceApi";
 import { useText } from "../i18n";
 import { exportErrorMessage } from "../model/exportText";
 import { useExportRunner } from "./ExportRunnerProvider";
@@ -41,7 +41,7 @@ export function GovernanceExportBuilder({ intent }: { intent: GovernanceIntent }
       if (!submission.current || submission.current.grantId !== grant.dataGovernanceGrantId) {
         submission.current = { key: newKey(), grantId: grant.dataGovernanceGrantId };
       }
-      const request: CreateExportRequest & GovernanceExportFields = {
+      const request: CreateExportRequest = {
         exportIntent: intent,
         exportFormat: "JsonArchive",
         scopeKind: grant.grantScopeKind,
@@ -54,8 +54,8 @@ export function GovernanceExportBuilder({ intent }: { intent: GovernanceIntent }
         useDevelopmentStepUp: stepUp,
         dataGovernanceGrantId: grant.dataGovernanceGrantId,
         recordHistoryIncluded: grant.recordHistoryIncluded,
-      } as CreateExportRequest & GovernanceExportFields;
-      return api.exports.create(request as CreateExportRequest, submission.current.key).then((r) => r.result);
+      };
+      return api.exports.create(request, submission.current.key).then((r) => r.result);
     },
     onSuccess: (job: ExportJobResponse) => {
       submission.current = null;

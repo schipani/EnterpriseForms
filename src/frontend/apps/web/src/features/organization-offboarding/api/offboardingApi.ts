@@ -1,11 +1,16 @@
+import type {
+  OrganizationOffboardingCaseResponse,
+  OrganizationOffboardingReceiptClassResponse,
+  OrganizationOffboardingReceiptResponse,
+  OrganizationOffboardingStatusResponse,
+} from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
 
 /**
- * C17 organization offboarding (PB-13): the owner's operations over the app-shell request coordinator (ADR-PB-007). The wire types
- * below mirror the business contract (`OrganizationOffboarding*` in EnterpriseForms.Contracts) by hand, in this one file, until the
- * generated `@enterpriseforms/api-client` includes them (the orchestrator swaps them at integration).
+ * C17 organization offboarding (PB-13): the owner's operations over the app-shell request coordinator (ADR-PB-007). The wire types come
+ * from the generated `@enterpriseforms/api-client`.
  */
 export const ORGANIZATION_OFFBOARDING_ENDPOINTS = {
   get: "organizationOffboarding.get",
@@ -14,57 +19,7 @@ export const ORGANIZATION_OFFBOARDING_ENDPOINTS = {
   receipt: "organizationOffboarding.receipt",
 } as const;
 
-export interface OrganizationOffboardingCaseResponse {
-  caseId: string;
-  state: string;
-  interruptedState: string | null;
-  nextStage: string | null;
-  canWithdraw: boolean;
-  requestedByUserId: string;
-  requestedByDisplayName: string;
-  reason: string;
-  requestedOn: string;
-  verifiedOn: string | null;
-  approvedOn: string | null;
-  frozenOn: string | null;
-  exportedOn: string | null;
-  exportJobId: string | null;
-  holdsEvaluatedOn: string | null;
-  legalHoldDetermination: string | null;
-  revokedOn: string | null;
-  dispositionAuthorizedOn: string | null;
-  dispositionReportedOn: string | null;
-  completedOn: string | null;
-  closedOn: string | null;
-  closureReason: string | null;
-  receiptAvailable: boolean;
-  caseRevision: number | string;
-}
-
-export interface OrganizationOffboardingStatusResponse {
-  case: OrganizationOffboardingCaseResponse | null;
-  canRequest: boolean;
-  stepUpOperational: boolean;
-}
-
-export interface OrganizationOffboardingReceiptClassResponse {
-  className: string;
-  status: string;
-  scheduledDeletionOn: string | null;
-  evidenceSource: string;
-  deletedCount: number | string | null;
-  retainedCount: number | string | null;
-  noteCode: string | null;
-}
-
-export interface OrganizationOffboardingReceiptResponse {
-  caseId: string;
-  receiptJson: string;
-  receiptSha256: string;
-  classes: OrganizationOffboardingReceiptClassResponse[];
-  attestations: Array<{ platformOperatorId: string; evidenceSha256: string; recordedOn: string }>;
-  completedOn: string;
-}
+export type { OrganizationOffboardingCaseResponse, OrganizationOffboardingReceiptClassResponse, OrganizationOffboardingReceiptResponse, OrganizationOffboardingStatusResponse };
 
 export const offboardingQueryKey = ["organization", "offboarding"] as const;
 

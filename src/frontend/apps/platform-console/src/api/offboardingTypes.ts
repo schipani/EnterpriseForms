@@ -1,100 +1,13 @@
-// C17 organization offboarding: hand-written mirror of the Platform Console BFF contract (camelCase), kept in this one file so the
-// orchestrator can swap it for the generated `components["schemas"]` types at integration.
+import type { components } from "./generated/platform-console-v1";
 
-export interface OffboardingCaseStatus {
-  caseId: string;
-  organizationId: string;
-  state: string;
-  interruptedState: string | null;
-  nextStage: string | null;
-  canWithdraw: boolean;
-  requestedByAuthorityUserId: string;
-  reason: string;
-  requestedOn: string;
-  verifiedOn: string | null;
-  approvedOn: string | null;
-  frozenOn: string | null;
-  exportedOn: string | null;
-  exportJobId: string | null;
-  holdsEvaluatedOn: string | null;
-  legalHoldDetermination: string | null;
-  revokedOn: string | null;
-  dispositionAuthorizedOn: string | null;
-  dispositionReportedOn: string | null;
-  completedOn: string | null;
-  closedOn: string | null;
-  closureReason: string | null;
-  receiptAvailable: boolean;
-  caseRevision: number | string;
-}
-
-export interface OffboardingListItem {
-  caseId: string;
-  organizationId: string;
-  organizationDisplayName: string;
-  state: string;
-  nextStage: string | null;
-  approvalsRecorded: number | string;
-  approvalsRequired: number | string;
-  requestedOn: string;
-  caseRevision: number | string;
-}
-
-export interface OffboardingPage {
-  items: OffboardingListItem[];
-  nextCursor: string | null;
-  limit: number | string;
-  status: string;
-  approvalAssurance: string;
-  correlationId: string;
-}
-
-export interface OffboardingApprovalView {
-  approvalId: string;
-  stage: string;
-  platformOperatorId: string;
-  operatorDisplayName: string;
-  isMine: boolean;
-  justification: string;
-  recordedOn: string;
-  state: string;
-  closureReason: string | null;
-}
-
-export interface OffboardingCaseDetail {
-  case: OffboardingCaseStatus;
-  organizationDisplayName: string;
-  approvalsRecorded: number | string;
-  approvalsRequired: number | string;
-  approvals: OffboardingApprovalView[];
-  revokedSessionCount: number | string | null;
-  revokedUnlockCount: number | string | null;
-  revokedExportAuthorizationCount: number | string | null;
-  removedRelationshipCount: number | string | null;
-  revocationSecurityCommandId: string | null;
-  dispositionReportJson: string | null;
-  receiptSha256: string | null;
-  lastFailureCode: string | null;
-  organizationWriteFenceEnabled: boolean;
-  correlationId: string;
-}
-
-export interface OffboardingDecisionResponse {
-  dryRun: boolean;
-  eligible: boolean;
-  refusalCode: string | null;
-  refusalDetail: string | null;
-  caseId: string;
-  organizationId: string;
-  decision: string;
-  stage: string | null;
-  statementJson: string;
-  statementSha256: string;
-  outcome: string;
-  case: OffboardingCaseDetail | null;
-  archiveState: string | null;
-  correlationId: string;
-}
+// C17 organization offboarding: the Platform Console BFF contract types (generated) and the screen's own constants.
+type S = components["schemas"];
+export type OffboardingCaseStatus = S["OffboardingCaseStatus"];
+export type OffboardingListItem = S["OffboardingListItem"];
+export type OffboardingPage = S["OffboardingPage"];
+export type OffboardingApprovalView = S["OffboardingApprovalView"];
+export type OffboardingCaseDetail = S["OffboardingCaseDetail"];
+export type OffboardingDecisionResponse = S["OffboardingDecisionResponse"];
 
 export type OffboardingDecisionKind = "approve" | "withdraw" | "pause" | "resume" | "fail" | "cancel";
 
