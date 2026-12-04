@@ -7,12 +7,15 @@ using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Content;
 using AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 using AuthorizationAuthority.Application.Features.PlatformOperators;
+using AuthorizationAuthority.Application.Features.Retention;
+using AuthorizationAuthority.Application.Features.SearchIndex;
 using AuthorizationAuthority.Application.Features.SecurityCommands;
 using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Keys;
 using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.Retention;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.RecordChallenges;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
@@ -551,6 +554,61 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(caseId, receipt.CaseId);
         Assert.Single(store.Journal, j => j.OrganizationId == org && j.JournalEventKind == "OffboardingReceiptRead");
         Assert.DoesNotContain(Reason, receipt.ReceiptJson, StringComparison.Ordinal); // no free text beyond identifiers and statuses
+    }
+
+    [Fact]
+    public async Task C17TheRetentionEngineAcceptsTheCaseOnlyAfterTwoOperatorsAuthorizedDisposition()
+    {
+        // C17 integration: the offboarding case id is the engine's disposition operation; the Authority accepts it as the Approved
+        // OrganizationOffboarding authorization only in the disposition-authorized stage of the same organization.
+        var retention = new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, clock);
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ResourceRegisteredOn = clock.GetUtcNow() });
+        store.Heads.Add(new Domain.Features.Content.RecordContentHead { RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, CommittedContentRevision = 3, CommittedOperationId = Guid.CreateVersion7(), CommittedManifestRoot = new byte[32], ContentHeadModifiedOn = clock.GetUtcNow() });
+        State(org).ProjectionAppliedRevision = State(org).AuthorizationRevision;
+        State(org).ProjectionZedToken = "zed-offboarding";
+        State(otherOrg).ProjectionZedToken = "zed-other";
+        Task Purge(Guid id) => retention.PurgeRecordContentAsync(id, new PurgeRecordContentRequest(org, record), Guid.CreateVersion7(), Ct);
+
+        // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed.
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
+        await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition);
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
+        Assert.Empty(store.RetentionAuthorizations);
+
+        // A retention-policy authorization approved before the freeze no longer disposes anything in the frozen organization.
+        var policy = new RetentionPurgeAuthorization
+        {
+            RetentionPurgeAuthorizationId = Guid.CreateVersion7(), OrganizationId = org, DispositionBasisName = RetentionDispositionBasisNames.RetentionPolicy,
+            AuthorizationStatusName = RetentionPurgeAuthorizationStates.Approved, AuthorizationScopeDigestHex = new string('a', 64), ProposedByAuthorityUserId = owner,
+            DecidedByAuthorityUserId = secondOwner, AuthorizationProposedOn = clock.GetUtcNow(), AuthorizationDecidedOn = clock.GetUtcNow(), AuthorizationExpiresOn = clock.GetUtcNow().AddDays(1),
+            AuthorizationModifiedOn = clock.GetUtcNow(),
+        };
+        store.RetentionAuthorizations.Add(policy);
+        Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => Purge(policy.RetentionPurgeAuthorizationId)));
+        store.RetentionAuthorizations.Remove(policy);
+
+        // The second distinct operator completes the stage: the case is the Approved OrganizationOffboarding authorization of this organization only.
+        Assert.Equal("StageCompleted", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition)).Outcome);
+        var state = await retention.GetAsync(org, caseId, Ct);
+        Assert.Equal((RetentionPurgeAuthorizationStates.Approved, RetentionDispositionBasisNames.OrganizationOffboarding, owner, blake.Id),
+            (state.AuthorizationStatus, state.DispositionBasis, state.ProposedByAuthorityUserId, state.DecidedByAuthorityUserId!.Value));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(otherOrg, caseId, Ct)));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(otherOrg, record), Guid.CreateVersion7(), Ct)));
+
+        // The disposition is accepted (materialized once, idempotent) and journals the offboarding basis.
+        await Purge(caseId);
+        await Purge(caseId);
+        Assert.NotNull(store.Heads.Single(h => h.FormRecordId == record).ContentHeadPurgedOn);
+        var materialized = Assert.Single(store.RetentionAuthorizations);
+        Assert.Equal((caseId, RetentionDispositionBasisNames.OrganizationOffboarding), (materialized.RetentionPurgeAuthorizationId, materialized.DispositionBasisName));
+        Assert.Contains(store.Journal, j => j.OrganizationId == org && j.JournalEventKind == RetentionPurgeService.RecordContentPurgedKind && j.JournalEventBodyJson.Contains(RetentionDispositionBasisNames.OrganizationOffboarding, StringComparison.Ordinal));
+
+        // Once the disposition is reported the case no longer authorizes anything, even with its materialized row.
+        await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.DisposeFieldHistoryAsync(caseId, new DisposeFieldHistoryRequest(org, record, Guid.CreateVersion7()), Guid.CreateVersion7(), Ct)));
     }
 
     // ---- fakes ----

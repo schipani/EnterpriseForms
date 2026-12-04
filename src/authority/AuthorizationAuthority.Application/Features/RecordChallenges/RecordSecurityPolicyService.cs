@@ -56,6 +56,7 @@ public sealed class RecordSecurityPolicyService(IAuthorityStore store, Permissio
         stepUp.RequireStepUp(request.StepUpEvidence);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no change in a frozen organization
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         await RequireActiveFormAsync(scope, state.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
@@ -87,6 +88,7 @@ public sealed class RecordSecurityPolicyService(IAuthorityStore store, Permissio
         stepUp.RequireStepUp(request.StepUpEvidence);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no change in a frozen organization
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var policies = await RecordSecurityPolicySet.LoadAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);

@@ -1936,6 +1936,316 @@
         }
       }
     },
+    "/internal/v1/data-governance-grants": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "OrganizationOwner (manage_configuration) with step-up requests a FullTenantAuthorized or MigrationPackage grant (scope Organization or Form; optional cross-organization target for MigrationPackage; reason 10..500). Expires 24 h after the request unless executed. Journal DataGovernanceGrantRequested.",
+        "operationId": "RequestDataGovernanceGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "The organization's grants (as source or as cross-organization target), newest first, for manage_configuration or administer_security holders. No record content.",
+        "operationId": "ListDataGovernanceGrants",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "One grant of the organization for its requester or a manage_configuration / administer_security holder (404 otherwise).",
+        "operationId": "GetDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}/approve": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "A different OrganizationOwner or Security Administrator with step-up approves (self-approval: 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL). Grants no record access to anyone. Journal DataGovernanceGrantApproved.",
+        "operationId": "ApproveDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}/approve-target": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Cross-organization MigrationPackage: an OrganizationOwner of the target organization (organization_id = target) with step-up approves. Journal DataGovernanceGrantTargetApproved.",
+        "operationId": "ApproveDataGovernanceGrantAsTarget",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}/reject": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "operationId": "RejectDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}/withdraw": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "operationId": "WithdrawDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/data-governance-grants/{dataGovernanceGrantId}/revoke": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Requester or an approver-role holder revokes an approved or executed grant; an executed grant's export authorization is revoked with it (no publication or retrieval afterwards, PB13-15).",
+        "operationId": "RevokeDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/import-authorizations/approve": {
       "post": {
         "tags": [
@@ -2137,6 +2447,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportEvidence"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-identity-mappings/resolve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C17: whether each mapped target is an active user (enabled identity binding) or Active team of the organization, and whether the caller may approve owner-type mappings (organization_owner). Read-only: records nothing, never advances the authorization revision.",
+        "operationId": "ResolveImportIdentityMapping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveImportIdentityMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportIdentityMappingResolution"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-identity-mappings/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C17 (step-up): approves a migration import's identity mapping digest. Every target must be available (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE); owner-type targets require an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Journal ImportIdentityMappingApproved on the audit stream; grants nothing and never advances the authorization revision.",
+        "operationId": "ApproveImportIdentityMapping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveImportIdentityMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportIdentityMappingApproval"
                 }
               }
             }
@@ -3060,6 +3432,246 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: proposes a retention purge (Organization Owner or Security Administrator). Idempotent per id for the same proposer and scope digest; 409 RETENTION_PURGE_AUTHORIZATION_CONFLICT otherwise.",
+        "operationId": "ProposeRetentionPurge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/decide": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: approves (step-up) or rejects a proposed purge. Two-person rule: 403 RETENTION_PURGE_SELF_APPROVAL_REFUSED for the proposer.",
+        "operationId": "DecideRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/withdraw": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the proposer withdraws a proposed purge.",
+        "operationId": "WithdrawRetentionPurge",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawRetentionPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the state of a purge authorization (workload read for the retention worker).",
+        "operationId": "GetRetentionPurgeAuthorization",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/purge-record": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: marks a record's content purged under an Approved authorization (idempotent), deletes its search index entry and journals RecordContentPurged. Later reads answer 410 RECORD_PURGED; 409 RETENTION_RECORD_QUARANTINED for a quarantined record.",
+        "operationId": "PurgeRecordContent",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeRecordContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgeRecordContentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/dispose-field-history": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (DR-C7-4): records that the field's values of every accepted revision before the current head may be absent (idempotent) and journals RecordFieldHistoryDisposed.",
+        "operationId": "DisposeFieldHistory",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisposeFieldHistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisposeFieldHistoryResult"
                 }
               }
             }
@@ -4667,6 +5279,308 @@
         }
       }
     },
+    "/internal/v1/organization-offboarding/request": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: an enabled Organization Owner requests offboarding of the organization (fresh step-up, Idempotency-Key). Changes nothing else; platform operators verify and approve it. 409 OFFBOARDING_CASE_EXISTS.",
+        "operationId": "RequestOrganizationOffboarding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-offboarding/withdraw": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: any enabled owner withdraws the case before the organization is frozen (fresh step-up). 409 OFFBOARDING_IRREVERSIBLE once frozen.",
+        "operationId": "WithdrawOrganizationOffboarding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingWithdrawInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-offboarding/status": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the organization's latest case for an enabled owner or an owner named on the case (who keeps this view after revocation); not found for anyone else.",
+        "operationId": "GetOrganizationOffboardingStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingStatusQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-offboarding/receipt": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17: the operator-signed receipt of a completed case (retained classes and statuses, no record content). Every read and every refused read is recorded on the organization's audit stream (PB13-26).",
+        "operationId": "GetOrganizationOffboardingReceipt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingReceiptQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingReceipt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-offboarding/dispositions/pending": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17 (business workload only): cases whose disposition two operators authorized and no complete report was recorded.",
+        "operationId": "GetPendingOffboardingDispositions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDispositionPendingQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDispositionPending"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-offboarding/dispositions/{caseId}/report": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "C17 (business workload only): the retention purge engine's count-only disposition report; moves the case to Disposed or Retained once. 422 OFFBOARDING_DISPOSITION_REPORT_INVALID.",
+        "operationId": "ReportOffboardingDisposition",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDispositionReportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDispositionReportResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/platform/offboarding/search": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "C17: offboarding cases, newest first (15 per page by default, at most 50), optionally of one state.",
+        "operationId": "SearchOrganizationOffboardingCases",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/platform/offboarding/{caseId}": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned.",
+        "operationId": "GetOrganizationOffboardingCase",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingCaseDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/platform/offboarding/{caseId}/decisions": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "C17: approve the awaited stage (Approve, Freeze, Revoke, AuthorizeDisposition and Complete need two distinct operators), withdraw an own approval, pause, resume, fail or cancel (before revocation only). dry_run returns the statement to sign.",
+        "operationId": "DecideOrganizationOffboarding",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/sessions": {
       "post": {
         "tags": [
@@ -5259,6 +6173,40 @@
           },
           "reason_code": {
             "type": "string"
+          }
+        }
+      },
+      "ApproveImportIdentityMappingRequest": {
+        "required": [
+          "organization_id",
+          "migration_import_job_id",
+          "mapping_digest_hex",
+          "targets"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "migration_import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mapping_digest_hex": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportIdentityMappingTarget"
+            }
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6459,6 +7407,203 @@
           }
         }
       },
+      "DataGovernanceGrantList": {
+        "required": [
+          "organization_id",
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataGovernanceGrantState"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DataGovernanceGrantState": {
+        "required": [
+          "data_governance_grant_id",
+          "organization_id",
+          "export_intent",
+          "grant_scope_kind",
+          "form_definition_id",
+          "target_organization_id",
+          "record_history_included",
+          "grant_request_reason",
+          "requested_by_user_id",
+          "grant_requested_on",
+          "grant_expires_on",
+          "grant_status",
+          "approved_by_user_id",
+          "grant_decided_on",
+          "target_approved_by_user_id",
+          "target_approved_on",
+          "executed_export_job_id",
+          "grant_executed_on",
+          "grant_revoked_on",
+          "is_caller_requester",
+          "can_decide",
+          "can_approve_as_target",
+          "can_revoke",
+          "grant_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "data_governance_grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_intent": {
+            "type": "string"
+          },
+          "grant_scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "target_organization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "record_history_included": {
+            "type": "boolean"
+          },
+          "grant_request_reason": {
+            "type": "string"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grant_requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grant_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grant_status": {
+            "type": "string"
+          },
+          "approved_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "grant_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "target_approved_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "target_approved_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "executed_export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "grant_executed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "grant_revoked_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "is_caller_requester": {
+            "type": "boolean"
+          },
+          "can_decide": {
+            "type": "boolean"
+          },
+          "can_approve_as_target": {
+            "type": "boolean"
+          },
+          "can_revoke": {
+            "type": "boolean"
+          },
+          "grant_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DecideDataGovernanceGrantRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DecideRecordChallengeRecoveryRequest": {
         "required": [
           "organization_id"
@@ -6468,6 +7613,28 @@
           "organization_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DecideRetentionPurgeRequest": {
+        "required": [
+          "organization_id",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
           },
           "step_up_evidence": {
             "type": [
@@ -6532,6 +7699,66 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DisposeFieldHistoryRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "field_definition_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DisposeFieldHistoryResult": {
+        "required": [
+          "form_record_id",
+          "field_definition_id",
+          "disposed_before_content_revision",
+          "current_committed_operation_id",
+          "already_disposed"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposed_before_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "current_committed_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "already_disposed": {
+            "type": "boolean"
           }
         }
       },
@@ -6695,6 +7922,13 @@
           },
           "correlation_id": {
             "type": "string",
+            "format": "uuid"
+          },
+          "data_governance_grant_id": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           }
         }
@@ -7056,6 +8290,17 @@
               "null",
               "string"
             ]
+          },
+          "data_governance_grant_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "record_history_included": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -7143,6 +8388,15 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -8312,6 +9566,141 @@
           }
         }
       },
+      "ImportIdentityMappingApproval": {
+        "required": [
+          "organization_id",
+          "migration_import_job_id",
+          "mapping_digest_hex",
+          "approved_by_user_id",
+          "approved_on",
+          "mapped_target_count",
+          "owner_mapping_count",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "migration_import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mapping_digest_hex": {
+            "type": "string"
+          },
+          "approved_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approved_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mapped_target_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "owner_mapping_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportIdentityMappingResolution": {
+        "required": [
+          "targets",
+          "caller_may_approve_owner_mappings",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportIdentityTargetResolution"
+            }
+          },
+          "caller_may_approve_owner_mappings": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportIdentityMappingTarget": {
+        "required": [
+          "principal_kind",
+          "target_principal_id",
+          "is_owner_mapping"
+        ],
+        "type": "object",
+        "properties": {
+          "principal_kind": {
+            "type": "string"
+          },
+          "target_principal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_owner_mapping": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ImportIdentityTargetResolution": {
+        "required": [
+          "principal_kind",
+          "target_principal_id",
+          "is_available"
+        ],
+        "type": "object",
+        "properties": {
+          "principal_kind": {
+            "type": "string"
+          },
+          "target_principal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_available": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportItemEvidence": {
         "required": [
           "item_ordinal",
@@ -9392,6 +10781,1043 @@
           "is_concealed": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "OffboardingApprovalView": {
+        "required": [
+          "approval_id",
+          "stage",
+          "platform_operator_id",
+          "operator_display_name",
+          "is_mine",
+          "justification",
+          "recorded_on",
+          "state",
+          "closure_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "platform_operator_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operator_display_name": {
+            "type": "string"
+          },
+          "is_mine": {
+            "type": "boolean"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "recorded_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          },
+          "closure_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OffboardingCaseDetail": {
+        "required": [
+          "case",
+          "organization_display_name",
+          "approvals_recorded",
+          "approvals_required",
+          "approvals",
+          "revoked_session_count",
+          "revoked_unlock_count",
+          "revoked_export_authorization_count",
+          "removed_relationship_count",
+          "revocation_security_command_id",
+          "disposition_report_json",
+          "receipt_sha256",
+          "last_failure_code",
+          "organization_write_fence_enabled",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/OffboardingCaseStatus"
+          },
+          "organization_display_name": {
+            "type": "string"
+          },
+          "approvals_recorded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals_required": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingApprovalView"
+            }
+          },
+          "revoked_session_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revoked_unlock_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revoked_export_authorization_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "removed_relationship_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revocation_security_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "disposition_report_json": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receipt_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "last_failure_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organization_write_fence_enabled": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingCaseStatus": {
+        "required": [
+          "case_id",
+          "organization_id",
+          "state",
+          "interrupted_state",
+          "next_stage",
+          "can_withdraw",
+          "requested_by_authority_user_id",
+          "reason",
+          "requested_on",
+          "verified_on",
+          "approved_on",
+          "frozen_on",
+          "exported_on",
+          "export_job_id",
+          "holds_evaluated_on",
+          "legal_hold_determination",
+          "revoked_on",
+          "disposition_authorized_on",
+          "disposition_reported_on",
+          "completed_on",
+          "closed_on",
+          "closure_reason",
+          "receipt_available",
+          "case_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "interrupted_state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "next_stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "can_withdraw": {
+            "type": "boolean"
+          },
+          "requested_by_authority_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verified_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approved_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "frozen_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "exported_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "holds_evaluated_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "legal_hold_determination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "revoked_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "disposition_authorized_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "disposition_reported_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closure_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receipt_available": {
+            "type": "boolean"
+          },
+          "case_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "OffboardingDecisionRequest": {
+        "required": [
+          "decision",
+          "stage",
+          "expected_statement_sha256",
+          "justification",
+          "evidence_kind",
+          "evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expected_statement_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "justification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence_kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": false
+          },
+          "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "export_manifest_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legal_hold_determination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legal_hold_reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OffboardingDecisionResponse": {
+        "required": [
+          "dry_run",
+          "eligible",
+          "refusal_code",
+          "refusal_detail",
+          "case_id",
+          "organization_id",
+          "decision",
+          "stage",
+          "statement_json",
+          "statement_sha256",
+          "outcome",
+          "case",
+          "archive_state",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refusal_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusal_detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statement_json": {
+            "type": "string"
+          },
+          "statement_sha256": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "case": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingCaseDetail"
+              }
+            ]
+          },
+          "archive_state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingDispositionCategory": {
+        "required": [
+          "category_name",
+          "deleted_count",
+          "retained_by_legal_hold_count",
+          "retained_by_immutable_audit_policy_count",
+          "exception_requires_manual_review_count"
+        ],
+        "type": "object",
+        "properties": {
+          "category_name": {
+            "type": "string"
+          },
+          "deleted_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retained_by_legal_hold_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retained_by_immutable_audit_policy_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "exception_requires_manual_review_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OffboardingDispositionPending": {
+        "required": [
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingDispositionPendingItem"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingDispositionPendingItem": {
+        "required": [
+          "case_id",
+          "organization_id",
+          "disposition_authorized_on"
+        ],
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposition_authorized_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OffboardingDispositionPendingQuery": {
+        "required": [
+          "limit"
+        ],
+        "type": "object",
+        "properties": {
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OffboardingDispositionReportInput": {
+        "required": [
+          "organization_id",
+          "is_complete",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_complete": {
+            "type": "boolean"
+          },
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OffboardingDispositionCategory"
+            }
+          }
+        }
+      },
+      "OffboardingDispositionReportResult": {
+        "required": [
+          "case_id",
+          "state",
+          "recorded",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingListItem": {
+        "required": [
+          "case_id",
+          "organization_id",
+          "organization_display_name",
+          "state",
+          "next_stage",
+          "approvals_recorded",
+          "approvals_required",
+          "requested_on",
+          "case_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_display_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "next_stage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvals_recorded": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals_required": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "case_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "OffboardingPage": {
+        "required": [
+          "items",
+          "next_cursor",
+          "limit",
+          "status",
+          "approval_assurance",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingListItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approval_assurance": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingReceipt": {
+        "required": [
+          "case_id",
+          "organization_id",
+          "receipt_json",
+          "receipt_sha256",
+          "classes",
+          "attestations",
+          "completed_on",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_json": {
+            "type": "string"
+          },
+          "receipt_sha256": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingReceiptClass"
+            }
+          },
+          "attestations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffboardingReceiptAttestation"
+            }
+          },
+          "completed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingReceiptAttestation": {
+        "required": [
+          "platform_operator_id",
+          "evidence_kind",
+          "evidence_sha256",
+          "recorded_on"
+        ],
+        "type": "object",
+        "properties": {
+          "platform_operator_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidence_kind": {
+            "type": "string"
+          },
+          "evidence_sha256": {
+            "type": "string"
+          },
+          "recorded_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OffboardingReceiptClass": {
+        "required": [
+          "class_name",
+          "status",
+          "scheduled_deletion_on",
+          "evidence_source",
+          "deleted_count",
+          "retained_count",
+          "note_code"
+        ],
+        "type": "object",
+        "properties": {
+          "class_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "scheduled_deletion_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "evidence_source": {
+            "type": "string"
+          },
+          "deleted_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retained_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "note_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OffboardingReceiptQuery": {
+        "required": [
+          "organization_id",
+          "case_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingRequestInput": {
+        "required": [
+          "organization_id",
+          "reason",
+          "step_up_evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OffboardingSearchRequest": {
+        "required": [
+          "status",
+          "cursor",
+          "limit"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OffboardingStatusQuery": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingStatusResponse": {
+        "required": [
+          "case",
+          "can_request",
+          "step_up_operational",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingCaseStatus"
+              }
+            ]
+          },
+          "can_request": {
+            "type": "boolean"
+          },
+          "step_up_operational": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OffboardingWithdrawInput": {
+        "required": [
+          "organization_id",
+          "case_id",
+          "reason",
+          "step_up_evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14688,6 +17114,31 @@
           "Quarantined"
         ]
       },
+      "ProposeRetentionPurgeRequest": {
+        "required": [
+          "organization_id",
+          "retention_purge_authorization_id",
+          "disposition_basis",
+          "authorization_scope_digest_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retention_purge_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposition_basis": {
+            "type": "string"
+          },
+          "authorization_scope_digest_hex": {
+            "type": "string"
+          }
+        }
+      },
       "ProtectionAttestation": {
         "required": [
           "protection_reconciliation_attestation_id",
@@ -15203,6 +17654,53 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PurgeRecordContentRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PurgeRecordContentResult": {
+        "required": [
+          "form_record_id",
+          "already_purged",
+          "purged_content_revision",
+          "content_purged_on"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "already_purged": {
+            "type": "boolean"
+          },
+          "purged_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "content_purged_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -15765,6 +18263,56 @@
           }
         }
       },
+      "RequestDataGovernanceGrantRequest": {
+        "required": [
+          "organization_id",
+          "export_intent",
+          "grant_scope_kind",
+          "form_definition_id",
+          "target_organization_id",
+          "record_history_included",
+          "grant_request_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_intent": {
+            "type": "string"
+          },
+          "grant_scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "target_organization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "record_history_included": {
+            "type": "boolean"
+          },
+          "grant_request_reason": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RequestedAction": {
         "enum": [
           "Discover",
@@ -15786,6 +18334,30 @@
           "ManageOrganizationCatalog",
           "ManageOrganizationLocalization"
         ]
+      },
+      "ResolveImportIdentityMappingRequest": {
+        "required": [
+          "organization_id",
+          "migration_import_job_id",
+          "targets"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "migration_import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportIdentityMappingTarget"
+            }
+          }
+        }
       },
       "ResourceKind": {
         "enum": [
@@ -15810,6 +18382,66 @@
           "resource_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RetentionPurgeAuthorizationState": {
+        "required": [
+          "retention_purge_authorization_id",
+          "organization_id",
+          "disposition_basis",
+          "authorization_status",
+          "authorization_scope_digest_hex",
+          "proposed_by_authority_user_id",
+          "authorization_proposed_on",
+          "decided_by_authority_user_id",
+          "authorization_decided_on",
+          "authorization_expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "retention_purge_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "disposition_basis": {
+            "type": "string"
+          },
+          "authorization_status": {
+            "type": "string"
+          },
+          "authorization_scope_digest_hex": {
+            "type": "string"
+          },
+          "proposed_by_authority_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorization_proposed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by_authority_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "authorization_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "authorization_expires_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -18798,6 +21430,15 @@
             "items": {
               "$ref": "#/components/schemas/VerifiedProjectionItem"
             }
+          },
+          "retention_disposed_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VerifiedProjectionItem"
+            }
           }
         }
       },
@@ -18847,6 +21488,18 @@
             "format": "uuid"
           }
         }
+      },
+      "WithdrawRetentionPurgeRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       }
     }
   },
@@ -18891,10 +21544,16 @@
       "name": "RecordChallenges"
     },
     {
+      "name": "Retention"
+    },
+    {
       "name": "Platform"
     },
     {
       "name": "Membership"
+    },
+    {
+      "name": "OrganizationOffboarding"
     },
     {
       "name": "Sessions"
