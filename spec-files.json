@@ -589,8 +589,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "cae09166036c41ad92ab1afcf738d4027e71a6556b8b8de5dc38cfc473a31862",
-      "bytes": 451230
+      "sha256": "148fed643084f9d5cdbc6faeb0c4e240c093d9dfb2f884dd12031d523127a7a1",
+      "bytes": 453125
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1039,8 +1039,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "07da7254e94dca46d580c5a5e115f167bd995d1783b16d7cc3bad04b6feccb2e",
-      "bytes": 14125
+      "sha256": "b962ebaeddc7be4cca6d4140e9fe4c919091331743bfa3ad65b1f40005f46f8b",
+      "bytes": 14530
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
