@@ -1798,6 +1798,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-records/{formRecordId}/challenge/recovery-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The record owner asks for a dual-control recovery of a lost passphrase (reason 10 to 500 characters; one open request per record; expires after 24 hours). RECORD_CHALLENGE_RECOVERY_CONFLICT 409. */
+        post: operations["RequestRecordChallengeRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The form's record security policy (passphrase Optional/Required; discovery AuthorizedListing/Concealed), the organization minimum and the effective (strictest) values, held by the Authority. Designers, record creators of the form and organization owners; others 404. */
+        get: operations["GetFormSecurityPolicy"];
+        /** Sets the form's record security policy (designer of the form; step-up; Idempotency-Key). RECORD_SECURITY_POLICY_VERSION_CONFLICT 409 on a stale expectedPolicyRevision. The effective policy never falls below the organization minimum. */
+        put: operations["UpdateFormSecurityPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/record-challenge-recovery-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Passphrase recovery requests for approvers (organization owners and security administrators): record id, requester, reason and times only, never record content. RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED 403 for others. */
+        get: operations["ListRecordChallengeRecoveryRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves a passphrase recovery (an organization owner or security administrator other than the requester; step-up). The requester then has 30 minutes to set a new passphrase once; the approver gains no record access. */
+        post: operations["ApproveRecordChallengeRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rejects a passphrase recovery (an organization owner or security administrator other than the requester; step-up). */
+        post: operations["RejectRecordChallengeRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The requester withdraws an open or approved, unused passphrase recovery request. */
+        post: operations["WithdrawRecordChallengeRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -2526,6 +2629,24 @@ export interface paths {
         get: operations["GetOptionAffinities"];
         /** Replaces the organization's affinity overrides of one type (canonical codes and global rows never change). If-Match with the OPTION_AFFINITY head revision (428/412); Idempotency-Key and reason required. Authority-anchored, audited. */
         put: operations["UpdateOptionAffinities"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/record-security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's record security minimum. canManagePolicy for organization owners. */
+        get: operations["GetOrganizationRecordSecurityPolicy"];
+        /** Sets the organization's record security minimum (organization owner; step-up; Idempotency-Key). RECORD_SECURITY_POLICY_VERSION_CONFLICT 409 on a stale expectedPolicyRevision. */
+        put: operations["UpdateOrganizationRecordSecurityPolicy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4282,6 +4403,8 @@ export interface components {
             /** Format: int64 */
             expectedChallengePolicyVersion?: null | number | string;
             useDevelopmentStepUp?: null | boolean;
+            /** Format: uuid */
+            recoveryRequestId?: null | string;
         };
         CountryCatalogEntry: {
             countryCode: string;
@@ -4384,6 +4507,9 @@ export interface components {
             optionListName: string;
             optionListDescription: null | string;
             items: components["schemas"]["CreateFieldOptionRequest"][];
+        };
+        CreateRecordChallengeRecoveryRequest: {
+            recoveryRequestReason: string;
         };
         CreateRelationshipDefinitionRequest: {
             /** Format: uuid */
@@ -4583,6 +4709,9 @@ export interface components {
         DecideImportOperatorApprovalRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
+        };
+        DecideRecordChallengeRecoveryRequest: {
+            useDevelopmentStepUp?: null | boolean;
         };
         DecideRetentionPurgeRequest: {
             approve: boolean;
@@ -5370,6 +5499,21 @@ export interface components {
             groups?: null | components["schemas"]["RecordGroupResponse"][];
             catalogIntegrityUnverifiedTypes?: null | string[];
         };
+        FormSecurityPolicyResponse: {
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            formDefinitionId: string;
+            formChallengeRequirement: string;
+            formDiscoveryMode: string;
+            organizationChallengeRequirement: string;
+            organizationDiscoveryMode: string;
+            effectiveChallengeRequirement: string;
+            effectiveDiscoveryMode: string;
+            /** Format: int64 */
+            formPolicyRevision: number | string;
+            canManagePolicy: boolean;
+        };
         FormVersionResponse: {
             /** Format: uuid */
             formVersionId: string;
@@ -6060,6 +6204,15 @@ export interface components {
             /** Format: int32 */
             teamCount: null | number | string;
         };
+        OrganizationRecordSecurityPolicyResponse: {
+            /** Format: uuid */
+            organizationId: string;
+            challengeRequirement: string;
+            discoveryMode: string;
+            /** Format: int64 */
+            policyRevision: number | string;
+            canManagePolicy: boolean;
+        };
         OrganizationSecurityPolicyResponse: {
             minimumFieldClassification: string;
             plaintextInternalFieldsPermitted: boolean;
@@ -6323,6 +6476,36 @@ export interface components {
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
             trustNoteCode?: null | string;
+        };
+        RecordChallengeRecoveryRequestItemResponse: {
+            /** Format: uuid */
+            recordChallengeRecoveryRequestId: string;
+            /** Format: uuid */
+            formRecordId: string;
+            requestedByDisplayName: null | string;
+            recoveryRequestReason: string;
+            /** Format: date-time */
+            recoveryRequestedOn: string;
+            /** Format: date-time */
+            recoveryRequestExpiresOn: string;
+            recoveryStatusName: string;
+            /** Format: date-time */
+            recoveryCompletionDeadline?: null | string;
+            /** @default false */
+            isCallerRequester: boolean;
+        };
+        RecordChallengeRecoveryRequestListResponse: {
+            items: components["schemas"]["RecordChallengeRecoveryRequestItemResponse"][];
+        };
+        RecordChallengeRecoveryRequestSummary: {
+            /** Format: uuid */
+            recordChallengeRecoveryRequestId: string;
+            recoveryStatusName: string;
+            /** Format: date-time */
+            recoveryRequestExpiresOn: string;
+            /** Format: date-time */
+            recoveryCompletionDeadline: null | string;
+            isCallerRequester: boolean;
         };
         RecordExportersResponse: {
             /** Format: uuid */
@@ -6591,6 +6774,15 @@ export interface components {
             /** Format: date-time */
             callerLockedOutUntil: null | string;
             isProtectedByAncestor: boolean;
+            /** @default Optional */
+            effectiveChallengeRequirement: string;
+            /** @default AuthorizedListing */
+            effectiveDiscoveryMode: string;
+            /** @default false */
+            isSetupRequired: boolean;
+            recoveryRequest?: null | components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+            /** Format: date-time */
+            callerOwnUnlockExpiresOn?: null | string;
         };
         RecordShareListResponse: {
             items: components["schemas"]["RecordShareSummaryResponse"][];
@@ -7766,6 +7958,13 @@ export interface components {
             revokeUserIds: null | string[];
             /** @default false */
             useDevelopmentStepUp: boolean;
+        };
+        UpdateRecordSecurityPolicyRequest: {
+            challengeRequirement: string;
+            discoveryMode: string;
+            /** Format: int64 */
+            expectedPolicyRevision?: null | number | string;
+            useDevelopmentStepUp?: null | boolean;
         };
         UpdateRetentionPolicyRequest: {
             /** Format: int32 */
@@ -11221,6 +11420,180 @@ export interface operations {
             };
         };
     };
+    RequestRecordChallengeRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRecordChallengeRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+                };
+            };
+        };
+    };
+    GetFormSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    UpdateFormSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRecordSecurityPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    ListRecordChallengeRecoveryRequests: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordChallengeRecoveryRequestListResponse"];
+                };
+            };
+        };
+    };
+    ApproveRecordChallengeRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recoveryRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRecordChallengeRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+                };
+            };
+        };
+    };
+    RejectRecordChallengeRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recoveryRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRecordChallengeRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+                };
+            };
+        };
+    };
+    WithdrawRecordChallengeRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recoveryRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRecordChallengeRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+                };
+            };
+        };
+    };
     ListMyNotifications: {
         parameters: {
             query?: {
@@ -13151,6 +13524,50 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetOrganizationRecordSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRecordSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    UpdateOrganizationRecordSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRecordSecurityPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRecordSecurityPolicyResponse"];
                 };
             };
         };

@@ -5067,6 +5067,276 @@
         }
       }
     },
+    "/api/v1/form-records/{formRecordId}/challenge/recovery-requests": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The record owner asks for a dual-control recovery of a lost passphrase (reason 10 to 500 characters; one open request per record; expires after 24 hours). RECORD_CHALLENGE_RECOVERY_CONFLICT 409.",
+        "operationId": "RequestRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-definitions/{formDefinitionId}/security-policy": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The form's record security policy (passphrase Optional/Required; discovery AuthorizedListing/Concealed), the organization minimum and the effective (strictest) values, held by the Authority. Designers, record creators of the form and organization owners; others 404.",
+        "operationId": "GetFormSecurityPolicy",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Sets the form's record security policy (designer of the form; step-up; Idempotency-Key). RECORD_SECURITY_POLICY_VERSION_CONFLICT 409 on a stale expectedPolicyRevision. The effective policy never falls below the organization minimum.",
+        "operationId": "UpdateFormSecurityPolicy",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordSecurityPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/record-challenge-recovery-requests": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Passphrase recovery requests for approvers (organization owners and security administrators): record id, requester, reason and times only, never record content. RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED 403 for others.",
+        "operationId": "ListRecordChallengeRecoveryRequests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/approve": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Approves a passphrase recovery (an organization owner or security administrator other than the requester; step-up). The requester then has 30 minutes to set a new passphrase once; the approver gains no record access.",
+        "operationId": "ApproveRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/reject": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Rejects a passphrase recovery (an organization owner or security administrator other than the requester; step-up).",
+        "operationId": "RejectRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/record-challenge-recovery-requests/{recoveryRequestId}/withdraw": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The requester withdraws an open or approved, unused passphrase recovery request.",
+        "operationId": "WithdrawRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/notifications": {
       "get": {
         "tags": [
@@ -7906,6 +8176,56 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/record-security-policy": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "The organization's record security minimum. canManagePolicy for organization owners.",
+        "operationId": "GetOrganizationRecordSecurityPolicy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRecordSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Sets the organization's record security minimum (organization owner; step-up; Idempotency-Key). RECORD_SECURITY_POLICY_VERSION_CONFLICT 409 on a stale expectedPolicyRevision.",
+        "operationId": "UpdateOrganizationRecordSecurityPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordSecurityPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRecordSecurityPolicyResponse"
                 }
               }
             }
@@ -14270,6 +14590,13 @@
               "null",
               "boolean"
             ]
+          },
+          "recoveryRequestId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -14710,6 +15037,17 @@
             "items": {
               "$ref": "#/components/schemas/CreateFieldOptionRequest"
             }
+          }
+        }
+      },
+      "CreateRecordChallengeRecoveryRequest": {
+        "required": [
+          "recoveryRequestReason"
+        ],
+        "type": "object",
+        "properties": {
+          "recoveryRequestReason": {
+            "type": "string"
           }
         }
       },
@@ -15565,6 +15903,17 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "DecideRecordChallengeRecoveryRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -18661,6 +19010,60 @@
           }
         }
       },
+      "FormSecurityPolicyResponse": {
+        "required": [
+          "organizationId",
+          "formDefinitionId",
+          "formChallengeRequirement",
+          "formDiscoveryMode",
+          "organizationChallengeRequirement",
+          "organizationDiscoveryMode",
+          "effectiveChallengeRequirement",
+          "effectiveDiscoveryMode",
+          "formPolicyRevision",
+          "canManagePolicy"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formChallengeRequirement": {
+            "type": "string"
+          },
+          "formDiscoveryMode": {
+            "type": "string"
+          },
+          "organizationChallengeRequirement": {
+            "type": "string"
+          },
+          "organizationDiscoveryMode": {
+            "type": "string"
+          },
+          "effectiveChallengeRequirement": {
+            "type": "string"
+          },
+          "effectiveDiscoveryMode": {
+            "type": "string"
+          },
+          "formPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "canManagePolicy": {
+            "type": "boolean"
+          }
+        }
+      },
       "FormVersionResponse": {
         "required": [
           "formVersionId",
@@ -21474,6 +21877,39 @@
           }
         }
       },
+      "OrganizationRecordSecurityPolicyResponse": {
+        "required": [
+          "organizationId",
+          "challengeRequirement",
+          "discoveryMode",
+          "policyRevision",
+          "canManagePolicy"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challengeRequirement": {
+            "type": "string"
+          },
+          "discoveryMode": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "canManagePolicy": {
+            "type": "boolean"
+          }
+        }
+      },
       "OrganizationSecurityPolicyResponse": {
         "required": [
           "minimumFieldClassification",
@@ -22529,6 +22965,106 @@
           }
         }
       },
+      "RecordChallengeRecoveryRequestItemResponse": {
+        "required": [
+          "recordChallengeRecoveryRequestId",
+          "formRecordId",
+          "requestedByDisplayName",
+          "recoveryRequestReason",
+          "recoveryRequestedOn",
+          "recoveryRequestExpiresOn",
+          "recoveryStatusName"
+        ],
+        "type": "object",
+        "properties": {
+          "recordChallengeRecoveryRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formRecordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recoveryRequestReason": {
+            "type": "string"
+          },
+          "recoveryRequestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recoveryRequestExpiresOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recoveryStatusName": {
+            "type": "string"
+          },
+          "recoveryCompletionDeadline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isCallerRequester": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "RecordChallengeRecoveryRequestListResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordChallengeRecoveryRequestItemResponse"
+            }
+          }
+        }
+      },
+      "RecordChallengeRecoveryRequestSummary": {
+        "required": [
+          "recordChallengeRecoveryRequestId",
+          "recoveryStatusName",
+          "recoveryRequestExpiresOn",
+          "recoveryCompletionDeadline",
+          "isCallerRequester"
+        ],
+        "type": "object",
+        "properties": {
+          "recordChallengeRecoveryRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recoveryStatusName": {
+            "type": "string"
+          },
+          "recoveryRequestExpiresOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recoveryCompletionDeadline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isCallerRequester": {
+            "type": "boolean"
+          }
+        }
+      },
       "RecordExportersResponse": {
         "required": [
           "formDefinitionId",
@@ -23573,6 +24109,35 @@
           },
           "isProtectedByAncestor": {
             "type": "boolean"
+          },
+          "effectiveChallengeRequirement": {
+            "type": "string",
+            "default": "Optional"
+          },
+          "effectiveDiscoveryMode": {
+            "type": "string",
+            "default": "AuthorizedListing"
+          },
+          "isSetupRequired": {
+            "type": "boolean",
+            "default": false
+          },
+          "recoveryRequest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
+              }
+            ]
+          },
+          "callerOwnUnlockExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -28624,6 +29189,36 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "UpdateRecordSecurityPolicyRequest": {
+        "required": [
+          "challengeRequirement",
+          "discoveryMode"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeRequirement": {
+            "type": "string"
+          },
+          "discoveryMode": {
+            "type": "string"
+          },
+          "expectedPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

@@ -676,7 +676,6 @@ export const fr = {
   "audit.metadata.retentionCategoryName": "Catégorie de conservation",
   "audit.metadata.retentionPeriodDays": "Délai de conservation (jours)",
   "audit.metadata.isPolicyEnabled": "Politique appliquée",
-  "audit.metadata.policyRevision": "Révision de la politique",
   "audit.metadata.holdScopeName": "Portée de la suspension",
   "audit.metadata.legalHoldId": "Suspension pour litige",
   "audit.metadata.retentionPurgeProposalId": "Proposition d'élimination",

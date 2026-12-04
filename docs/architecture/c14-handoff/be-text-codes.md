@@ -1061,7 +1061,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `plaintextInternalFieldsPermitted` | — | Status | Plaintext Internal fields | L-BE-TEXT (Audit) |
 | `plaintextSearchPermitted` | — | Status | Plaintext search | L-BE-TEXT (Audit) |
 | `plaintextSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
-| `policyRevision` | — | Count | Policy revision | L-BIZ (C15 outstanding Audit) |
+| `policyRevision` | — | Count | Policy revision | L-BIZ (C15 outstanding Audit); L-RET (Audit) |
 | `presentationChanges` | — | Count | Presentation changes | L-BE-TEXT (Audit) |
 | `previous.defaultCountryCode` | — | Code | Previous country | L-BE-TEXT (Audit) |
 | `previous.defaultDateFormatPresetKey` | — | Code | Previous date format | L-BE-TEXT (Audit) |
@@ -1200,7 +1200,6 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `isPolicyEnabled` | — | Status | Policy enabled | L-RET (Audit) |
 | `legalHoldId` | — | Identifier | Legal hold | L-RET (Audit) |
 | `manualReviewCount` | — | Count | Needs manual review | L-RET (Audit) |
-| `policyRevision` | — | Count | Policy revision | L-RET (Audit) |
 | `proposalScopeName` | — | Code | Purge scope | L-RET (Audit) |
 | `retainedByLegalHoldCount` | — | Count | Retained by legal hold | L-RET (Audit) |
 | `retentionCategoryName` | — | Code | Retention category | L-RET (Audit) |

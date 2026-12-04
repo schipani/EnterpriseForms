@@ -678,7 +678,6 @@ export const en = {
   "audit.metadata.retentionCategoryName": "Retention category",
   "audit.metadata.retentionPeriodDays": "Retention period (days)",
   "audit.metadata.isPolicyEnabled": "Policy enabled",
-  "audit.metadata.policyRevision": "Policy revision",
   "audit.metadata.holdScopeName": "Hold scope",
   "audit.metadata.legalHoldId": "Legal hold",
   "audit.metadata.retentionPurgeProposalId": "Purge proposal",

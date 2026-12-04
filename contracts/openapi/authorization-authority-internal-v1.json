@@ -3204,6 +3204,355 @@
         }
       }
     },
+    "/internal/v1/records/{formRecordId}/challenge/recovery-requests": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: the record owner requests a lost-passphrase recovery (reason 10..500 characters; one open request per record; expires after 24 hours; Idempotency-Key). 409 RECORD_CHALLENGE_RECOVERY_CONFLICT.",
+        "operationId": "RequestRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/forms/{formDefinitionId}/record-security-policy": {
+      "get": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: the form's record security policy (passphrase Optional/Required, discovery AuthorizedListing/Concealed), the organization minimum and the effective (strictest) values. Requires design or create_record on the form, or organization management; otherwise 404.",
+        "operationId": "GetFormRecordSecurityPolicy",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormRecordSecurityPolicyState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: sets the form's record security policy (design on the form, step-up, Idempotency-Key). 409 RECORD_SECURITY_POLICY_VERSION_CONFLICT on a stale expected_policy_revision. The effective policy never falls below the organization minimum.",
+        "operationId": "UpdateFormRecordSecurityPolicy",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordSecurityPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormRecordSecurityPolicyState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization/record-security-policy": {
+      "get": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: the organization's record security minimum (any member); can_manage_policy for organization owners.",
+        "operationId": "GetOrganizationRecordSecurityPolicy",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRecordSecurityPolicyState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: sets the organization's record security minimum (organization owner, step-up, Idempotency-Key).",
+        "operationId": "UpdateOrganizationRecordSecurityPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordSecurityPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRecordSecurityPolicyState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization/record-challenge-recovery-requests": {
+      "get": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: the organization's passphrase recovery requests for approvers (organization owners and security administrators): record id, requester, reason and times only.",
+        "operationId": "ListRecordChallengeRecoveryRequests",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/record-challenge-recovery-requests/{recoveryRequestId}/approve": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: an organization owner or security administrator other than the requester approves (step-up); the requester then has 30 minutes to set a new passphrase once. The approver gains no record access.",
+        "operationId": "ApproveRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/record-challenge-recovery-requests/{recoveryRequestId}/reject": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: an organization owner or security administrator other than the requester rejects (step-up).",
+        "operationId": "RejectRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/record-challenge-recovery-requests/{recoveryRequestId}/withdraw": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15 outstanding: the requester withdraws an open or approved, unused recovery request.",
+        "operationId": "WithdrawRecordChallengeRecovery",
+        "parameters": [
+          {
+            "name": "recoveryRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRecordChallengeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/retention-purge-authorizations": {
       "post": {
         "tags": [
@@ -6636,6 +6985,13 @@
               "null",
               "string"
             ]
+          },
+          "recovery_request_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -6904,6 +7260,25 @@
           }
         }
       },
+      "CreateRecordChallengeRecoveryRequest": {
+        "required": [
+          "organization_id",
+          "recovery_request_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recovery_request_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CreateSessionRequest": {
         "required": [
           "organization_id",
@@ -6932,6 +7307,24 @@
         }
       },
       "DecideImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DecideRecordChallengeRecoveryRequest": {
         "required": [
           "organization_id"
         ],
@@ -8292,6 +8685,60 @@
           "subject_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "FormRecordSecurityPolicyState": {
+        "required": [
+          "organization_id",
+          "form_definition_id",
+          "form_challenge_requirement",
+          "form_discovery_mode",
+          "organization_challenge_requirement",
+          "organization_discovery_mode",
+          "effective_challenge_requirement",
+          "effective_discovery_mode",
+          "form_policy_revision",
+          "can_manage_policy"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_challenge_requirement": {
+            "type": "string"
+          },
+          "form_discovery_mode": {
+            "type": "string"
+          },
+          "organization_challenge_requirement": {
+            "type": "string"
+          },
+          "organization_discovery_mode": {
+            "type": "string"
+          },
+          "effective_challenge_requirement": {
+            "type": "string"
+          },
+          "effective_discovery_mode": {
+            "type": "string"
+          },
+          "form_policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "can_manage_policy": {
+            "type": "boolean"
           }
         }
       },
@@ -9744,6 +10191,15 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "records_locked_by_challenge": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -10346,6 +10802,10 @@
           },
           "expiring_soon": {
             "type": "boolean"
+          },
+          "is_concealed": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -12467,6 +12927,39 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "OrganizationRecordSecurityPolicyState": {
+        "required": [
+          "organization_id",
+          "challenge_requirement",
+          "discovery_mode",
+          "policy_revision",
+          "can_manage_policy"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challenge_requirement": {
+            "type": "string"
+          },
+          "discovery_mode": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "can_manage_policy": {
+            "type": "boolean"
           }
         }
       },
@@ -16234,6 +16727,134 @@
           }
         }
       },
+      "RecordChallengeRecoveryRequestList": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordChallengeRecoveryRequestState"
+            }
+          }
+        }
+      },
+      "RecordChallengeRecoveryRequestState": {
+        "required": [
+          "record_challenge_recovery_request_id",
+          "organization_id",
+          "form_record_id",
+          "requested_by_user_id",
+          "recovery_request_reason",
+          "recovery_requested_on",
+          "recovery_request_expires_on",
+          "recovery_status_name",
+          "decided_by_user_id",
+          "recovery_decided_on",
+          "recovery_completion_deadline",
+          "recovery_completed_on",
+          "is_caller_requester"
+        ],
+        "type": "object",
+        "properties": {
+          "record_challenge_recovery_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recovery_request_reason": {
+            "type": "string"
+          },
+          "recovery_requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recovery_request_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recovery_status_name": {
+            "type": "string"
+          },
+          "decided_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recovery_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "recovery_completion_deadline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "recovery_completed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "is_caller_requester": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecordChallengeRecoverySummary": {
+        "required": [
+          "record_challenge_recovery_request_id",
+          "recovery_status_name",
+          "recovery_request_expires_on",
+          "recovery_completion_deadline",
+          "is_caller_requester"
+        ],
+        "type": "object",
+        "properties": {
+          "record_challenge_recovery_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recovery_status_name": {
+            "type": "string"
+          },
+          "recovery_request_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recovery_completion_deadline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "is_caller_requester": {
+            "type": "boolean"
+          }
+        }
+      },
       "RecordChallengeState": {
         "required": [
           "organization_id",
@@ -16298,6 +16919,35 @@
           "is_protected_by_ancestor": {
             "type": "boolean",
             "default": false
+          },
+          "effective_challenge_requirement": {
+            "type": "string",
+            "default": "Optional"
+          },
+          "effective_discovery_mode": {
+            "type": "string",
+            "default": "AuthorizedListing"
+          },
+          "is_setup_required": {
+            "type": "boolean",
+            "default": false
+          },
+          "recovery_request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordChallengeRecoverySummary"
+              }
+            ]
+          },
+          "caller_own_unlock_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -19681,6 +20331,41 @@
           },
           "row_signature_base64": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateRecordSecurityPolicyRequest": {
+        "required": [
+          "organization_id",
+          "challenge_requirement",
+          "discovery_mode"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challenge_requirement": {
+            "type": "string"
+          },
+          "discovery_mode": {
+            "type": "string"
+          },
+          "expected_policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
