@@ -43,10 +43,11 @@ public sealed class C14TextPhase7Tests
     }
 
     [Theory]
-    [InlineData("Search/FieldSearch/FieldSearchHandler.cs", "statementNote is null ? ScopeVerifiedCode : ScopeVerifiedIndexFallbackCode, scope.Records.Count, scope.RecordsWithoutContent)")]
-    [InlineData("Search/FieldSearch/FieldSearchHandler.cs", "cursor.ScopeStatementCode, ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount))")]
-    [InlineData("Search/FieldSearch/FieldSearchIndexedEngine.cs", "FieldSearchHandler.ScopeIndexedCode, result.ScopeRecordCount, result.RecordsWithoutContent)")]
-    [InlineData("Search/FieldSearch/FieldSearchIndexedEngine.cs", "cursor.ScopeStatementCode, FieldSearchHandler.ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount))")]
+    // Phase C15 outstanding (OD-AI-6): the producers also pass the locked-record count (lockedRecordCount); each still sends the code.
+    [InlineData("Search/FieldSearch/FieldSearchHandler.cs", "statementNote is null ? ScopeVerifiedCode : ScopeVerifiedIndexFallbackCode, scope.Records.Count, scope.RecordsWithoutContent, scope.RecordsLockedByChallenge)")]
+    [InlineData("Search/FieldSearch/FieldSearchHandler.cs", "cursor.ScopeStatementCode, ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount, cursor.ChallengeLockedRecordCount))")]
+    [InlineData("Search/FieldSearch/FieldSearchIndexedEngine.cs", "FieldSearchHandler.ScopeIndexedCode, result.ScopeRecordCount, result.RecordsWithoutContent, result.RecordsLockedByChallenge)")]
+    [InlineData("Search/FieldSearch/FieldSearchIndexedEngine.cs", "cursor.ScopeStatementCode, FieldSearchHandler.ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount, cursor.ChallengeLockedRecordCount))")]
     [InlineData("Teams/ManageTeam/TeamDirectoryHandlers.cs", "members, available, operations, SourceCode)")]
     public void EachProducerSendsTheCode(string file, string needle) =>
         Assert.Contains(needle, File.ReadAllText(Path.Combine(RepositoryPaths.Root, "src", "backend", "EnterpriseForms.Application", "Features", file)), StringComparison.Ordinal);
