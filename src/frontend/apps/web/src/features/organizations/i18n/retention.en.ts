@@ -94,6 +94,8 @@ export const retentionEn = {
   "organizations.retention.proposals.decideBody": "Approving deletes the eligible items that are not under a legal hold. This cannot be undone.",
   "organizations.retention.proposals.decisionReason": "Reason (optional)",
   "organizations.retention.proposals.stepUp": "Confirm with the development-only step-up",
+  "organizations.retention.holds.stepUp": "Confirm with the development-only step-up",
+  "organizations.retention.holds.stepUpHelp": "Placing or releasing a legal hold needs a fresh passkey confirmation; the Authority keeps the hold. This synthetic stand-in exists only in local development and test.",
   "organizations.retention.proposals.stepUpHelp": "Approving a purge needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the Authority refuses the approval until passkey step-up is available.",
   "organizations.retention.proposals.decided": "Decision recorded",
   "organizations.retention.runs.title": "Purge runs",

@@ -1423,6 +1423,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         // absent; an absent disposed leaf is substituted by the Authority's own accepted leaf (digest and signature) so the root still
         // proves every observed row. The current head is never covered. A present row is verified as before.
         var disposedLeaves = new List<RecordManifestLeaf>();
+        var disposedFieldIds = new HashSet<Guid>();
         if (verifiedRevision < head.CommittedContentRevision)
         {
             var disposedFields = await Retention.RetentionPurgeService.DisposedFieldsAtAsync(scope, state.OrganizationId, formRecordId, verifiedRevision, cancellationToken).ConfigureAwait(false);
@@ -1433,8 +1434,14 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                     && !observedKeys.Contains(((MerkleItemKind)l.ManifestItemKindCode, l.ManifestItemId))).ToList();
                 var identities = (await scope.FindItemIdentitiesAsync(valueLeaves.Select(l => l.ManifestItemId).ToList(), cancellationToken).ConfigureAwait(false))
                     .Where(i => i.OrganizationId == state.OrganizationId && i.FormRecordId == formRecordId).ToDictionary(i => i.ManifestItemId);
-                disposedLeaves.AddRange(valueLeaves.Where(l => identities.TryGetValue(l.ManifestItemId, out var identity)
-                    && identity.BoundFieldDefinitionId is { } field && disposedFields.Contains(field)));
+                foreach (var leaf in valueLeaves)
+                {
+                    if (identities.TryGetValue(leaf.ManifestItemId, out var identity) && identity.BoundFieldDefinitionId is { } field && disposedFields.Contains(field))
+                    {
+                        disposedLeaves.Add(leaf);
+                        disposedFieldIds.Add(field); // C16-AIR-04: a restore must not treat these fields as "no value in this version"
+                    }
+                }
             }
         }
 
@@ -1491,7 +1498,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed,
-            disposedAttachments.Count == 0 ? null : disposedAttachments), false);
+            disposedAttachments.Count == 0 ? null : disposedAttachments, disposedFieldIds.Count == 0 ? null : disposedFieldIds.Order().ToList()), false);
     }
 
     /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>

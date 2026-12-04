@@ -37,6 +37,9 @@ public static class RestoreDocumentPlanner
         public const string FileTooLarge = "FILE_TOO_LARGE";
         public const string ContentTypeNotAllowed = "CONTENT_TYPE_NOT_ALLOWED";
         public const string FileCountExceeded = "FILE_COUNT_EXCEEDED";
+
+        /// <summary>C16-AIR-14: the Authority recorded the disposal of this version's content by retention.</summary>
+        public const string DisposedByRetention = "DOCUMENT_DISPOSED_BY_RETENTION";
     }
 
     /// <summary>One selected, restorable document: the verified source version and the identity and version number it is restored as.</summary>
@@ -63,7 +66,7 @@ public static class RestoreDocumentPlanner
     /// <param name="selectedDocumentIds">Documents to restore (ids of the version's documents); null = none (C6 behaviour).</param>
     /// <param name="newIdentity">Identity of a re-added document (a fresh UUID v7 in production).</param>
     public static DocumentPlan Plan(IReadOnlyList<FileAttachmentVersion> current, IReadOnlyList<FileAttachmentVersion> source, FormLayout layout, IReadOnlyList<FieldDefinition> fields,
-        IReadOnlyCollection<Guid>? selectedDocumentIds, Func<Guid>? newIdentity = null)
+        IReadOnlyCollection<Guid>? selectedDocumentIds, Func<Guid>? newIdentity = null, IReadOnlyCollection<(Guid FileAttachmentId, int VersionNumber)>? retentionDisposedVersions = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(source);
@@ -91,7 +94,8 @@ public static class RestoreDocumentPlanner
             if (change != Changes.Unchanged)
             {
                 var policy = layout.Elements.FirstOrDefault(e => e.Kind == LayoutElementKinds.DocumentCollection && e.FieldDefinitionId == version.FieldDefinitionId)?.Upload;
-                blocked = !string.Equals(version.ScanVerdict, ScanVerdicts.Clean, StringComparison.Ordinal) ? BlockedCodes.NotScannedClean
+                blocked = retentionDisposedVersions is not null && retentionDisposedVersions.Contains((version.FileAttachmentId, version.VersionNumber)) ? BlockedCodes.DisposedByRetention
+                    : !string.Equals(version.ScanVerdict, ScanVerdicts.Clean, StringComparison.Ordinal) ? BlockedCodes.NotScannedClean
                     : policy is null ? BlockedCodes.FieldNotInForm
                     : version.PlaintextSizeBytes > policy.MaxFileSizeBytes ? BlockedCodes.FileTooLarge
                     : !policy.AllowedContentTypes.Contains(version.DetectedContentType.ToLowerInvariant(), StringComparer.Ordinal) ? BlockedCodes.ContentTypeNotAllowed

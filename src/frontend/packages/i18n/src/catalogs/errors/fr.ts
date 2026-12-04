@@ -877,4 +877,8 @@ export const fr = {
   "errors.code.RETENTION_PURGE_AUTHORIZATION_CONFLICT": "Cette autorisation d'élimination n'est plus ouverte ; actualisez la page et réessayez",
   "errors.code.RETENTION_PURGE_PERMISSION_REQUIRED": "Vous n'avez pas l'autorisation de proposer ou de trancher des éliminations",
   "errors.code.RETENTION_RECORD_QUARANTINED": "Cette fiche est en quarantaine et ne peut pas être éliminée tant qu'elle n'est pas rapprochée",
+  "errors.code.RETENTION_LEGAL_HOLD_ACTIVE": "Une suspension pour litige s'applique à cet élément ; il est donc conservé",
+  "errors.code.RETENTION_OUT_OF_SCOPE": "Cet élément est hors de la portée approuvée de l'élimination",
+  "errors.code.RETENTION_NOT_ELIGIBLE": "Cet élément n'est pas admissible à l'élimination approuvée",
+  "errors.code.RETENTION_HEAD_CHANGED": "Cette fiche a été modifiée pendant son élimination ; elle sera traitée de nouveau",
 } as const satisfies Translation<typeof en>;

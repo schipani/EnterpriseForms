@@ -129,6 +129,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Retention); Authority pass-through (C16) |
 | `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Retention) |
 | `RETENTION_RECORD_QUARANTINED` | — | — | This record is quarantined and cannot be purged until it is reconciled | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_LEGAL_HOLD_ACTIVE` | — | — | A legal hold applies to this item, so it is retained | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_OUT_OF_SCOPE` | — | — | This item is outside the approved purge scope | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_NOT_ELIGIBLE` | — | — | This item is not eligible for disposal under the approved purge | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_HEAD_CHANGED` | — | — | This record changed while it was being purged; it will be tried again | L-RET (C16-AIR-01); Authority pass-through (C16) |
 | `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Retention) |
 | `RECORD_CHALLENGE_RECOVERY_CONFLICT` | — | — | The record already has an open passphrase recovery request, or this request is no longer open | Authority pass-through (C15 outstanding) |
 | `RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED` | — | — | You cannot do this with this passphrase recovery request (for example, approve your own request) | Authority pass-through (C15 outstanding) |
@@ -1401,6 +1405,8 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `ImportOperatorApprovalRequested` | timelineKind | Import operator approval requested | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalWithdrawn` | timelineKind | Import operator approval withdrawn | L-IMPREC (C16 Imports) |
 | `RecordRegistrationAbandoned` | timelineKind | Record registration abandoned | L-IMPREC (C16 Imports) |
+| `RetentionLegalHoldPlaced` | timelineKind | Retention legal hold placed | L-RET (C16-AIR-01) |
+| `RetentionLegalHoldReleased` | timelineKind | Retention legal hold released | L-RET (C16-AIR-01) |
 | `UnarchiveFormDefinition` | timelineKind | Unarchive Form Definition | L-BE-TEXT |
 | `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
@@ -1477,6 +1483,8 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `form_record_id` | timelineDetailKey | Form record id | L-BE-TEXT |
 | `generation_deadline_on` | timelineDetailKey | Generation deadline on | L-BE-TEXT |
 | `has_expiry` | timelineDetailKey | Has expiry | L-BE-TEXT |
+| `hold_scope_name` | timelineDetailKey | Hold scope | L-RET (C16-AIR-01) |
+| `hold_status_name` | timelineDetailKey | Hold status | L-RET (C16-AIR-01) |
 | `import_authorization_id` | timelineDetailKey | Import authorization id | L-BE-TEXT |
 | `import_job_id` | timelineDetailKey | Import job id | L-BE-TEXT |
 | `import_operation` | timelineDetailKey | Import operation | L-BE-TEXT |
@@ -1556,6 +1564,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `requested_initial_role` | timelineDetailKey | Requested initial role | L-BE-TEXT |
 | `requested_record_count` | timelineDetailKey | Requested record count | L-BE-TEXT |
 | `required_protection_mode` | timelineDetailKey | Required protection mode | L-BE-TEXT |
+| `retention_legal_hold_id` | timelineDetailKey | Legal hold id | L-RET (C16-AIR-01) |
 | `returned_count` | timelineDetailKey | Returned count | L-BE-TEXT |
 | `revocation_reason` | timelineDetailKey | Revocation reason | L-BE-TEXT |
 | `revoked_by` | timelineDetailKey | Revoked by | L-BE-TEXT |

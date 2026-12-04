@@ -172,4 +172,4 @@ public sealed record VerifyRecordProjectionResult(
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null,
     IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
     IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null,
-    IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null);
+    IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null, IReadOnlyList<Guid>? RetentionDisposedFieldDefinitionIds = null);

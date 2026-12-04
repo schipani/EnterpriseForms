@@ -21040,6 +21040,16 @@
             "items": {
               "$ref": "#/components/schemas/DisposedAttachmentVersion"
             }
+          },
+          "retention_disposed_field_definition_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },

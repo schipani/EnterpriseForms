@@ -40,6 +40,9 @@ public static class RestorePlanner
         public const string Changed = "Changed";
         public const string Added = "Added";
         public const string Cleared = "Cleared";
+
+        /// <summary>C16-AIR-04: the version's value of this field was disposed by retention; the current value is kept.</summary>
+        public const string DisposedByRetention = "DisposedByRetention";
     }
 
     public sealed record Snapshot(IReadOnlyList<FieldValueRowBase> Values, IReadOnlyList<FormRecordGroupRevision> Occurrences);
@@ -61,6 +64,9 @@ public static class RestorePlanner
 
         /// <summary>Phase C16: the restore is unsupported because the record or the version has nested repeating-section entries.</summary>
         public bool UnsupportedNestedSection { get; init; }
+
+        /// <summary>C16-AIR-04: fields whose value in the version was disposed by retention (never written; the current value stays).</summary>
+        public List<string> RetentionDisposedFieldKeys { get; init; } = [];
     }
 
     /// <summary>
@@ -76,7 +82,8 @@ public static class RestorePlanner
         IReadOnlyDictionary<Guid, FieldOption> optionsById,
         Encryption.IFieldEncryptionService encryption,
         CancellationToken cancellationToken,
-        Selection? selection = null)
+        Selection? selection = null,
+        IReadOnlySet<Guid>? retentionDisposedFieldIds = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(source);
@@ -84,7 +91,7 @@ public static class RestorePlanner
         var restorable = fields.Where(f => f.FieldDataType != FieldDataTypes.File).Select(f => f.FieldDefinitionId).ToHashSet();
         var currentDecrypted = await DecryptAsync(encryption, current.Values, restorable, fromSource: false, cancellationToken).ConfigureAwait(false);
         var sourceDecrypted = await DecryptAsync(encryption, source.Values, restorable, fromSource: true, cancellationToken).ConfigureAwait(false);
-        return Build(current, source, layout, fields, groups, optionsById, currentDecrypted, sourceDecrypted, selection);
+        return Build(current, source, layout, fields, groups, optionsById, currentDecrypted, sourceDecrypted, selection, retentionDisposedFieldIds);
     }
 
     private static async Task<DecryptedFieldValues> DecryptAsync(Encryption.IFieldEncryptionService encryption, IReadOnlyList<FieldValueRowBase> rows, HashSet<Guid> restorable, bool fromSource, CancellationToken cancellationToken)
@@ -130,7 +137,8 @@ public static class RestorePlanner
         IReadOnlyDictionary<Guid, FieldOption> optionsById,
         DecryptedFieldValues currentDecrypted,
         DecryptedFieldValues sourceDecrypted,
-        Selection? selection = null)
+        Selection? selection = null,
+        IReadOnlySet<Guid>? retentionDisposedFieldIds = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(source);
@@ -150,6 +158,10 @@ public static class RestorePlanner
 
         bool Restorable(FieldDefinition field) => field.FieldDataType != FieldDataTypes.File;
 
+        // C16-AIR-04: the Authority lists the fields whose value leaves in the version were disposed by retention. Their absence in the
+        // version is not "no value": they are never written (the current value stays) and are shown as disposed.
+        bool Disposed(Guid fieldDefinitionId) => retentionDisposedFieldIds is not null && retentionDisposedFieldIds.Contains(fieldDefinitionId);
+
         IEnumerable<Guid> ScopeFields(IReadOnlyList<FieldValueRowBase> currentRows, IReadOnlyList<FieldValueRowBase> sourceRows, Guid? groupDefinitionId) =>
             currentRows.Select(r => r.FieldDefinitionId).Concat(sourceRows.Select(r => r.FieldDefinitionId)).Distinct()
                 .Where(id => fieldById.TryGetValue(id, out var f) && f.GroupDefinitionId == groupDefinitionId && Restorable(f))
@@ -157,7 +169,7 @@ public static class RestorePlanner
 
         // True when restoring the scope's selected fields would change any value (no recording).
         bool ScopeDiffers(IReadOnlyList<FieldValueRowBase> currentRows, IReadOnlyList<FieldValueRowBase> sourceRows, Guid? groupDefinitionId) =>
-            ScopeFields(currentRows, sourceRows, groupDefinitionId).Any(id => selection.Includes(fieldById[id])
+            ScopeFields(currentRows, sourceRows, groupDefinitionId).Any(id => selection.Includes(fieldById[id]) && !Disposed(id)
                 && !string.Equals(Wire(fieldById[id], currentRows.Where(r => r.FieldDefinitionId == id), false), Wire(fieldById[id], sourceRows.Where(r => r.FieldDefinitionId == id), true), StringComparison.Ordinal));
 
         // Compares one scope (top level or one entry) and records the field rows of the preview; returns the write for that scope.
@@ -170,6 +182,17 @@ public static class RestorePlanner
                 var field = fieldById[id];
                 if (!selection.Includes(field))
                 {
+                    continue;
+                }
+
+                if (Disposed(id))
+                {
+                    var disposedKey = path + field.FieldKey;
+                    var kept = Wire(field, currentRows.Where(r => r.FieldDefinitionId == id), false);
+                    plan.RetentionDisposedFieldKeys.Add(disposedKey);
+                    plan.Fields.Add(new RestoreFieldChangeResponse(disposedKey, field.FieldDisplayName, path.Length == 0 ? null : path.TrimEnd('.'), kept, kept, Changes.DisposedByRetention,
+                        groupDefinitionId is null ? placedFields.Contains(id) : placedGroups.ContainsKey(groupDefinitionId.Value) && placedFields.Contains(id),
+                        field.FieldProtectionMode == FieldProtectionModes.ApplicationEncrypted, false));
                     continue;
                 }
 
