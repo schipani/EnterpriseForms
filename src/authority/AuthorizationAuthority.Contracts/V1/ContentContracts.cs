@@ -33,7 +33,27 @@ public sealed record PrepareContentChangeRequest(
     IReadOnlyList<CandidateContentItem> CandidateItems,
     Guid? ReprotectionCommandId = null,
     IReadOnlyList<StagedContentItem>? CurrentItems = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OperationIntent = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? RestoredFromOperationId = null);
+
+/// <summary>
+/// Phase C16 AC-3: the application's statement of what a user content operation does (<c>operation_intent</c>), recorded in the
+/// immutable operation and in its <c>ContentHeadCommitted</c> checkpoint body (version 2). The intent is an application assertion;
+/// <c>restored_from_operation_id</c> is validated by the Authority: an accepted earlier manifest commit of the same record below the
+/// head. Both are omitted from the canonical request when null, so digests of requests without them are unchanged.
+/// </summary>
+public static class ContentOperationIntents
+{
+    public const string Edit = "Edit";
+    public const string Submit = "Submit";
+    public const string Reopen = "Reopen";
+    public const string Archive = "Archive";
+    public const string Unarchive = "Unarchive";
+    public const string Restore = "Restore";
+
+    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal) { Edit, Submit, Reopen, Archive, Unarchive, Restore };
+}
 
 /// <summary>
 /// Phase C14b (OD-C14b-4 A): one organization catalogue head revision a validating write checked option availability against. The
@@ -98,7 +118,10 @@ public sealed record ContentHistoryEntry(
     long ManifestLeafCount,
     int RowSignatureKeyVersion,
     bool VerifiableNow,
-    bool IsCurrent);
+    bool IsCurrent,
+    string? OperationIntent = null,
+    Guid? RestoredFromOperationId = null,
+    long? RestoredFromContentRevision = null);
 
 /// <summary>AC-1 page of accepted revisions in ascending revision order; <c>NextAfterRevision</c> continues the listing.</summary>
 /// <summary>Actor kinds of <see cref="ContentHistoryEntry"/>.</summary>

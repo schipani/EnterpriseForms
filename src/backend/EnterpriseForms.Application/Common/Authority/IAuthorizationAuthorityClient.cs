@@ -142,7 +142,24 @@ public sealed record CandidateContentItem(ManifestItemKind ItemKind, Guid ItemId
 /// Omitted from the wire when null, so existing request digests are unchanged.
 /// </remarks>
 public sealed record PrepareContentChangeRequest(Guid OrganizationId, Guid FormRecordId, Guid OperationId, long ExpectedAuthorizationRevision, long ExpectedContentRevision, string ExpectedManifestRootBase64, IReadOnlyList<CandidateContentItem> CandidateItems, Guid? ReprotectionCommandId = null, IReadOnlyList<StagedContentItem>? CurrentItems = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OperationIntent = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? RestoredFromOperationId = null);
+
+/// <summary>
+/// Phase C16 AC-3: what a user content operation does, stated to the Authority at Prepare and recorded in its journal (an application
+/// statement; the restore source is Authority-validated). Mirrors the Authority's <c>ContentOperationIntents</c>.
+/// </summary>
+public sealed record ContentOperationIntent(string Intent, Guid? RestoredFromOperationId = null)
+{
+    public static readonly ContentOperationIntent Edit = new("Edit");
+    public static readonly ContentOperationIntent Submit = new("Submit");
+    public static readonly ContentOperationIntent Reopen = new("Reopen");
+    public static readonly ContentOperationIntent Archive = new("Archive");
+    public static readonly ContentOperationIntent Unarchive = new("Unarchive");
+
+    public static ContentOperationIntent Restore(Guid sourceOperationId) => new("Restore", sourceOperationId);
+}
 
 public sealed record SignedCandidateItem(ManifestItemKind ItemKind, Guid ItemId, string RowSignatureBase64, string CanonicalPayloadDigestBase64, string MutationKind);
 
@@ -155,7 +172,8 @@ public sealed record CommitContentChangeRequest(Guid OrganizationId, Guid FormRe
 public sealed record AcceptedContentRevision(Guid FormRecordId, long CommittedContentRevision, Guid? CommittedOperationId, string CommittedManifestRootBase64, long AuthorizationRevision, int IntegrityKeyVersion, int CurrentSigningKeyVersion, string ArchiveState, Guid CorrelationId);
 
 /// <summary>AC-1 (Phase C6): one accepted revision as the Authority records it (see the Authority contract of the same name).</summary>
-public sealed record ContentHistoryEntry(long ContentRevision, Guid CommittedOperationId, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorAuthorityUserId, Guid? ReprotectionCommandId, long ManifestLeafCount, int RowSignatureKeyVersion, bool VerifiableNow, bool IsCurrent);
+public sealed record ContentHistoryEntry(long ContentRevision, Guid CommittedOperationId, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorAuthorityUserId, Guid? ReprotectionCommandId, long ManifestLeafCount, int RowSignatureKeyVersion, bool VerifiableNow, bool IsCurrent,
+    string? OperationIntent = null, Guid? RestoredFromOperationId = null, long? RestoredFromContentRevision = null);
 
 public sealed record ContentHistoryPage(Guid OrganizationId, Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<ContentHistoryEntry> Entries, long? NextAfterRevision, long AuthorizationRevision, Guid CorrelationId);
 

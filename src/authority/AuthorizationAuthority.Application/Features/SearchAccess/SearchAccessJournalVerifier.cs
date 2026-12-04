@@ -137,7 +137,14 @@ public static class SearchAccessJournalVerifier
                 throw new SearchAccessIntegrityException(SearchAccessReasonCodes.JournalChainBreak, "the content envelope does not chain to the checkpoint");
             }
 
-            var record = root.GetProperty("body").GetProperty("form_record_id").GetGuid();
+            var body = root.GetProperty("body");
+            var record = body.GetProperty("form_record_id").GetGuid();
+            if (entry.JournalEventKind == Content.ContentCheckpointReceipts.CheckpointEventKind && Content.ContentCheckpointBodies.VersionOf(body) is null)
+            {
+                // Phase C16 AC-3: a checkpoint body replays only as a well-formed version 1 or version 2 body.
+                throw new SearchAccessIntegrityException(SearchAccessReasonCodes.JournalEnvelopeInvalid, "the content checkpoint body has an unknown version");
+            }
+
             return new VerifiedContentEvent(expectedRevision, entry.JournalEventDigest, entry.JournalEventKind, record);
         }
         catch (SearchAccessIntegrityException)

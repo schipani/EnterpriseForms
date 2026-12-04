@@ -26,19 +26,26 @@ namespace EnterpriseForms.Application.Features.FormRecords.History;
 /// <item>Prepare → stage → read back → commit as an ordinary owner operation, then audit <c>RECORD_VERSION_RESTORED</c> with the
 /// reason (never values). An idempotent retry returns the committed revision without a second commit.</item>
 /// </list>
-/// No Authority change (§5.1). AC-3 is deferred, so the restore provenance is recorded in the local activity log only.
+/// Phase C16: AC-3 — the restore is prepared with the intent Restore and the source operation, which the Authority validates and
+/// records in its journal (the history shows "Restored version N" from it). FR-C6-02 — a <see cref="RestoreSelectionRequest"/>
+/// restores only selected fields, sections and entries (exclusions allowed; validated against the edit layout, all-or-nothing for
+/// the selection). FR-C6-05 — selected documents of the version are restored as new current versions (<see cref="RestoreDocumentPlanner"/>,
+/// <see cref="RestoredDocumentWriter"/>), in the same new revision.
 /// </summary>
-public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, TimeProvider clock)
+public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, RestoredDocumentWriter documentWriter, TimeProvider clock)
 {
     public const int MaximumReasonLength = 500;
 
-    private sealed record Loaded(VerifiedRecord Current, VerifiedRecord Source, ContentHistoryEntry Entry, RestorePlanner.RestorePlan Plan);
+    private sealed record Loaded(VerifiedRecord Current, VerifiedRecord Source, ContentHistoryEntry Entry, RestorePlanner.RestorePlan Plan, RestoreDocumentPlanner.DocumentPlan Documents, RestorePlanner.Selection Selection)
+    {
+        public bool HasChanges => Plan.HasChanges || Documents.Restores.Count > 0;
+    }
 
-    public async Task<RestorePreviewResponse> PreviewAsync(RequestContext context, Guid formRecordId, long contentRevision, CancellationToken cancellationToken)
+    public async Task<RestorePreviewResponse> PreviewAsync(RequestContext context, Guid formRecordId, long contentRevision, CancellationToken cancellationToken, RestoreSelectionRequest? selection = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         var current = await ReadCurrentAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
-        var loaded = await LoadSourceAsync(context, formRecordId, contentRevision, null, current, cancellationToken).ConfigureAwait(false);
+        var loaded = await LoadSourceAsync(context, formRecordId, contentRevision, null, current, selection, cancellationToken).ConfigureAwait(false);
         var plan = loaded.Plan;
         string? blockedCode = null;
         string? blocked = null; // deprecated English fallback (C14); the client renders blockedCode and blockedReason
@@ -56,10 +63,19 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             blocked = "This version can't be restored exactly: " + plan.Unsupported + ".";
             blockedReason = ErrorReason.Of("SECTION_REMOVED_AND_CHANGED").Key("groupKey", plan.UnsupportedGroupKey);
         }
-        else if (!plan.HasChanges)
+        else if (!loaded.HasChanges)
         {
             blockedCode = "RESTORE_NO_CHANGES";
             blocked = "This version has the same values as the current record; restoring it would change nothing.";
+        }
+        else if (loaded.Documents.BlockedSelections.Count > 0)
+        {
+            blockedCode = "RESTORE_DOCUMENT_NOT_RESTORABLE";
+            blocked = "A selected document of this version cannot be restored.";
+        }
+        else if (!plan.HasChanges)
+        {
+            // Documents only: nothing to validate (document versions are checked per document above).
         }
         else
         {
@@ -80,7 +96,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         return new RestorePreviewResponse(formRecordId, RecordHistoryHandler.ToItem(loaded.Entry, names, new Dictionary<long, (string, Guid?, string)>()), loaded.Entry.CommittedOperationId,
             current.Head.CommittedContentRevision, current.ETag, current.Header.RecordStatus, blockedCode is null, blockedCode, blocked, plan.HasChanges,
             plan.Fields, plan.Sections, current.AuthorizedAttachments.Count(), current.Layout.Elements.Any(e => e.Kind == LayoutElementKinds.RelatedFormList), validation, plan.PlaintextAcknowledgementFieldKeys,
-            current.LayoutVersion.FormVersionId, current.LayoutVersion.VersionNumber, blockedReason?.ToResponse());
+            current.LayoutVersion.FormVersionId, current.LayoutVersion.VersionNumber, blockedReason?.ToResponse(), loaded.Documents.Documents);
     }
 
     public async Task<RecordRestoreResponse> RestoreAsync(RequestContext context, Guid formRecordId, long contentRevision, RecordRestoreRequest request, string idempotencyKey, CancellationToken cancellationToken)
@@ -113,17 +129,19 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         // Phase C9 (D9-5, D9-6): restore validates against the record's edit layout; the one the preview showed must still be it.
         EditLayoutGuard.Require(current, request.ExpectedLayoutVersionId);
 
-        var loaded = await LoadSourceAsync(context, formRecordId, contentRevision, request.SourceOperationId, current, cancellationToken).ConfigureAwait(false);
+        var loaded = await LoadSourceAsync(context, formRecordId, contentRevision, request.SourceOperationId, current, request.Selection, cancellationToken).ConfigureAwait(false);
         var plan = loaded.Plan;
         if (plan.Unsupported is not null)
         {
             throw new BusinessException("RESTORE_UNSUPPORTED", 422, plan.Unsupported);
         }
 
-        if (!plan.HasChanges)
+        if (!loaded.HasChanges)
         {
             throw new BusinessException("RESTORE_NO_CHANGES", 422, "this version has the same values as the current record");
         }
+
+        loaded.Documents.RequireRestorable();
 
         if (plan.PlaintextAcknowledgementFieldKeys.Count > 0 && !request.AcknowledgePlaintext)
         {
@@ -142,16 +160,28 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             throw new BusinessException("RESTORE_VALIDATION_FAILED", 422, "the restored values do not pass the current form's rules (" + ex.ErrorCode + "): " + ex.Message) { FieldKeys = ex.FieldKeys, Reason = ex.Reason }; // C14: the rule's reason still applies
         }
 
+        // Phase C16 FR-C6-05: each selected document version is re-encrypted as its target version (after every refusal above).
+        var restoredDocuments = new List<Domain.Features.Documents.FileAttachmentVersion>();
+        var restoreAttempt = Guid.CreateVersion7();
+        foreach (var document in loaded.Documents.Restores)
+        {
+            restoredDocuments.Add(await documentWriter.WriteAsync(document, context.LocalUserId, restoreAttempt, cancellationToken).ConfigureAwait(false));
+        }
+
+        var replaced = restoredDocuments.Select(d => d.FileAttachmentId).ToHashSet();
         var header = CandidateBuilder.CloneHeader(current.Header); // status, creator and links stay as they are now
         var rows = new List<ISignedContentRow>(applied.Rows);
         rows.AddRange(applied.Occurrences);
-        rows.AddRange(current.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().Select(a => CandidateBuilder.CloneAttachment(a))); // documents are never restored
+        rows.AddRange(current.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().Where(a => !replaced.Contains(a.FileAttachmentId)).Select(a => CandidateBuilder.CloneAttachment(a))); // other documents stay
+        rows.AddRange(restoredDocuments.Select(d => CandidateBuilder.CloneAttachment(d)));
         CandidateBuilder.EnsureWithinCeiling(rows.Count + 1);
 
         AcceptedContentRevision accepted;
         try
         {
-            accepted = await stager.StageAndCommitAsync(context, current.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: availability.RecordFence(current.Layout, current.Fields)).ConfigureAwait(false);
+            // Phase C16 AC-3: the Authority validates the source (an accepted earlier version of this record) and records the intent.
+            accepted = await stager.StageAndCommitAsync(context, current.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: availability.RecordFence(current.Layout, current.Fields),
+                intent: ContentOperationIntent.Restore(loaded.Entry.CommittedOperationId)).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "FIELD_PROTECTION_CHANGED")
         {
@@ -169,6 +199,35 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
                 record.LastEditedFormVersionId = current.LayoutVersion.FormVersionId;
             }
 
+            // The local document projection follows the accepted versions (as a committed upload does).
+            foreach (var document in restoredDocuments)
+            {
+                if (await scope.FindAttachmentAsync(context.OrganizationId, document.FileAttachmentId, cancellationToken).ConfigureAwait(false) is { } attachment)
+                {
+                    attachment.CurrentVersionNumber = Math.Max(attachment.CurrentVersionNumber, document.VersionNumber);
+                    attachment.AttachmentLifecycleState = Domain.Features.Documents.AttachmentLifecycleStates.Ready;
+                    attachment.AttachmentModifiedOn = now;
+                    attachment.AttachmentModifiedByUserId = context.LocalUserId;
+                }
+                else
+                {
+                    scope.AddAttachment(new Domain.Features.Documents.FileAttachment
+                    {
+                        FileAttachmentId = document.FileAttachmentId,
+                        TenantId = document.TenantId,
+                        FormRecordId = document.FormRecordId,
+                        FieldDefinitionId = document.FieldDefinitionId,
+                        OriginalFileName = document.OriginalFileName,
+                        CurrentVersionNumber = document.VersionNumber,
+                        AttachmentLifecycleState = Domain.Features.Documents.AttachmentLifecycleStates.Ready,
+                        AttachmentCreatedOn = now,
+                        AttachmentCreatedByUserId = context.LocalUserId,
+                        AttachmentModifiedOn = now,
+                        AttachmentModifiedByUserId = context.LocalUserId,
+                    });
+                }
+            }
+
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.RecordVersionRestored, $"earlier version {loaded.Entry.ContentRevision} restored as a new revision", formRecordId, current.Definition.FormDefinitionId,
                 metadata: new
                 {
@@ -179,6 +238,9 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
                     changedFieldKeys = plan.ChangedFieldKeys,
                     clearedFieldKeys = plan.ClearedFieldKeys,
                     plaintextAcknowledged = plan.PlaintextAcknowledgementFieldKeys.Count > 0,
+                    partialRestore = !loaded.Selection.IsAll,
+                    excludedFieldKeys = loaded.Selection.ExcludedFieldKeys.Order(StringComparer.Ordinal).ToList(),
+                    restoredDocumentCount = restoredDocuments.Count,
                     groupChanges = RecordGroupWrites.AuditOf(applied.GroupChanges),
                     reason,
                 });
@@ -186,7 +248,8 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         }
 
         var etag = "\"" + accepted.CommittedContentRevision.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + (accepted.CommittedOperationId?.ToString("N") ?? string.Empty) + "\"";
-        return new RecordRestoreResponse(formRecordId, loaded.Entry.ContentRevision, accepted.CommittedContentRevision, accepted.CommittedOperationId, etag, plan.ChangedFieldKeys, plan.ClearedFieldKeys);
+        return new RecordRestoreResponse(formRecordId, loaded.Entry.ContentRevision, accepted.CommittedContentRevision, accepted.CommittedOperationId, etag, plan.ChangedFieldKeys, plan.ClearedFieldKeys,
+            restoredDocuments.Select(d => d.FileAttachmentId).ToList());
     }
 
     private async Task<VerifiedRecord> ReadCurrentAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
@@ -201,7 +264,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         return current;
     }
 
-    private async Task<Loaded> LoadSourceAsync(RequestContext context, Guid formRecordId, long contentRevision, Guid? expectedSourceOperation, VerifiedRecord current, CancellationToken cancellationToken)
+    private async Task<Loaded> LoadSourceAsync(RequestContext context, Guid formRecordId, long contentRevision, Guid? expectedSourceOperation, VerifiedRecord current, RestoreSelectionRequest? selectionRequest, CancellationToken cancellationToken)
     {
         if (contentRevision < 1 || contentRevision > current.Head.CommittedContentRevision)
         {
@@ -233,11 +296,15 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             throw new BusinessException("INTEGRITY_VERIFICATION_FAILED", 423, "the verified version does not match the requested version; nothing was restored");
         }
 
+        var selection = RestorePlanner.Selection.From(selectionRequest);
         var plan = await RestorePlanner.BuildAsync(
             new RestorePlanner.Snapshot(current.AllRows.OfType<FieldValueRowBase>().ToList(), current.Occurrences),
             new RestorePlanner.Snapshot(source.AllRows.OfType<FieldValueRowBase>().ToList(), source.Occurrences),
-            current.Layout, current.Fields, current.Groups, current.OptionsById, current.Encryption, cancellationToken).ConfigureAwait(false);
-        return new Loaded(current, source, entry, plan);
+            current.Layout, current.Fields, current.Groups, current.OptionsById, current.Encryption, cancellationToken, selection).ConfigureAwait(false);
+        // Phase C16 FR-C6-05: documents of the two complete verified snapshots; only selected ones are restored.
+        var documents = RestoreDocumentPlanner.Plan(current.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().ToList(), source.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().ToList(),
+            current.Layout, current.Fields, selectionRequest?.DocumentIds);
+        return new Loaded(current, source, entry, plan, documents, selection);
     }
 
     /// <summary>The complete owner write of the restore (validates; protects every value under the current policy; never stages).</summary>

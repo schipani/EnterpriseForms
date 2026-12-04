@@ -364,10 +364,30 @@ public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version
 /// would now be stored as plaintext (OD-13).
 /// </summary>
 /// <summary><c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, optional): the edit layout the restore preview validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception).</summary>
-public sealed record RecordRestoreRequest(long ExpectedCurrentContentRevision, Guid SourceOperationId, string? RestoreReason, bool AcknowledgePlaintext = false, Guid? ExpectedLayoutVersionId = null);
+/// <summary><c>Selection</c> (Phase C16 FR-C6-02/FR-C6-05, optional): restore only part of the version and/or its documents; omitted = the whole version's values, no documents (C6 behaviour).</summary>
+public sealed record RecordRestoreRequest(long ExpectedCurrentContentRevision, Guid SourceOperationId, string? RestoreReason, bool AcknowledgePlaintext = false, Guid? ExpectedLayoutVersionId = null, RestoreSelectionRequest? Selection = null);
+
+/// <summary>
+/// Phase C16 FR-C6-02 / FR-C6-05: which parts of an earlier version a restore applies. Everything not selected stays exactly as it is
+/// now. <c>FieldKeys</c>: top-level fields to restore (null = all; a form section is selected by listing its fields).
+/// <c>GroupKeys</c>: repeating sections to restore (null = all). <c>GroupEntryIds</c>: when set, only these entries (stable ids of the
+/// version's entries) of the selected sections are restored; other current entries are kept unchanged and none is removed.
+/// <c>ExcludedFieldKeys</c>: fields never restored anywhere (top level and in entries). <c>DocumentIds</c>: documents of the version
+/// whose version is restored as a new current version (null = none). Unknown keys or ids are refused (422 RESTORE_SELECTION_INVALID).
+/// </summary>
+public sealed record RestoreSelectionRequest(
+    IReadOnlyList<string>? FieldKeys = null,
+    IReadOnlyList<string>? GroupKeys = null,
+    IReadOnlyList<Guid>? GroupEntryIds = null,
+    IReadOnlyList<string>? ExcludedFieldKeys = null,
+    IReadOnlyList<Guid>? DocumentIds = null);
+
+/// <summary>Phase C16: preview of a (partial) restore; <c>Selection</c> null = the whole version's values (as the GET preview).</summary>
+public sealed record RestorePreviewRequest(RestoreSelectionRequest? Selection = null);
 
 /// <summary>Phase C6 M3: the new accepted revision created by a restore (earlier revisions are unchanged).</summary>
-public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromContentRevision, long ContentRevision, Guid? CommittedOperationId, string ETag, IReadOnlyList<string> ChangedFieldKeys, IReadOnlyList<string> ClearedFieldKeys);
+public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromContentRevision, long ContentRevision, Guid? CommittedOperationId, string ETag, IReadOnlyList<string> ChangedFieldKeys, IReadOnlyList<string> ClearedFieldKeys,
+    IReadOnlyList<Guid>? RestoredDocumentIds = null);
 
 /// <summary>
 /// Phase C6 M3: one field in a restore preview. Values are shown to the owner only (Cache-Control: no-store). <c>Change</c> is
@@ -378,7 +398,23 @@ public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromC
 public sealed record RestoreFieldChangeResponse(string FieldKey, string Label, string? SectionPath, string CurrentValue, string RestoredValue, string Change, bool InCurrentForm, bool StoredEncrypted, bool PlaintextAcknowledgementRequired);
 
 /// <summary>Phase C6 M3: entries of one repeating section before and after a restore (new entries get new identities).</summary>
-public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm);
+public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm,
+    IReadOnlyList<RestoreEntryChangeResponse>? Entries = null);
+
+/// <summary>
+/// Phase C16 FR-C6-02: one entry of the version in a repeating section (selectable for a partial restore). <c>FormRecordGroupId</c> is
+/// the version's stable entry id; <c>Change</c> is Unchanged, Changed (the entry exists now with other values) or Added (the entry exists
+/// only in the version and would be restored as a new entry).
+/// </summary>
+public sealed record RestoreEntryChangeResponse(Guid FormRecordGroupId, int Position, string Change);
+
+/// <summary>
+/// Phase C16 FR-C6-05: one document of the version. <c>Change</c>: Unchanged (same version now), Replaced (another version is current; the
+/// version's document is restored as a new current version) or Readded (removed since; restored as a new document). <c>Restorable</c>
+/// false with <c>BlockedCode</c> when it cannot be restored (not scanned clean, not a document field of the current form, file type or
+/// size no longer accepted, too many documents). Values are shown to the owner only.
+/// </summary>
+public sealed record RestoreDocumentChangeResponse(Guid FileAttachmentId, string FieldKey, string FileName, int? CurrentVersionNumber, int RestoredVersionNumber, string Change, bool Restorable, string? BlockedCode);
 
 /// <summary>
 /// C14 (OD-C14-12 B): the stable sub-code of an error code with its typed safe parameters (name → string, integer or boolean),
@@ -395,7 +431,8 @@ public sealed record RestoreValidationResponse(string Code, string Message, IRea
 /// <summary>
 /// Phase C6 M3: restore preview of one verified earlier version against the verified current head. Nothing is written.
 /// <c>CanRestore</c> is false with a reason when the record is not a Draft, the version cannot be restored exactly, or the result
-/// would fail validation. Documents and related records are never restored; the counts say what stays as it is.
+/// would fail validation. Related records are never restored; the counts say what stays as it is. Phase C16: <c>Documents</c> lists the
+/// version's documents (restored only when selected); with a selection, <c>Fields</c>, validation and <c>CanRestore</c> cover the selection.
 /// C14: <c>BlockedReasonCode</c> is the code and <c>BlockedSubReason</c> its sub-code with parameters, rendered by the client;
 /// <c>BlockedReason</c> is a deprecated English fallback.
 /// </summary>
@@ -418,7 +455,8 @@ public sealed record RestorePreviewResponse(
     IReadOnlyList<string> PlaintextAcknowledgementFieldKeys,
     Guid? LayoutVersionId = null,
     int? LayoutVersionNumber = null,
-    ErrorReasonResponse? BlockedSubReason = null);
+    ErrorReasonResponse? BlockedSubReason = null,
+    IReadOnlyList<RestoreDocumentChangeResponse>? Documents = null);
 
 /// <summary>Request of a lifecycle transition. <c>ExpectedStatus</c> guards against acting on a stale view; <c>Reason</c> is mandatory for Reopen (1..500 characters) and optional for Archive. <c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, Submit only, optional): the edit layout the client validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception). Other transitions validate no content and ignore it.</summary>
 public sealed record RecordLifecycleRequest(long ExpectedContentRevision, string? ExpectedStatus = null, string? Reason = null, Guid? ExpectedLayoutVersionId = null);

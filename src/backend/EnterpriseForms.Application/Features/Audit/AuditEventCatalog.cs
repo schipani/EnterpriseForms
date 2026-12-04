@@ -440,8 +440,9 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordVersionViewed, "Earlier record version viewed", "An earlier verified version of the record was opened read-only.",
             [Count("viewedContentRevision", "Viewed revision"), OperationId, Count("currentContentRevision", "Current revision")]);
         Add(AuditActions.RecordVersionRestored, "Earlier record version restored", "An earlier version of the record was restored as a new revision.",
-            [ContentRevision, OperationId, Count("sourceContentRevision", "Restored from revision"), Id("sourceOperationId", "Restored from operation"), Status("plaintextAcknowledged", "Plaintext acknowledged")],
-            [DesignLabel("changedFieldKeys", "Changed fields"), DesignLabel("clearedFieldKeys", "Cleared fields"), DesignDiff("groupChanges", "Repeating group changes"), Reason], RestoreDescription());
+            [ContentRevision, OperationId, Count("sourceContentRevision", "Restored from revision"), Id("sourceOperationId", "Restored from operation"), Status("plaintextAcknowledged", "Plaintext acknowledged"),
+                Status("partialRestore", "Part of the version restored"), Count("restoredDocumentCount", "Documents restored")],
+            [DesignLabel("changedFieldKeys", "Changed fields"), DesignLabel("clearedFieldKeys", "Cleared fields"), DesignLabel("excludedFieldKeys", "Fields left out"), DesignDiff("groupChanges", "Repeating group changes"), Reason], RestoreDescription());
         Add(AuditActions.ChildRecordLinked, "Child record linked", "A child record was created and linked to a parent record.", [CommandId, Id("importJobId", "Import job")], [DesignLabel("relationship", "Related list key")]);
         Add(AuditActions.ChildRecordUnlinked, "Child record unlinked", "A child record was unlinked from its parent; its data is retained.", [CommandId], [Reason]);
         Add(AuditActions.RecordAccessGranted, "Record shared", "A field-scoped share was committed by the Authority.", [Code("role", "Access role"), Id("recipientUserId", "Recipient user"), Id("recipientTeamId", "Recipient team"), CommandId], [Scope("fieldKeys", "Shared fields")]);
