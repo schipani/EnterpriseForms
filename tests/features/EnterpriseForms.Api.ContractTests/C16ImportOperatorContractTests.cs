@@ -61,9 +61,6 @@ public sealed class C16ImportOperatorContractTests
         rows[2].RowOutcomeCode = ImportRowOutcomes.Committed;
         var claimedMac = rows[2].SourceKeyMacHex;
         Assert.NotNull(claimedMac);
-        // C16-AIR-11: it also clears the job's authorization binding columns; the release still asks the Authority by job.
-        Job(world, jobId).AuthorityImportAuthorizationId = null;
-        Job(world, jobId).ApprovedOn = null;
 
         var authority = new FakeOperatorAuthority(world, AuthorityImportOperatorActions.ReleaseImportSourceKeys, jobId);
         var released = await Service(world, authority).ApproveAsync(C13ImportWorld.As(SecondOperator), authority.ApprovalId, new DecideImportOperatorApprovalRequest(true), Ct);

@@ -743,7 +743,9 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             var now = clock.GetUtcNow();
-            if (tracked.OutcomeEvidenceReadOn is null && evidence.Count > 0)
+            // The recorded outcome counts are a business projection bound to the job's authorization (schema rule
+            // ck_import_jobs_outcome_evidence); the ledger below is staged from the Authority's evidence either way (C16-AIR-11).
+            if (tracked.OutcomeEvidenceReadOn is null && tracked.AuthorityImportAuthorizationId is not null)
             {
                 var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, correctionOnly: true, now: now);
                 tracked.CommittedItemCount = totals.CommittedItemCount;

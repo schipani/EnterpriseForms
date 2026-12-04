@@ -138,7 +138,7 @@ public sealed class C16NestedRepeatingGroupsTests
             Sections = [f.Layout.Sections[0], f.Layout.Sections[1] with { Elements = [Element(f.Number) with { RequiredWhen = new RuleComparison(RuleOperators.Equal, f.Name.FieldDefinitionId, "Ada", null) }] }, f.Layout.Sections[2]],
         };
         CandidateBuilder.ApplyResult Write(string name) =>
-            InProcessCompletion.Completed(CandidateBuilder.ApplyValuesDetailedAsync(VerifiedFixtureRows.AsCommitted([]), new Dictionary<string, string>(), ruled, f.Fields, [], null, Tenant, Record, Now, Actor,
+            InProcessCompletion.Completed(CandidateBuilder.ApplyValuesDetailedAsync(VerifiedFixtureRows.AsCommitted(new List<FieldValueRowBase>()), new Dictionary<string, string>(), ruled, f.Fields, [], null, Tenant, Record, Now, Actor,
                 new Dictionary<Guid, FieldOption>(), Encryption, CancellationToken.None, RecordWriteOrigin.User, true, new CandidateBuilder.GroupInput(f.Groups, [],
                     [People(new CandidateBuilder.OccurrenceWrite(null, new Dictionary<string, string> { ["person_name"] = name }, [Phones(Phone(null))]))])));
 
