@@ -33,14 +33,14 @@ namespace EnterpriseForms.Api.ContractTests;
 /// </summary>
 public sealed class C17MigrationImportTests
 {
-    private const string KeyName = "export-manifest-seal-v1";
+    internal const string KeyName = "export-manifest-seal-v1";
     private const string SessionDigest = "c2Vzc2lvbi1hLWRpZ2VzdC0wMDAwMDAwMDAwMDAwMDA=";
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    private static readonly Guid Organization = Guid.CreateVersion7();
+    internal static readonly Guid Organization = Guid.CreateVersion7();
     private static readonly Guid OtherOrganization = Guid.CreateVersion7();
-    private static readonly Guid Importer = Guid.CreateVersion7();
+    internal static readonly Guid Importer = Guid.CreateVersion7();
     private static readonly Guid Colleague = Guid.CreateVersion7();
 
     private static RequestContext Context(Guid? user = null, Guid? organization = null) =>
@@ -340,8 +340,16 @@ public sealed class C17MigrationImportTests
         private static object Value(Guid field, Guid? group, string type, object value, Guid? option = null) =>
             new { fieldDefinitionId = field, formRecordGroupId = group, itemKind = option is null ? "FieldValue" : "FieldSelection", itemId = Guid.CreateVersion7(), fieldDataType = type, value = Element(value), fieldOptionId = option, optionLabel = (string?)null };
 
+        /// <summary>C17 integration: builds the package another way (the export lane's typed format) instead of the hand-written entries below.</summary>
+        public Func<Package, Task<byte[]>>? Builder { get; set; }
+
         public async Task<byte[]> BuildAsync(Func<string, byte[], byte[]>? edit = null, bool editAfterListing = false)
         {
+            if (Builder is not null && edit is null)
+            {
+                return await Builder(this);
+            }
+
             var entries = new List<(string Name, byte[] Data)>();
             var listed = new List<object>();
             void Add(string name, object content)
