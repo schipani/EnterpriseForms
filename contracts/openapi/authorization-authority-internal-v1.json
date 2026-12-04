@@ -12711,6 +12711,26 @@
               "null",
               "string"
             ]
+          },
+          "place_hold_scope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "place_hold_form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "place_hold_form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -12884,6 +12904,13 @@
           "disposition_authorized_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "retained_export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -20247,7 +20274,10 @@
             "type": "string"
           },
           "placed_by_authority_user_id": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "hold_placed_on": {
@@ -20267,6 +20297,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "placed_by_platform_operator_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -20353,6 +20390,13 @@
             "items": {
               "$ref": "#/components/schemas/RetentionCategoryCutoff"
             }
+          },
+          "decided_by_platform_operator_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

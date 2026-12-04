@@ -847,6 +847,11 @@ export interface components {
             exportManifestSha256?: null | string;
             legalHoldDetermination?: null | string;
             legalHoldReference?: null | string;
+            placeHoldScope?: null | string;
+            /** Format: uuid */
+            placeHoldFormDefinitionId?: null | string;
+            /** Format: uuid */
+            placeHoldFormRecordId?: null | string;
         };
         OffboardingDecisionResponse: {
             dryRun: boolean;
@@ -902,6 +907,11 @@ export interface components {
             exportManifestSha256?: null | string;
             legalHoldDetermination?: null | string;
             legalHoldReference?: null | string;
+            placeHoldScope?: null | string;
+            /** Format: uuid */
+            placeHoldFormDefinitionId?: null | string;
+            /** Format: uuid */
+            placeHoldFormRecordId?: null | string;
         };
         OnboardingCountryOption: {
             countryCode: string;

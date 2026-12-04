@@ -2275,6 +2275,26 @@
               "null",
               "string"
             ]
+          },
+          "placeHoldScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldFormDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "placeHoldFormRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -2513,6 +2533,26 @@
               "null",
               "string"
             ]
+          },
+          "placeHoldScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeHoldFormDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "placeHoldFormRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "additionalProperties": false
