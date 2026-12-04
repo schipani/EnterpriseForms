@@ -33,7 +33,7 @@ def main():
             failures.append("Decision not accepted in register: PB-%02d"%n)
     design=(ROOT/"CLAUDE-DESIGN.MD").read_text(encoding="utf-8")
     owner_ids=set(int(v) for v in re.findall(r"^\| PG-(\d{3}) \| `[^`]+` \|",design,re.M))
-    if owner_ids!=set(range(1,77)): failures.append("76-page owner matrix incomplete (PG-071 reserved, PG-072..PG-074 added C-104, PG-075 added C-105, PG-076 added C-215)")
+    if owner_ids!=set(range(1,80)): failures.append("79-page owner matrix incomplete (PG-071 reserved, PG-072..PG-074 added C-104, PG-075 added C-105, PG-076 added C-215, PG-077..PG-079 added C17)")
     paths=set()
     for name in ("CLAUDE.md","CLAUDE-DESIGN.MD"):
         txt=(ROOT/name).read_text(encoding="utf-8")

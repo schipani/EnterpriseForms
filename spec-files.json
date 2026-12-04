@@ -4,8 +4,8 @@
   "entries": [
     {
       "path": "CLAUDE-DESIGN.MD",
-      "sha256": "df7a0b49479faf6fa0c836dbb18c8cefeda09bd42287b2d7fa98b450ea2eca5d",
-      "bytes": 175026
+      "sha256": "d063cc33fa7537f803cdb7deeb8a285c279baec6d9475b5843c410134912fb6c",
+      "bytes": 178749
     },
     {
       "path": "CLAUDE.md",
@@ -139,13 +139,13 @@
     },
     {
       "path": "docs/architecture/ADR-ARCH-001-feature-vertical-slices.md",
-      "sha256": "49e2989add2994c136263b0a9b363ee95ac6861acde22553e93deed1ca3562f9",
+      "sha256": "ef03cddad0d883936f8cce18e7a7f51cb2b3accb0f34e9114166ca25ab8b04df",
       "bytes": 2649
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "4a5420f527114ecf55472746daa477656da9178945de5e1e48b0cf7c3efb79bb",
-      "bytes": 27558
+      "sha256": "9ad455eaf56a4ea59027fda998a37cdbb4c30d1605a70888d0a968abd14cc2d3",
+      "bytes": 30628
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
@@ -429,8 +429,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "7f84ee76f3dd5a5c654642e0d923f97d9df3dfd277383a1444810e46873cced3",
-      "bytes": 186452
+      "sha256": "3f692697cdfe71fe929a7cf7d31b2888835683bd575c5e97072ba875faba3e6e",
+      "bytes": 198225
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -486,6 +486,11 @@
       "path": "docs/architecture/c14-handoff/requests-l-web-3.md",
       "sha256": "a8b47c967e93ea717a6776a6aee831852a12aac012b7e634e626bb3ac1ba9c4b",
       "bytes": 6195
+    },
+    {
+      "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
+      "sha256": "e66baf933684026d93f3f35e0cae369e6a7350b66f9490b7fecc7e8174bbd415",
+      "bytes": 15148
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -1139,8 +1144,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "3fa37458e7b5df5e5be1a72fba56265175c5dfdcc37d7101dc2cf6bd655706d7",
-      "bytes": 16647
+      "sha256": "45cd5ff2c494779b30417a4b23430e411010b9ca75528b43ee13e8055af0ee43",
+      "bytes": 17429
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
@@ -1559,8 +1564,8 @@
     },
     {
       "path": "scripts/validate-specifications.py",
-      "sha256": "6d984851eaf50b99aa50df98574498d9fad4b718214631ccec11694899a900ec",
-      "bytes": 3013
+      "sha256": "170c8d8d4678bc3cfff73f9dd515260ca42e06b97f001e3e2f3ba7793d9e1357",
+      "bytes": 3039
     },
     {
       "path": "security_hardening/SEARCH_CAPABILITY_MATRIX.csv",
