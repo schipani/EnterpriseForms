@@ -632,7 +632,8 @@ public sealed record AuthorityShareLineageStep(Guid RecordShareId, int Delegatio
 public sealed record AuthorityShareEffectiveScope(Guid RecordShareId, Guid FormRecordId, string Status, string? RecipientKind, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn,
     IReadOnlyList<Guid> FieldItemIds, IReadOnlyList<AuthorityShareDocumentDetail> Documents, bool CanDelegate, IReadOnlyList<AuthorityShareLineageStep> Lineage, long AuthorizationRevision);
 
-public sealed record AuthorityMyAccessEntry(Guid FormRecordId, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon);
+/// <param name="IsConcealed">Phase C15 outstanding (OD-AI-3): Concealed and locked for the caller; never listed, never named.</param>
+public sealed record AuthorityMyAccessEntry(Guid FormRecordId, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon, bool IsConcealed = false);
 
 public sealed record AuthorityMyAccess(IReadOnlyList<AuthorityMyAccessEntry> Entries, bool Truncated, int ExpiringWithinDays, long AuthorizationRevision);
 

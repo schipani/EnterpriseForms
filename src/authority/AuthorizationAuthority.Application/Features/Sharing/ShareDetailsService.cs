@@ -69,6 +69,14 @@ public sealed class ShareDetailsService(IAuthorityStore store, TimeProvider cloc
             throw Unavailable();
         }
 
+        // Phase C15 outstanding (OD-AI-3, re-review N-1): as the share list and history, a Concealed record locked for the caller in this
+        // session shows only the lock prompt by id (owners and managers unlock first).
+        var locks = await RecordChallenges.RecordChallengeGate.ConcealedLocksForActorAsync(scope, state, bound, [formRecordId], now, cancellationToken).ConfigureAwait(false);
+        if (locks.TryGetValue(formRecordId, out var recordLock))
+        {
+            throw RecordChallenges.RecordChallengeGate.Denial(recordLock.ReasonCode);
+        }
+
         var roleEdge = graph.EdgesOf(ResourceTypeNames.RecordShare, recordShareId).Where(e => e.RelationshipName is "reader" or "contributor" or "manager").Take(2).ToArray();
         var holder = share.ResourceLifecycleState == ResourceLifecycleStates.Active && roleEdge.Length == 1 ? roleEdge[0] : null;
         var effective = metadata.LegacyLineageUnresolved ? null : ShareLineageExpiry.Evaluate(chain, organizationId, formRecordId, recordShareId, now).EffectiveExpiry;

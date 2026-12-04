@@ -242,6 +242,18 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C15 outstanding: the record security policy and recovery request tables with their update guards (not SECURITY DEFINER);
+        // no content acceptance floor.
+        Assert.Equal("20261204142044_AuthorityC15bRecordSecurityPolicies", ids[^1]);
+        var policies = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204142044_AuthorityC15bRecordSecurityPolicies.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, policies, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", policies, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_record_security_policy_update", "guard_record_challenge_recovery_request_update" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", policies, StringComparison.Ordinal);
+        }
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C16 (OD-AI-7): the registry check constraint admits Archived for form definitions only; no content acceptance floor.
         Assert.Equal("20261204033919_AuthorityC16FormArchive", ids[^1]);
         var archive = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033919_AuthorityC16FormArchive.cs"));

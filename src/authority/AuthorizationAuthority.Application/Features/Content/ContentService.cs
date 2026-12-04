@@ -1097,13 +1097,14 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 var readable = !result.Verified ? [] : result.IsCompleteProjection ? result.AuthorizedItems : result.ReadableItems ?? [];
                 results.Add(new BatchVerificationResult(item.FormRecordId, result.Verified, result.FailureReasonCode, result.CommittedContentRevision, result.CommittedOperationId, result.IsCompleteProjection, readable));
             }
-            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine or RecordChallenges.RecordChallengeGate.ChallengeRequired || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive) || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
+            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine or RecordChallenges.RecordChallengeGate.ChallengeRequired or RecordChallenges.RecordChallengeGate.SetupRequired || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive) || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
             {
                 var code = ex.ErrorCode switch
                 {
                     AuthorityErrorCodes.NotFound => RecordUnavailable,
                     // Phase C15: a challenged record without the caller's unlock is a typed per-record result (search callers exclude it).
                     RecordChallenges.RecordChallengeGate.ChallengeRequired => RecordChallenges.RecordChallengeGate.ChallengeRequired,
+                    RecordChallenges.RecordChallengeGate.SetupRequired => RecordChallenges.RecordChallengeGate.SetupRequired, // OD-AI-2
                     AuthorityErrorCodes.IntegrityQuarantine => "QUARANTINED",
                     AuthorityErrorCodes.AuthorityNotReady => "AWAITING_ARCHIVE",
                     _ => AuthorityErrorCodes.KeyUnavailable,

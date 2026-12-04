@@ -237,6 +237,14 @@ public static partial class SecurityCommandTimelineCatalog
             Time("unlock_expires_on"), Id("correlation_id")),
         ["RecordUnlockFailed"] = Rule(Id("form_record_id"), Id("authority_user_id"), Code("failure_code"), Flag("lockout_in_effect"), Id("correlation_id")),
         ["RecordChallengeLockedOut"] = Rule(Id("form_record_id"), Id("authority_user_id"), Code("lockout_scope"), Time("locked_out_until"), Id("correlation_id")),
+        // Phase C15 outstanding (OD-AI-1, OD-AI-5): record security policies and lost-passphrase recovery. Never a reason text or a passphrase.
+        ["RecordSecurityPolicyChanged"] = Rule(Code("policy_scope_name"), Id("form_definition_id"), Code("challenge_requirement_name"), Code("discovery_mode_name"), Count("policy_revision"),
+            Id("authority_user_id"), Id("correlation_id")),
+        ["RecordChallengeRecoveryRequested"] = Rule(Id("record_challenge_recovery_request_id"), Id("form_record_id"), Id("authority_user_id"), Code("recovery_status_name"), Id("correlation_id")),
+        ["RecordChallengeRecoveryApproved"] = Rule(Id("record_challenge_recovery_request_id"), Id("form_record_id"), Id("authority_user_id"), Code("recovery_status_name"), Id("correlation_id")),
+        ["RecordChallengeRecoveryRejected"] = Rule(Id("record_challenge_recovery_request_id"), Id("form_record_id"), Id("authority_user_id"), Code("recovery_status_name"), Id("correlation_id")),
+        ["RecordChallengeRecoveryWithdrawn"] = Rule(Id("record_challenge_recovery_request_id"), Id("form_record_id"), Id("authority_user_id"), Code("recovery_status_name"), Id("correlation_id")),
+        ["RecordChallengeRecoveryCompleted"] = Rule(Id("record_challenge_recovery_request_id"), Id("form_record_id"), Id("authority_user_id"), Code("recovery_status_name"), Id("correlation_id")),
 
         ["ShareDocumentBoundaryExtended"] = Rule(Id("content_change_operation_id"), Id("form_record_id"), Id("record_share_id"), Id("share_document_binding_id"),
             Count("previous_share_revision"), Count("share_revision"), Count("previous_shared_through_version"), Count("shared_through_version"), Count("committed_content_revision"),

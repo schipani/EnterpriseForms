@@ -121,8 +121,10 @@ public sealed class RecordChallengeTests
         var stale = await Assert.ThrowsAsync<AuthorityException>(() => w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret, expected: 0));
         Assert.Equal(RecordChallengeErrorCodes.VersionConflict, stale.ErrorCode);
 
+        await w.VerifyAsync(w.W.Owner, Secret); // C15 outstanding (OD-AI-4): changing the passphrase needs the caller's unlock
         var rotated = await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret, expected: 1, lifetime: 30);
         Assert.Equal((2L, 30), (rotated.ChallengePolicyVersion, rotated.UnlockLifetimeMinutes));
+        await w.VerifyAsync(w.W.Owner, OtherSecret);
         var disabled = await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Disable, null, expected: 2);
         Assert.False(disabled.IsChallengeEnabled);
         Assert.Equal(3, disabled.ChallengePolicyVersion);
@@ -321,6 +323,7 @@ public sealed class RecordChallengeTests
 
         w.W.Store.Sessions.Remove(w.SessionOf(w.W.Owner));
         w.W.Sessions[w.W.Owner] = Convert.FromBase64String(w.W.NewSession(w.W.Owner));
+        await w.VerifyAsync(w.W.Owner, OtherSecret); // C15 outstanding (OD-AI-4): disabling needs the caller's unlock in this session
         await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Disable, null);
         Assert.True(await ReadAsync()); // no enabled challenge: nothing is gated
     }
@@ -554,6 +557,7 @@ public sealed class RecordChallengeTests
         }
 
         Assert.Equal(RecordChallengeErrorCodes.Locked, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, Secret))).ErrorCode);
+        await w.VerifyAsync(w.W.Owner, Secret); // C15 outstanding (OD-AI-4): the owner's own unlock first
         await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret);
         Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal((0, (DateTimeOffset?)null), (a.FailedAttemptCount, a.LockedOutUntil)));
         Assert.NotNull(await w.VerifyAsync(w.W.Reader, OtherSecret)); // the recipient's lockout ended with the rotation
@@ -564,6 +568,7 @@ public sealed class RecordChallengeTests
         }
 
         Assert.Contains(w.W.Store.RecordChallengeAttempts, a => a.LockedOutUntil is not null);
+        await w.VerifyAsync(w.W.Owner, OtherSecret);
         await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Disable, null);
         Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal((0, (DateTimeOffset?)null), (a.FailedAttemptCount, a.LockedOutUntil)));
     }

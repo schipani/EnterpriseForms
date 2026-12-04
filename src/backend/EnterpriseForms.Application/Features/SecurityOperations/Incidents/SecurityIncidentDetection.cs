@@ -57,7 +57,7 @@ public static partial class SecurityIncidentClassifier
     {
         // Phase C15: a record locked by an access challenge is an access refusal, never integrity evidence.
         // Phase C16: content disposed by an approved retention purge is reported as purged, never as tampering.
-        "NO_COMMITTED_CONTENT" or "HEAD_CHANGED" or RecordChallengeErrorCodes.Required or "RECORD_PURGED" => null,
+        "NO_COMMITTED_CONTENT" or "HEAD_CHANGED" or RecordChallengeErrorCodes.Required or RecordChallengeErrorCodes.SetupRequired or "RECORD_PURGED" => null,
         _ => SecurityIncidentTypes.ConfirmedIntegrityMismatch,
     };
 

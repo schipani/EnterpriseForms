@@ -270,6 +270,11 @@ export type UpdateShareResponse = S["UpdateShareResponse"];
 export type RecordShareSummaryResponse = S["RecordShareSummaryResponse"];
 /** Phase C15: a record's access challenge state (Authority-decided) and the challenge commands. */
 export type RecordSecurityResponse = S["RecordSecurityResponse"];
+export type FormSecurityPolicyResponse = S["FormSecurityPolicyResponse"];
+export type OrganizationRecordSecurityPolicyResponse = S["OrganizationRecordSecurityPolicyResponse"];
+export type UpdateRecordSecurityPolicyRequest = S["UpdateRecordSecurityPolicyRequest"];
+export type RecordChallengeRecoveryRequestItemResponse = S["RecordChallengeRecoveryRequestItemResponse"];
+export type RecordChallengeRecoveryRequestSummary = S["RecordChallengeRecoveryRequestSummary"];
 export type ConfigureRecordChallengeRequest = S["ConfigureRecordChallengeRequest"];
 export type VerifyRecordChallengeRequest = S["VerifyRecordChallengeRequest"];
 export type RecordUnlockResponse = S["RecordUnlockResponse"];

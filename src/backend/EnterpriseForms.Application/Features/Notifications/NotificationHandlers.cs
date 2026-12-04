@@ -34,11 +34,15 @@ public sealed class NotificationHandlers(IBusinessStore store, IShareDetailsAuth
 
         var page = rows.Take(PageSize).ToList();
         var reachable = new HashSet<Guid>();
+        var concealed = new HashSet<Guid>();
         var truncated = false;
         if (page.Any(n => n.TargetFormRecordId is not null))
         {
             var access = await shares.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
             reachable = access.Entries.Select(e => e.FormRecordId).ToHashSet();
+            // Phase C15 outstanding (OD-AI-3): the caller's own notification keeps its link to a Concealed locked record (known-record
+            // workflow: opening it shows the lock prompt), but never the record's form name.
+            concealed = access.Entries.Where(e => e.IsConcealed).Select(e => e.FormRecordId).ToHashSet();
             truncated = access.Truncated;
         }
 
@@ -46,7 +50,7 @@ public sealed class NotificationHandlers(IBusinessStore store, IShareDetailsAuth
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             // Only records the caller can still reach get a form name, with its language and translations (C14).
-            names = await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, page.Select(n => n.TargetFormRecordId).OfType<Guid>().Where(reachable.Contains), cancellationToken).ConfigureAwait(false);
+            names = await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, page.Select(n => n.TargetFormRecordId).OfType<Guid>().Where(id => reachable.Contains(id) && !concealed.Contains(id)), cancellationToken).ConfigureAwait(false);
         }
 
         var items = page.Select(n =>

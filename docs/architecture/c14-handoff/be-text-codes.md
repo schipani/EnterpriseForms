@@ -130,6 +130,11 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Retention) |
 | `RETENTION_RECORD_QUARANTINED` | — | — | This record is quarantined and cannot be purged until it is reconciled | L-RET (C16 Retention); Authority pass-through (C16) |
 | `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Retention) |
+| `RECORD_CHALLENGE_RECOVERY_CONFLICT` | — | — | The record already has an open passphrase recovery request, or this request is no longer open | Authority pass-through (C15 outstanding) |
+| `RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED` | — | — | You cannot do this with this passphrase recovery request (for example, approve your own request) | Authority pass-through (C15 outstanding) |
+| `RECORD_CHALLENGE_SETUP_REQUIRED` | — | — | This record must be protected by a passphrase that its owner has not set up yet | L-BIZ (C15 outstanding Sharing); Authority pass-through (C15 outstanding) |
+| `RECORD_CHALLENGE_UNLOCK_REQUIRED` | — | — | Unlock the record with its current passphrase before changing or removing it | Authority pass-through (C15 outstanding) |
+| `RECORD_SECURITY_POLICY_VERSION_CONFLICT` | — | — | The record security policy changed meanwhile; reload and try again | Authority pass-through (C15 outstanding) |
 | `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `IDEMPOTENCY_KEY_INVALID` | — | The request key is missing or too long | L-BE-CAT (C14b Organizations) |
@@ -805,6 +810,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `ORGANIZATION_OPTION_AFFINITY_UPDATED` | Option affinities changed | The organization's geographic affinity overrides changed; only the order of choices is affected. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_OPTION_POLICY_UPDATED` | Catalogue availability changed | The organization changed which catalogue options are available for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_OWNER_CHANGE_PROPOSED` | Owner change proposed | An organization owner change was proposed and needs a second owner. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_RECORD_SECURITY_POLICY_UPDATED` | Organization record security minimum changed | An organization owner changed the organization's record security minimum at the Authority. | L-BIZ (C15 outstanding Audit) |
 | `ORGANIZATION_ROLE_GRANTED` | Organization role granted | An organization role was granted (committed by the Authority). | L-BE-TEXT (Audit) |
 | `ORGANIZATION_ROLE_REVOKED` | Organization role revoked | An organization role was revoked (committed by the Authority). | L-BE-TEXT (Audit) |
 | `ORGANIZATION_SECURITY_POLICY_UPDATED` | Data-protection policy changed | The organization's data-protection policy was changed by an organization owner. | L-BE-TEXT (Audit) |
@@ -814,6 +820,11 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_ARCHIVED` | Record archived | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_CHALLENGE_DISABLED` | Record challenge disabled | The record's owner disabled the passphrase challenge at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
 | `RECORD_CHALLENGE_ENABLED` | Record challenge enabled | The record's owner enabled a passphrase challenge at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
+| `RECORD_CHALLENGE_RECOVERY_APPROVED` | Passphrase recovery approved | An organization owner or security administrator approved the passphrase recovery; the requester may set a new passphrase once within 30 minutes. | L-BIZ (C15 outstanding Audit) |
+| `RECORD_CHALLENGE_RECOVERY_COMPLETED` | Passphrase recovery completed | The requester set a new passphrase through the approved recovery; every unlock was revoked. | L-BIZ (C15 outstanding Audit) |
+| `RECORD_CHALLENGE_RECOVERY_REJECTED` | Passphrase recovery rejected | An organization owner or security administrator rejected the passphrase recovery. | L-BIZ (C15 outstanding Audit) |
+| `RECORD_CHALLENGE_RECOVERY_REQUESTED` | Passphrase recovery requested | The record's owner asked for a dual-control recovery of a lost passphrase. | L-BIZ (C15 outstanding Audit) |
+| `RECORD_CHALLENGE_RECOVERY_WITHDRAWN` | Passphrase recovery withdrawn | The requester withdrew the passphrase recovery request. | L-BIZ (C15 outstanding Audit) |
 | `RECORD_CHALLENGE_ROTATED` | Record challenge passphrase changed | The record's owner changed the challenge passphrase at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
 | `RECORD_CREATED` | Record created | A record was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `RECORD_EXPORTERS_CHANGED` | Record export permission changed | Who may export the form's records changed (users only; committed by the Authority). | L-BE-TEXT (Audit) |
@@ -823,6 +834,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_OWNERSHIP_TRANSFERRED` | Record ownership transferred | The record's owner changed. | L-BE-TEXT (Audit) |
 | `RECORD_REGISTRATION_ABANDONED` | Record registration abandoned | The Authority abandoned a record registration that never received accepted content; its list slot was freed and a later resumption is refused. | L-IMPREC (C16 Imports) |
 | `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_SECURITY_POLICY_UPDATED` | Form record security policy changed | A designer changed the form's record security policy at the Authority (passphrase requirement and discovery mode). | L-BIZ (C15 outstanding Audit) |
 | `RECORD_SUBMITTED` | Record submitted | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNARCHIVED` | Record unarchived | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNLOCKS_REVOKED` | Record unlocks revoked | The record's owner revoked every current unlock of the record at the Authority. | L-BIZ (C15 Audit) |
@@ -895,6 +907,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `catalogOptionKey` | — | Code | Option key | L-BE-TEXT (Audit) |
 | `catalogTypeKey` | — | Code | Catalogue type | L-BE-TEXT (Audit) |
 | `challengePolicyVersion` | — | Count | Challenge policy version | L-BIZ (C15 Audit) |
+| `challengeRequirement` | — | Status | Passphrase requirement | L-BIZ (C15 outstanding Audit) |
 | `change` | — | Code | Change | L-BE-TEXT (Audit) |
 | `changeReason` | — | Withheld FREE_TEXT | Change reason | L-BE-TEXT (Audit) |
 | `changedAffinityCount` | — | Count | Affinities changed | L-BE-TEXT (Audit) |
@@ -946,6 +959,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `detectionSource` | — | Code | Detection source | L-BE-TEXT (Audit) |
 | `direction` | — | Status | Direction | L-BE-TEXT (Audit) |
 | `disabledOptionCount` | — | Count | Options disabled | L-BE-TEXT (Audit) |
+| `discoveryMode` | — | Status | Discovery mode | L-BIZ (C15 outstanding Audit) |
 | `documentCount` | — | Count | Documents | L-BE-TEXT (Audit) |
 | `documentEntryCount` | — | Count | Documents | L-BE-TEXT (Audit) |
 | `downloadAuthorizationId` | — | Identifier | Download authorization | L-BE-TEXT (Audit) |
@@ -979,6 +993,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `excludedFieldKeys` | — | Withheld DESIGN_LABEL | Fields left out | C16 L-REC (Audit) |
 | `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
 | `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
+| `formDefinitionId` | — | Identifier | Form | L-BIZ (C15 outstanding Audit) |
 | `formDefinitionName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
 | `formDefinitionRevision` | — | Count | Form revision | L-BE-TEXT (Audit) |
 | `formRecordId` | — | Identifier | Record | L-BE-TEXT (Audit) |
@@ -1046,6 +1061,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `plaintextInternalFieldsPermitted` | — | Status | Plaintext Internal fields | L-BE-TEXT (Audit) |
 | `plaintextSearchPermitted` | — | Status | Plaintext search | L-BE-TEXT (Audit) |
 | `plaintextSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
+| `policyRevision` | — | Count | Policy revision | L-BIZ (C15 outstanding Audit) |
 | `presentationChanges` | — | Count | Presentation changes | L-BE-TEXT (Audit) |
 | `previous.defaultCountryCode` | — | Code | Previous country | L-BE-TEXT (Audit) |
 | `previous.defaultDateFormatPresetKey` | — | Code | Previous date format | L-BE-TEXT (Audit) |
@@ -1093,6 +1109,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `recordCount` | — | Count | Records | L-BE-TEXT (Audit) |
 | `recordSetDigest` | — | Identifier | Record-set digest | L-BE-TEXT (Audit) |
 | `recordShareId` | — | Identifier | Share | L-BE-TEXT (Audit) |
+| `recoveryRequestId` | — | Identifier | Recovery request | L-BIZ (C15 outstanding Audit) |
+| `recoveryStatus` | — | Status | Recovery status | L-BIZ (C15 outstanding Audit) |
 | `registeredOnlyItemCount` | — | Count | Registered only | L-BE-TEXT (Audit) |
 | `registrationSource` | — | Code | Registered by / Withdrawn by | L-BE-TEXT (Audit) |
 | `registrationSource` | `FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED` | Code | Withdrawn by | L-BE-TEXT (Audit) |
@@ -1408,6 +1426,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `authority_user_id` | timelineDetailKey | Authority user id | L-BE-TEXT |
 | `authorization_revision` | timelineDetailKey | Authorization revision | L-BE-TEXT |
 | `challenge_policy_version` | timelineDetailKey | Challenge policy version | L-BE-TEXT |
+| `challenge_requirement_name` | timelineDetailKey | Challenge requirement | L-BE-TEXT |
 | `client_capability_level` | timelineDetailKey | Client capability level | L-BE-TEXT |
 | `closure` | timelineDetailKey | Closure | L-BE-TEXT |
 | `command_kind` | timelineDetailKey | Command kind | L-BE-TEXT |
@@ -1423,6 +1442,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `declared_unavailable_user_ids` | timelineDetailKey | Declared unavailable user ids | L-BE-TEXT |
 | `delivery` | timelineDetailKey | Delivery | L-BE-TEXT |
 | `disclosed` | timelineDetailKey | Disclosed | L-BE-TEXT |
+| `discovery_mode_name` | timelineDetailKey | Discovery mode | L-BE-TEXT |
 | `document_count` | timelineDetailKey | Document count | L-BE-TEXT |
 | `document_entry_count` | timelineDetailKey | Document entry count | L-BE-TEXT |
 | `documents_included` | timelineDetailKey | Documents included | L-BE-TEXT |
@@ -1499,6 +1519,8 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `plaintext_search_permitted` | timelineDetailKey | Plaintext search permitted | L-BE-TEXT |
 | `platform_operator_approval_id` | timelineDetailKey | Platform operator approval id | L-BE-TEXT |
 | `platform_operator_id` | timelineDetailKey | Platform operator id | L-BE-TEXT |
+| `policy_revision` | timelineDetailKey | Policy revision | L-BE-TEXT |
+| `policy_scope_name` | timelineDetailKey | Policy scope | L-BE-TEXT |
 | `previous_share_revision` | timelineDetailKey | Previous share revision | L-BE-TEXT |
 | `previous_shared_through_version` | timelineDetailKey | Previous shared through version | L-BE-TEXT |
 | `probation_ends_on` | timelineDetailKey | Probation ends on | L-BE-TEXT |
@@ -1513,9 +1535,11 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `recipient` | timelineDetailKey | Recipient | L-BE-TEXT |
 | `recipient_role` | timelineDetailKey | Recipient role | L-BE-TEXT |
 | `record_access_unlock_id` | timelineDetailKey | Record access unlock id | L-BE-TEXT |
+| `record_challenge_recovery_request_id` | timelineDetailKey | Record challenge recovery request id | L-BE-TEXT |
 | `record_count` | timelineDetailKey | Record count | L-BE-TEXT |
 | `record_set_digest` | timelineDetailKey | Record set digest | L-BE-TEXT |
 | `record_share_id` | timelineDetailKey | Record share id | L-BE-TEXT |
+| `recovery_status_name` | timelineDetailKey | Recovery status | L-BE-TEXT |
 | `refusal_code` | timelineDetailKey | Refusal code | L-BE-TEXT |
 | `refusal_reason` | timelineDetailKey | Refusal reason | L-BE-TEXT |
 | `registered_item_count` | timelineDetailKey | Registered item count | L-BE-TEXT |
@@ -1640,7 +1664,13 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `RecordChallengeDisabled` | timelineKind | Record Challenge Disabled | L-BE-TEXT |
 | `RecordChallengeEnabled` | timelineKind | Record Challenge Enabled | L-BE-TEXT |
 | `RecordChallengeLockedOut` | timelineKind | Record Challenge Locked Out | L-BE-TEXT |
+| `RecordChallengeRecoveryApproved` | timelineKind | Record Challenge Recovery Approved | L-BE-TEXT |
+| `RecordChallengeRecoveryCompleted` | timelineKind | Record Challenge Recovery Completed | L-BE-TEXT |
+| `RecordChallengeRecoveryRejected` | timelineKind | Record Challenge Recovery Rejected | L-BE-TEXT |
+| `RecordChallengeRecoveryRequested` | timelineKind | Record Challenge Recovery Requested | L-BE-TEXT |
+| `RecordChallengeRecoveryWithdrawn` | timelineKind | Record Challenge Recovery Withdrawn | L-BE-TEXT |
 | `RecordChallengeRotated` | timelineKind | Record Challenge Rotated | L-BE-TEXT |
+| `RecordSecurityPolicyChanged` | timelineKind | Record Security Policy Changed | L-BE-TEXT |
 | `RecordUnlockFailed` | timelineKind | Record Unlock Failed | L-BE-TEXT |
 | `RecordUnlockSucceeded` | timelineKind | Record Unlock Succeeded | L-BE-TEXT |
 | `RecordUnlocksRevoked` | timelineKind | Record Unlocks Revoked | L-BE-TEXT |

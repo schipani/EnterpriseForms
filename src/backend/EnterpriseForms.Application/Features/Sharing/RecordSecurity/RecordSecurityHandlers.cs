@@ -29,14 +29,15 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
-        if (!RecordChallengeActions.IsKnown(request.ChallengeAction) || (request.ChallengeAction == RecordChallengeActions.Disable && request.ChallengeSecret is not null))
+        if (!RecordChallengeActions.IsKnown(request.ChallengeAction) || (request.ChallengeAction == RecordChallengeActions.Disable && request.ChallengeSecret is not null)
+            || (request.RecoveryRequestId is not null && request.ChallengeAction != RecordChallengeActions.Rotate))
         {
             // Shape only; the secret rule itself (length, normalization) is the Authority's (RECORD_CHALLENGE_SECRET_INVALID).
-            throw new BusinessException("INVALID_REQUEST", 422, "challenge_action must be Enable, Rotate or Disable; a passphrase is given only to enable or rotate");
+            throw new BusinessException("INVALID_REQUEST", 422, "challenge_action must be Enable, Rotate or Disable; a passphrase is given only to enable or rotate; a recovery request only with Rotate");
         }
 
         var command = new ConfigureRecordChallengeCommand(context.OrganizationId, request.ChallengeAction, request.ChallengeSecret, request.UnlockLifetimeMinutes, request.ExpectedChallengePolicyVersion,
-            request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null);
+            request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, request.RecoveryRequestId);
         var state = await ConcealAsync(() => authority.ConfigureRecordChallengeAsync(context.ToDelegatedUser(), formRecordId, command, "record-challenge:" + idempotencyKey, cancellationToken)).ConfigureAwait(false);
         var action = request.ChallengeAction switch
         {
@@ -45,6 +46,12 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
             _ => AuditActions.RecordChallengeDisabled,
         };
         await RecordAsync(context, formRecordId, action, "record access challenge changed at the Authority", new { challengePolicyVersion = state.ChallengePolicyVersion, unlockLifetimeMinutes = state.UnlockLifetimeMinutes }, "Success", cancellationToken).ConfigureAwait(false);
+        if (request.RecoveryRequestId is { } recoveryRequestId)
+        {
+            // OD-AI-5: the approved recovery was used (the Authority completed it in the same change).
+            await RecordAsync(context, formRecordId, AuditActions.RecordChallengeRecoveryCompleted, "passphrase recovery completed", new { recoveryRequestId, challengePolicyVersion = state.ChallengePolicyVersion }, "Success", cancellationToken).ConfigureAwait(false);
+        }
+
         return ToResponse(state, formRecordId);
     }
 
@@ -91,7 +98,12 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
         }
 
         return new RecordSecurityResponse(state.OrganizationId, state.FormRecordId, state.IsChallengeEnabled, state.ChallengeTypeName, state.ChallengePolicyVersion, state.UnlockLifetimeMinutes,
-            state.CanManageChallenge, state.CallerUnlockExpiresOn, state.CallerLockedOutUntil, state.IsProtectedByAncestor);
+            state.CanManageChallenge, state.CallerUnlockExpiresOn, state.CallerLockedOutUntil, state.IsProtectedByAncestor,
+            state.EffectiveChallengeRequirement ?? "Optional", state.EffectiveDiscoveryMode ?? "AuthorizedListing", state.IsSetupRequired,
+            state.RecoveryRequest is { } recovery
+                ? new RecordChallengeRecoveryRequestSummary(recovery.RecordChallengeRecoveryRequestId, recovery.RecoveryStatusName, recovery.RecoveryRequestExpiresOn, recovery.RecoveryCompletionDeadline, recovery.IsCallerRequester)
+                : null,
+            state.CallerOwnUnlockExpiresOn);
     }
 
     /// <summary>The Authority's not-found (no discover, unknown record) is the record endpoints' concealing 404; everything else passes through.</summary>

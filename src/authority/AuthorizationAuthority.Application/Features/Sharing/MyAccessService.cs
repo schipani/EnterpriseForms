@@ -86,6 +86,12 @@ public sealed class MyAccessService(IAuthorityStore store, TimeProvider clock)
         var records = (await scope.GetResourcesAsync(organizationId, ResourceTypeNames.FormRecord, [.. entries.Select(e => e.FormRecordId).Distinct()], cancellationToken).ConfigureAwait(false))
             .Where(r => r.ResourceLifecycleState == ResourceLifecycleStates.Active).Select(r => r.ResourceEntityId).ToHashSet();
         var visible = entries.Where(e => records.Contains(e.FormRecordId)).ToList();
-        return new MyAccess([.. visible.Take(MyAccess.MaximumEntries)], visible.Count > MyAccess.MaximumEntries, ExpiringWithinDays, state.AuthorizationRevision);
+        // Phase C15 outstanding (OD-AI-3): Concealed records locked for the caller in this session are flagged; listings omit them.
+        var concealed = await RecordChallenges.RecordChallengeGate.ConcealedLockedForActorAsync(scope, state, bound, visible.Select(e => e.FormRecordId).Distinct().ToList(), now, cancellationToken).ConfigureAwait(false);
+        // Review m-1: the cap and the truncation flag count listable entries only, so concealed entries neither take places nor reveal
+        // themselves through the flag; flagged entries (for the caller's own notification links) follow, bounded separately.
+        var listable = visible.Where(e => !concealed.Contains(e.FormRecordId)).ToList();
+        var flagged = visible.Where(e => concealed.Contains(e.FormRecordId)).Select(e => e with { IsConcealed = true }).Take(MyAccess.MaximumEntries);
+        return new MyAccess([.. listable.Take(MyAccess.MaximumEntries), .. flagged], listable.Count > MyAccess.MaximumEntries, ExpiringWithinDays, state.AuthorizationRevision);
     }
 }

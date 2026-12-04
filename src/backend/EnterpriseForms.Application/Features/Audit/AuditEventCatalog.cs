@@ -488,6 +488,21 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordUnlocksRevoked, "Record unlocks revoked", "The record's owner revoked every current unlock of the record at the Authority.", [Count("challengePolicyVersion", "Challenge policy version")]);
         Add(AuditActions.RecordUnlockSucceeded, "Record unlocked", "The Authority verified the record's passphrase and unlocked the record for this user's session.", [Code("unlockExpiresOn", "Unlock expires")]);
         Add(AuditActions.RecordUnlockFailed, "Record unlock refused", "The Authority refused an attempt to unlock the record (wrong passphrase or attempts locked out).", [Code("code", "Refusal code")]);
+        // Phase C15 outstanding: record security policies and passphrase recovery (identifiers, statuses, values and revisions only).
+        Add(AuditActions.RecordSecurityPolicyUpdated, "Form record security policy changed", "A designer changed the form's record security policy at the Authority (passphrase requirement and discovery mode).",
+            [Id("formDefinitionId", "Form"), Status("challengeRequirement", "Passphrase requirement"), Status("discoveryMode", "Discovery mode"), Count("policyRevision", "Policy revision")]);
+        Add(AuditActions.OrganizationRecordSecurityPolicyUpdated, "Organization record security minimum changed", "An organization owner changed the organization's record security minimum at the Authority.",
+            [Status("challengeRequirement", "Passphrase requirement"), Status("discoveryMode", "Discovery mode"), Count("policyRevision", "Policy revision")]);
+        Add(AuditActions.RecordChallengeRecoveryRequested, "Passphrase recovery requested", "The record's owner asked for a dual-control recovery of a lost passphrase.",
+            [Id("recoveryRequestId", "Recovery request"), Status("recoveryStatus", "Recovery status")]);
+        Add(AuditActions.RecordChallengeRecoveryApproved, "Passphrase recovery approved", "An organization owner or security administrator approved the passphrase recovery; the requester may set a new passphrase once within 30 minutes.",
+            [Id("recoveryRequestId", "Recovery request"), Status("recoveryStatus", "Recovery status")]);
+        Add(AuditActions.RecordChallengeRecoveryRejected, "Passphrase recovery rejected", "An organization owner or security administrator rejected the passphrase recovery.",
+            [Id("recoveryRequestId", "Recovery request"), Status("recoveryStatus", "Recovery status")]);
+        Add(AuditActions.RecordChallengeRecoveryWithdrawn, "Passphrase recovery withdrawn", "The requester withdrew the passphrase recovery request.",
+            [Id("recoveryRequestId", "Recovery request"), Status("recoveryStatus", "Recovery status")]);
+        Add(AuditActions.RecordChallengeRecoveryCompleted, "Passphrase recovery completed", "The requester set a new passphrase through the approved recovery; every unlock was revoked.",
+            [Id("recoveryRequestId", "Recovery request"), Count("challengePolicyVersion", "Challenge policy version")]);
         Add(AuditActions.AccessRequestSubmitted, "Access requested", "A member asked for more access to a record they can discover.", [Code("requestedRole", "Requested role"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.AccessRequestCancelled, "Access request cancelled", "The requester cancelled their access request.", []);
         Add(AuditActions.AccessRequestDeclined, "Access request declined", "An owner or access manager declined an access request.", []);

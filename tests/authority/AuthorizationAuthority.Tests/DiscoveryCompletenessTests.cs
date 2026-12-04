@@ -71,6 +71,10 @@ public sealed class DiscoveryCompletenessTests
                 });
             };
             scopeControl.Handlers["GetActiveRecordIdsAsync"] = _ => Task.FromResult(Registered.ToList());
+            // Phase C15 outstanding (OD-AI-3): discovery reads the organization's record security policies (none here: nothing is concealed).
+            var (challenges, challengeControl) = CreateFake<IRecordChallengeStore>();
+            challengeControl.Handlers["GetSecurityPoliciesAsync"] = _ => Task.FromResult(new List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>());
+            scopeControl.Handlers["get_RecordChallenges"] = _ => challenges;
             // C10 M1-WP2: the access-time share expiry overlay (no share of this fixture carries an expiry).
             scopeControl.Handlers["GetActiveShareMetadataWithExpiryAsync"] = _ => Task.FromResult(new List<AuthorizationAuthority.Domain.Features.Sharing.ShareResourceMetadata>());
             scopeControl.Handlers["DisposeAsync"] = _ => ValueTask.CompletedTask;

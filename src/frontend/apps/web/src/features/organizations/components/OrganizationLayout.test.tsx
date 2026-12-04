@@ -32,7 +32,7 @@ describe("OrganizationLayout navigation", () => {
     expect(lists.map((l) => within(l).getAllByRole("link").map((a) => a.textContent))).toEqual([
       ["Overview", "People", "Teams"],
       ["Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies"],
-      ["Data Protection", "Security Administrators", "Retention and Legal Holds"],
+      ["Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds"],
     ]);
     // Each list is named by its group heading, and the headings are text, not links.
     expect(lists.map((l) => l.getAttribute("aria-labelledby"))).toEqual(groups.map((_, i) => within(nav).getAllByRole("heading", { level: 2 })[i]!.id));
@@ -64,7 +64,7 @@ describe("OrganizationLayout navigation", () => {
       "building-complex", // Lucide 1.x registers the specified name "building-2" as an alias of this icon (same glyph)
       "layout-dashboard", "users", "users-round",
       "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "globe",
-      "shield-check", "lock-keyhole", "shield-user", "clipboard-check",
+      "shield-check", "lock-keyhole", "shield-user", "lock-keyhole", "clipboard-check",
     ]);
   });
 

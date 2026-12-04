@@ -181,6 +181,8 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.IRecordChallengeVerifyRateLimiter, AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeVerifyRateLimiter>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Retention.RetentionPurgeService>(); // Phase C16
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordSecurityPolicyService>(); // Phase C15 outstanding
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeRecoveryService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).

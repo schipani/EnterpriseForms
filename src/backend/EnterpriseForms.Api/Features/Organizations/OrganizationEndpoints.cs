@@ -127,6 +127,7 @@ public static class OrganizationEndpoints
         // Phase C14b: the catalogue lookups (/catalog/*, moved from feature owner UserPreferences with their paths and existing response fields
         // unchanged) and the organization catalogue policies, list dependencies and affinities are mapped by CatalogueEndpoints.
         endpoints.MapCatalogueEndpoints();
+        OrganizationRecordSecurityEndpoints.MapOrganizationRecordSecurityEndpoints(endpoints); // Phase C15 outstanding (OD-AI-1)
 
         var policy = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization/security-policy").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
         policy.MapGet("/", static async Task<Ok<OrganizationSecurityPolicyResponse>> (HttpContext http, SecurityPolicyHandlers handlers, CancellationToken cancellationToken) =>

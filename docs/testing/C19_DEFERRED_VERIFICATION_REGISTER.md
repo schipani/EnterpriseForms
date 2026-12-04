@@ -37,14 +37,17 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C19-V-16 | C18 | Playwright + axe of `/help` and `/app/help` at 320/768/1440 px and 200 %/400 % zoom; public `/help` reachable without a session in a real browser | C18 |
 | C19-V-17 | C18 | NVDA/VoiceOver pass over the help contents, search and article view; bilingual visual check of the Help pages and the new account-menu item (full header and compact bar) | C18 |
 | C19-V-18 | C18 | Help content accuracy review against the running integrated release (permission wording, upload limits text, Advanced Search availability); exclusion-rule content review recorded per article | C18 |
+| C19-V-19 | C15 outstanding | Stage B: Required/setup-required, Concealed enumeration omission (lists, indexed My Records, V1 and indexed search counts, exports, related lists, My Access), unlock-before-rotate, two-person recovery with real sessions and the 30-minute window | PR #119 |
+| C19-V-20 | C15 outstanding | Real PostgreSQL: `record_security_policies` / `record_challenge_recovery_requests` CHECK, triggers and partial unique index (Approved→Withdrawn, lazy expiry); gate cost with Required policies at PB-09 volumes | PR #119 |
+| C19-V-21 | C15 outstanding | Browser, PB-14 and bilingual checks of the designer/organization policy cards, record security card states and the passphrase recovery page | PR #119 |
 
 ## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
 
 | Id | Item | Owner milestone |
 |---|---|---|
-| C15-D-01 | Form-designer minimum `challengePolicy` and organization-mandated challenge (Authority anchoring under G21; code hook `IsChallengeMandatory`) | C16 or G21 implementation |
-| C15-D-02 | Concealed discovery mode (§4C.5, §11 #37) | C16 |
-| C15-D-03 | Dual-control break-glass reset for an inaccessible passphrase (§4C.5); today a lost passphrase is recovered only by the owner rotating it | C16 |
+| C15-D-01 | **Delivered (C-241).** Form-designer minimum `challengePolicy` and organization-mandated challenge (Authority anchoring under G21; code hook `IsChallengeMandatory`) | C16 or G21 implementation |
+| C15-D-02 | **Delivered (C-241).** Concealed discovery mode (§4C.5, §11 #37) | C16 |
+| C15-D-03 | **Delivered (C-241).** Dual-control break-glass reset for an inaccessible passphrase (§4C.5); today a lost passphrase is recovered only by the owner rotating it | C16 |
 | C15-D-04 | Server pepper for challenge hashes | PRD-3 |
 | C15-D-05 | Real provider step-up and PG-005 FIDO2 handoff | PRD-1 |
 | C15-D-06 | Challenge state replay in coordinated recovery (state is Authority-held, not journal-replayed) | G14 / PRD-5 |
@@ -56,5 +59,11 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C15-D-12 | Verify rate limit and hashing limit are per Authority instance | PRD-4 |
 | C15-D-13 | Configure idempotency remembers only the latest key; revoke-unlocks has no Authority idempotency; business audit may record a replayed configure twice | backlog |
 | C15-D-14 | Legacy field/document items without an identity row are denied organization-wide once any challenge exists (development data only) | backlog |
-| C15-D-15 | Search screen shows the "passphrase-protected records not searched" count in the English statement only; no localized notice | C16 |
+| C15-D-15 | **Delivered (C-241).** Search screen shows the "passphrase-protected records not searched" count in the English statement only; no localized notice | C16 |
 | C15-D-16 | Bearer-only (no session) callers can never unlock; Stage B proves unlocks only through cookie personas of the seeded organization | by design |
+| C15-D-17 | Discover continuation offsets shift when a record is unlocked or its concealment changes between pages (skip or duplicate; nothing disclosed) | backlog |
+| C15-D-18 | Record security policies and recovery requests are Authority-held but not journal-replayed; an AuthorityDb restore from an older backup reverts Required/Concealed floors (with C15-D-06) | G14 / PRD-5 |
+| C15-D-19 | Recovery reason is plaintext operational security metadata without a retention rule (classification and retention to be set; help text discourages personal data) | C16 retention follow-up / PRD |
+| C15-D-20 | Once any Required policy exists, content items without a resolvable record (pre-R-53 identity rows) are denied organization-wide; backfill or document | backlog |
+| C15-D-21 | Owner opening an access request by id for a Concealed record not unlocked gets 404 instead of the lock prompt (fails closed) | backlog |
+| C15-D-22 | Recovery decision replays return the current request state (not the original answer) and write the business audit event again | backlog |
