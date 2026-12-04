@@ -1,5 +1,7 @@
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Domain.Features.Exports;
+using AuthorizationAuthority.Domain.Features.Imports;
+using AuthorizationAuthority.Domain.Features.Retention;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.RecordChallenges;
 using Microsoft.EntityFrameworkCore;
@@ -63,4 +65,15 @@ internal sealed class OrganizationOffboardingStore(AuthorityDbContext context) :
 
     public Task<List<ExportAuthorization>> GetUnrevokedExportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
         context.ExportAuthorizations.AsTracking().Where(a => a.OrganizationId == organizationId && a.AuthorizationRevokedOn == null).ToListAsync(cancellationToken);
+
+    private static readonly string[] OpenGrantStates = [DataGovernanceGrantStatuses.Requested, DataGovernanceGrantStatuses.Approved, DataGovernanceGrantStatuses.Executed];
+
+    public Task<List<DataGovernanceGrant>> GetOpenDataGovernanceGrantsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        context.DataGovernanceGrants.AsTracking().Where(g => g.OrganizationId == organizationId && OpenGrantStates.Contains(g.GrantStatusName)).ToListAsync(cancellationToken);
+
+    public Task<List<ImportAuthorization>> GetUnrevokedImportAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        context.ImportAuthorizations.AsTracking().Where(a => a.OrganizationId == organizationId && a.AuthorizationRevokedOn == null).ToListAsync(cancellationToken);
+
+    public Task<List<RetentionPurgeAuthorization>> GetProposedPurgeAuthorizationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        context.RetentionPurgeAuthorizations.AsTracking().Where(a => a.OrganizationId == organizationId && a.AuthorizationStatusName == RetentionPurgeAuthorizationStates.Proposed).ToListAsync(cancellationToken);
 }

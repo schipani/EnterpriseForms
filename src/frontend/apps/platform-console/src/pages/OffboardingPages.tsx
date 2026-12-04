@@ -112,6 +112,7 @@ export function OffboardingQueuePage() {
 function successText(t: TextFn, response: OffboardingDecisionResponse): string {
   switch (response.outcome) {
     case "ApprovalRecorded":
+    case "CancelApprovalRecorded":
       return t("console.offboarding.success.approvalRecorded");
     case "StageCompleted":
       return t("console.offboarding.success.stageCompleted", { state: offboardingStateText(response.case?.case.state ?? "") });

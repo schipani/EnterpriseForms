@@ -41,15 +41,26 @@ public static class RetentionEndpoints
             .WithName("WithdrawRetentionPurge")
             .WithSummary("Phase C16: the proposer withdraws a proposed purge.");
 
-        group.MapGet("/{retentionPurgeAuthorizationId:guid}", static async Task<Ok<RetentionPurgeAuthorizationState>> (Guid retentionPurgeAuthorizationId, [FromQuery(Name = "organization_id")] Guid organizationId, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
+        // C16-AIR-01: the disposition routes (and the authorization read the worker uses) are the retention worker's own workload identity only.
+        var worker = endpoints.MapGroup(InternalApi.Prefix + "/retention-purge-authorizations").WithTags("Retention").RequireAuthorization(InternalAuthentication.RetentionWorkerPolicy);
+
+        worker.MapGet("/{retentionPurgeAuthorizationId:guid}", static async Task<Ok<RetentionPurgeAuthorizationState>> (Guid retentionPurgeAuthorizationId, [FromQuery(Name = "organization_id")] Guid organizationId, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(await service.GetAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false));
             })
             .WithName("GetRetentionPurgeAuthorization")
-            .WithSummary("Phase C16: the state of a purge authorization (workload read for the retention worker).");
+            .WithSummary("Phase C16: the state and approved scope of a purge authorization (retention worker identity only).");
 
-        group.MapPost("/{retentionPurgeAuthorizationId:guid}/purge-record", static async Task<Ok<PurgeRecordContentResult>> (Guid retentionPurgeAuthorizationId, PurgeRecordContentRequest request, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
+        worker.MapGet("/{retentionPurgeAuthorizationId:guid}/active-legal-holds", static async Task<Ok<IReadOnlyList<RetentionLegalHoldState>>> (Guid retentionPurgeAuthorizationId, [FromQuery(Name = "organization_id")] Guid organizationId, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.GetActiveLegalHoldsAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRetentionActiveLegalHolds")
+            .WithSummary("Phase C16 (C16-AIR-01): the organization's Active Authority-held legal holds, for the retention worker's metadata categories (retention worker identity only).");
+
+        worker.MapPost("/{retentionPurgeAuthorizationId:guid}/purge-record", static async Task<Ok<PurgeRecordContentResult>> (Guid retentionPurgeAuthorizationId, PurgeRecordContentRequest request, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(await service.PurgeRecordContentAsync(retentionPurgeAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
@@ -57,13 +68,48 @@ public static class RetentionEndpoints
             .WithName("PurgeRecordContent")
             .WithSummary("Phase C16: marks a record's content purged under an Approved authorization (idempotent), deletes its search index entry and journals RecordContentPurged. Later reads answer 410 RECORD_PURGED; 409 RETENTION_RECORD_QUARANTINED for a quarantined record.");
 
-        group.MapPost("/{retentionPurgeAuthorizationId:guid}/dispose-field-history", static async Task<Ok<DisposeFieldHistoryResult>> (Guid retentionPurgeAuthorizationId, DisposeFieldHistoryRequest request, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
+        worker.MapPost("/{retentionPurgeAuthorizationId:guid}/dispose-field-history", static async Task<Ok<DisposeFieldHistoryResult>> (Guid retentionPurgeAuthorizationId, DisposeFieldHistoryRequest request, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(await service.DisposeFieldHistoryAsync(retentionPurgeAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("DisposeFieldHistory")
             .WithSummary("Phase C16 (DR-C7-4): records that the field's values of every accepted revision before the current head may be absent (idempotent) and journals RecordFieldHistoryDisposed.");
+
+        worker.MapPost("/{retentionPurgeAuthorizationId:guid}/dispose-attachment-version", static async Task<Ok<DisposeAttachmentVersionResult>> (Guid retentionPurgeAuthorizationId, DisposeAttachmentVersionRequest request, HttpContext context, RetentionPurgeService service, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.DisposeAttachmentVersionAsync(retentionPurgeAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("DisposeAttachmentVersion")
+            .WithSummary("Phase C16 (C16-AIR-02): records the disposal of one attachment version that left the record before the authorized cut-off (never a version of the current head), journaled as RecordAttachmentVersionDisposed. Retention worker identity only.");
+
+        // C16-AIR-01: Authority-held legal holds (Organization Owner or Security Administrator, step-up; journaled on the audit stream).
+        var holds = endpoints.MapGroup(InternalApi.Prefix + "/retention-legal-holds").WithTags("Retention").RequireAuthorization(InternalAuthentication.WorkloadPolicy);
+
+        holds.MapGet("/", static async Task<Ok<IReadOnlyList<RetentionLegalHoldState>>> ([FromQuery(Name = "organization_id")] Guid organizationId, HttpContext context, RetentionPurgeService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.GetLegalHoldsAsync(InternalAuthentication.RequireActor(context, validator), organizationId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRetentionLegalHolds")
+            .WithSummary("Phase C16: the organization's legal holds (Organization Owner or Security Administrator).");
+
+        holds.MapPost("/", static async Task<Ok<RetentionLegalHoldState>> (PlaceRetentionLegalHoldRequest request, HttpContext context, RetentionPurgeService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.PlaceLegalHoldAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("PlaceRetentionLegalHold")
+            .WithSummary("Phase C16 (C16-AIR-01): places an Authority-held legal hold on the organization, a form or a record (step-up; idempotent per id). Every later disposition in its scope is refused with 409 RETENTION_LEGAL_HOLD_ACTIVE.");
+
+        holds.MapPost("/{retentionLegalHoldId:guid}/release", static async Task<Ok<RetentionLegalHoldState>> (Guid retentionLegalHoldId, ReleaseRetentionLegalHoldRequest request, HttpContext context, RetentionPurgeService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.ReleaseLegalHoldAsync(InternalAuthentication.RequireActor(context, validator), retentionLegalHoldId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("ReleaseRetentionLegalHold")
+            .WithSummary("Phase C16 (C16-AIR-01): releases an Authority-held legal hold (step-up; idempotent).");
 
         return endpoints;
     }

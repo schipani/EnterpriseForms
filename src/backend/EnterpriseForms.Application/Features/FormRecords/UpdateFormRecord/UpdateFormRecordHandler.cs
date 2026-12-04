@@ -74,7 +74,7 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         rows.AddRange(verified.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().Select(a => CandidateBuilder.CloneAttachment(a)));
         CandidateBuilder.EnsureWithinCeiling(rows.Count + 1);
 
-        var accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), idempotencyKey, cancellationToken, catalogFence: availability.RecordFence(verified.Layout, verified.Fields)).ConfigureAwait(false);
+        var accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), idempotencyKey, cancellationToken, catalogFence: availability.RecordFence(verified.Layout, verified.Fields), intent: ContentOperationIntent.Edit).ConfigureAwait(false);
         await RecordAcceptedAsync(context, formRecordId, verified, accepted, now, request.Values.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList(), "owner",
             new { clearedByRule = applied.ClearedByRuleFieldKeys, groupChanges = RecordGroupWrites.AuditOf(applied.GroupChanges) }, cancellationToken).ConfigureAwait(false);
 
@@ -105,7 +105,7 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         try
         {
             accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(built.Header, built.Rows), idempotencyKey, cancellationToken,
-                currentItems: verified.ObservedItems, preserveSchemaVersions: true, catalogFence: availability.RecordFence(verified.Layout, verified.Fields)).ConfigureAwait(false);
+                currentItems: verified.ObservedItems, preserveSchemaVersions: true, catalogFence: availability.RecordFence(verified.Layout, verified.Fields), intent: ContentOperationIntent.Edit).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "CONTRIBUTOR_WRITES_DISABLED")
         {

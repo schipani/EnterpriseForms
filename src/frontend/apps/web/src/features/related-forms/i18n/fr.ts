@@ -37,4 +37,18 @@ export const fr = {
   "relatedForms.newChild.lead": "{relationship} sur {parent}",
   "relatedForms.newChild.submit": "Ajouter : {name}",
   "relatedForms.newChild.cancel": "Annuler",
+
+  // PG-018 liste complète des fiches associées (C16)
+  "relatedForms.list.openFull": "Ouvrir la liste complète",
+  "relatedForms.list.sortBy": "Trier par",
+  "relatedForms.list.sortPosition": "Position",
+  "relatedForms.list.paging": "Pages de la liste",
+  "relatedForms.list.previous": "Page précédente",
+  "relatedForms.list.next": "Page suivante",
+  "relatedForms.list.pageOf": "Page {page} sur {pages}",
+  "relatedForms.full.title": "Fiches associées",
+  "relatedForms.full.lead": "Tous les éléments de cette liste, avec leur position, leur état et leur vérification d'intégrité.",
+  "relatedForms.full.loading": "Chargement des fiches associées",
+  "relatedForms.full.back": "Retour à la fiche",
+  "relatedForms.full.unavailable": "Cette liste ne vous est pas accessible sur cette fiche.",
 } as const satisfies Translation<typeof en>;

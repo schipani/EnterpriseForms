@@ -1,6 +1,7 @@
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Documents.Ports;
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Features.Organizations.Retention;
 using EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 using EnterpriseForms.Domain.Features.Organizations.Retention;
@@ -28,7 +29,12 @@ internal sealed class C16RetentionWorld
         Authority = new FakeRetentionAuthority();
         Storage = new MemoryObjects();
         Options = new RetentionOptions { ItemsPerCall = 200 };
-        Engine = new RetentionDispositionService(Store, Authority, Storage, Clock, Options);
+        var reader = C12ExportWorld.Create<IAcceptedRecordItemsReader>((method, args) => method.Name switch
+        {
+            nameof(IAcceptedRecordItemsReader.ReadObservedItemsAsync) => Task.FromResult<IReadOnlyList<StagedContentItem>>([]),
+            _ => throw new NotSupportedException(method.Name),
+        });
+        Engine = new RetentionDispositionService(Store, Authority, reader, Storage, Clock, Options);
         var permissions = C12ExportWorld.Create<IAuthorizationAuthorityClient>((method, args) => method.Name switch
         {
             nameof(IAuthorizationAuthorityClient.CheckPermissionsBatchAsync) => Task.FromResult<IReadOnlyList<PermissionDecision>>(((IReadOnlyList<PermissionCheckRequest>)args[1]!)
@@ -61,12 +67,16 @@ internal sealed class C16RetentionWorld
     public static RequestContext Context(Guid user, Guid? organization = null) => new(organization ?? Organization, user, "https://issuer.test", user.ToString("D"), "User " + user.ToString("N")[..4], "assertion", Guid.CreateVersion7());
 
     /// <summary>An archived record modified <paramref name="ageDays"/> days ago, with one attachment version (two versions when <paramref name="superseded"/>).</summary>
+    /// <remarks>The same facts are registered with the fake Authority (its own registry), so a test can make the two disagree.</remarks>
     public MemoryRetentionStore.RecordRow AddArchivedRecord(int ageDays, Guid? organization = null, Guid? form = null)
     {
         var record = new MemoryRetentionStore.RecordRow(Guid.CreateVersion7(), organization ?? Organization, form ?? Form, "Archived", Clock.GetUtcNow().AddDays(-ageDays));
         Store.Records.Add(record);
+        Authority.Records[record.FormRecordId] = new FakeRetentionAuthority.AuthorityRecord(record.TenantId, record.FormDefinitionId, "Archived", record.ModifiedOn);
         var key = "documents/" + Guid.CreateVersion7().ToString("N");
-        Store.Versions.Add(new MemoryRetentionStore.VersionRow(Guid.CreateVersion7(), record.FormRecordId, record.TenantId, key, Current: true, record.ModifiedOn));
+        var version = new MemoryRetentionStore.VersionRow(Guid.CreateVersion7(), record.FormRecordId, record.TenantId, key, Current: true, record.ModifiedOn) { FileAttachmentId = Guid.CreateVersion7(), VersionNumber = 1 };
+        Store.Versions.Add(version);
+        Authority.CurrentVersions.Add((version.FileAttachmentId, 1));
         Storage.Objects.Add(key);
         return record;
     }
@@ -104,10 +114,24 @@ internal sealed class C16RetentionWorld
         public Task<(bool Ready, string Detail)> ProbeAsync(CancellationToken cancellationToken) => Task.FromResult((true, "memory"));
     }
 
-    /// <summary>The Authority retention port: proposer and decider must differ; purges and field dispositions are recorded (idempotent).</summary>
-    internal sealed class FakeRetentionAuthority : IRetentionAuthority
+    /// <summary>
+    /// The Authority retention ports (user and worker planes). It keeps its own facts, independent of the business store: the record registry
+    /// (organization, form, verified header status, head commit time), its legal holds, the current attachment versions and the approved
+    /// scope, and decides every disposition from them only (C16-AIR-01/02). Proposer and decider must differ; step-up is required.
+    /// </summary>
+    internal sealed class FakeRetentionAuthority : IRetentionAuthority, IRetentionWorkerAuthority
     {
+        public sealed record AuthorityRecord(Guid OrganizationId, Guid FormDefinitionId, string HeaderStatus, DateTimeOffset HeadCommittedOn);
+
         public Dictionary<Guid, AuthorityRetentionPurgeAuthorization> Authorizations { get; } = [];
+
+        public Dictionary<Guid, AuthorityRecord> Records { get; } = [];
+
+        public List<AuthorityRetentionLegalHold> Holds { get; } = [];
+
+        public HashSet<(Guid FileAttachmentId, int VersionNumber)> CurrentVersions { get; } = [];
+
+        public HashSet<(Guid FileAttachmentId, int VersionNumber)> DisposedVersions { get; } = [];
 
         public List<Guid> PurgeCalls { get; } = [];
 
@@ -115,9 +139,11 @@ internal sealed class C16RetentionWorld
 
         public HashSet<Guid> QuarantinedRecords { get; } = [];
 
-        public Task<AuthorityRetentionPurgeAuthorization> ProposeRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, string dispositionBasis, string scopeDigestHex, CancellationToken cancellationToken)
+        public Task<AuthorityRetentionPurgeAuthorization> ProposeRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, string dispositionBasis, string scopeDigestHex,
+            AuthorityRetentionScope scope, CancellationToken cancellationToken)
         {
-            var state = new AuthorityRetentionPurgeAuthorization(retentionPurgeAuthorizationId, organizationId, dispositionBasis, "Proposed", scopeDigestHex, Guid.Parse(user.SubjectIdentifier), DateTimeOffset.UtcNow, null, null, DateTimeOffset.UtcNow.AddDays(30));
+            var state = new AuthorityRetentionPurgeAuthorization(retentionPurgeAuthorizationId, organizationId, dispositionBasis, "Proposed", scopeDigestHex, Guid.Parse(user.SubjectIdentifier), DateTimeOffset.UtcNow, null, null,
+                DateTimeOffset.UtcNow.AddDays(30), scope.ScopeKind, scope.FormDefinitionId, scope.CategoryNames, scope.Cutoffs);
             Authorizations[retentionPurgeAuthorizationId] = state;
             return Task.FromResult(state);
         }
@@ -144,29 +170,126 @@ internal sealed class C16RetentionWorld
         public Task<AuthorityRetentionPurgeAuthorization> WithdrawRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
             Task.FromResult(Authorizations[retentionPurgeAuthorizationId] = Authorizations[retentionPurgeAuthorizationId] with { AuthorizationStatus = "Withdrawn" });
 
-        public Task<AuthorityRetentionPurgeAuthorization> GetRetentionPurgeAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
+        public Task<AuthorityRetentionLegalHold> PlaceRetentionLegalHoldAsync(DelegatedUserContext user, Guid organizationId, Guid retentionLegalHoldId, string holdScopeName, Guid? formDefinitionId, Guid? formRecordId,
+            string? stepUpEvidence, CancellationToken cancellationToken)
+        {
+            if (stepUpEvidence is null)
+            {
+                throw new AuthorityClientException("STEP_UP_REQUIRED", 403, false);
+            }
+
+            var hold = new AuthorityRetentionLegalHold(retentionLegalHoldId, organizationId, holdScopeName, formDefinitionId, formRecordId, "Active", Guid.Parse(user.SubjectIdentifier), DateTimeOffset.UtcNow, null, null);
+            Holds.Add(hold);
+            return Task.FromResult(hold);
+        }
+
+        public Task<AuthorityRetentionLegalHold> ReleaseRetentionLegalHoldAsync(DelegatedUserContext user, Guid organizationId, Guid retentionLegalHoldId, string? stepUpEvidence, CancellationToken cancellationToken)
+        {
+            if (stepUpEvidence is null)
+            {
+                throw new AuthorityClientException("STEP_UP_REQUIRED", 403, false);
+            }
+
+            var index = Holds.FindIndex(h => h.RetentionLegalHoldId == retentionLegalHoldId && h.OrganizationId == organizationId);
+            Holds[index] = Holds[index] with { HoldStatusName = "Released", ReleasedByAuthorityUserId = Guid.Parse(user.SubjectIdentifier), HoldReleasedOn = DateTimeOffset.UtcNow };
+            return Task.FromResult(Holds[index]);
+        }
+
+        public Task<AuthorityRetentionPurgeAuthorization> GetRetentionPurgeAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
             Authorizations.TryGetValue(retentionPurgeAuthorizationId, out var state) && state.OrganizationId == organizationId
                 ? Task.FromResult(state)
                 : throw new AuthorityClientException("NOT_FOUND", 404, false);
 
-        public Task<AuthorityPurgeRecordResult> PurgeRecordContentAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<AuthorityRetentionLegalHold>>(Holds.Where(h => h.OrganizationId == organizationId && h.HoldStatusName == "Active").ToList());
+
+        public Task<AuthorityPurgeRecordResult> PurgeRecordContentAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, string categoryName, Guid expectedCommittedOperationId,
+            IReadOnlyList<StagedContentItem> observedItems, CancellationToken cancellationToken)
         {
             PurgeCalls.Add(formRecordId);
-            if (Authorizations[retentionPurgeAuthorizationId].AuthorizationStatus != "Approved")
+            var authorization = RequireApproved(organizationId, retentionPurgeAuthorizationId, categoryName);
+            if (!Records.TryGetValue(formRecordId, out var record) || record.OrganizationId != organizationId)
             {
-                throw new AuthorityClientException(AuthorityRetentionErrorCodes.AuthorizationConflict, 409, false);
+                throw new AuthorityClientException("NOT_FOUND", 404, false);
             }
 
+            if (PurgedRecords.Contains(formRecordId))
+            {
+                return Task.FromResult(new AuthorityPurgeRecordResult(formRecordId, true, 3, DateTimeOffset.UtcNow));
+            }
+
+            RequireDisposable(authorization, record.FormDefinitionId, formRecordId);
             if (QuarantinedRecords.Contains(formRecordId))
             {
                 throw new AuthorityClientException(AuthorityRetentionErrorCodes.RecordQuarantined, 409, false);
             }
 
-            var already = !PurgedRecords.Add(formRecordId);
-            return Task.FromResult(new AuthorityPurgeRecordResult(formRecordId, already, 3, DateTimeOffset.UtcNow));
+            if (authorization.DispositionBasis == "RetentionPolicy"
+                && (categoryName != "ArchivedRecords" || record.HeaderStatus != "Archived" || record.HeadCommittedOn >= Cutoff(authorization, categoryName)))
+            {
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.NotEligible, 409, false);
+            }
+
+            PurgedRecords.Add(formRecordId);
+            return Task.FromResult(new AuthorityPurgeRecordResult(formRecordId, false, 3, DateTimeOffset.UtcNow));
         }
 
-        public Task<AuthorityDisposeFieldHistoryResult> DisposeFieldHistoryAsWorkloadAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
-            Task.FromResult(new AuthorityDisposeFieldHistoryResult(formRecordId, fieldDefinitionId, 3, Guid.CreateVersion7(), false));
+        public Task<AuthorityDisposeFieldHistoryResult> DisposeFieldHistoryAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fieldDefinitionId, CancellationToken cancellationToken)
+        {
+            var authorization = RequireApproved(organizationId, retentionPurgeAuthorizationId, "PreEncryptionPlaintextHistory");
+            RequireDisposable(authorization, Records[formRecordId].FormDefinitionId, formRecordId);
+            return Task.FromResult(new AuthorityDisposeFieldHistoryResult(formRecordId, fieldDefinitionId, 3, Guid.CreateVersion7(), false));
+        }
+
+        public Task<AuthorityDisposeAttachmentVersionResult> DisposeAttachmentVersionAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fileAttachmentId, int attachmentVersionNumber,
+            CancellationToken cancellationToken)
+        {
+            var authorization = RequireApproved(organizationId, retentionPurgeAuthorizationId, "SoftDeletedAttachmentVersions");
+            if (!Records.TryGetValue(formRecordId, out var record) || record.OrganizationId != organizationId)
+            {
+                throw new AuthorityClientException("NOT_FOUND", 404, false);
+            }
+
+            RequireDisposable(authorization, record.FormDefinitionId, formRecordId);
+            if (CurrentVersions.Contains((fileAttachmentId, attachmentVersionNumber)))
+            {
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.NotEligible, 409, false); // never a version of the current head
+            }
+
+            var already = !DisposedVersions.Add((fileAttachmentId, attachmentVersionNumber));
+            return Task.FromResult(new AuthorityDisposeAttachmentVersionResult(formRecordId, fileAttachmentId, attachmentVersionNumber, already));
+        }
+
+        private AuthorityRetentionPurgeAuthorization RequireApproved(Guid organizationId, Guid retentionPurgeAuthorizationId, string categoryName)
+        {
+            if (!Authorizations.TryGetValue(retentionPurgeAuthorizationId, out var authorization) || authorization.OrganizationId != organizationId)
+            {
+                throw new AuthorityClientException("NOT_FOUND", 404, false);
+            }
+
+            if (authorization.AuthorizationStatus != "Approved")
+            {
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.AuthorizationConflict, 409, false);
+            }
+
+            return authorization.CategoryNames.Contains(categoryName) ? authorization : throw new AuthorityClientException(AuthorityRetentionErrorCodes.OutOfScope, 409, false);
+        }
+
+        private void RequireDisposable(AuthorityRetentionPurgeAuthorization authorization, Guid formDefinitionId, Guid formRecordId)
+        {
+            if (authorization.ScopeKind == "Form" && authorization.FormDefinitionId != formDefinitionId)
+            {
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.OutOfScope, 409, false);
+            }
+
+            if (Holds.Any(h => h.OrganizationId == authorization.OrganizationId && h.HoldStatusName == "Active" && (h.HoldScopeName == "Organization"
+                    || (h.HoldScopeName == "Form" && h.FormDefinitionId == formDefinitionId) || (h.HoldScopeName == "Record" && h.FormRecordId == formRecordId))))
+            {
+                throw new AuthorityClientException(AuthorityRetentionErrorCodes.LegalHoldActive, 409, false);
+            }
+        }
+
+        private static DateTimeOffset Cutoff(AuthorityRetentionPurgeAuthorization authorization, string categoryName) =>
+            authorization.Cutoffs.FirstOrDefault(c => c.CategoryName == categoryName)?.CutoffOn ?? DateTimeOffset.MinValue;
     }
 }

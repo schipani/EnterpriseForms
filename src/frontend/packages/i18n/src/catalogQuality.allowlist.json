@@ -11,6 +11,7 @@
       { "value": "audit", "reason": "Glossary: audit (n.m.) is the French term." },
       { "value": "classification", "reason": "French 'classification'." },
       { "value": "code", "reason": "French 'code'; also used as 'Code {code}'." },
+      { "value": "concept", "reason": "French 'concept' (C16 field concept; glossary term identical in both languages)." },
       { "value": "condition", "reason": "French 'condition'." },
       { "value": "conditions", "reason": "French 'conditions'." },
       { "value": "csv", "reason": "Format name, never translated (glossary 1.2)." },

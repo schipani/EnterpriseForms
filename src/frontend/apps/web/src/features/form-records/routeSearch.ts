@@ -4,3 +4,4 @@
  */
 export { parseRecordsSearch, type RecordsSearch } from "./components/recordList";
 export { parseRecordTabSearch, type RecordTabSearch } from "./components/recordTabs";
+export { parseRecordCompareSearch, type RecordCompareSearch } from "./components/compareSearch";

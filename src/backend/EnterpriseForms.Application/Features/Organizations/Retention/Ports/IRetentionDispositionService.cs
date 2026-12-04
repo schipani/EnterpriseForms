@@ -36,6 +36,21 @@ public static class RetentionCategories
     public const string PreEncryptionPlaintextHistory = "PreEncryptionPlaintextHistory";
     public const string ImmutableSecurityEvidence = "ImmutableSecurityEvidence";
 
+    // C17-M4: business data classes disposed only by organization offboarding (organization scope), after the categories above.
+    public const string ImportedRecordProvenance = "ImportedRecordProvenance";
+    public const string MigrationImportJobs = "MigrationImportJobs";
+    public const string FormDefinitions = "FormDefinitions";
+    public const string OrganizationSettings = "OrganizationSettings";
+    public const string DirectoryPersonalData = "DirectoryPersonalData";
+    public const string DirectoryIdentifiers = "DirectoryIdentifiers";
+    public const string RetentionPoliciesAndReleasedHolds = "RetentionPoliciesAndReleasedHolds";
+
+    /// <summary>C17-M4: the offboarding-only classes, in disposal order (dependents before what they reference).</summary>
+    public static readonly IReadOnlyList<string> OffboardingClasses =
+    [
+        ImportedRecordProvenance, MigrationImportJobs, FormDefinitions, OrganizationSettings, DirectoryPersonalData, DirectoryIdentifiers, RetentionPoliciesAndReleasedHolds,
+    ];
+
     public static readonly IReadOnlyList<string> All =
     [
         DeletedRecords, ArchivedRecords, SoftDeletedAttachmentVersions, ImportJobMetadata, ExportJobMetadata, ResolvedAccessRequests,

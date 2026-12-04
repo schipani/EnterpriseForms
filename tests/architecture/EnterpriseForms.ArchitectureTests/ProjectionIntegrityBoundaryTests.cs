@@ -55,6 +55,7 @@ public sealed partial class ProjectionIntegrityBoundaryTests
                 "AuthorizationAuthority.Application/Features/Authorization/PermissionCheckService.cs",
                 "AuthorizationAuthority.Application/Features/Catalogue/SearchCatalogueService.cs",
                 "AuthorizationAuthority.Application/Features/Content/ContentService.cs",
+                "AuthorizationAuthority.Application/Features/Exports/ExportAuthorizationService.Governance.cs", // C17 review C17-B1: governance holders, pinned and completed
                 "AuthorizationAuthority.Application/Features/Exports/ExportAuthorizationService.Publication.cs", // Phase C12 WP1: Bind publication, one pin, one completion
                 "AuthorizationAuthority.Application/Features/Exports/ExportAuthorizationService.cs", // Phase C12 WP1: scope resolution and the export check
                 "AuthorizationAuthority.Application/Features/SearchIndex/IndexedSearchService.RecordList.cs", // IX-6: My Records, one pin, one completion

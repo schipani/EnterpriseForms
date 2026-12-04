@@ -323,14 +323,18 @@ export function placeAtCell(layout: FormLayout, sectionIndex: number, element: L
   return { ok: true, layout: replaceSection(layout, sectionIndex, rebuildSection(section, placements)) };
 }
 
-/** Moves a placed element to an exact desktop cell of the same or another (same-scope) section. The old cell becomes empty. */
-export function moveToCell(layout: FormLayout, key: string, targetSectionIndex: number, row: number, column: number): GridEditResult {
+/**
+ * Moves a placed element to an exact desktop cell of the same or another (same-scope) section. The old cell becomes empty.
+ * `scopeChangeApproved` (Phase C16): the server has already moved the field's group membership (see `scopeChangeOf`), so the
+ * layout may follow it across scopes; without it a cross-scope move is refused as before.
+ */
+export function moveToCell(layout: FormLayout, key: string, targetSectionIndex: number, row: number, column: number, scopeChangeApproved = false): GridEditResult {
   const source = findElement(layout, key);
   const target = layout.sections[targetSectionIndex];
   if (!source || !target) {
     return refuse(layout, "not-found");
   }
-  if (!sameScope(layout.sections[source.sectionIndex]!, target)) {
+  if (!sameScope(layout.sections[source.sectionIndex]!, target) && !(scopeChangeApproved && scopeChangeOf(layout, key, targetSectionIndex))) {
     return refuse(layout, "different-scope");
   }
   const span = spanOf(source.element);
@@ -355,8 +359,23 @@ export function moveToCell(layout: FormLayout, key: string, targetSectionIndex: 
   return { ok: true, layout: next };
 }
 
+/**
+ * Phase C16 cross-scope move: when moving `key` into section `targetSectionIndex` changes its scope (record level ↔ a repeating
+ * section, or between repeating sections), the field and its target group (null = record level); null when the move stays in its
+ * scope or can never cross (document collections and related lists stay outside repeating sections). The server decides whether
+ * the field may change group (no stored values, not published); the designer asks it first and never moves values.
+ */
+export function scopeChangeOf(layout: FormLayout, key: string, targetSectionIndex: number): { fieldDefinitionId: string; targetGroupDefinitionId: string | null } | null {
+  const source = findElement(layout, key);
+  const target = layout.sections[targetSectionIndex];
+  if (!source || !target || source.element.kind !== "field" || sameScope(layout.sections[source.sectionIndex]!, target)) {
+    return null;
+  }
+  return { fieldDefinitionId: source.element.fieldDefinitionId, targetGroupDefinitionId: target.repeat?.groupDefinitionId ?? null };
+}
+
 /** Moves an element to a new row at the end (`atStart` false) or start of a section, keeping its column where it fits. */
-export function moveToNewRow(layout: FormLayout, key: string, targetSectionIndex: number, atStart = false): GridEditResult {
+export function moveToNewRow(layout: FormLayout, key: string, targetSectionIndex: number, atStart = false, scopeChangeApproved = false): GridEditResult {
   const source = findElement(layout, key);
   const target = layout.sections[targetSectionIndex];
   if (!source || !target) {
@@ -366,7 +385,7 @@ export function moveToNewRow(layout: FormLayout, key: string, targetSectionIndex
   const column = explicitColumn(source.element.layout, spanOf(source.element)) ?? 1;
   const row = atStart ? 0 : appendRow(cells);
   if (source.sectionIndex !== targetSectionIndex) {
-    return moveToCell(layout, key, targetSectionIndex, row, column);
+    return moveToCell(layout, key, targetSectionIndex, row, column, scopeChangeApproved);
   }
   const placements = [...cells.map((cell) => ({ element: cell.element, row: cell.row, column: cell.column })), { element: source.element, row, column, moved: true }];
   return { ok: true, layout: replaceSection(layout, targetSectionIndex, rebuildSection(target, placements)) };

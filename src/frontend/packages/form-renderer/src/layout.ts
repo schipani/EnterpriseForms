@@ -134,7 +134,11 @@ const optionFilter = z
  */
 const optionDependency = z.object({ parentFieldDefinitionId: z.guid() }).strict();
 
-/** "Allow multiple entries" (Phase C3): the section places a repeating group; its fields have one value per entry. */
+/**
+ * "Allow multiple entries" (Phase C3): the section places a repeating group; its fields have one value per entry.
+ * Phase C16 (additive, omitted when absent): `parentGroupDefinitionId` — the section repeats inside each entry of the section placing
+ * that group (nested repeating sections, at most three levels); bounds apply per parent entry.
+ */
 const repeat = z
   .object({
     groupDefinitionId: z.guid(),
@@ -143,12 +147,16 @@ const repeat = z
     allowAdd: z.boolean(),
     allowRemove: z.boolean(),
     allowReorder: z.boolean(),
+    parentGroupDefinitionId: z.guid().optional(),
   })
   .strict()
   .refine((value) => value.minOccurrences <= value.maxOccurrences, "The minimum number of entries cannot exceed the maximum")
   .refine((value) => value.allowAdd || value.minOccurrences >= 1, "When entries cannot be added, the section needs a minimum of at least one entry");
 
 export const REPEAT_CEILING = 50;
+
+/** Phase C16: the deepest nesting of repeating sections (a record-level section is level 1); equal to the server limit. */
+export const MAX_GROUP_DEPTH = 3;
 
 const fieldElement = z
   .object({

@@ -58,6 +58,21 @@ public sealed class OrganizationOffboardingCase
 
     public string? LegalHoldReferenceText { get; set; }
 
+    /// <summary>
+    /// C17-M5: the digest of the organization's Active Authority-held legal holds bound at EvaluateHolds (lower-case hex SHA-256 of the canonical
+    /// hold list). AuthorizeDisposition, every case-backed disposition and the disposition report compare it again; a change fails closed.
+    /// </summary>
+    public string? LegalHoldSnapshotDigestHex { get; set; }
+
+    /// <summary>C17-M5: how many Active Authority-held legal holds the snapshot contains.</summary>
+    public int? LegalHoldSnapshotCount { get; set; }
+
+    /// <summary>
+    /// C17-M3: the Authority's own verification of the disposition report (canonical JSON: the facts it counted and every mismatch code). A
+    /// report with any mismatch moves the case to Failed for manual review and is never accepted as Disposed.
+    /// </summary>
+    public string? DispositionVerificationJson { get; set; }
+
     public DateTimeOffset? AccessRevokedOn { get; set; }
 
     public Guid? RevocationSecurityCommandId { get; set; }
@@ -71,6 +86,14 @@ public sealed class OrganizationOffboardingCase
     public int RevokedExportAuthorizationCount { get; set; }
 
     public int RemovedRelationshipCount { get; set; }
+
+    /// <summary>Data-governance grants withdrawn or revoked at Revoke (the case's bound export grant excepted).</summary>
+    public int RevokedGovernanceGrantCount { get; set; }
+
+    public int RevokedImportAuthorizationCount { get; set; }
+
+    /// <summary>Proposed retention purges withdrawn at Revoke (decided ones are final and refused by the write fence).</summary>
+    public int WithdrawnPurgeProposalCount { get; set; }
 
     public DateTimeOffset? DispositionAuthorizedOn { get; set; }
 
@@ -188,7 +211,13 @@ public static class OffboardingStages
     public const string AuthorizeDisposition = "AuthorizeDisposition";
     public const string Complete = "Complete";
 
+    /// <summary>Not a main-line stage: the approvals of a Cancel once the organization is frozen (two distinct operators release the fence).</summary>
+    public const string Cancel = "Cancel";
+
     public static readonly IReadOnlyList<string> All = [Verify, Approve, Freeze, Export, EvaluateHolds, Revoke, AuthorizeDisposition, Complete];
+
+    /// <summary>Every name an approval row may carry (the main-line stages and Cancel).</summary>
+    public static readonly IReadOnlyList<string> ApprovalStages = [.. All, Cancel];
 
     /// <summary>The stage the case awaits in <paramref name="state"/> (null when none: Revoked with disposition authorized awaits the business report).</summary>
     public static string? Next(string state, bool dispositionAuthorized) => state switch
@@ -205,7 +234,38 @@ public static class OffboardingStages
     };
 
     /// <summary>Destructive or tenant-wide stages need two distinct operators; the others one.</summary>
-    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Revoke or AuthorizeDisposition or Complete ? 2 : 1;
+    /// <remarks>C17 review C17-M6/m1: Export (it gates disposition) and a Cancel once frozen (it releases a tenant-wide fence) need two as well.</remarks>
+    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Export or Revoke or AuthorizeDisposition or Complete or Cancel ? 2 : 1;
+}
+
+/// <summary>
+/// C17-M3/M4: the categories an offboarding disposition report must contain (stable identifiers shared with the business retention engine).
+/// The first eight are the retention engine's categories; the rest are the business data classes the engine disposes only under offboarding.
+/// </summary>
+public static class OffboardingDispositionCategories
+{
+    public const string DeletedRecords = "DeletedRecords";
+    public const string ArchivedRecords = "ArchivedRecords";
+    public const string SoftDeletedAttachmentVersions = "SoftDeletedAttachmentVersions";
+    public const string ImportJobMetadata = "ImportJobMetadata";
+    public const string ExportJobMetadata = "ExportJobMetadata";
+    public const string ResolvedAccessRequests = "ResolvedAccessRequests";
+    public const string PreEncryptionPlaintextHistory = "PreEncryptionPlaintextHistory";
+    public const string ImmutableSecurityEvidence = "ImmutableSecurityEvidence";
+    public const string FormDefinitions = "FormDefinitions";
+    public const string DirectoryPersonalData = "DirectoryPersonalData";
+    public const string DirectoryIdentifiers = "DirectoryIdentifiers";
+    public const string OrganizationSettings = "OrganizationSettings";
+    public const string RetentionPoliciesAndReleasedHolds = "RetentionPoliciesAndReleasedHolds";
+    public const string MigrationImportJobs = "MigrationImportJobs";
+    public const string ImportedRecordProvenance = "ImportedRecordProvenance";
+
+    public static readonly IReadOnlyList<string> Required =
+    [
+        DeletedRecords, ArchivedRecords, SoftDeletedAttachmentVersions, ImportJobMetadata, ExportJobMetadata, ResolvedAccessRequests, PreEncryptionPlaintextHistory,
+        ImmutableSecurityEvidence, FormDefinitions, DirectoryPersonalData, DirectoryIdentifiers, OrganizationSettings, RetentionPoliciesAndReleasedHolds, MigrationImportJobs,
+        ImportedRecordProvenance,
+    ];
 }
 
 public static class LegalHoldDeterminations

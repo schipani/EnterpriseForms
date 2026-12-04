@@ -248,7 +248,7 @@ function ConditionRow({ number, condition, field, fields, enabled, errors, remov
   );
 }
 
-function ValueControl({ label, field, text, error, enabled, onChange }: { label: string; field: FieldSearchCapabilityField | undefined; text: string; error: string | undefined; enabled: boolean; onChange: (text: string) => void }) {
+export function ValueControl({ label, field, text, error, enabled, onChange }: { label: string; field: FieldSearchCapabilityField | undefined; text: string; error: string | undefined; enabled: boolean; onChange: (text: string) => void }) {
   const t = useText();
   if (field?.valueType === "Option") {
     // OD-C14b-5 (WP-0 §3.6): options the organization disabled (or a designer deactivated) stay searchable — they find historical

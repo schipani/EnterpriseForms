@@ -1,28 +1,36 @@
 using System.Text.Json;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Documents.Ports;
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 using EnterpriseForms.Domain.Features.Organizations.Retention;
 
 namespace EnterpriseForms.Application.Features.Organizations.Retention;
 
 /// <summary>
-/// Phase C16 (OD-AI-9, OD-AI-17): the retention purge engine behind <see cref="IRetentionDispositionService"/>. One call processes at most
-/// <see cref="RetentionOptions.ItemsPerCall"/> items and returns <c>IsComplete=false</c> while a remainder exists; every outcome is recorded
-/// per item (unique per run, category and entity), so a re-run never repeats or double-counts an item. For each item, in order:
-/// <list type="number">
-/// <item>current legal holds are re-read (a hold placed after approval still blocks: <c>RetainedByLegalHold</c>);</item>
-/// <item>record and history dispositions are first accepted by the Authority under the run's Approved purge authorization (so a later read
-/// reports purged or disposed, never tampering), then object bytes are deleted from storage, then the rows are deleted through the purge
-/// credential together with the item record;</item>
-/// <item>anything the engine must not decide alone (a quarantined record, a record with live child records, an unregistered record, an
-/// import or export whose artifacts are not yet purged) is <c>ExceptionRequiresManualReview</c>.</item>
+/// Phase C16 (OD-AI-9, OD-AI-17; C16-AIR-01/02/07/08): the retention purge engine behind <see cref="IRetentionDispositionService"/>. One call
+/// processes at most <see cref="RetentionOptions.ItemsPerCall"/> items and returns <c>IsComplete=false</c> while a remainder exists; every
+/// outcome is recorded per item (unique per run, category and entity), so a re-run never repeats or double-counts an item.
+/// <list type="bullet">
+/// <item>The scope (categories, form, cut-offs, basis) comes from the <b>Authority-held</b> approved authorization, never from business rows;
+/// the run's basis must equal the authorization's (C16-AIR-07). Business candidate lists only nominate items.</item>
+/// <item>Record purges, history dispositions and attachment-version disposals are decided by the Authority from its own facts (verified head,
+/// signed header status, commit times, protection upgrade, Authority-held legal holds) before any business row or object is deleted; a refusal
+/// is recorded as <c>RetainedByLegalHold</c> or <c>ExceptionRequiresManualReview</c>.</item>
+/// <item>Metadata categories (import/export job metadata, resolved access requests) are checked against the Authority's Active legal holds.</item>
+/// <item>When the Authority has accepted a disposition but the business deletion keeps failing, the item becomes
+/// <c>ExceptionRequiresManualReview</c> after <see cref="RetentionOptions.MaximumItemAttempts"/> run attempts (C16-AIR-08).</item>
 /// </list>
-/// Immutable security evidence (Authority journal, archive, ledger receipts, the business audit projection) is never disposed and is reported
-/// as <c>RetainedByImmutableAuditPolicy</c>. The engine never decides authorization: the Authority authorization was approved by two different
-/// administrators, and absent or disabled policies make nothing eligible (the caller's cut-offs come only from enabled policies).
+/// Immutable security evidence is never disposed and is reported as <c>RetainedByImmutableAuditPolicy</c>.
+/// <para>C17-M4: an organization-scope run under the <c>OrganizationOffboarding</c> basis (authorized only by the offboarding case) then
+/// disposes the offboarding-only classes in <see cref="RetentionCategories.OffboardingClasses"/> order: imported-record provenance, migration
+/// import jobs and their staged package objects, form definitions (with their versions, drafts, fields and the shells of purged records),
+/// organization settings, the directory's personal data (users keep only their ids and sign-in subjects, needed by evidence and by the
+/// owners' receipt access; teams, memberships and preferences are deleted), and retention policies and released holds. A hold covering an
+/// entity retains it; an entity still referenced by retained rows is reported for manual review; nothing is reported deleted that was not.</para>
 /// </summary>
-public sealed class RetentionDispositionService(IRetentionStore store, IRetentionAuthority authority, IFileStorageProvider storage, TimeProvider clock, RetentionOptions options) : IRetentionDispositionService
+public sealed class RetentionDispositionService(IRetentionStore store, IRetentionWorkerAuthority authority, IAcceptedRecordItemsReader records, IFileStorageProvider storage, TimeProvider clock, RetentionOptions options)
+    : IRetentionDispositionService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -51,24 +59,33 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             throw new InvalidOperationException("the disposition operation belongs to another organization");
         }
 
-        var cutoffs = await CutoffsAsync(run, cancellationToken).ConfigureAwait(false);
-        var categories = (request.CategoryNames is { Count: > 0 } requested ? requested : JsonSerializer.Deserialize<List<string>>(run.RunCategoryNamesJson, Json) ?? [])
-            .Where(c => RetentionCategories.Configurable.Contains(c) && (run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding || cutoffs.ContainsKey(c)))
-            .ToHashSet(StringComparer.Ordinal);
-
-        // The Authority authorization must be Approved (two different administrators) before anything is disposed.
-        var authorization = await authority.GetRetentionPurgeAsWorkloadAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+        // The Authority authorization must be Approved (two different administrators); its basis must be the run's (C16-AIR-07); its
+        // Authority-held scope decides the categories, the form and the cut-offs.
+        var authorization = await authority.GetRetentionPurgeAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
         if (authorization.AuthorizationStatus != RetentionPurgeProposalStates.Approved || authorization.DecidedByAuthorityUserId is null)
         {
             throw new InvalidOperationException("the purge authorization is not approved");
         }
+
+        if (authorization.DispositionBasis != run.DispositionBasisName || authorization.DispositionBasis != request.DispositionBasis)
+        {
+            throw new InvalidOperationException("the purge authorization's basis is not the run's");
+        }
+
+        var cutoffs = authorization.Cutoffs.ToDictionary(c => c.CategoryName, c => c.CutoffOn, StringComparer.Ordinal);
+        var authorized = authorization.CategoryNames.ToHashSet(StringComparer.Ordinal);
+        var categories = (request.CategoryNames is { Count: > 0 } requested ? requested : authorization.CategoryNames)
+            .Where(c => RetentionCategories.Configurable.Contains(c) && authorized.Contains(c)
+                        && (run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding || cutoffs.ContainsKey(c)))
+            .ToHashSet(StringComparer.Ordinal);
+        var form = authorization.ScopeKind == "Form" ? authorization.FormDefinitionId : null;
 
         var budget = Math.Max(1, options.ItemsPerCall);
         var skipped = new HashSet<Guid>();
         var complete = true;
         foreach (var category in Order.Where(categories.Contains))
         {
-            var filter = new RetentionCandidateFilter(run.TenantId, run.FormDefinitionId, run.FormRecordId,
+            var filter = new RetentionCandidateFilter(run.TenantId, form, run.FormRecordId,
                 run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding ? null : cutoffs[category]);
             while (budget > 0)
             {
@@ -93,8 +110,141 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         }
 
         complete &= skipped.Count == 0;
+        if (complete && run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding && run.RunScopeName == RetentionDispositionScopes.Organization)
+        {
+            complete = await DisposeOffboardingClassesAsync(run, budget, cancellationToken).ConfigureAwait(false);
+        }
+
         return new RetentionDispositionResult(run.DispositionOperationId, complete, await ReportAsync(run, cancellationToken).ConfigureAwait(false));
     }
+
+    /// <summary>
+    /// C17-M4: the offboarding-only classes (after every retention category is complete). Returns false while a remainder exists. A disposal
+    /// blocked by retained rows is retried after the rest of its class made progress; what stays blocked is reported for manual review.
+    /// </summary>
+    private async Task<bool> DisposeOffboardingClassesAsync(RetentionPurgeRun run, int budget, CancellationToken cancellationToken)
+    {
+        if (budget <= 0)
+        {
+            return false; // the retention categories used this call's budget; the next call continues here
+        }
+
+        var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+        foreach (var category in RetentionCategories.OffboardingClasses)
+        {
+            var deferred = new HashSet<Guid>();
+            var blocked = new Dictionary<Guid, (RetentionOffboardingCandidate Candidate, string Reason)>();
+            while (true)
+            {
+                var progress = 0;
+                var candidates = (await store.GetOffboardingCandidatesAsync(run.TenantId, category, run.RetentionPurgeRunId, Math.Min(100, budget) + deferred.Count + blocked.Count, cancellationToken).ConfigureAwait(false))
+                    .Where(c => !deferred.Contains(c.EntityId)).ToList();
+                var fresh = candidates.Where(c => !blocked.ContainsKey(c.EntityId)).ToList();
+                var retry = candidates.Where(c => blocked.ContainsKey(c.EntityId)).ToList();
+                foreach (var candidate in fresh.Concat(retry))
+                {
+                    if (budget <= 0)
+                    {
+                        return false;
+                    }
+
+                    budget--;
+                    var outcome = await DisposeOffboardingEntityAsync(run, category, candidate, holds, cancellationToken).ConfigureAwait(false);
+                    switch (outcome.Kind)
+                    {
+                        case OffboardingOutcome.Done:
+                            blocked.Remove(candidate.EntityId);
+                            progress++;
+                            break;
+                        case OffboardingOutcome.Blocked:
+                            blocked[candidate.EntityId] = (candidate, outcome.Reason!);
+                            break;
+                        default:
+                            deferred.Add(candidate.EntityId); // retryable (storage, transient database error): the next call retries it
+                            break;
+                    }
+                }
+
+                if (progress == 0)
+                {
+                    break; // nothing more can move in this class now
+                }
+            }
+
+            foreach (var (entityId, (candidate, reason)) in blocked)
+            {
+                await store.RecordItemAsync(Item(run, category, candidate.EntityTypeName, entityId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, reason), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (deferred.Count > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private enum OffboardingOutcome
+    {
+        Done,
+        Blocked,
+        Deferred,
+    }
+
+    private async Task<(OffboardingOutcome Kind, string? Reason)> DisposeOffboardingEntityAsync(RetentionPurgeRun run, string category, RetentionOffboardingCandidate candidate,
+        IReadOnlyList<AuthorityRetentionLegalHold> holds, CancellationToken cancellationToken)
+    {
+        RetentionDispositionItem Outcome(string outcome, string? reason) => Item(run, category, candidate.EntityTypeName, candidate.EntityId, outcome, reason);
+        if (category == RetentionCategories.DirectoryIdentifiers)
+        {
+            // Ids and sign-in subjects stay: immutable evidence references the ids, and the owners named on the case sign in with their subject
+            // to read the receipt and retrieve the bound export until it expires.
+            await store.RecordItemAsync(Outcome(RetentionDispositionOutcomes.RetainedByImmutableAuditPolicy, "USER_ID_AND_SIGN_IN_SUBJECT_KEPT"), cancellationToken).ConfigureAwait(false);
+            return (OffboardingOutcome.Done, null);
+        }
+
+        var active = holds.Where(h => h.HoldStatusName == LegalHoldStates.Active).ToList();
+        var held = candidate.IsActiveHold || active.Any(h => h.HoldScopeName == LegalHoldScopes.Organization
+            || (h.HoldScopeName == LegalHoldScopes.Form && h.FormDefinitionId is { } form && candidate.FormDefinitionIds.Contains(form))
+            || (h.HoldScopeName == LegalHoldScopes.Record && h.FormRecordId is { } record && candidate.RecordIds.Contains(record)));
+        if (held)
+        {
+            await store.RecordItemAsync(Outcome(RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
+            return (OffboardingOutcome.Done, null);
+        }
+
+        if (category == RetentionCategories.FormDefinitions && candidate.RecordIds.Count > 0)
+        {
+            await store.RecordItemAsync(Outcome(RetentionDispositionOutcomes.ExceptionRequiresManualReview, "FORM_HAS_RETAINED_RECORDS"), cancellationToken).ConfigureAwait(false);
+            return (OffboardingOutcome.Done, null);
+        }
+
+        foreach (var key in candidate.StorageObjectKeys)
+        {
+            if (!await TryDeleteObjectAsync(StorageArea.Staging, key, cancellationToken).ConfigureAwait(false))
+            {
+                return (OffboardingOutcome.Deferred, null);
+            }
+        }
+
+        try
+        {
+            await store.DisposeOffboardingEntityAsync(run.TenantId, category, candidate, Outcome(RetentionDispositionOutcomes.Deleted, NoteFor(category, candidate.EntityTypeName)), cancellationToken).ConfigureAwait(false);
+            return (OffboardingOutcome.Done, null);
+        }
+        catch (RetentionDisposalBlockedException ex)
+        {
+            return (OffboardingOutcome.Blocked, ex.ReasonCode);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not RetentionPurgeCredentialUnavailableException)
+        {
+            return (OffboardingOutcome.Deferred, null);
+        }
+    }
+
+    private static string? NoteFor(string category, string entityType) =>
+        category == RetentionCategories.DirectoryPersonalData && entityType == "User" ? "PERSONAL_FIELDS_ERASED_ID_AND_SUBJECT_KEPT" : null;
 
     /// <summary>Per-category counts of a run (and the immutable evidence that is never disposed).</summary>
     public async Task<IReadOnlyList<RetentionCategoryDisposition>> ReportAsync(RetentionPurgeRun run, CancellationToken cancellationToken)
@@ -107,6 +257,15 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             Count(counts, category, RetentionDispositionOutcomes.RetainedByImmutableAuditPolicy),
             Count(counts, category, RetentionDispositionOutcomes.ExceptionRequiresManualReview))).ToList();
         result.Add(new RetentionCategoryDisposition(RetentionCategories.ImmutableSecurityEvidence, 0, 0, await store.CountAuditEventsAsync(run.TenantId, cancellationToken).ConfigureAwait(false), 0));
+        if (run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding && run.RunScopeName == RetentionDispositionScopes.Organization)
+        {
+            result.AddRange(RetentionCategories.OffboardingClasses.Select(category => new RetentionCategoryDisposition(category,
+                Count(counts, category, RetentionDispositionOutcomes.Deleted),
+                Count(counts, category, RetentionDispositionOutcomes.RetainedByLegalHold),
+                Count(counts, category, RetentionDispositionOutcomes.RetainedByImmutableAuditPolicy),
+                Count(counts, category, RetentionDispositionOutcomes.ExceptionRequiresManualReview))));
+        }
+
         return result;
     }
 
@@ -149,12 +308,11 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                 var jobs = category == RetentionCategories.ImportJobMetadata
                     ? await store.GetImportJobCandidatesAsync(filter, run.RetentionPurgeRunId, fetchLimit, cancellationToken).ConfigureAwait(false)
                     : await store.GetExportJobCandidatesAsync(filter, run.RetentionPurgeRunId, fetchLimit, cancellationToken).ConfigureAwait(false);
-                foreach (var job in jobs.Take(limit))
+                foreach (var job in jobs.Where(j => !skipped.Contains(j.JobId)).Take(limit))
                 {
                     fetched++;
-                    progress++;
                     var entity = category == RetentionCategories.ImportJobMetadata ? "ImportJob" : "ExportJob";
-                    if (await HeldAsync(run.TenantId, job.FormDefinitionId, null, cancellationToken).ConfigureAwait(false))
+                    if (await HeldAsync(run, job.FormDefinitionId, null, cancellationToken).ConfigureAwait(false))
                     {
                         await store.RecordItemAsync(Item(run, category, entity, job.JobId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
                     }
@@ -162,30 +320,32 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                     {
                         await store.RecordItemAsync(Item(run, category, entity, job.JobId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "JOB_ARTIFACTS_NOT_PURGED"), cancellationToken).ConfigureAwait(false);
                     }
-                    else if (category == RetentionCategories.ImportJobMetadata)
+                    else if (!await DeleteOrDeferAsync(run, category, entity, job.JobId, skipped, item => category == RetentionCategories.ImportJobMetadata
+                                 ? store.DeleteImportJobMetadataAsync(run.TenantId, job.JobId, item, cancellationToken)
+                                 : store.DeleteExportJobMetadataAsync(run.TenantId, job.JobId, item, cancellationToken), cancellationToken).ConfigureAwait(false))
                     {
-                        await store.DeleteImportJobMetadataAsync(run.TenantId, job.JobId, Item(run, category, entity, job.JobId, RetentionDispositionOutcomes.Deleted, null), cancellationToken).ConfigureAwait(false);
+                        continue;
                     }
-                    else
-                    {
-                        await store.DeleteExportJobMetadataAsync(run.TenantId, job.JobId, Item(run, category, entity, job.JobId, RetentionDispositionOutcomes.Deleted, null), cancellationToken).ConfigureAwait(false);
-                    }
+
+                    progress++;
                 }
 
                 break;
             case RetentionCategories.ResolvedAccessRequests:
-                foreach (var request in (await store.GetAccessRequestCandidatesAsync(filter, run.RetentionPurgeRunId, fetchLimit, cancellationToken).ConfigureAwait(false)).Take(limit))
+                foreach (var request in (await store.GetAccessRequestCandidatesAsync(filter, run.RetentionPurgeRunId, fetchLimit, cancellationToken).ConfigureAwait(false)).Where(r => !skipped.Contains(r.RecordAccessRequestId)).Take(limit))
                 {
                     fetched++;
-                    progress++;
-                    if (await HeldAsync(run.TenantId, request.FormDefinitionId, request.FormRecordId, cancellationToken).ConfigureAwait(false))
+                    if (await HeldAsync(run, request.FormDefinitionId, request.FormRecordId, cancellationToken).ConfigureAwait(false))
                     {
                         await store.RecordItemAsync(Item(run, category, "RecordAccessRequest", request.RecordAccessRequestId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
                     }
-                    else
+                    else if (!await DeleteOrDeferAsync(run, category, "RecordAccessRequest", request.RecordAccessRequestId, skipped,
+                                 item => store.DeleteAccessRequestAsync(run.TenantId, request.RecordAccessRequestId, item, cancellationToken), cancellationToken).ConfigureAwait(false))
                     {
-                        await store.DeleteAccessRequestAsync(run.TenantId, request.RecordAccessRequestId, Item(run, category, "RecordAccessRequest", request.RecordAccessRequestId, RetentionDispositionOutcomes.Deleted, null), cancellationToken).ConfigureAwait(false);
+                        continue;
                     }
+
+                    progress++;
                 }
 
                 break;
@@ -205,27 +365,25 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 
     private async Task<bool> DisposeRecordAsync(RetentionPurgeRun run, string category, RetentionRecordCandidate candidate, HashSet<Guid> skipped, CancellationToken cancellationToken)
     {
-        if (await HeldAsync(run.TenantId, candidate.FormDefinitionId, candidate.FormRecordId, cancellationToken).ConfigureAwait(false))
-        {
-            await store.RecordItemAsync(Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-
         if (candidate.HasLiveChildren)
         {
             await store.RecordItemAsync(Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "RECORD_HAS_CHILD_RECORDS"), cancellationToken).ConfigureAwait(false);
             return true;
         }
 
-        try
+        if (candidate.AcceptedOperationId is not { } operation)
         {
-            await authority.PurgeRecordContentAsWorkloadAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityRetentionErrorCodes.RecordQuarantined or "NOT_FOUND")
-        {
-            var reason = ex.ErrorCode == AuthorityRetentionErrorCodes.RecordQuarantined ? "RECORD_QUARANTINED" : "RECORD_NOT_REGISTERED";
-            await store.RecordItemAsync(Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, reason), cancellationToken).ConfigureAwait(false);
+            await store.RecordItemAsync(Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "RECORD_HAS_NO_ACCEPTED_CONTENT"), cancellationToken).ConfigureAwait(false);
             return true;
+        }
+
+        // The Authority verifies the record's current rows and decides eligibility, scope and holds from its own facts (C16-AIR-01).
+        var observed = await records.ReadObservedItemsAsync(candidate.FormRecordId, operation, cancellationToken).ConfigureAwait(false);
+        var refused = await AuthorityAsync(run, category, "FormRecord", candidate.FormRecordId, skipped,
+            () => authority.PurgeRecordContentAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, category, operation, observed, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused.Value;
         }
 
         // The Authority now answers RECORD_PURGED; bytes are deleted next (a missing object is fine), then the rows with the item record.
@@ -238,17 +396,22 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             }
         }
 
-        await store.DeleteRecordContentAsync(run.TenantId, candidate.FormRecordId, Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.Deleted, null), cancellationToken).ConfigureAwait(false);
-        return true;
+        return await DeleteOrDeferAsync(run, category, "FormRecord", candidate.FormRecordId, skipped,
+            item => store.DeleteRecordContentAsync(run.TenantId, candidate.FormRecordId, item, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> DisposeAttachmentVersionAsync(RetentionPurgeRun run, RetentionAttachmentVersionCandidate candidate, HashSet<Guid> skipped, CancellationToken cancellationToken)
     {
         const string Category = RetentionCategories.SoftDeletedAttachmentVersions;
-        if (await HeldAsync(run.TenantId, candidate.FormDefinitionId, candidate.FormRecordId, cancellationToken).ConfigureAwait(false))
+        const string Entity = "FileAttachmentVersion";
+
+        // C16-AIR-02: the Authority records the disposal first (never a version of the current head; journaled); only then is the ciphertext
+        // deleted. Downloads take "disposed by retention" only from the Authority's record.
+        var refused = await AuthorityAsync(run, Category, Entity, candidate.FileAttachmentVersionId, skipped,
+            () => authority.DisposeAttachmentVersionAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, candidate.FileAttachmentId, candidate.VersionNumber, cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (refused is not null)
         {
-            await store.RecordItemAsync(Item(run, Category, "FileAttachmentVersion", candidate.FileAttachmentVersionId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
-            return true;
+            return refused.Value;
         }
 
         if (!await TryDeleteObjectAsync(candidate.StorageObjectKey, cancellationToken).ConfigureAwait(false))
@@ -257,9 +420,8 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             return false;
         }
 
-        // The signed version row stays (the accepted manifests that include it must still verify); its ciphertext is gone, and the
-        // download path answers "disposed by retention" from this item.
-        await store.RecordItemAsync(Item(run, Category, "FileAttachmentVersion", candidate.FileAttachmentVersionId, RetentionDispositionOutcomes.Deleted, "CIPHERTEXT_OBJECT_DELETED"), cancellationToken).ConfigureAwait(false);
+        // The signed version row stays (the accepted manifests that include it must still verify); its ciphertext is gone.
+        await store.RecordItemAsync(Item(run, Category, Entity, candidate.FileAttachmentVersionId, RetentionDispositionOutcomes.Deleted, "CIPHERTEXT_OBJECT_DELETED"), cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -267,31 +429,74 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
     {
         const string Category = RetentionCategories.PreEncryptionPlaintextHistory;
         var entity = HistoryEntityId(candidate);
-        if (await HeldAsync(run.TenantId, candidate.FormDefinitionId, candidate.FormRecordId, cancellationToken).ConfigureAwait(false))
+        AuthorityDisposeFieldHistoryResult? accepted = null;
+        var refused = await AuthorityAsync(run, Category, "FieldHistory", entity, skipped, async () =>
         {
-            await store.RecordItemAsync(Item(run, Category, "FieldHistory", entity, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
-            return true;
+            accepted = await authority.DisposeFieldHistoryAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, candidate.FieldDefinitionId, cancellationToken).ConfigureAwait(false);
+            return accepted;
+        }, cancellationToken).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused.Value;
         }
 
-        AuthorityDisposeFieldHistoryResult accepted;
+        // Only plaintext rows of revisions below the Authority's bound (the recorded protection upgrade) are deleted (C16-AIR-03).
+        return await DeleteOrDeferAsync(run, Category, "FieldHistory", entity, skipped,
+            item => store.DeletePlaintextHistoryAsync(run.TenantId, candidate.FormRecordId, candidate.FieldDefinitionId, accepted!.DisposedBeforeContentRevision, item, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Calls the Authority for a disposition. Null: accepted (continue). True: the refusal was recorded as an outcome (legal hold, out of
+    /// scope, not eligible, quarantined, purged, unregistered). False: a retryable answer (head moved, Authority unavailable) left the item
+    /// for a later call.
+    /// </summary>
+    private async Task<bool?> AuthorityAsync<T>(RetentionPurgeRun run, string category, string entity, Guid entityId, HashSet<Guid> skipped, Func<Task<T>> call, CancellationToken cancellationToken)
+    {
         try
         {
-            accepted = await authority.DisposeFieldHistoryAsWorkloadAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, candidate.FieldDefinitionId, cancellationToken).ConfigureAwait(false);
+            await call().ConfigureAwait(false);
+            return null;
         }
-        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityRetentionErrorCodes.RecordQuarantined or AuthorityRetentionErrorCodes.RecordPurged or "NOT_FOUND")
+        catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityRetentionErrorCodes.LegalHoldActive)
         {
-            await store.RecordItemAsync(Item(run, Category, "FieldHistory", entity, RetentionDispositionOutcomes.ExceptionRequiresManualReview, ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+            await store.RecordItemAsync(Item(run, category, entity, entityId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (AuthorityClientException)
+        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityRetentionErrorCodes.RecordQuarantined or AuthorityRetentionErrorCodes.OutOfScope or AuthorityRetentionErrorCodes.NotEligible
+                                                      or AuthorityRetentionErrorCodes.RecordPurged or "NOT_FOUND")
         {
-            skipped.Add(entity);
+            await store.RecordItemAsync(Item(run, category, entity, entityId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityRetentionErrorCodes.HeadChanged || ex.Retryable)
+        {
+            skipped.Add(entityId);
             return false;
         }
+    }
 
-        await store.DeletePlaintextHistoryAsync(run.TenantId, candidate.FormRecordId, candidate.FieldDefinitionId, accepted.DisposedBeforeContentRevision,
-            Item(run, Category, "FieldHistory", entity, RetentionDispositionOutcomes.Deleted, null), cancellationToken).ConfigureAwait(false);
-        return true;
+    /// <summary>
+    /// C16-AIR-08: runs a business deletion (which records the item in the same transaction). A failure is retried by later run attempts; once the
+    /// run has been attempted <see cref="RetentionOptions.MaximumItemAttempts"/> times the item is recorded for manual review instead.
+    /// </summary>
+    private async Task<bool> DeleteOrDeferAsync(RetentionPurgeRun run, string category, string entity, Guid entityId, HashSet<Guid> skipped, Func<RetentionDispositionItem, Task> delete, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await delete(Item(run, category, entity, entityId, RetentionDispositionOutcomes.Deleted, null)).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not RetentionPurgeCredentialUnavailableException)
+        {
+            if (run.RunAttemptCount >= options.MaximumItemAttempts)
+            {
+                await store.RecordItemAsync(Item(run, category, entity, entityId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "BUSINESS_DISPOSAL_FAILED"), cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+
+            skipped.Add(entityId);
+            return false;
+        }
     }
 
     /// <summary>A stable entity id for one (record, field) history disposition (a name-based digest of both ids).</summary>
@@ -305,11 +510,13 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         return new Guid(digest.AsSpan(0, 16));
     }
 
-    private async Task<bool> TryDeleteObjectAsync(string key, CancellationToken cancellationToken)
+    private Task<bool> TryDeleteObjectAsync(string key, CancellationToken cancellationToken) => TryDeleteObjectAsync(StorageArea.Documents, key, cancellationToken);
+
+    private async Task<bool> TryDeleteObjectAsync(StorageArea area, string key, CancellationToken cancellationToken)
     {
         try
         {
-            await storage.DeleteAsync(StorageArea.Documents, key, cancellationToken).ConfigureAwait(false);
+            await storage.DeleteAsync(area, key, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (StoredObjectMissingException)
@@ -322,23 +529,13 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         }
     }
 
-    private async Task<bool> HeldAsync(Guid tenantId, Guid? formDefinitionId, Guid? formRecordId, CancellationToken cancellationToken)
+    /// <summary>Re-read for every item from the Authority (Authority-held holds): a hold placed at any time before the item is disposed blocks it.</summary>
+    private async Task<bool> HeldAsync(RetentionPurgeRun run, Guid? formDefinitionId, Guid? formRecordId, CancellationToken cancellationToken)
     {
-        // Re-read for every item: a hold placed at any time before the item is disposed blocks it.
-        var holds = await store.GetHoldsAsync(tenantId, activeOnly: true, cancellationToken).ConfigureAwait(false);
-        return RetentionRules.IsHeld(holds, formDefinitionId, formRecordId);
-    }
-
-    private async Task<Dictionary<string, DateTimeOffset>> CutoffsAsync(RetentionPurgeRun run, CancellationToken cancellationToken)
-    {
-        if (run.RetentionPurgeProposalId is null)
-        {
-            return [];
-        }
-
-        var proposal = (await store.GetProposalsAsync(run.TenantId, 1000, cancellationToken).ConfigureAwait(false)).SingleOrDefault(p => p.RetentionPurgeProposalId == run.RetentionPurgeProposalId)
-                       ?? throw new InvalidOperationException("the run's proposal is missing");
-        return RetentionRules.ParseCutoffs(proposal.ProposalCutoffsJson);
+        var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+        return holds.Any(h => h.HoldStatusName == LegalHoldStates.Active && (h.HoldScopeName == LegalHoldScopes.Organization
+            || (h.HoldScopeName == LegalHoldScopes.Form && formDefinitionId is not null && h.FormDefinitionId == formDefinitionId)
+            || (h.HoldScopeName == LegalHoldScopes.Record && formRecordId is not null && h.FormRecordId == formRecordId)));
     }
 
     private async Task<RetentionPurgeRun> CreateOffboardingRunAsync(RetentionDispositionRequest request, CancellationToken cancellationToken)

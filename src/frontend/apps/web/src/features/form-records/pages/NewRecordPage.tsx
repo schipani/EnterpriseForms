@@ -1,6 +1,6 @@
 import { useApi } from "@enterpriseforms/app-runtime";
 import { FormLanguageSelector, FormRenderer, catalogInitialValues, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
-import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
+import { Button, Card, Checkbox, LoadingBlock, PageHeader, Select, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -19,6 +19,11 @@ export function NewRecordPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const form = useQuery({ queryKey: ["forms", formDefinitionId], queryFn: () => api.forms.get(formDefinitionId).then((r) => r.result) });
+  // PG-014 steps: who owns the record (the creator, or a team the creator belongs to) and whether to open sharing right after creating.
+  // The server re-checks the team membership and decides the owner; nothing here grants anything.
+  const teams = useQuery({ queryKey: ["teams", "mine"], queryFn: () => api.teams.mine().then((r) => r.result) });
+  const [ownerChoice, setOwnerChoice] = useState("me");
+  const [shareAfter, setShareAfter] = useState(false);
   const [values, setValues] = useState<ValueMap | null>(null);
   const [groups, setGroups] = useState<GroupValueMap | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -40,10 +45,10 @@ export function NewRecordPage() {
     }
   }, [form.data, groups, parsedLayout, catalogReady, catalog]);
   const create = useMutation({
-    mutationFn: (payload: { values: Record<string, string>; groups: RecordGroupPayload[] }) => api.records.create(formDefinitionId, { values: payload.values, ownerTeamId: null, groups: payload.groups }).then((r) => r.result),
+    mutationFn: (payload: { values: Record<string, string>; groups: RecordGroupPayload[] }) => api.records.create(formDefinitionId, { values: payload.values, ownerTeamId: ownerChoice === "me" ? null : ownerChoice, groups: payload.groups }).then((r) => r.result),
     onSuccess: async (record) => {
       await queryClient.invalidateQueries({ queryKey: ["records"] });
-      await navigate({ to: "/app/records/$formRecordId", params: { formRecordId: record.formRecordId } });
+      await (shareAfter ? navigate({ to: "/app/records/$formRecordId/sharing", params: { formRecordId: record.formRecordId } }) : navigate({ to: "/app/records/$formRecordId", params: { formRecordId: record.formRecordId } }));
     },
   });
   if (form.isPending) {
@@ -121,6 +126,18 @@ export function NewRecordPage() {
             </p>
           )}
         />
+        <Card title={t("formRecords.new.ownerStep")}>
+          <div className="flex flex-col gap-3">
+            <Select
+              label={t("formRecords.new.owner")}
+              value={ownerChoice}
+              onValueChange={setOwnerChoice}
+              helpText={t("formRecords.new.ownerHelp")}
+              options={[{ value: "me", label: t("formRecords.new.ownerMe") }, ...(teams.data ?? []).map((team) => ({ value: team.teamId, label: team.teamName }))]}
+            />
+            <Checkbox label={t("formRecords.new.shareAfter")} helpText={t("formRecords.new.shareAfterHelp")} checked={shareAfter} onCheckedChange={setShareAfter} />
+          </div>
+        </Card>
         {create.isError ? <ErrorPanel error={create.error} /> : null}
         <div className="flex gap-2">
           <Button type="submit" busy={create.isPending}>

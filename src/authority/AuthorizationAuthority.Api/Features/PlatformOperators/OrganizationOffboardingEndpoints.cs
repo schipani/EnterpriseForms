@@ -9,8 +9,8 @@ namespace AuthorizationAuthority.Api.Features.PlatformOperators;
 
 /// <summary>
 /// C17 organization offboarding (PB-13, OD-AI-17). Business plane (workload credential + the delegated owner's assertion): request,
-/// withdraw, status and receipt. Business workload alone (never a user assertion): the disposition queue and the count-only disposition
-/// report. Platform plane (Platform Console credential + an active operator's assertion): queue, detail and stage decisions, each with the
+/// withdraw, status and receipt. Retention worker identity alone (never a user assertion): the disposition queue and the count-only
+/// disposition report. Platform plane (Platform Console credential + an active operator's assertion): queue, detail and stage decisions, each with the
 /// operator's own evidence. The business plane cannot approve, freeze, revoke or complete anything.
 /// </summary>
 public static class OrganizationOffboardingEndpoints
@@ -45,15 +45,19 @@ public static class OrganizationOffboardingEndpoints
             .WithName("GetOrganizationOffboardingReceipt")
             .WithSummary("C17: the operator-signed receipt of a completed case (retained classes and statuses, no record content). Every read and every refused read is recorded on the organization's audit stream (PB13-26).");
 
-        business.MapPost("/dispositions/pending", static async Task<Ok<OffboardingDispositionPending>> (OffboardingDispositionPendingQuery request, HttpContext context, OrganizationOffboardingService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+        // C17 fix (C16-AIR-01 reconciliation): the disposition queue and report are the retention worker's own workload identity only (the
+        // credential that alone may dispose); the business API's workload credential cannot reach them.
+        var worker = endpoints.MapGroup(InternalApi.Prefix + "/organization-offboarding/dispositions").WithTags("OrganizationOffboarding").RequireAuthorization(InternalAuthentication.RetentionWorkerPolicy);
+
+        worker.MapPost("/pending", static async Task<Ok<OffboardingDispositionPending>> (OffboardingDispositionPendingQuery request, HttpContext context, OrganizationOffboardingService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.GetPendingDispositionsAsync(WorkloadOnly(request, context, validator), InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
             .WithName("GetPendingOffboardingDispositions")
-            .WithSummary("C17 (business workload only): cases whose disposition two operators authorized and no complete report was recorded.");
+            .WithSummary("C17 (retention worker identity only): cases whose disposition two operators authorized and no complete report was recorded.");
 
-        business.MapPost("/dispositions/{caseId:guid}/report", static async Task<Ok<OffboardingDispositionReportResult>> (Guid caseId, OffboardingDispositionReportInput request, HttpContext context, OrganizationOffboardingService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+        worker.MapPost("/{caseId:guid}/report", static async Task<Ok<OffboardingDispositionReportResult>> (Guid caseId, OffboardingDispositionReportInput request, HttpContext context, OrganizationOffboardingService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.ReportDispositionAsync(caseId, WorkloadOnly(request, context, validator), InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
             .WithName("ReportOffboardingDisposition")
-            .WithSummary("C17 (business workload only): the retention purge engine's count-only disposition report; moves the case to Disposed or Retained once. 422 OFFBOARDING_DISPOSITION_REPORT_INVALID.");
+            .WithSummary("C17 (retention worker identity only): the retention purge engine's count-only disposition report. The Authority verifies it against its own facts (C17-M3): a mismatch moves the case to Failed (recorded false); otherwise Disposed or Retained once. 422 OFFBOARDING_DISPOSITION_REPORT_INVALID.");
 
         var platform = endpoints.MapGroup(InternalApi.Prefix + "/platform").WithTags("Platform").RequireAuthorization(InternalAuthentication.PlatformConsolePolicy);
 

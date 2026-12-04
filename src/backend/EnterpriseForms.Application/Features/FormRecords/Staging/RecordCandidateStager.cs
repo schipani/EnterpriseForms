@@ -28,8 +28,9 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
     /// refuses Prepare and Commit when a fenced head advanced: 409 <c>CATALOG_POLICY_CHANGED</c> (retryable after revalidation). Null or
     /// empty only for paths that do not validate availability (reopen, archive, document and upload writes, reprotection).
     /// </param>
+    /// <param name="intent">Phase C16 AC-3: what the operation does, recorded by the Authority (null = not stated: document, upload and import writes).</param>
     public async Task<AcceptedContentRevision> StageAndCommitAsync(RequestContext context, AcceptedContentRevision head, CandidateInput candidate, string idempotencyKey, CancellationToken cancellationToken,
-        IReadOnlyList<StagedContentItem>? currentItems = null, bool preserveSchemaVersions = false, IReadOnlyList<CatalogPolicyFenceEntry>? catalogFence = null)
+        IReadOnlyList<StagedContentItem>? currentItems = null, bool preserveSchemaVersions = false, IReadOnlyList<CatalogPolicyFenceEntry>? catalogFence = null, ContentOperationIntent? intent = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(head);
@@ -71,7 +72,8 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
         var items = allRows.Select(r => new CandidateContentItem((ManifestItemKind)r.ItemKindCode, r.ItemId, Convert.ToBase64String(BusinessSignedSchemas.Encode(r, keyVersion)))).ToList();
         var fence = catalogFence is { Count: > 0 } ? catalogFence : null;
         var prepared = await CatalogFenced(() => authority.PrepareContentChangeAsync(context.ToDelegatedUser(), new PrepareContentChangeRequest(
-            context.OrganizationId, candidate.Header.FormRecordId, operationId, head.AuthorizationRevision, head.CommittedContentRevision, head.CommittedManifestRootBase64, items, CurrentItems: currentItems, CatalogPolicyFence: fence),
+            context.OrganizationId, candidate.Header.FormRecordId, operationId, head.AuthorizationRevision, head.CommittedContentRevision, head.CommittedManifestRootBase64, items, CurrentItems: currentItems, CatalogPolicyFence: fence,
+            OperationIntent: intent?.Intent, RestoredFromOperationId: intent?.RestoredFromOperationId),
             "content:" + idempotencyKey, cancellationToken)).ConfigureAwait(false);
         if (prepared.OperationId != operationId || prepared.CandidateContentRevision != candidateRevision || prepared.SignatureKeyVersion != (int)keyVersion)
         {

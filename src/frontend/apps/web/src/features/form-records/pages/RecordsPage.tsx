@@ -5,11 +5,18 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { MAXIMUM_EXPORT_RECORD_IDS, exportScopeState } from "../../exports";
-import { AdvancedFieldSearch, FieldSearchScopeStatement, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, type ConditionDraft, type SearchFailure } from "../../search";
+import { AdvancedFieldSearch, CrossFormSearch, crossFormCapabilitiesQueryKey, FieldSearchScopeStatement, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, useCrossFormSearchApi, type ConditionDraft, type CrossFormSearchRequest, type SearchFailure } from "../../search";
 import { FORM_NAME_SLOT, FormName, FormNameMessage, formNameText, usePreferenceLanguage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { formatDateTime, parseLookupInput, recordStatusLabel, referenceFor, RECORD_STATUSES, SORT_CHOICES, sortChoiceFor, sortChoiceLabel, type RecordsSearch } from "../components/recordList";
 import { t as text, useText } from "../i18n";
+
+/** One advanced search: over the selected form (Phase C7) or, with no form selected, across forms (Phase C16). */
+type SearchRun = { kind: "form"; body: FieldSearchRequest } | { kind: "crossForm"; body: CrossFormSearchRequest };
+
+function withPageSize(run: SearchRun, pageSize: number): SearchRun {
+  return run.kind === "form" ? { kind: "form", body: { ...run.body, pageSize } } : { kind: "crossForm", body: { ...run.body, pageSize } };
+}
 
 /** Errors that mean "this page position is no longer meaningful": the list restarts from the first page. */
 const RESTART_CODES = new Set(["LIST_CHANGED", "CURSOR_INVALID", "CURSOR_SCOPE_MISMATCH"]);
@@ -66,9 +73,14 @@ export function RecordsPage() {
   });
   // A field-search result (or failure) replaces the list in the same table until cleared. Predicate values stay in memory
   // and in the POST body only — never in the address bar.
-  const [fieldSearch, setFieldSearch] = useState<{ result?: FieldSearchResponse; failure?: SearchFailure; request: FieldSearchRequest } | null>(null);
+  const [fieldSearch, setFieldSearch] = useState<{ result?: FieldSearchResponse; failure?: SearchFailure; request: SearchRun } | null>(null);
+  // Phase C16: with no form selected, search across the forms this person may search (all text fields or a field concept). Later pages
+  // of either kind of result come from the same paging endpoint.
+  const crossFormApi = useCrossFormSearchApi();
+  const crossFormCapabilities = useQuery({ queryKey: crossFormCapabilitiesQueryKey, queryFn: ({ signal }) => crossFormApi.capabilities(signal), enabled: !search.form });
+  const execute = (run: SearchRun) => (run.kind === "form" ? api.search.fieldSearch(run.body).then((r) => r.result) : crossFormApi.search(run.body));
   const runFieldSearch = useMutation({
-    mutationFn: (request: FieldSearchRequest) => api.search.fieldSearch(request).then((r) => r.result),
+    mutationFn: execute,
     onSuccess: (result, request) => setFieldSearch({ result, request }),
     onError: (error, request) => setFieldSearch({ failure: presentSearchFailure(error), request }),
   });
@@ -80,12 +92,12 @@ export function RecordsPage() {
   // Phase C12 (PG-015 "initiate authorized export"): the verified result ids go to PG-068 in navigation state (never in the address).
   // A result on one page is used as shown; a longer one is collected again page by page (at most 500 ids, the export bound).
   const exportResults = useMutation({
-    mutationFn: async (state: { result: FieldSearchResponse; request: FieldSearchRequest }) => {
+    mutationFn: async (state: { result: FieldSearchResponse; request: SearchRun }) => {
       if (Number(state.result.totalCount) === state.result.items.length) {
         return state.result.items.map((item) => item.formRecordId);
       }
       const ids = new Set<string>();
-      let page = (await api.search.fieldSearch({ ...state.request, pageSize: 100 })).result;
+      let page = await execute(withPageSize(state.request, 100));
       for (;;) {
         page.items.forEach((item) => ids.add(item.formRecordId));
         if (ids.size > MAXIMUM_EXPORT_RECORD_IDS) {
@@ -108,7 +120,7 @@ export function RecordsPage() {
   const fieldSearchAvailable = Boolean(search.form) && capabilities.data?.fieldValueSearchAvailable === true;
   const startFieldSearch = (conditions: ConditionDraft[]) => {
     if (search.form && capabilities.data) {
-      runFieldSearch.mutate(toFieldSearchRequest(search.form, conditions, capabilities.data, { recordStatus: search.status, includeArchived: search.archived, includeChildren: search.children, sortBy: sort.sortBy, sortDirection: sort.sortDirection, pageSize }));
+      runFieldSearch.mutate({ kind: "form", body: toFieldSearchRequest(search.form, conditions, capabilities.data, { recordStatus: search.status, includeArchived: search.archived, includeChildren: search.children, sortBy: sort.sortBy, sortDirection: sort.sortDirection, pageSize }) });
     }
   };
 
@@ -251,16 +263,28 @@ export function RecordsPage() {
         </div>
       </Card>
       <Card as="div" className="records-search__panel">
-        <AdvancedFieldSearch
-          collapsible={false}
-          formSelected={Boolean(search.form)}
-          capabilities={capabilities.data}
-          loading={capabilities.isPending && Boolean(search.form)}
-          loadFailed={capabilities.isError}
-          onRetryLoad={() => void capabilities.refetch()}
-          onSearch={fieldSearchAvailable ? startFieldSearch : undefined}
-          searching={runFieldSearch.isPending}
-        />
+        {search.form ? (
+          <AdvancedFieldSearch
+            collapsible={false}
+            formSelected
+            capabilities={capabilities.data}
+            loading={capabilities.isPending}
+            loadFailed={capabilities.isError}
+            onRetryLoad={() => void capabilities.refetch()}
+            onSearch={fieldSearchAvailable ? startFieldSearch : undefined}
+            searching={runFieldSearch.isPending}
+          />
+        ) : (
+          <CrossFormSearch
+            capabilities={crossFormCapabilities.data}
+            loading={crossFormCapabilities.isPending}
+            loadFailed={crossFormCapabilities.isError}
+            onRetryLoad={() => void crossFormCapabilities.refetch()}
+            filters={{ recordStatus: search.status, includeArchived: search.archived, includeChildren: search.children, sortBy: sort.sortBy, sortDirection: sort.sortDirection, pageSize }}
+            onSearch={crossFormCapabilities.data?.available ? (body) => runFieldSearch.mutate({ kind: "crossForm", body }) : undefined}
+            searching={runFieldSearch.isPending}
+          />
+        )}
       </Card>
         </div>
       </div>

@@ -195,6 +195,8 @@ public static partial class CommandPlanner
             SecurityCommandKind.UpdateRecordExporters => await UpdateRecordExportersAsync(scope, organizationId, actor, request, graph, humanGate, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateRecordImporters => await UpdateRecordImportersAsync(scope, organizationId, actor, request, graph, humanGate, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RegisterImportedRecords => await RegisterImportedRecordsAsync(scope, organizationId, actor, request, graph, at, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.ArchiveFormDefinition => await ChangeFormLifecycleAsync(scope, organizationId, actor, request, graph, humanGate, archive: true, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.UnarchiveFormDefinition => await ChangeFormLifecycleAsync(scope, organizationId, actor, request, graph, humanGate, archive: false, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.GrantSystemRole => await SecurityAdministratorAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, appoint: true, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RevokeSystemRole => await SecurityAdministratorAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, appoint: false, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.GrantOrganizationRole => await OrganizationRoleAsync(scope, organizationId, actor, request, graph, gate, at, grant: true, cancellationToken).ConfigureAwait(false),
@@ -835,10 +837,16 @@ public static partial class CommandPlanner
     /// </summary>
     private static async Task PlanRecordRegistrationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, RegisterRecordPayload payload, DesiredStateGraph graph, CommandPlan plan, CancellationToken cancellationToken)
     {
-        await RequireActiveResourceAsync(scope, organizationId, ResourceTypeNames.FormDefinition, payload.FormDefinitionId, cancellationToken).ConfigureAwait(false);
+        var form = await RequireActiveResourceAsync(scope, organizationId, ResourceTypeNames.FormDefinition, payload.FormDefinitionId, cancellationToken).ConfigureAwait(false);
         if (!graph.CanCreateRecord(actor.AuthorityUserId, payload.FormDefinitionId))
         {
             throw AuthorityException.Forbidden("actor may not create records for this form");
+        }
+
+        if (ResourceLifecycleStates.IsArchivedForm(form))
+        {
+            // C16 (OD-AI-7): an archived form takes no new records (create, child create, import); told only to a caller who may create.
+            throw FormArchived();
         }
 
         if (await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormRecord, payload.FormRecordId, cancellationToken).ConfigureAwait(false) is not null)
@@ -1225,12 +1233,13 @@ public static partial class CommandPlanner
     private static async Task<AuthorityResource> RequireActiveResourceAsync(IAuthorityScope scope, Guid organizationId, string type, Guid id, CancellationToken cancellationToken)
     {
         var resource = await scope.FindResourceAsync(organizationId, type, id, cancellationToken).ConfigureAwait(false);
-        if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active)
+        // C16: an Archived form stays a live resource for every command except record registration (checked there).
+        if (!ResourceLifecycleStates.IsLive(resource))
         {
             throw AuthorityException.NotRegistered($"{type} is not an active registered resource of the organization");
         }
 
-        return resource;
+        return resource!;
     }
 
     private static async Task RequireUserBindingAsync(IAuthorityScope scope, Guid organizationId, Guid authorityUserId, CancellationToken cancellationToken)

@@ -259,6 +259,40 @@ public sealed class DataGovernanceExportTests
         Assert.NotNull(resolution.ExportAuthorizationId);
     }
 
+    [Fact]
+    public async Task C17TheRequesterCannotApproveAsTheTargetAndAFrozenTargetReceivesNothing()
+    {
+        using var world = new World();
+        var w = world.W;
+        // The requesting owner is also an owner of the target organization (same issuer and subject).
+        w.AddUser(w.OtherOrg, w.Owner);
+        w.Allow(ResourceTypeNames.Organization, w.OtherOrg, ManageConfiguration, w.Owner);
+        var migration = await world.Grants.RequestAsync(ExportWorld.Actor(w.Owner), new RequestDataGovernanceGrantRequest(w.Org, ExportIntents.MigrationPackage, DataGovernanceGrantScopeKinds.Organization, null, w.OtherOrg, false,
+            "Migration of the organization to the new tenant", HumanCommandStepUpGateEvidence), Guid.CreateVersion7(), Ct);
+        await RefusedAsync(() => world.Grants.ApproveAsTargetAsync(ExportWorld.Actor(w.Owner), migration.DataGovernanceGrantId, new DecideDataGovernanceGrantRequest(w.OtherOrg, HumanCommandStepUpGateEvidence), Guid.CreateVersion7(), Ct), DataGovernanceErrorCodes.SelfApproval);
+
+        var outsider = Guid.CreateVersion7();
+        w.AddUser(w.OtherOrg, outsider);
+        w.Allow(ResourceTypeNames.Organization, w.OtherOrg, ManageConfiguration, outsider);
+        w.Store.Organizations.Single(o => o.OrganizationId == w.OtherOrg).OrganizationWriteFenceEnabled = true; // the target is being offboarded
+        await RefusedAsync(() => world.Grants.ApproveAsTargetAsync(ExportWorld.Actor(outsider), migration.DataGovernanceGrantId, new DecideDataGovernanceGrantRequest(w.OtherOrg, HumanCommandStepUpGateEvidence), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.OrganizationWriteFrozen);
+        Assert.Null(w.Store.DataGovernanceGrants.Single(g => g.DataGovernanceGrantId == migration.DataGovernanceGrantId).TargetApprovedByUserId);
+    }
+
+    [Fact]
+    public async Task C17AGovernanceExportStopsWhenItsRequesterIsNoLongerAnOwner()
+    {
+        using var world = new World();
+        var w = world.W;
+        w.AddRecord(w.FormA);
+        var grant = await world.ApprovedAsync();
+        // The requester loses manage_configuration before executing the grant: execution is refused (C17-B1).
+        w.Deny(ResourceTypeNames.Organization, w.Org, ManageConfiguration, w.Owner);
+        await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), world.Scope(ExportResolveModes.Submit, grant.DataGovernanceGrantId), Guid.CreateVersion7(), Ct), DataGovernanceErrorCodes.Required);
+        Assert.Empty(w.Store.ExportAuthorizations);
+        Assert.Equal(DataGovernanceGrantStatuses.Approved, w.Store.DataGovernanceGrants.Single().GrantStatusName);
+    }
+
     /// <summary>A schema 3 manifest stating exactly the Authority's facts for the governance export (complete projections, definitions, history).</summary>
     private static ExportManifestV1 GovernanceManifest(ExportWorld w, ExportAuthorization authorization, DataGovernanceGrantState grant, Guid approver, ExportWorld.RecordFacts? historyOf = null)
     {

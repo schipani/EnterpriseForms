@@ -95,6 +95,8 @@ export const retentionFr = {
   "organizations.retention.proposals.decideTitle": "Trancher l'élimination",
   "organizations.retention.proposals.decideBody": "L'approbation supprime les éléments admissibles qui ne font pas l'objet d'une suspension pour litige. Cette action est irréversible.",
   "organizations.retention.proposals.decisionReason": "Motif (facultatif)",
+  "organizations.retention.holds.stepUp": "Confirmer avec l'authentification renforcée réservée au développement",
+  "organizations.retention.holds.stepUpHelp": "L'application ou la levée d'une suspension pour litige exige une nouvelle confirmation par clé d'accès ; l'Autorité conserve la suspension. Ce substitut synthétique n'existe qu'en développement local et en test.",
   "organizations.retention.proposals.stepUp": "Confirmer avec l'authentification renforcée réservée au développement",
   "organizations.retention.proposals.stepUpHelp": "L'approbation d'une élimination exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement local et en test ; ailleurs, l'Autorité refuse l'approbation jusqu'à ce que l'authentification renforcée par clé d'accès soit offerte.",
   "organizations.retention.proposals.decided": "Décision enregistrée",

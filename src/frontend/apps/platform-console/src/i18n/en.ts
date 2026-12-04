@@ -831,4 +831,8 @@ export const en = {
   "console.error.offboardingExportNotVerified.message": "The export must be a published full-organization export of this organization, authorized after the freeze, with exactly this manifest fingerprint. Nothing was recorded.",
   "console.error.organizationWriteFrozen.title": "The organization is frozen",
   "console.error.organizationWriteFrozen.message": "The organization is being offboarded, so no changes are accepted.",
+  "console.error.organizationOffboarded.title": "The organization was offboarded",
+  "console.error.organizationOffboarded.message": "Access to this organization was revoked by its offboarding. Nothing was changed.",
+  "console.error.offboardingLegalHoldsMismatch.title": "The legal holds do not match",
+  "console.error.offboardingLegalHoldsMismatch.message": "The determination must match the organization's active legal holds, and the holds must not change after they are evaluated. If they changed, fail the case for manual review. Nothing was recorded.",
 } as const satisfies Catalog;

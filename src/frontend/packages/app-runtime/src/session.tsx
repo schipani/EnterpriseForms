@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyBranding, resetBranding } from "./branding";
 import { presentError } from "./errors";
+import { THEME_CHANGED_EVENT } from "./theme";
 import { useRuntime } from "./runtime";
 
 export type SessionStatus = "loading" | "anonymous" | "authenticated" | "expired" | "unavailable";
@@ -82,6 +83,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // C16: a change of the colour theme re-validates and re-applies the organization's branding for the new theme (text scale kept).
+  const brandingRef = useRef<BootstrapResponse["branding"] | null>(null);
+  brandingRef.current = state.bootstrap?.branding ?? null;
+  useEffect(() => {
+    const onTheme = () => {
+      const scale = Number.parseFloat(document.documentElement.style.getPropertyValue("--ui-font-scale")) || 1;
+      applyBranding(brandingRef.current, scale * 100);
+    };
+    document.documentElement.addEventListener(THEME_CHANGED_EVENT, onTheme);
+    return () => document.documentElement.removeEventListener(THEME_CHANGED_EVENT, onTheme);
+  }, []);
 
   useEffect(
     () =>

@@ -58,6 +58,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<OptionListItem> OptionListItems => Set<OptionListItem>();
 
+    public DbSet<FieldConcept> FieldConcepts => Set<FieldConcept>();
+
     public DbSet<FieldProtectionMigration> FieldProtectionMigrations => Set<FieldProtectionMigration>();
 
     public DbSet<FieldProtectionMigrationItem> FieldProtectionMigrationItems => Set<FieldProtectionMigrationItem>();
@@ -131,6 +133,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<Domain.Features.Imports.MigrationImportJobPart> MigrationImportJobParts => Set<Domain.Features.Imports.MigrationImportJobPart>();
 
     public DbSet<Domain.Features.Imports.ImportedRecordRevision> ImportedRecordRevisions => Set<Domain.Features.Imports.ImportedRecordRevision>();
+    public DbSet<Domain.Features.Imports.RecordRegistrationAbandonmentCheck> RecordRegistrationAbandonmentChecks => Set<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>();
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 

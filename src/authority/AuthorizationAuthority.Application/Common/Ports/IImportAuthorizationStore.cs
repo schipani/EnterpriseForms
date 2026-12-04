@@ -33,4 +33,12 @@ public interface IImportAuthorizationStore
 
     /// <summary>The form's Registered publication with the highest version number (C-188 registry), or null (read-only).</summary>
     Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16: one import operator approval (tracked), or null.</summary>
+    Task<ImportOperatorApproval?> FindOperatorApprovalAsync(Guid importOperatorApprovalId, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16: the organization's import operator approvals, newest first (tracked; open only: stored Requested or Approved).</summary>
+    Task<List<ImportOperatorApproval>> GetOperatorApprovalsAsync(Guid organizationId, bool openOnly, int limit, CancellationToken cancellationToken);
+
+    void AddOperatorApproval(ImportOperatorApproval approval);
 }

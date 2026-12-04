@@ -57,6 +57,15 @@ public static class InternalAuthentication
     public const string SearchIndexBuilderPolicy = "SearchIndexBuilderCaller";
     public const string SearchIndexBuilderRole = "search-index-builder";
 
+    /// <summary>
+    /// Phase C16 (C16-AIR-01): the business Worker's retention purge workload. Its own credential, scheme and role; it alone satisfies the
+    /// retention disposition routes (record purge, field history, attachment versions, authorization read). The business API's workload
+    /// credential never does. Unconfigured => no scheme is registered and the policy denies everything (purges fail closed).
+    /// </summary>
+    public const string RetentionWorkerScheme = "RetentionWorker";
+    public const string RetentionWorkerPolicy = "RetentionWorkerCaller";
+    public const string RetentionWorkerRole = "business-retention-worker";
+
     /// <summary>The signed-in Platform Operator, asserted by the Platform Console with its own key (never the business user-assertion key).</summary>
     public const string OperatorAssertionHeader = "X-Platform-Operator-Assertion";
     public const string UserAssertionHeader = "X-Delegated-User-Assertion";
@@ -95,6 +104,12 @@ public static class InternalAuthentication
             authentication.AddJwtBearer(ReconcilerScheme, options => Configure(options, identity.Reconciler));
         }
 
+        var retentionConfigured = identity.RetentionWorker.IsConfigured;
+        if (retentionConfigured)
+        {
+            authentication.AddJwtBearer(RetentionWorkerScheme, options => Configure(options, identity.RetentionWorker));
+        }
+
         var builderConfigured = identity.SearchIndexBuilder.IsConfigured;
         if (builderConfigured)
         {
@@ -131,6 +146,18 @@ public static class InternalAuthentication
                 else
                 {
                     // No reconciler credential in this deployment: nothing can ever satisfy the policy.
+                    policy.AddAuthenticationSchemes(WorkloadScheme).RequireAssertion(_ => false);
+                }
+            })
+            .AddPolicy(RetentionWorkerPolicy, policy =>
+            {
+                if (retentionConfigured)
+                {
+                    policy.AddAuthenticationSchemes(RetentionWorkerScheme).RequireAuthenticatedUser().RequireClaim("workload_role", RetentionWorkerRole);
+                }
+                else
+                {
+                    // No retention worker credential in this deployment: nothing can ever satisfy the policy.
                     policy.AddAuthenticationSchemes(WorkloadScheme).RequireAssertion(_ => false);
                 }
             })
@@ -271,6 +298,9 @@ public sealed class IdentityOptions
     /// <summary>Optional (IX-2): the search-index builder workload credential; absent => the builder plane is unreachable.</summary>
     public CredentialOptions SearchIndexBuilder { get; set; } = new();
 
+    /// <summary>Phase C16 (C16-AIR-01): the business Worker's retention purge credential.</summary>
+    public CredentialOptions RetentionWorker { get; set; } = new();
+
     /// <summary>Optional (C8 M2): the Platform Console workload credential; absent => the platform plane is unreachable.</summary>
     public CredentialOptions PlatformConsole { get; set; } = new();
 
@@ -355,6 +385,7 @@ public sealed class IdentityPolicyStartupGuard(IOptions<IdentityOptions> options
         }
 
         ValidateReconciler(identity, environment, configuration);
+        ValidateRetentionWorker(identity);
         ValidatePlatformConsole(identity, environment, configuration);
         ValidateSearchIndexBuilder(identity, environment, configuration);
 
@@ -489,6 +520,32 @@ public sealed class IdentityPolicyStartupGuard(IOptions<IdentityOptions> options
         if (!syntheticEnvironment && !string.Equals(configuration["Kestrel:EndpointDefaults:ClientCertificateMode"], "RequireCertificate", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("Outside Development/Testing the reconciler policy requires the server to demand client certificates (Kestrel:EndpointDefaults:ClientCertificateMode = RequireCertificate, C-1).");
+        }
+    }
+    /// <summary>
+    /// C16-AIR-01: the retention worker credential is complete or absent, and has its own key and issuer (distinct from every other workload
+    /// credential), so no other caller — the business API's workload credential above all — can mint a retention-worker token.
+    /// </summary>
+    public static void ValidateRetentionWorker(IdentityOptions identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        var worker = identity.RetentionWorker;
+        var partlyConfigured = !string.IsNullOrWhiteSpace(worker.Issuer) || !string.IsNullOrWhiteSpace(worker.Audience) || !string.IsNullOrWhiteSpace(worker.SharedKeyBase64);
+        if (partlyConfigured && !worker.IsConfigured)
+        {
+            throw new InvalidOperationException("Identity:RetentionWorker must be configured completely (issuer, audience, ≥256-bit key) or not at all.");
+        }
+
+        if (!worker.IsConfigured)
+        {
+            return;
+        }
+
+        var others = new[] { identity.Workload, identity.Operator, identity.UserAssertion, identity.Verifier, identity.Reconciler, identity.SearchIndexBuilder, identity.PlatformConsole, identity.OperatorAssertion };
+        if (others.Any(o => !string.IsNullOrWhiteSpace(o.SharedKeyBase64) && o.SharedKeyBase64 == worker.SharedKeyBase64)
+            || others.Any(o => !string.IsNullOrWhiteSpace(o.Issuer) && o.Issuer == worker.Issuer))
+        {
+            throw new InvalidOperationException("The retention worker credential must have its own key and issuer, distinct from every other workload credential (C16-AIR-01).");
         }
     }
 }

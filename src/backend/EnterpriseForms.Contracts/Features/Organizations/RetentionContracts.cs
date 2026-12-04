@@ -27,9 +27,10 @@ public sealed record RetentionOverviewResponse(bool CanManagePolicies, bool CanA
 /// <summary>A null period with <c>IsPolicyEnabled=false</c> means "retain indefinitely" (no policy).</summary>
 public sealed record UpdateRetentionPolicyRequest(int? RetentionPeriodDays, bool IsPolicyEnabled, long? ExpectedPolicyRevision);
 
-public sealed record PlaceLegalHoldRequest(string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string HoldReasonText);
+/// <summary>C16-AIR-01: legal holds are Authority-held; placing and releasing need step-up.</summary>
+public sealed record PlaceLegalHoldRequest(string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string HoldReasonText, bool? UseDevelopmentStepUp = null);
 
-public sealed record ReleaseLegalHoldRequest(string ReleaseReasonText, long ExpectedHoldRevision);
+public sealed record ReleaseLegalHoldRequest(string ReleaseReasonText, long ExpectedHoldRevision, bool? UseDevelopmentStepUp = null);
 
 public sealed record RetentionEligibilityRequest(string ProposalScopeName, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames);
 

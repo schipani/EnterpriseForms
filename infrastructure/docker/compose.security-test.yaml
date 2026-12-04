@@ -57,6 +57,10 @@ services:
       Identity__Reconciler__Issuer: enterpriseforms-team-membership-reconciler
       Identity__Reconciler__Audience: authorization-authority-reconciler
       Identity__Reconciler__SharedKeyBase64: ${RECONCILER_TESTING_AUTHORITY_KEY:-cmVjb25jaWxlci10ZXN0LW9ubHktc2hhcmVkLWtleS0wMDAwMDA=}
+      # C16-AIR-01: the retention worker's own credential (test-only key; distinct from every other workload key).
+      Identity__RetentionWorker__Issuer: enterpriseforms-retention-worker
+      Identity__RetentionWorker__Audience: authorization-authority-retention
+      Identity__RetentionWorker__SharedKeyBase64: cmV0ZW50aW9uLXdvcmtlci10ZXN0LW9ubHktc2hhcmVkLWtleS0wMDAwMDA=
       # IX-2 (IX-D6): synthetic search-index builder credential for this isolated stack only (TestIdentity.SearchIndexBuilderToken
       # mirrors it). Other stacks set nothing, so the builder plane is unreachable there (fail closed).
       Identity__SearchIndexBuilder__Issuer: enterpriseforms-search-index-builder
@@ -399,6 +403,9 @@ services:
       TeamMembershipReconciler__Issuer: enterpriseforms-team-membership-reconciler
       TeamMembershipReconciler__Audience: authorization-authority-reconciler
       TeamMembershipReconciler__SharedKeyBase64: ${RECONCILER_TESTING_WORKER_KEY:-cmVjb25jaWxlci10ZXN0LW9ubHktc2hhcmVkLWtleS0wMDAwMDA=}
+      RetentionWorker__Issuer: enterpriseforms-retention-worker
+      RetentionWorker__Audience: authorization-authority-retention
+      RetentionWorker__SharedKeyBase64: cmV0ZW50aW9uLXdvcmtlci10ZXN0LW9ubHktc2hhcmVkLWtleS0wMDAwMDA=
       # IX-2 (IX-D6): the same synthetic search-index builder credential as the authority above, for the Worker only (the API
       # never gets it). IX-27 recreates the worker with IX2_BUILDER_KEY set to a key the Authority does not accept (builder outage).
       SearchIndexBuilder__Issuer: ${IX2_BUILDER_ISSUER:-enterpriseforms-search-index-builder}

@@ -405,11 +405,45 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Forms the caller may design or use (authority-filtered; no other forms are disclosed). */
+        /** Forms the caller may design or use (authority-filtered; no other forms are disclosed). Phase C16: archived forms are omitted unless includeArchived=true, and then listed only to callers with the design permission (lifecycleStatus Archived). */
         get: operations["ListFormDefinitions"];
         put?: never;
         /** Registers a form with the authority (designer role) and publishes a minimal v1 layout. Requires Idempotency-Key. */
         post: operations["CreateFormDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: archives a form through the Authority's ArchiveFormDefinition command (step-up): no new records (create, child create, import answer 409 FORM_ARCHIVED); existing records stay readable, editable and shareable; versions and permissions are unchanged. Requires the Authority design permission on the form (404 otherwise) and the organization owner (403 FORBIDDEN otherwise); 409 FORM_DEFINITION_MODIFIED_CONCURRENTLY when expectedFormDefinitionRevision is stale; 422 for a change reason outside 3-500 characters; audited (FORM_ARCHIVED). Re-sending when already archived changes nothing. */
+        post: operations["ArchiveFormDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: returns an archived form to use through the Authority's UnarchiveFormDefinition command (step-up). Same permissions, concurrency and reason rules as archive; audited (FORM_UNARCHIVED). */
+        post: operations["UnarchiveFormDefinition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -585,6 +619,40 @@ export interface paths {
         head?: never;
         /** Edits a field's catalog label and description (expected revision required); key and storage type are permanent and a differing value is refused. */
         patch: operations["UpdateFieldDefinition"];
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Phase C16: sets a field's lifecycle to Available, Deprecated (still placeable, designers are warned) or Retired (publish refuses a layout that places it: 422 FIELD_RETIRED). Stored values, attachments and history are never touched and the key is never reused. Requires the Authority design permission on the form (404 otherwise); 409 FIELD_REVISION_CONFLICT when expectedFieldRevision is stale; 422 for an unknown status; audited (FIELD_DEPRECATED, FIELD_RETIRED, FIELD_REINSTATED). */
+        put: operations["ChangeFieldLifecycle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Moves a field into or out of a repeating section (Phase C16); refused while the field holds any value or is in a published version. */
+        put: operations["ChangeFieldGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection": {
@@ -895,6 +963,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/field-concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's field concepts (organization designers; 403 otherwise). With formDefinitionId: also the concept of each field of that form, for designers of the form (404 otherwise). Concepts are search metadata only: they confer no search or read permission. */
+        get: operations["GetFieldConcepts"];
+        put?: never;
+        /** Creates an organization field concept: permanent snake_case key, display name, optional description and a storage type (String, Integer, Decimal, Date, DateTime or Boolean). Organization designers only; audited (FIELD_CONCEPT_CHANGED). */
+        post: operations["CreateFieldConcept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/field-concepts/{fieldConceptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Renames, describes, retires or reactivates a concept (expected revision required; key and data type are permanent). A retired concept keeps its mappings and is not offered for search. Organization designers only; audited. */
+        patch: operations["UpdateFieldConcept"];
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/concept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Maps a field to an Active concept of the same storage type, or clears the mapping (fieldConceptId null). Designers of the form only (404 otherwise); expected field revision required (409 FIELD_REVISION_CONFLICT). A Confidential/Restricted or encrypted field is refused (422 FIELD_CONCEPT_NOT_COMPATIBLE, FIELD_CONCEPT_FIELD_PROTECTED), as is a type mismatch or a retired concept. Audited (FIELD_CONCEPT_CHANGED). */
+        put: operations["SetFieldConcept"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-definitions/{formDefinitionId}/records": {
         parameters: {
             query?: never;
@@ -1008,7 +1128,8 @@ export interface paths {
         /** Phase C6 M3: what restoring an earlier version would change (owner only; nothing is written). The version is verified through the Authority's history; current and restored values side by side (no-store), new entries, unchanged documents, current-form validation, values that would lose application encryption (OD-13), and whether the restore is possible now (Draft only). */
         get: operations["PreviewRecordRestore"];
         put?: never;
-        post?: never;
+        /** Phase C16 FR-C6-02/FR-C6-05: the restore preview for a selection of fields, sections, entries and documents (nothing is written; owner only, as the GET preview). Unselected and excluded items are not listed and stay as they are; the dry-run validation and canRestore apply to the selection; documents list each document of the version with whether it can be restored. 422 RESTORE_SELECTION_INVALID for keys or ids that are not part of the form and version. */
+        post: operations["PreviewPartialRecordRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1024,7 +1145,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; documents, related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity. */
+        /** Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity. Phase C16: selection restores only selected fields, sections, entries (exclusions allowed) and selected documents (each as a new current version, or as a new document when it was removed since; scanned clean, accepted by the field's current upload policy); the Authority records the intent Restore and validates the source version (AC-3). */
         post: operations["RestoreRecordVersion"];
         delete?: never;
         options?: never;
@@ -2909,6 +3030,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-records/cross-form-search-capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: whether search across forms can run (TRUSTED_SEARCH_NOT_ENABLED where trusted execution is off), the text length bounds of the all-text-fields mode and the organization's Active field concepts with the operators of their storage type. Which fields of which form take part is decided per search by the Authority's field approvals for the caller. */
+        get: operations["GetCrossFormSearchCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/cross-form-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16 (CLAUDE.md §11 #13 within ADR-PB-004): FreeText — a substring in any text field the Authority approved for the caller with contains; Concept — a typed condition on the fields mapped to a field concept that the Authority approved for the caller with that operator (OR within a form). Confidential, Restricted and encrypted fields never take part. Every form searched is verified completely at one Authority snapshot, all at one authorization revision (resultBasis VerifiedScan); otherwise a typed failure, never a partial result: SEARCH_VERIFICATION_LIMIT (limit_kind forms, fields, records, bytes or time), SEARCH_SNAPSHOT_CHANGED, SEARCH_VERIFICATION_UNAVAILABLE, SEARCH_REQUEST_INVALID, SEARCH_OPERATOR_NOT_SUPPORTED. Later pages: POST /field-search/page with the returned cursor. */
+        post: operations["SearchFormRecordsAcrossForms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-definitions/{formDefinitionId}/field-search": {
         parameters: {
             query?: never;
@@ -3063,6 +3218,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/incidents/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16 (SD-1): the Authorization Authority's journaled integrity failures (hash-chained, archived), newest first, linked to the triage incident of the same request when one exists. Includes detections made without a business request (census, index builds). Record identifiers only for discoverable records. Security Administrators and Security Auditors. */
+        get: operations["ListJournalIntegrityIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/security/incidents/{securityIncidentId}": {
         parameters: {
             query?: never;
@@ -3077,7 +3249,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change status or investigator (audited). 409 INCIDENT_MODIFIED_CONCURRENTLY when expectedIncidentRevision is stale. Closing never restores record visibility. */
+        /** Change status or investigator (audited, Security Administrators). The Authority journals the disposition first (status, investigator, SHA-256 of the resolution text); 503 AUTHORITY_UNAVAILABLE and no change when it cannot. 409 INCIDENT_MODIFIED_CONCURRENTLY when expectedIncidentRevision is stale. Closing never restores record visibility. */
         patch: operations["UpdateSecurityIncident"];
         trace?: never;
     };
@@ -3092,6 +3264,40 @@ export interface paths {
         put?: never;
         /** Append an investigation note (audited without its text). */
         post: operations["AddSecurityIncidentNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16 (SD-2): security incident counts for Organization Owners and Security Administrators (Authority view_security_summary). Counts only: no incident list, record identifier or investigator. Zero incidents is not evidence that data was verified. */
+        get: operations["GetSecuritySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/operations/{queue}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16 (PG-059): one durable job queue of the organization (documents, exports or imports): per-state job counts, the age of the oldest job and, where kept, retried jobs. Read-only, Security Administrators only (403 SECURITY_ADMINISTRATION_FORBIDDEN otherwise); 404 for an unknown queue. No payload, file name, record id or error text. */
+        get: operations["ReadJobQueue"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3156,7 +3362,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** PG-052 / AC-8.4 / AC-8.5: one Security Home section — gate, commands or archive (security overview) or coverage (field protection coverage). Authorized by the Authorization Authority from its committed state (Effective-edge rule, one read-only snapshot), so it is available while the organization gate is closed: gate, commands and coverage need Security Administrator; archive needs Security Administrator or Security Auditor. Counts, codes, kinds, revisions, times and identifiers only. Coverage staleness is an organization-wide comparison, not a per-form verification; this is operational information, not a compliance conclusion. */
+        /** PG-052 / AC-8.4 / AC-8.5: one Security Home section — gate, commands, archive or trust (security overview; trust is Phase C16 PG-057: signing provider, key versions, quarantined-record and integrity-failure counts) or coverage (field protection coverage). Authorized by the Authorization Authority from its committed state (Effective-edge rule, one read-only snapshot), so it is available while the organization gate is closed: gate, commands, trust and coverage need Security Administrator; archive needs Security Administrator or Security Auditor. Counts, codes, kinds, revisions, times and identifiers only. Coverage staleness is an organization-wide comparison, not a per-form verification; this is operational information, not a compliance conclusion. */
         get: operations["ReadSecurityOverviewSection"];
         put?: never;
         post?: never;
@@ -3655,6 +3861,125 @@ export interface paths {
         get: operations["DownloadImportReport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16: ended imports of the organization that may still hold source keys (provisional outcomes, unreconciled duplicate ledger, reconciliation stopped on an integrity failure), the import operator approvals and the duplicate-ledger MAC key versions (never key material). Security Administrators and Organization Owners only (403). */
+        get: operations["GetImportOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/jobs/{importJobId}/release-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16 (R4), step-up: requests a two-person release of an ended import's held source keys (reason 10..500 characters). A different Security Administrator or Organization Owner must approve; the release is then executed from the Authority's evidence only. */
+        post: operations["RequestImportKeyRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/mac-key-rotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16 (R14), step-up: requests a two-person rotation of the organization's duplicate-ledger MAC key, bound to the current version (reason 10..500 characters). */
+        post: operations["RequestImportMacKeyRotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16, step-up: a different Security Administrator or Organization Owner approves; the action is executed at once (release from the Authority's evidence; rotation by one idempotent insert of the next key version) and reported completed. */
+        post: operations["ApproveImportOperatorApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16, step-up: a different Security Administrator or Organization Owner rejects an import operator approval. */
+        post: operations["RejectImportOperatorApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: the requester withdraws an open import operator approval. */
+        post: operations["WithdrawImportOperatorApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-operations/approvals/{importOperatorApprovalId}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phase C16: executes an Approved, unexpired approval again after an interruption (the requester or the approver; idempotent). */
+        post: operations["ExecuteImportOperatorApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4297,6 +4622,25 @@ export interface components {
                 [key: string]: number | string;
             };
         };
+        ChangeFieldGroupRequest: {
+            /** Format: uuid */
+            groupDefinitionId: null | string;
+            /** Format: int64 */
+            expectedFieldRevision: number | string;
+        };
+        ChangeFieldLifecycleRequest: {
+            lifecycleStatus: string;
+            /** Format: int64 */
+            expectedFieldRevision: number | string;
+            changeReason?: null | string;
+        };
+        ChangeFormArchiveStateRequest: {
+            /** Format: int64 */
+            expectedFormDefinitionRevision: number | string;
+            changeReason: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         ChangeVersionBehaviorRequest: {
             versionBehavior: string;
             /** Format: int64 */
@@ -4424,6 +4768,12 @@ export interface components {
             /** @default false */
             recordHistoryIncluded: boolean;
         };
+        CreateFieldConceptRequest: {
+            conceptKey: null | string;
+            conceptDisplayName: null | string;
+            conceptDescription: null | string;
+            conceptDataType: null | string;
+        };
         CreateFieldOptionRequest: {
             optionKey: string;
             optionDisplayText: string;
@@ -4457,6 +4807,8 @@ export interface components {
         CreateGroupDefinitionRequest: {
             groupKey: string;
             groupDisplayName: string;
+            /** Format: uuid */
+            parentGroupDefinitionId?: null | string;
         };
         CreateImportRequest: {
             /** Format: uuid */
@@ -4504,6 +4856,44 @@ export interface components {
         };
         CreateTeamRequest: {
             teamName: string;
+        };
+        CrossFormSearchCapabilitiesResponse: {
+            available: boolean;
+            unavailableReasonCode: null | string;
+            /** Format: int32 */
+            minimumTextLength: number | string;
+            /** Format: int32 */
+            maximumTextLength: number | string;
+            concepts: components["schemas"]["CrossFormSearchConceptResponse"][];
+        };
+        CrossFormSearchConceptResponse: {
+            /** Format: uuid */
+            fieldConceptId: string;
+            conceptDisplayName: string;
+            conceptDataType: string;
+            operators: string[];
+        };
+        CrossFormSearchRequest: {
+            searchMode: null | string;
+            text?: null | string;
+            /** Format: uuid */
+            fieldConceptId?: null | string;
+            operator?: null | string;
+            value?: null | string;
+            lowerBound?: null | string;
+            upperBound?: null | string;
+            recordStatus?: null | string;
+            /** @default false */
+            includeArchived: boolean;
+            /** @default false */
+            includeChildren: boolean;
+            sortBy?: null | string;
+            sortDirection?: null | string;
+            /**
+             * Format: int32
+             * @default 25
+             */
+            pageSize: number | string;
         };
         CurrentUserResponse: {
             /** Format: uuid */
@@ -4674,6 +5064,10 @@ export interface components {
             displaySortOrder: number | string;
         };
         DecideDataGovernanceGrantRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
+        DecideImportOperatorApprovalRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
         };
@@ -4921,6 +5315,32 @@ export interface components {
             domain: string;
             signingAvailable: boolean;
             keys: components["schemas"]["ExportSigningKeyResponse"][];
+        };
+        FieldConceptCatalogueResponse: {
+            concepts: components["schemas"]["FieldConceptResponse"][];
+            canManage: boolean;
+            mappings?: null | components["schemas"]["FieldConceptMappingResponse"][];
+        };
+        FieldConceptMappingResponse: {
+            /** Format: uuid */
+            fieldDefinitionId: string;
+            /** Format: uuid */
+            fieldConceptId: null | string;
+            /** Format: int64 */
+            fieldDefinitionRevision: number | string;
+        };
+        FieldConceptResponse: {
+            /** Format: uuid */
+            fieldConceptId: string;
+            conceptKey: string;
+            conceptDisplayName: string;
+            conceptDescription: string;
+            conceptDataType: string;
+            conceptLifecycleStatus: string;
+            /** Format: int64 */
+            fieldConceptRevision: number | string;
+            /** Format: int32 */
+            mappedFieldCount: null | number | string;
         };
         FieldDefinitionResponse: {
             /** Format: uuid */
@@ -5499,6 +5919,8 @@ export interface components {
             groupKey: string;
             groupDisplayName: string;
             lifecycleStatus: string;
+            /** Format: uuid */
+            parentGroupDefinitionId?: null | string;
         };
         ImportCollisionGroupResponse: {
             /** Format: int32 */
@@ -5589,6 +6011,50 @@ export interface components {
             /** @default false */
             outcomesCorrectionStopped: boolean;
         };
+        ImportMacKeyVersionResponse: {
+            /** Format: int32 */
+            macKeyVersion: number | string;
+            /** Format: date-time */
+            macKeyCreatedOn: string;
+            isCurrent: boolean;
+        };
+        ImportOperationsResponse: {
+            unresolvedJobs: components["schemas"]["UnresolvedImportJobResponse"][];
+            approvals: components["schemas"]["ImportOperatorApprovalResponse"][];
+            /** Format: int32 */
+            currentMacKeyVersion: number | string;
+            macKeyVersions: components["schemas"]["ImportMacKeyVersionResponse"][];
+        };
+        ImportOperatorApprovalResponse: {
+            /** Format: uuid */
+            importOperatorApprovalId: string;
+            operatorActionName: string;
+            /** Format: uuid */
+            importJobId: null | string;
+            /** Format: int32 */
+            expectedMacKeyVersion: null | number | string;
+            /** Format: uuid */
+            requestedByUserId: string;
+            requestedByDisplayName: null | string;
+            approvalRequestReason: string;
+            /** Format: date-time */
+            approvalRequestedOn: string;
+            /** Format: date-time */
+            approvalExpiresOn: string;
+            approvalStatusName: string;
+            /** Format: uuid */
+            decidedByUserId: null | string;
+            decidedByDisplayName: null | string;
+            /** Format: date-time */
+            approvalDecidedOn: null | string;
+            /** Format: date-time */
+            approvalCompletedOn: null | string;
+            /** Format: int32 */
+            completedMacKeyVersion: null | number | string;
+            /** Format: int32 */
+            releasedLedgerEntryCount: null | number | string;
+            isCallerRequester: boolean;
+        };
         ImportParsingPresets: {
             /** @default yyyy-MM-dd */
             dateFormat: string;
@@ -5627,6 +6093,54 @@ export interface components {
             chunkBytes: number | string;
             receivedChunkNumbers: (number | string)[];
             alreadyReceived: boolean;
+        };
+        JobQueueResponse: {
+            queueName: string;
+            states: components["schemas"]["JobQueueStateResponse"][];
+            /** Format: int32 */
+            totalJobCount: number | string;
+            /** Format: date-time */
+            computedOn: string;
+        };
+        JobQueueStateResponse: {
+            jobStateName: string;
+            /** Format: int32 */
+            jobCount: number | string;
+            /** Format: date-time */
+            oldestCreatedOn: string;
+            /** Format: int64 */
+            oldestAgeSeconds: number | string;
+            /** Format: int32 */
+            retriedJobCount: null | number | string;
+        };
+        JournalIntegrityIncidentPageResponse: {
+            items: components["schemas"]["JournalIntegrityIncidentResponse"][];
+            /** Format: int32 */
+            totalIncidentCount: number | string;
+            /** Format: int64 */
+            nextBeforeStreamRevision: null | number | string;
+            /** Format: int64 */
+            contentIntegrityRevision: number | string;
+        };
+        JournalIntegrityIncidentResponse: {
+            /** Format: int64 */
+            journalStreamRevision: number | string;
+            /** Format: date-time */
+            journalCreatedOn: string;
+            failureReasonCode: string;
+            observerKind: string;
+            observedByWorkloadName: null | string;
+            /** Format: int64 */
+            committedContentRevision: number | string;
+            recordWithheld: boolean;
+            /** Format: uuid */
+            formRecordId: null | string;
+            recordReference: null | string;
+            journalEntryDigestHex: string;
+            archiveDeliveryState: string;
+            /** Format: uuid */
+            triageIncidentId: null | string;
+            triageIncidentReference: null | string;
         };
         LanguageCatalogEntry: {
             languageCode: string;
@@ -6376,6 +6890,7 @@ export interface components {
             /** Format: uuid */
             formRecordId: null | string;
             holdReasonText: string;
+            useDevelopmentStepUp?: null | boolean;
         };
         PresenceHeartbeatRequest: {
             /** Format: int32 */
@@ -6673,6 +7188,8 @@ export interface components {
             formRecordGroupId: string;
             /** Format: int64 */
             groupSortOrder: number | string;
+            /** Format: uuid */
+            parentFormRecordGroupId?: null | string;
         };
         RecordOccurrenceValuesRequest: {
             /** Format: uuid */
@@ -6680,6 +7197,7 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+            groups?: null | components["schemas"]["RecordGroupValuesRequest"][];
         };
         RecordPermissionsResponse: {
             canRead: boolean;
@@ -6743,6 +7261,7 @@ export interface components {
             acknowledgePlaintext: boolean;
             /** Format: uuid */
             expectedLayoutVersionId?: null | string;
+            selection?: null | components["schemas"]["RestoreSelectionRequest"];
         };
         RecordRestoreResponse: {
             /** Format: uuid */
@@ -6756,6 +7275,7 @@ export interface components {
             eTag: string;
             changedFieldKeys: string[];
             clearedFieldKeys: string[];
+            restoredDocumentIds?: null | string[];
         };
         RecordSecurityChangeResponse: {
             changeKind: string;
@@ -6916,6 +7436,7 @@ export interface components {
             releaseReasonText: string;
             /** Format: int64 */
             expectedHoldRevision: number | string;
+            useDevelopmentStepUp?: null | boolean;
         };
         RemoveDocumentRequest: {
             /** Format: int64 */
@@ -6958,12 +7479,42 @@ export interface components {
         RequestFieldProtectionReconciliationRequest: {
             requestReason: string;
         };
+        RequestImportKeyReleaseRequest: {
+            approvalRequestReason: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
+        RequestImportMacKeyRotationRequest: {
+            approvalRequestReason: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         RequestOrganizationOffboardingRequest: {
             reason: string;
             useDevelopmentStepUp: boolean;
         };
         ResolveImportDuplicatesRequest: {
             choices: components["schemas"]["ImportDuplicateChoice"][];
+        };
+        RestoreDocumentChangeResponse: {
+            /** Format: uuid */
+            fileAttachmentId: string;
+            fieldKey: string;
+            fileName: string;
+            /** Format: int32 */
+            currentVersionNumber: null | number | string;
+            /** Format: int32 */
+            restoredVersionNumber: number | string;
+            change: string;
+            restorable: boolean;
+            blockedCode: null | string;
+        };
+        RestoreEntryChangeResponse: {
+            /** Format: uuid */
+            formRecordGroupId: string;
+            /** Format: int32 */
+            position: number | string;
+            change: string;
         };
         RestoreFieldChangeResponse: {
             fieldKey: string;
@@ -6975,6 +7526,9 @@ export interface components {
             inCurrentForm: boolean;
             storedEncrypted: boolean;
             plaintextAcknowledgementRequired: boolean;
+        };
+        RestorePreviewRequest: {
+            selection?: null | components["schemas"]["RestoreSelectionRequest"];
         };
         RestorePreviewResponse: {
             /** Format: uuid */
@@ -7002,6 +7556,7 @@ export interface components {
             /** Format: int32 */
             layoutVersionNumber?: null | number | string;
             blockedSubReason?: null | components["schemas"]["ErrorReasonResponse"];
+            documents?: null | components["schemas"]["RestoreDocumentChangeResponse"][];
         };
         RestoreSectionChangeResponse: {
             groupKey: string;
@@ -7015,6 +7570,14 @@ export interface components {
             /** Format: int32 */
             removedEntryCount: number | string;
             inCurrentForm: boolean;
+            entries?: null | components["schemas"]["RestoreEntryChangeResponse"][];
+        };
+        RestoreSelectionRequest: {
+            fieldKeys?: null | string[];
+            groupKeys?: null | string[];
+            groupEntryIds?: null | string[];
+            excludedFieldKeys?: null | string[];
+            documentIds?: null | string[];
         };
         RestoreValidationResponse: {
             code: string;
@@ -7334,6 +7897,28 @@ export interface components {
             assignableInvestigators: components["schemas"]["SecurityIncidentInvestigatorResponse"][];
             evidenceStatement: string;
             evidenceStatementCode?: null | string;
+            /** @default false */
+            canManageIncident: boolean;
+            journaledDispositions?: null | components["schemas"]["SecurityIncidentDispositionResponse"][];
+            /** @default false */
+            dispositionHistoryAvailable: boolean;
+        };
+        SecurityIncidentDispositionResponse: {
+            /** Format: int64 */
+            journalStreamRevision: number | string;
+            /** Format: date-time */
+            recordedOn: string;
+            incidentStatusName: string;
+            /** Format: uuid */
+            assignedToUserId: null | string;
+            assignedToDisplayName: null | string;
+            resolutionDigestPresent: boolean;
+            resolutionDigestMatchesCurrent: boolean;
+            /** Format: int64 */
+            incidentRevision: number | string;
+            actorDisplayName: string;
+            journalEntryDigestHex: string;
+            archiveDeliveryState: string;
         };
         SecurityIncidentInvestigatorResponse: {
             /** Format: uuid */
@@ -7485,11 +8070,44 @@ export interface components {
             commands: null | components["schemas"]["SecurityOverviewCommandsResponse"];
             archive: null | components["schemas"]["SecurityOverviewArchiveResponse"];
             coverage: null | components["schemas"]["SecurityCoverageResponse"];
+            trust?: null | components["schemas"]["SecurityOverviewTrustResponse"];
         };
         SecurityOverviewStateCountResponse: {
             commandState: string;
             /** Format: int32 */
             commandCount: number | string;
+        };
+        SecurityOverviewTrustResponse: {
+            signingProviderName: null | string;
+            /** Format: int32 */
+            currentSigningKeyVersion: null | number | string;
+            /** Format: int32 */
+            minimumVerificationKeyVersion: null | number | string;
+            keyUsagePaused: null | boolean;
+            /** Format: int32 */
+            quarantinedRecordCount: number | string;
+            /** Format: int32 */
+            integrityIncidentCount: number | string;
+            /** Format: date-time */
+            latestIntegrityIncidentOn: null | string;
+            trustStatement: string;
+        };
+        SecuritySummaryResponse: {
+            /** Format: int32 */
+            openIncidentCount: number | string;
+            /** Format: int32 */
+            investigatingIncidentCount: number | string;
+            /** Format: int32 */
+            activeCriticalIncidentCount: number | string;
+            /** Format: int32 */
+            activeHighIncidentCount: number | string;
+            /** Format: int32 */
+            confirmedIntegrityFailureCount: number | string;
+            /** Format: int32 */
+            closedIncidentCount: number | string;
+            /** Format: date-time */
+            computedOn: string;
+            coverageStatementCode: string;
         };
         SessionResponse: {
             authenticated: boolean;
@@ -7504,6 +8122,12 @@ export interface components {
             /** Format: date-time */
             expiresOn: null | string;
             identityProviderKind: string;
+        };
+        SetFieldConceptRequest: {
+            /** Format: uuid */
+            fieldConceptId: null | string;
+            /** Format: int64 */
+            expectedFieldDefinitionRevision: number | string;
         };
         ShareDetailsResponse: {
             /** Format: uuid */
@@ -7735,6 +8359,23 @@ export interface components {
         UnlinkChildRecordRequest: {
             removalReason: string;
         };
+        UnresolvedImportJobResponse: {
+            /** Format: uuid */
+            importJobId: string;
+            /** Format: uuid */
+            targetFormDefinitionId: string;
+            importJobState: string;
+            /** Format: date-time */
+            terminalOn: null | string;
+            duplicateDetectionEnabled: boolean;
+            outcomesProvisional: boolean;
+            ledgerUnreconciled: boolean;
+            reconciliationStopped: boolean;
+            /** Format: int32 */
+            evidenceReconciliationAttemptCount: number | string;
+            /** Format: int32 */
+            approvedKeyedItemCount: null | number | string;
+        };
         UpdateBrandingRequest: {
             /** Format: int64 */
             expectedBrandingRevision: number | string;
@@ -7756,6 +8397,13 @@ export interface components {
             expectedHeadRevisions?: null | {
                 [key: string]: number | string;
             };
+        };
+        UpdateFieldConceptRequest: {
+            /** Format: int64 */
+            expectedFieldConceptRevision: number | string;
+            conceptDisplayName?: null | string;
+            conceptDescription?: null | string;
+            conceptLifecycleStatus?: null | string;
         };
         UpdateFieldDefinitionRequest: {
             fieldDisplayName: string;
@@ -8785,7 +9433,9 @@ export interface operations {
     };
     ListFormDefinitions: {
         parameters: {
-            query?: never;
+            query?: {
+                includeArchived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8823,6 +9473,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormDefinitionResponse"];
+                };
+            };
+        };
+    };
+    ArchiveFormDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFormArchiveStateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormDefinitionDetailResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UnarchiveFormDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFormArchiveStateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormDefinitionDetailResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -9156,6 +9930,87 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateFieldDefinitionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldDefinitionResponse"];
+                };
+            };
+        };
+    };
+    ChangeFieldLifecycle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+                fieldDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFieldLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldDefinitionResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ChangeFieldGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+                fieldDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFieldGroupRequest"];
             };
         };
         responses: {
@@ -9693,6 +10548,213 @@ export interface operations {
             };
         };
     };
+    GetFieldConcepts: {
+        parameters: {
+            query?: {
+                formDefinitionId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldConceptCatalogueResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateFieldConcept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFieldConceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldConceptResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateFieldConcept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fieldConceptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFieldConceptRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldConceptResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SetFieldConcept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+                fieldDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetFieldConceptRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldConceptMappingResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     CreateFormRecord: {
         parameters: {
             query?: never;
@@ -9880,6 +10942,33 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePreviewResponse"];
+                };
+            };
+        };
+    };
+    PreviewPartialRecordRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                contentRevision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestorePreviewRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -13834,6 +14923,77 @@ export interface operations {
             };
         };
     };
+    GetCrossFormSearchCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrossFormSearchCapabilitiesResponse"];
+                };
+            };
+        };
+    };
+    SearchFormRecordsAcrossForms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrossFormSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldSearchResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetFieldSearchConfiguration: {
         parameters: {
             query?: never;
@@ -14167,6 +15327,29 @@ export interface operations {
             };
         };
     };
+    ListJournalIntegrityIncidents: {
+        parameters: {
+            query?: {
+                before?: number | string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalIntegrityIncidentPageResponse"];
+                };
+            };
+        };
+    };
     GetSecurityIncident: {
         parameters: {
             query?: never;
@@ -14237,6 +15420,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityIncidentDetailResponse"];
+                };
+            };
+        };
+    };
+    GetSecuritySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySummaryResponse"];
+                };
+            };
+        };
+    };
+    ReadJobQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                queue: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueueResponse"];
                 };
             };
         };
@@ -15972,6 +17197,352 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetImportOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperationsResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RequestImportKeyRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestImportKeyReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RequestImportMacKeyRotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestImportMacKeyRotationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ApproveImportOperatorApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importOperatorApprovalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideImportOperatorApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RejectImportOperatorApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importOperatorApprovalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideImportOperatorApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawImportOperatorApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importOperatorApprovalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ExecuteImportOperatorApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importOperatorApprovalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOperatorApprovalResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

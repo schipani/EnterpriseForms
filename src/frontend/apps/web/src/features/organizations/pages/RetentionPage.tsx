@@ -117,11 +117,12 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
   const [formId, setFormId] = useState("");
   const [recordId, setRecordId] = useState("");
   const [reason, setReason] = useState("");
+  const [stepUp, setStepUp] = useState(false);
   const [releasing, setReleasing] = useState<LegalHoldResponse | null>(null);
   const place = useMutation({
     mutationFn: () =>
       api.organization
-        .placeLegalHold({ holdScopeName: scope, formDefinitionId: scope === "Form" ? formId : null, formRecordId: scope === "Record" ? recordId.trim() : null, holdReasonText: reason.trim() })
+        .placeLegalHold({ holdScopeName: scope, formDefinitionId: scope === "Form" ? formId : null, formRecordId: scope === "Record" ? recordId.trim() : null, holdReasonText: reason.trim(), useDevelopmentStepUp: stepUp })
         .then((r) => r.result),
     onSuccess: async () => {
       setReason("");
@@ -201,10 +202,11 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
           />
         ) : null}
         <TextArea label={t("organizations.retention.holds.reasonLabel")} helpText={t("organizations.retention.holds.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
+        <Checkbox label={t("organizations.retention.holds.stepUp")} helpText={t("organizations.retention.holds.stepUpHelp")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} />
         {place.isError ? <ErrorPanel error={place.error} /> : null}
         {place.isSuccess ? <StatusMessage tone="success" title={t("organizations.retention.holds.placed")} /> : null}
         <div>
-          <Button busy={place.isPending} disabled={!targetReady || reason.trim().length < 10} onClick={() => place.mutate()}>
+          <Button busy={place.isPending} disabled={!targetReady || reason.trim().length < 10 || !stepUp} onClick={() => place.mutate()}>
             {t("organizations.retention.holds.place")}
           </Button>
         </div>
@@ -219,8 +221,10 @@ function ReleaseHoldDialog({ hold, onClose }: { hold: LegalHoldResponse; onClose
   const api = useApi();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
+  const [stepUp, setStepUp] = useState(false);
   const release = useMutation({
-    mutationFn: () => api.organization.releaseLegalHold(hold.legalHoldId, { releaseReasonText: reason.trim(), expectedHoldRevision: Number(hold.holdRevision) }).then((r) => r.result),
+    mutationFn: () =>
+      api.organization.releaseLegalHold(hold.legalHoldId, { releaseReasonText: reason.trim(), expectedHoldRevision: Number(hold.holdRevision), useDevelopmentStepUp: stepUp }).then((r) => r.result),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       onClose();
@@ -233,13 +237,14 @@ function ReleaseHoldDialog({ hold, onClose }: { hold: LegalHoldResponse; onClose
       title={t("organizations.retention.holds.releaseTitle")}
       locked={release.isPending}
       footer={
-        <Button busy={release.isPending} disabled={reason.trim().length < 10} onClick={() => release.mutate()}>
+        <Button busy={release.isPending} disabled={reason.trim().length < 10 || !stepUp} onClick={() => release.mutate()}>
           {t("organizations.retention.holds.release")}
         </Button>
       }
     >
       <p>{hold.holdReasonText}</p>
       <TextArea label={t("organizations.retention.holds.releaseReason")} helpText={t("organizations.retention.holds.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
+      <Checkbox label={t("organizations.retention.holds.stepUp")} helpText={t("organizations.retention.holds.stepUpHelp")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} />
       {release.isError ? <ErrorPanel error={release.error} /> : null}
     </Dialog>
   );

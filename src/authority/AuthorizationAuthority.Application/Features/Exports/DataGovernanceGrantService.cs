@@ -17,7 +17,8 @@ namespace AuthorizationAuthority.Application.Features.Exports;
 /// its export authorization (no publication, no retrieval afterwards). Every transition is journaled on the audit stream. Approvers gain no
 /// record access: the grant only feeds the one export authorization that executes it.
 /// </summary>
-public sealed class DataGovernanceGrantService(IAuthorityStore store, PermissionCheckService permissions, HumanCommandStepUpGate stepUp, ExportAuthorizationService exports, TimeProvider clock)
+public sealed class DataGovernanceGrantService(IAuthorityStore store, PermissionCheckService permissions, HumanCommandStepUpGate stepUp, ExportAuthorizationService exports, TimeProvider clock,
+    PlatformOperators.PlatformJournal? platformJournal = null)
 {
     /// <summary>OD-AI-15: an undecided or unexecuted grant lapses 24 hours after the request.</summary>
     public static readonly TimeSpan GrantLifetime = TimeSpan.FromHours(24);
@@ -76,6 +77,7 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
             throw new AuthorityException(DataGovernanceErrorCodes.NotAvailable, 404, false, "the target organization is not available");
         }
 
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var grant = new DataGovernanceGrant
         {
@@ -94,6 +96,7 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         };
         scope.Exports.AddGrant(grant);
         Journal(scope, locked, DataGovernanceJournalKinds.Requested, grant, bound.AuthorityUserId, null, correlationId);
+        GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.Requested, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToState(grant, bound.AuthorityUserId, canDecide: false, canApproveAsTarget: false, canRevoke: true, now);
     }
@@ -122,11 +125,14 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
             throw Conflict("the grant is no longer awaiting a decision");
         }
 
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
+
         grant.GrantStatusName = decision;
         grant.ApprovedByUserId = decision == DataGovernanceGrantStatuses.Approved ? bound.AuthorityUserId : null;
         grant.GrantDecidedOn = now;
         grant.GrantRevision++;
         Journal(scope, locked, decision == DataGovernanceGrantStatuses.Approved ? DataGovernanceJournalKinds.Approved : DataGovernanceJournalKinds.Rejected, grant, bound.AuthorityUserId, null, correlationId);
+        GovernanceGrantJournal.Append(scope, head, grant, decision == DataGovernanceGrantStatuses.Approved ? DataGovernanceJournalKinds.Approved : DataGovernanceJournalKinds.Rejected, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToState(grant, bound.AuthorityUserId, canDecide: false, canApproveAsTarget: false, canRevoke: decision == DataGovernanceGrantStatuses.Approved, now);
     }
@@ -138,7 +144,10 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         stepUp.RequireStepUp(request.StepUpEvidence);
         await RequireAsync(actor, request.OrganizationId, [RequestedAction.ManageOrganization], correlationId, cancellationToken).ConfigureAwait(false);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var (_, bound, grant) = await LoadAsync(scope, request.OrganizationId, grantId, actor, asTarget: true, cancellationToken).ConfigureAwait(false);
+        var (target, bound, grant) = await LoadAsync(scope, request.OrganizationId, grantId, actor, asTarget: true, cancellationToken).ConfigureAwait(false);
+        // C17 review m7: a frozen or offboarded target receives nothing.
+        OrganizationOffboarding.OrganizationWriteFence.Require(target);
+        await OrganizationOffboarding.OffboardingRevocation.RequireSessionAllowedAsync(scope, target, bound.AuthorityUserId, cancellationToken).ConfigureAwait(false);
         // The journal entry belongs to the source organization's stream (the grant's own organization).
         var source = await scope.LockOrganizationAsync(grant.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw NotAvailable();
         var now = clock.GetUtcNow();
@@ -147,10 +156,20 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
             throw Conflict("the grant cannot be approved by the target organization in its current state");
         }
 
+        // C17 review m7: "approved by both organizations' owners" means two people: the requester's own identity cannot approve as the target.
+        if (await scope.FindIdentityBindingByUserAsync(grant.OrganizationId, grant.RequestedByUserId, cancellationToken).ConfigureAwait(false) is { } requester
+            && requester.IdentityIssuerUri == bound.Binding.IdentityIssuerUri && requester.IdentitySubjectIdentifier == bound.Binding.IdentitySubjectIdentifier)
+        {
+            throw new AuthorityException(DataGovernanceErrorCodes.SelfApproval, 403, false, "the requester cannot approve their own grant for the target organization");
+        }
+
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
+
         grant.TargetApprovedByUserId = bound.AuthorityUserId;
         grant.TargetApprovedOn = now;
         grant.GrantRevision++;
         Journal(scope, source, DataGovernanceJournalKinds.TargetApproved, grant, bound.AuthorityUserId, null, correlationId);
+        GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.TargetApproved, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToState(grant, bound.AuthorityUserId, canDecide: false, canApproveAsTarget: false, canRevoke: false, now);
     }
@@ -171,9 +190,12 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
             throw Conflict("only an undecided or unexecuted grant can be withdrawn");
         }
 
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
+
         grant.GrantStatusName = DataGovernanceGrantStatuses.Withdrawn;
         grant.GrantRevision++;
         Journal(scope, locked, DataGovernanceJournalKinds.Withdrawn, grant, bound.AuthorityUserId, null, correlationId);
+        GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.Withdrawn, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToState(grant, bound.AuthorityUserId, false, false, false, now);
     }
@@ -202,6 +224,7 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
             throw AuthorityException.Invalid("reason_code must be an upper-case code");
         }
 
+        var head = await GovernanceGrantJournal.LockAsync(scope, platformJournal, clock, correlationId, cancellationToken).ConfigureAwait(false);
         grant.GrantStatusName = DataGovernanceGrantStatuses.Revoked;
         grant.GrantRevokedOn = now;
         grant.GrantRevokedByUserId = bound.AuthorityUserId;
@@ -213,6 +236,7 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         }
 
         Journal(scope, locked, DataGovernanceJournalKinds.Revoked, grant, bound.AuthorityUserId, reasonCode, correlationId);
+        GovernanceGrantJournal.Append(scope, head, grant, DataGovernanceJournalKinds.Revoked, correlationId, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToState(grant, bound.AuthorityUserId, false, false, false, now);
     }

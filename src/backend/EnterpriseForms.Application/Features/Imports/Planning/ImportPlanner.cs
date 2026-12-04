@@ -384,6 +384,7 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
             }
 
             var group = form.Groups.Single(g => g.GroupKey == groupKey);
+            RefuseNested(group);
             var entryValues = new Dictionary<string, string>(StringComparer.Ordinal);
             var groupFields = form.Fields.Where(f => f.GroupDefinitionId == group.GroupDefinitionId && form.PlacedFieldIds.Contains(f.FieldDefinitionId)).ToList();
             foreach (var value in entry.Values)
@@ -504,6 +505,7 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
                     continue;
                 }
 
+                RefuseNested(fieldGroup);
                 group = fieldGroup;
                 MapArchiveValue(item, entryValues, field, form, value);
             }
@@ -818,6 +820,15 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
                 Reason = ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
                 FieldKeys = ["presets.timeZone"],
             };
+        }
+    }
+
+    /// <summary>Phase C16: an import addresses record-level repeating sections only; entries nested in other entries are refused, never flattened.</summary>
+    private static void RefuseNested(GroupDefinition group)
+    {
+        if (group.ParentGroupDefinitionId is not null)
+        {
+            throw new BusinessException(ImportErrorCodes.NestedSectionUnsupported, 422, $"'{group.GroupKey}' repeats inside the entries of another section; nested entries cannot be imported");
         }
     }
 }

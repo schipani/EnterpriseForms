@@ -412,6 +412,10 @@ public sealed class ImportJobHandlers(
                 throw Refused();
             }
         }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == FormArchival.Code)
+        {
+            throw FormArchival.Exception(); // Phase C16: an archived form takes no imports
+        }
         catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityImportErrorCodes.PermissionRequired || ex.HttpStatusCode is 403 or 404)
         {
             throw Refused();

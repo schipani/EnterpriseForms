@@ -1,4 +1,5 @@
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Organizations.Retention;
 using EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 using EnterpriseForms.Application.Features.SecurityOperations.Incidents;
@@ -109,12 +110,12 @@ public sealed class C16RetentionTests
         var held = w.AddArchivedRecord(ageDays: 40);
         var other = w.AddArchivedRecord(ageDays: 40);
         await w.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
-        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), new PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Litigation matter 2026-114"), Ct);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), new PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Litigation matter 2026-114", true), Ct);
 
         await w.Worker.StepAsync("test", Ct);
 
         Assert.Equal(("Archived", 5), (held.RecordStatus, held.ContentRowCount));
-        Assert.DoesNotContain(held.FormRecordId, w.Authority.PurgeCalls); // never even sent to the Authority
+        Assert.DoesNotContain(held.FormRecordId, w.Authority.PurgedRecords); // the Authority refused it from its own hold
         Assert.Equal("Deleted", other.RecordStatus);
         Assert.Equal(RetentionDispositionOutcomes.RetainedByLegalHold, w.Store.Items.Single(i => i.DisposedEntityId == held.FormRecordId).DispositionOutcomeName);
 
@@ -123,10 +124,10 @@ public sealed class C16RetentionTests
         await w2.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
         var record = w2.AddArchivedRecord(ageDays: 40);
         await w2.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
-        await w2.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Organization", null, null, "Regulatory inquiry, all records"), Ct);
+        await w2.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Organization", null, null, "Regulatory inquiry, all records", true), Ct);
         await w2.Worker.StepAsync("test", Ct);
         Assert.Equal("Archived", record.RecordStatus);
-        Assert.Empty(w2.Authority.PurgeCalls);
+        Assert.Empty(w2.Authority.PurgedRecords);
     }
 
     [Fact]
@@ -152,7 +153,7 @@ public sealed class C16RetentionTests
         Assert.Equal("Deleted", a.RecordStatus);
         Assert.Equal("Archived", quarantined.RecordStatus);
         var review = w.Store.Items.Single(i => i.DisposedEntityId == quarantined.FormRecordId);
-        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, "RECORD_QUARANTINED"), (review.DispositionOutcomeName, review.DispositionReasonCode));
+        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.RecordQuarantined), (review.DispositionOutcomeName, review.DispositionReasonCode));
     }
 
     [Fact]
@@ -207,11 +208,11 @@ public sealed class C16RetentionTests
         var w = new C16RetentionWorld();
         var archived = w.AddArchivedRecord(ageDays: 1);
         var held = w.AddArchivedRecord(ageDays: 1);
-        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding"), Ct);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding", true), Ct);
         var operation = Guid.CreateVersion7();
         // The offboarding flow holds its own Approved Authority authorization (basis OrganizationOffboarding).
         w.Authority.Authorizations[operation] = new AuthorityRetentionPurgeAuthorization(operation, C16RetentionWorld.Organization, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('a', 64),
-            C16RetentionWorld.Owner, DateTimeOffset.UtcNow, C16RetentionWorld.SecurityAdministrator, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
+            C16RetentionWorld.Owner, DateTimeOffset.UtcNow, C16RetentionWorld.SecurityAdministrator, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), "Organization", null, RetentionCategories.Configurable.ToList(), []);
         var result = await ((IRetentionDispositionService)w.Engine).DisposeAsync(new RetentionDispositionRequest(C16RetentionWorld.Organization, operation, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, C16RetentionWorld.Owner), Ct);
 
         Assert.True(result.IsComplete);
@@ -220,5 +221,131 @@ public sealed class C16RetentionTests
         var records = result.Categories.Single(c => c.CategoryName == RetentionCategories.ArchivedRecords);
         Assert.Equal((1, 1), (records.DeletedCount, records.RetainedByLegalHoldCount));
         Assert.True(result.Categories.Single(c => c.CategoryName == RetentionCategories.ImmutableSecurityEvidence).RetainedByImmutableAuditPolicyCount > 0);
+    }
+
+    [Fact]
+    public async Task TheAuthorityRefusesForgedBusinessCandidatesFromItsOwnFacts()
+    {
+        // C16-AIR-01: the business store says every record is an old archived record of the approved form; the Authority's own facts disagree.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var legitimate = w.AddArchivedRecord(ageDays: 40);
+        var otherForm = w.AddArchivedRecord(ageDays: 40);
+        w.Authority.Records[otherForm.FormRecordId] = w.Authority.Records[otherForm.FormRecordId] with { FormDefinitionId = Guid.CreateVersion7() }; // planted into the form
+        var live = w.AddArchivedRecord(ageDays: 40);
+        w.Authority.Records[live.FormRecordId] = w.Authority.Records[live.FormRecordId] with { HeaderStatus = "Draft" }; // business status forged to Archived
+        var young = w.AddArchivedRecord(ageDays: 40);
+        w.Authority.Records[young.FormRecordId] = w.Authority.Records[young.FormRecordId] with { HeadCommittedOn = w.Clock.GetUtcNow().AddDays(-2) }; // business date backdated
+        var held = w.AddArchivedRecord(ageDays: 40);
+        var proposal = await w.Handlers.ProposeAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner),
+            new ProposeRetentionPurgeRequest("Form", C16RetentionWorld.Form, [RetentionCategories.ArchivedRecords], "Retention review of archived records"), Ct);
+        await w.Handlers.DecideAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), proposal.RetentionPurgeProposalId, new DecideRetentionPurgeRequest(true, null, true), Ct);
+        // A hold placed after approval, whose business projection a hostile writer then deletes: the Authority still holds it.
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), new PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Litigation matter 2026-115", true), Ct);
+        w.Store.Holds.Clear();
+
+        await w.Worker.StepAsync("test", Ct);
+
+        Assert.Equal(new HashSet<Guid> { legitimate.FormRecordId }, w.Authority.PurgedRecords);
+        Assert.Equal("Deleted", legitimate.RecordStatus);
+        foreach (var (record, outcome, code) in new[]
+                 {
+                     (otherForm, RetentionDispositionOutcomes.ExceptionRequiresManualReview, (string?)AuthorityRetentionErrorCodes.OutOfScope),
+                     (live, RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible),
+                     (young, RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible),
+                     (held, RetentionDispositionOutcomes.RetainedByLegalHold, null),
+                 })
+        {
+            Assert.Equal(("Archived", 5), (record.RecordStatus, record.ContentRowCount)); // nothing deleted in the business database either
+            var item = w.Store.Items.Single(i => i.DisposedEntityId == record.FormRecordId);
+            Assert.Equal((outcome, code), (item.DispositionOutcomeName, item.DispositionReasonCode));
+        }
+    }
+
+    [Fact]
+    public async Task LegalHoldsAreAuthorityHeldAndNeedStepUp()
+    {
+        var w = new C16RetentionWorld();
+        var record = w.AddArchivedRecord(ageDays: 40);
+        await Assert.ThrowsAsync<AuthorityClientException>(() => w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner),
+            new PlaceLegalHoldRequest("Record", null, record.FormRecordId, "Litigation matter 2026-116"), Ct));
+        Assert.Empty(w.Store.Holds); // no business row without the Authority hold
+        Assert.Empty(w.Authority.Holds);
+
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Record", null, record.FormRecordId, "Litigation matter 2026-116", true), Ct);
+        var hold = Assert.Single(w.Store.Holds);
+        Assert.Equal(hold.LegalHoldId, Assert.Single(w.Authority.Holds).RetentionLegalHoldId); // the business row projects the Authority hold
+        await w.Handlers.ReleaseHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), hold.LegalHoldId, new ReleaseLegalHoldRequest("Matter closed by counsel", hold.HoldRevision, true), Ct);
+        Assert.Equal("Released", Assert.Single(w.Authority.Holds).HoldStatusName);
+    }
+
+    [Fact]
+    public async Task TheAuthorizationBasisMustBeTheRunBasis()
+    {
+        // C16-AIR-07: an approved retention-policy authorization cannot drive an organization-offboarding disposal.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var record = w.AddArchivedRecord(ageDays: 1);
+        var operation = await w.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ((IRetentionDispositionService)w.Engine).DisposeAsync(
+            new RetentionDispositionRequest(C16RetentionWorld.Organization, operation, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, C16RetentionWorld.Owner), Ct));
+        Assert.Empty(w.Authority.PurgeCalls);
+        Assert.Equal("Archived", record.RecordStatus);
+    }
+
+    [Fact]
+    public async Task ABusinessDisposalFailureIsRetriedThenSentToManualReview()
+    {
+        // C16-AIR-08: the Authority purge committed, the business deletion fails; bounded retries, then manual review (never an endless re-lease).
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var record = w.AddArchivedRecord(ageDays: 40);
+        w.Store.FailingDeletes.Add(record.FormRecordId);
+        var operation = await w.ProposeAndApproveAsync(RetentionCategories.ArchivedRecords);
+        var request = new RetentionDispositionRequest(C16RetentionWorld.Organization, operation, RetentionDispositionBases.RetentionPolicy, RetentionDispositionScopes.Organization, null, null, null, null);
+
+        var first = await w.Engine.DisposeAsync(request, Ct);
+        Assert.False(first.IsComplete);
+        Assert.Empty(w.Store.Items);
+        Assert.Contains(record.FormRecordId, w.Authority.PurgedRecords);
+
+        w.Store.Runs.Single().RunAttemptCount = w.Options.MaximumItemAttempts;
+        var last = await w.Engine.DisposeAsync(request, Ct);
+        Assert.True(last.IsComplete);
+        var item = Assert.Single(w.Store.Items);
+        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, "BUSINESS_DISPOSAL_FAILED"), (item.DispositionOutcomeName, item.DispositionReasonCode));
+    }
+
+    [Fact]
+    public async Task ACurrentAttachmentVersionIsNeverDisposedEvenWhenTheBusinessRowSaysSuperseded()
+    {
+        // C16-AIR-02: the business "current" flag is forged; the Authority refuses a version of the current head and the ciphertext stays.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.SoftDeletedAttachmentVersions, 30);
+        var record = w.AddArchivedRecord(ageDays: 40);
+        var version = w.Store.Versions.Single(v => v.FormRecordId == record.FormRecordId);
+        var index = w.Store.Versions.IndexOf(version);
+        w.Store.Versions[index] = version with { Current = false };
+        await w.ProposeAndApproveAsync(RetentionCategories.SoftDeletedAttachmentVersions);
+
+        await w.Worker.StepAsync("test", Ct);
+
+        Assert.Contains(version.StorageObjectKey, w.Storage.Objects);
+        Assert.Empty(w.Authority.DisposedVersions);
+        var item = w.Store.Items.Single(i => i.DisposedEntityId == version.FileAttachmentVersionId);
+        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible), (item.DispositionOutcomeName, item.DispositionReasonCode));
+
+        // A version that really left the head is disposed and recorded by the Authority before its ciphertext is deleted.
+        var w2 = new C16RetentionWorld();
+        await w2.SetPolicyAsync(RetentionCategories.SoftDeletedAttachmentVersions, 30);
+        var record2 = w2.AddArchivedRecord(ageDays: 40);
+        var old = w2.Store.Versions.Single(v => v.FormRecordId == record2.FormRecordId);
+        w2.Store.Versions[w2.Store.Versions.IndexOf(old)] = old with { Current = false };
+        w2.Authority.CurrentVersions.Remove((old.FileAttachmentId, 1));
+        await w2.ProposeAndApproveAsync(RetentionCategories.SoftDeletedAttachmentVersions);
+        await w2.Worker.StepAsync("test", Ct);
+        Assert.Contains((old.FileAttachmentId, 1), w2.Authority.DisposedVersions);
+        Assert.DoesNotContain(old.StorageObjectKey, w2.Storage.Objects);
     }
 }

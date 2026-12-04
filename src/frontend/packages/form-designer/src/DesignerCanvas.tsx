@@ -2,7 +2,7 @@ import { packElements, sourceLanguageOf, visibleColumns, type Breakpoint, type F
 import { langAttributes, useRenderedLanguage, type TextDirection } from "@enterpriseforms/i18n";
 import { IconButton as SharedIconButton, OverflowMenu } from "@enterpriseforms/ui";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { appendRow, emptyCells, fieldCells, isEmptyRow, maxSpanFor, moveByColumn, moveToCell, moveToNewRow, neighbourKey, placementProblem, refusalMessage, removeFromGrid, sectionGrid, setSpan, swapElements, type GridEditResult } from "./gridEdits";
+import { appendRow, emptyCells, fieldCells, isEmptyRow, maxSpanFor, moveByColumn, moveToCell, moveToNewRow, neighbourKey, placementProblem, refusalMessage, removeFromGrid, scopeChangeOf, sectionGrid, setSpan, swapElements, type GridEditResult } from "./gridEdits";
 import { has, useText, type DesignerText } from "./i18n";
 import { duplicateSection, elementKey, findElement, moveSection, newSectionKey, sameScope, updateElement, updateSection } from "./layoutEdits";
 import type { GridOperation } from "./rowColumnEdits";
@@ -59,6 +59,21 @@ export interface DesignerCanvasProps {
   onOpenConfig?: ((key: string) => void) | undefined;
   /** Polite status announcements (moves, renames) for assistive technology. */
   announce?: ((message: string) => void) | undefined;
+  /**
+   * Phase C16 cross-scope move (record level ↔ a repeating section, or between repeating sections): the page asks the server to
+   * change the field's group (refused while the field holds values or is published) and calls `commit` only when it agreed. Without
+   * this handler such moves are refused as before.
+   */
+  onCrossScopeMove?: ((request: CrossScopeMoveRequest) => void) | undefined;
+}
+
+/** Phase C16: a cross-scope move awaiting the server's group change; `commit` applies the layout move afterwards. */
+export interface CrossScopeMoveRequest {
+  fieldDefinitionId: string;
+  targetGroupDefinitionId: string | null;
+  label: string;
+  targetSectionTitle: string;
+  commit: () => void;
 }
 
 /** The interface name of a storage type (the type code itself is an identifier and is never shown). */
@@ -100,6 +115,18 @@ export function DesignerCanvas(props: DesignerCanvasProps) {
     }
   };
   const draggedElement = () => (dragKey.current ? findElement(layout, dragKey.current) : null);
+  // Phase C16: a move into another scope is a valid drop only when the page can ask the server to change the field's group.
+  const movable = (dragged: DraggedInfo, sectionIndex: number) => sameScope(layout.sections[dragged.sectionIndex]!, layout.sections[sectionIndex]!) || (props.onCrossScopeMove !== undefined && scopeChangeOf(layout, dragged.key, sectionIndex) !== null);
+  const crossScope = (key: string, sectionIndex: number, move: (approved: boolean) => GridEditResult, message: string): boolean => {
+    const change = props.onCrossScopeMove ? scopeChangeOf(layout, key, sectionIndex) : null;
+    if (!change) {
+      return false;
+    }
+    const element = findElement(layout, key)?.element;
+    const field = element?.kind === "field" ? props.fields.find((candidate) => candidate.fieldDefinitionId === element.fieldDefinitionId) : undefined;
+    props.onCrossScopeMove!({ ...change, label: (element?.kind === "field" && element.label) || field?.fieldKey || key, targetSectionTitle: sectionTitle(layout.sections[sectionIndex]!), commit: () => apply(move(true), key, message) });
+    return true;
+  };
 
   const drag: Drag = {
     start: (key: string) => (event: DragEvent) => {
@@ -137,8 +164,20 @@ export function DesignerCanvas(props: DesignerCanvasProps) {
       dragKey.current = null;
       setDropTarget(null);
     },
-    toCell: (sectionIndex, row, column) => (key) => apply(moveToCell(layout, key, sectionIndex, row, column), key, t("formDesigner.canvas.movedToCell", { section: sectionTitle(layout.sections[sectionIndex]!), row, column })),
-    toSection: (sectionIndex) => (key) => apply(moveToNewRow(layout, key, sectionIndex), key, t("formDesigner.canvas.movedToNewRow", { section: sectionTitle(layout.sections[sectionIndex]!) })),
+    toCell: (sectionIndex, row, column) => (key) => {
+      const message = t("formDesigner.canvas.movedToCell", { section: sectionTitle(layout.sections[sectionIndex]!), row, column });
+      if (!crossScope(key, sectionIndex, (approved) => moveToCell(layout, key, sectionIndex, row, column, approved), message)) {
+        apply(moveToCell(layout, key, sectionIndex, row, column), key, message);
+      }
+    },
+    toSection: (sectionIndex) => (key) => {
+      const message = t("formDesigner.canvas.movedToNewRow", { section: sectionTitle(layout.sections[sectionIndex]!) });
+      if (!crossScope(key, sectionIndex, (approved) => moveToNewRow(layout, key, sectionIndex, false, approved), message)) {
+        apply(moveToNewRow(layout, key, sectionIndex), key, message);
+      }
+    },
+    movable,
+    crossScope,
     onto: (targetKey) => (key) => (key === targetKey ? undefined : apply(swapElements(layout, key, targetKey), key, t("formDesigner.canvas.fieldsSwapped"))),
   };
 
@@ -158,6 +197,10 @@ type Drag = {
   start: (key: string) => (event: DragEvent) => void;
   over: (target: string, valid: (dragged: DraggedInfo) => boolean) => (event: DragEvent) => void;
   drop: (run: (key: string) => void) => (event: DragEvent) => void;
+  /** Phase C16: whether the dragged element may be dropped into the section (same scope, or a cross-scope move the server decides). */
+  movable: (dragged: DraggedInfo, sectionIndex: number) => boolean;
+  /** Phase C16: starts a cross-scope move (server first); false when the move stays within its scope. */
+  crossScope: (key: string, sectionIndex: number, move: (approved: boolean) => GridEditResult, message: string) => boolean;
   end: () => void;
   toCell: (sectionIndex: number, row: number, column: number) => (key: string) => void;
   toSection: (sectionIndex: number) => (key: string) => void;
@@ -195,6 +238,12 @@ function useCanvasBreakpoint(): [React.RefObject<HTMLOListElement | null>, Break
     return () => observer.disconnect();
   }, []);
   return [ref, breakpoint];
+}
+
+/** Phase C16: the title of the section placing the parent group of a nested section (its id when that section is missing). */
+function nestedParentTitle(layout: FormLayout, parentGroupDefinitionId: string): string {
+  const parent = layout.sections.find((candidate) => candidate.repeat?.groupDefinitionId === parentGroupDefinitionId);
+  return parent ? sectionTitle(parent) : parentGroupDefinitionId;
 }
 
 function sectionTitle(section: LayoutSection): string {
@@ -258,7 +307,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
     <section
       aria-labelledby={headingId}
       className={`min-w-0 rounded-panel border bg-surface ${selected ? "border-focus ring-2 ring-focus" : containsSelection ? "border-focus" : "border-line"} ${dropOutline(dropTarget, `section:${section.sectionKey}`)}`}
-      onDragOver={readOnly ? undefined : drag.over(`section:${section.sectionKey}`, (dragged) => sameScope(layout.sections[dragged.sectionIndex]!, section))}
+      onDragOver={readOnly ? undefined : drag.over(`section:${section.sectionKey}`, (dragged) => drag.movable(dragged, sectionIndex))}
       onDrop={readOnly ? undefined : drag.drop(drag.toSection(sectionIndex))}
     >
       <div className="flex min-h-12 items-center gap-1 border-b border-line px-2 py-1">
@@ -308,6 +357,11 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
             {t("formDesigner.section.repeatBadge", { minimum: section.repeat.minOccurrences, maximum: section.repeat.maxOccurrences })}
           </span>
         ) : null}
+        {section.repeat?.parentGroupDefinitionId ? (
+          <span className="shrink-0 rounded-control border border-line px-1.5 py-0.5 text-xs" data-nested-badge>
+            {t("formDesigner.section.nestedBadge", { parent: nestedParentTitle(layout, section.repeat.parentGroupDefinitionId) })}
+          </span>
+        ) : null}
         {collapsed ? <span className="shrink-0 text-sm text-muted">{t("formDesigner.section.itemCount", { count: section.elements.length })}</span> : null}
         {sectionMenu.length > 0 ? <MenuButton label={t("formDesigner.section.actions", { title })} items={sectionMenu} /> : null}
       </div>
@@ -339,7 +393,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
               const slot = cell.element;
               const isSelected = selection?.kind === "slot" && selection.sectionKey === section.sectionKey && selection.slotId === slot.slotId;
               const target = `slot:${section.sectionKey}:${slot.slotId}`;
-              const fits = (dragged: DraggedInfo) => sameScope(layout.sections[dragged.sectionIndex]!, section) && placementProblem(cells, slot.row, slot.column, dragged.span, dragged.key) === null;
+              const fits = (dragged: DraggedInfo) => drag.movable(dragged, sectionIndex) && placementProblem(cells, slot.row, slot.column, dragged.span, dragged.key) === null;
               const dropState = dropTarget?.id === target ? (dropTarget.valid ? "valid" : "invalid") : null;
               return (
                 <li key={slot.slotId} style={style} className="min-w-0" data-grid-row={slot.row} data-grid-column={slot.column} data-empty-row={isEmptyRow(cells, slot.row) ? "true" : undefined} onDragOver={drag.over(target, fits)} onDrop={drag.drop(drag.toCell(sectionIndex, slot.row, slot.column))}>
@@ -383,6 +437,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
                 readOnly={readOnly}
                 drag={drag}
                 apply={apply}
+                desktop={desktop}
               />
             );
           })}
@@ -392,7 +447,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
   );
 }
 
-function FieldTile({ style, element, index, position, section, sectionIndex, field, relationship, selected, dropOutline: dropClass, props, focusKey, readOnly, drag, apply }: { style: React.CSSProperties; element: LayoutElement; index: number; position: { row: number; column: number }; section: LayoutSection; sectionIndex: number; field: RendererField | undefined; relationship: DesignerRelationship | undefined; selected: boolean; dropOutline: string; props: DesignerCanvasProps; focusKey: React.RefObject<string | null>; readOnly: boolean; drag: Drag; apply: Apply }) {
+function FieldTile({ style, element, index, position, section, sectionIndex, field, relationship, selected, dropOutline: dropClass, props, focusKey, readOnly, drag, apply, desktop }: { style: React.CSSProperties; element: LayoutElement; index: number; position: { row: number; column: number }; section: LayoutSection; sectionIndex: number; field: RendererField | undefined; relationship: DesignerRelationship | undefined; selected: boolean; dropOutline: string; props: DesignerCanvasProps; focusKey: React.RefObject<string | null>; readOnly: boolean; drag: Drag; apply: Apply; desktop: boolean }) {
   const { layout } = props;
   const key = elementKey(element);
   const t = useText();
@@ -479,10 +534,20 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
         { key: "later", label: t("formDesigner.menu.moveLater"), disabled: following === null, run: moveLater },
         { key: "left", label: rtl ? t("formDesigner.menu.moveTowardStart") : t("formDesigner.menu.moveLeft"), disabled: position.column <= 1, run: () => moveColumn(-1) },
         { key: "right", label: rtl ? t("formDesigner.menu.moveTowardEnd") : t("formDesigner.menu.moveRight"), disabled: position.column + span > 4, run: () => moveColumn(1) },
+        // Keyboard/menu alternative to dragging between sections; a section of another scope (C16) asks the server first.
         ...layout.sections
           .map((candidate, candidateIndex) => ({ candidate, candidateIndex }))
-          .filter(({ candidate, candidateIndex }) => candidateIndex !== sectionIndex && sameScope(candidate, section))
-          .map(({ candidate, candidateIndex }) => ({ key: `to-${candidate.sectionKey}`, label: t("formDesigner.menu.moveTo", { section: sectionTitle(candidate) }), run: () => apply(moveToNewRow(layout, key, candidateIndex), key, t("formDesigner.tile.movedToSection", { label, section: sectionTitle(candidate) })) })),
+          .filter(({ candidateIndex }) => candidateIndex !== sectionIndex && drag.movable({ key, sectionIndex, span }, candidateIndex))
+          .map(({ candidate, candidateIndex }) => ({
+            key: `to-${candidate.sectionKey}`,
+            label: t("formDesigner.menu.moveTo", { section: sectionTitle(candidate) }),
+            run: () => {
+              const message = t("formDesigner.tile.movedToSection", { label, section: sectionTitle(candidate) });
+              if (!drag.crossScope(key, candidateIndex, (approved) => moveToNewRow(layout, key, candidateIndex, false, approved), message)) {
+                apply(moveToNewRow(layout, key, candidateIndex), key, message);
+              }
+            },
+          })),
         { key: "narrower", label: t("formDesigner.menu.narrower"), disabled: span <= 1, run: () => setWidth(span - 1) },
         { key: "wider", label: t("formDesigner.menu.wider"), disabled: span >= 4 || maxSpanFor(layout, key) <= span, run: () => setWidth(span + 1) },
         { key: "rename", label: t("formDesigner.menu.renameLabel"), run: () => setRenaming(true) },
@@ -590,8 +655,98 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
             below the control like Required's "*", never mistaken for a form value. */}
         <TilePreview element={element} field={field} relationship={relationship} />
         <TileBadges element={element} field={field} />
+        {selected && !readOnly && !renaming && desktop ? <ResizeHandle label={label} span={span} max={Math.max(span, maxSpanFor(layout, key))} column={position.column} rtl={rtl} onResize={setWidth} /> : null}
       </div>
     </li>
+  );
+}
+
+/**
+ * Phase C16 drag-to-resize: a handle on the selected tile's inline-end edge. Dragging it snaps the width to whole grid columns
+ * (1–4, never past the free room of the row — the same rule and announcement as Narrower/Wider). Keyboard equivalent: the handle
+ * is a slider — Arrow keys change the width by one column (Left/Right follow the inline direction), Home/End jump to the
+ * narrowest/widest width; every change is announced by the canvas. A refused width changes nothing.
+ */
+export function ResizeHandle({ label, span, max, column, rtl, onResize }: { label: string; span: number; max: number; column: number; rtl: boolean; onResize: (span: number) => void }) {
+  const t = useText();
+  const [preview, setPreview] = useState<number | null>(null);
+  const start = useRef<{ pointerX: number; columnWidth: number } | null>(null);
+  const shown = preview ?? span;
+  const spanAt = (clientX: number) => {
+    const origin = start.current;
+    if (!origin || origin.columnWidth <= 0) {
+      return span;
+    }
+    const delta = Math.round(((clientX - origin.pointerX) * (rtl ? -1 : 1)) / origin.columnWidth);
+    return Math.min(max, Math.max(1, span + delta));
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const next =
+      event.key === "ArrowUp" || event.key === (rtl ? "ArrowLeft" : "ArrowRight") ? span + 1
+      : event.key === "ArrowDown" || event.key === (rtl ? "ArrowRight" : "ArrowLeft") ? span - 1
+      : event.key === "Home" ? 1
+      : event.key === "End" ? max
+      : null;
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const bounded = Math.min(max, Math.max(1, next));
+    if (bounded !== span) {
+      onResize(bounded);
+    }
+  };
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label={t("formDesigner.tile.resizeLabel", { label })}
+      aria-valuemin={1}
+      aria-valuemax={max}
+      aria-valuenow={shown}
+      aria-valuetext={t("formDesigner.tile.resizeValue", { span: shown })}
+      aria-orientation="horizontal"
+      title={t("formDesigner.tile.resizeHint")}
+      data-resize-handle
+      data-column={column}
+      className="absolute inset-y-2 end-0 z-10 flex w-3 cursor-ew-resize touch-none items-center justify-center rounded-control focus:outline focus:outline-2 focus:outline-offset-1"
+      onKeyDown={onKeyDown}
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const grid = (event.currentTarget as HTMLElement).closest("ol");
+        const width = grid?.getBoundingClientRect().width ?? 0;
+        start.current = { pointerX: event.clientX, columnWidth: width / 4 };
+        (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+        setPreview(span);
+      }}
+      onPointerMove={(event) => {
+        if (start.current) {
+          setPreview(spanAt(event.clientX));
+        }
+      }}
+      onPointerUp={(event) => {
+        const next = spanAt(event.clientX);
+        start.current = null;
+        setPreview(null);
+        if (next !== span) {
+          onResize(next);
+        }
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+        setPreview(null);
+      }}
+    >
+      <span aria-hidden="true" className="h-8 w-1 rounded-full bg-input" />
+      {preview !== null && preview !== span ? (
+        <span aria-hidden="true" className="absolute -top-6 end-0 whitespace-nowrap rounded-control border border-line bg-surface px-1 text-xs">
+          {t("formDesigner.tile.resizeValue", { span: preview })}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -651,7 +806,7 @@ function TileBadges({ element, field }: { element: LayoutElement; field: Rendere
           key={flag.key}
           data-flag={flag.key}
           title={flag.description}
-          className={`flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-xs ${flag.tone === "success" ? "border-[#166534] bg-[#f0fdf4] text-[#14532d] font-medium" : "border-line bg-page text-body"}`}
+          className={`flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-xs ${flag.tone === "success" ? "border-[var(--ui-success-border)] bg-[var(--ui-success-bg)] text-[var(--ui-success-text)] font-medium" : "border-line bg-page text-body"}`}
         >
           {flag.key === "encrypted" ? <LockIcon /> : null}
           {flag.label}

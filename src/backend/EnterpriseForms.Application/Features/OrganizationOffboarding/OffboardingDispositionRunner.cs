@@ -7,19 +7,21 @@ namespace EnterpriseForms.Application.Features.OrganizationOffboarding;
 public sealed record OffboardingDispositionPass(int Pending, int Reported, int Resumable, IReadOnlyList<string> FailureKinds);
 
 /// <summary>
-/// C17 offboarding disposition (OD-AI-17, OD-AI-9): runs in the Worker under its Authority workload identity. For every case whose
+/// C17 offboarding disposition (OD-AI-17, OD-AI-9): runs in the Worker under the retention worker's own Authority credential (the only one
+/// that may dispose; the queue and the report use it too). For every case whose
 /// disposition two platform operators authorized, it calls the retention purge engine at organization scope with the case id as the
 /// idempotent disposition operation (the engine observes the legal holds current at execution, never disposes immutable security evidence
 /// and resumes a partial run), then reports the count-only result to the Authority, which moves the case to Disposed or Retained once.
 /// Each case is isolated: a failure leaves it pending for the next pass. Nothing here decides authorization.
 /// </summary>
-public sealed class OffboardingDispositionRunner(IOrganizationOffboardingAuthority authority, IRetentionDispositionService? disposition = null)
+public sealed class OffboardingDispositionRunner(IOffboardingDispositionAuthority? authority = null, IRetentionDispositionService? disposition = null)
 {
     public async Task<OffboardingDispositionPass> RunOnceAsync(CancellationToken cancellationToken)
     {
-        if (disposition is null)
+        if (disposition is null || authority is null)
         {
-            // The retention purge engine is not composed in this deployment: nothing is disposed and nothing is reported (fail closed).
+            // The retention purge engine or the retention worker credential is not composed in this deployment: nothing is disposed and
+            // nothing is reported (fail closed).
             return new OffboardingDispositionPass(0, 0, 0, ["RetentionDispositionServiceUnavailable"]);
         }
 

@@ -104,6 +104,7 @@ parameters identical in `en` and `fr`.
 | commit / committed (content) | | valider / validé | | *contenu validé* |
 | comparison / compare | | comparaison / comparer | |  |
 | completeness (of translations) | | état des traductions | |  |
+| concept (field concept) | | concept (concept de champ) | | C16 organization search concept; a field is *lié* to a concept (*lier*, *lien*), not *associé* (*association* is the dependency term to avoid) |
 | condition | | condition | |  |
 | confirm | | confirmer | |  |
 | contributor | | contributeur | | record role *Contributor* |
