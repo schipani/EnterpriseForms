@@ -5123,6 +5123,42 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade", b =>
+                {
+                    b.Property<Guid>("FieldProtectionFirstUpgradeId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_protection_first_upgrade_id");
+
+                    b.Property<Guid>("FieldDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_definition_id");
+
+                    b.Property<Guid>("FirstUpgradeSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("first_upgrade_security_command_id");
+
+                    b.Property<DateTimeOffset>("FirstUpgradedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_upgraded_on");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("FieldProtectionFirstUpgradeId");
+
+                    b.HasIndex("OrganizationId", "FieldDefinitionId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_protection_first_upgrade_field");
+
+                    b.ToTable("field_protection_first_upgrades", "authority");
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition", b =>
                 {
                     b.Property<Guid>("RecordContentDispositionId")
@@ -8292,6 +8328,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_record_security_policy_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_protection_first_upgrade_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition", b =>

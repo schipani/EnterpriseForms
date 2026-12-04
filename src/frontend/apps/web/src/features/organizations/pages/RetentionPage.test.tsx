@@ -13,6 +13,7 @@ const organization = {
   decideRetentionPurge: vi.fn(),
   withdrawRetentionPurge: vi.fn(),
   retentionRunReport: vi.fn(),
+  retentionAuthorityScope: vi.fn(),
 };
 
 const forms = { list: vi.fn() };
@@ -93,16 +94,44 @@ describe("RetentionPage", () => {
     const user = userEvent.setup();
     organization.retention.mockResolvedValue({ result: overview([proposal({})]) });
     organization.decideRetentionPurge.mockResolvedValue({ result: proposal({ proposalStatusName: "Approved" }) });
+    organization.retentionAuthorityScope.mockResolvedValue({ result: authorityScope(true) });
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Decide on the purge" }));
     const dialog = await screen.findByRole("dialog");
+    // C16-AIR-R04: the approver sees the scope the Authority holds.
+    expect(await within(dialog).findByText("Scope held by the Authority")).toBeInTheDocument();
+    expect(within(dialog).getByText("The whole organization")).toBeInTheDocument();
     const approve = within(dialog).getByRole("button", { name: "Approve" });
     expect(approve).toBeDisabled();
     await user.click(within(dialog).getByRole("checkbox", { name: /development-only step-up/ }));
     await user.click(approve);
     expect(organization.decideRetentionPurge).toHaveBeenCalledWith("p-1", { approve: true, decisionReasonText: null, useDevelopmentStepUp: true });
   });
+
+  it("cannot approve when the Authority holds a different scope", async () => {
+    const user = userEvent.setup();
+    organization.retention.mockResolvedValue({ result: overview([proposal({})]) });
+    organization.retentionAuthorityScope.mockResolvedValue({ result: authorityScope(false) });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Decide on the purge" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/is not the scope of this proposal/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: /development-only step-up/ }));
+    expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+  });
 });
+
+function authorityScope(matches: boolean) {
+  return {
+    retentionPurgeProposalId: "p-1",
+    scopeKind: "Organization",
+    formDefinitionId: null,
+    formDefinitionName: null,
+    cutoffs: [{ categoryName: "ArchivedRecords", cutoffOn: "2026-01-01T00:00:00Z" }],
+    authorizationStatus: "Proposed",
+    matchesProposal: matches,
+  };
+}
 
 describe("RetentionPage legal hold form", () => {
   it("picks a form from the forms list and validates a record identifier before placing a hold", async () => {

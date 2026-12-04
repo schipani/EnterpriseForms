@@ -56,8 +56,15 @@ public sealed class RetentionPurgeTests
     {
         var id = Guid.CreateVersion7();
         await service.ProposeAsync(ContentHistoryTests.Harness.Actor(h.Owner), Proposal(h, id, category, cutoff ?? DateTimeOffset.UtcNow.AddDays(1), form), Guid.CreateVersion7(), Ct);
-        await service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp), Guid.CreateVersion7(), Ct);
+        await service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp, Shown(h, id, category, cutoff ?? DateTimeOffset.MinValue, form, service)), Guid.CreateVersion7(), Ct);
         return id;
+    }
+
+    /// <summary>C16-AIR-R04: the scope the approver is shown (the Authority-held one, as the approval screen reads it).</summary>
+    private static RetentionApprovedScope Shown(ContentHistoryTests.Harness h, Guid id, string category, DateTimeOffset cutoff, Guid? form, RetentionPurgeService service)
+    {
+        var held = service.GetAsync(h.Org, id, CancellationToken.None).GetAwaiter().GetResult();
+        return new RetentionApprovedScope(held.ScopeKind, held.FormDefinitionId, held.CategoryNames, held.Cutoffs);
     }
 
     private static PurgeRecordContentRequest Purge(ContentHistoryTests.Harness h, string category = RetentionAuthorizedCategories.ArchivedRecords) =>
@@ -78,7 +85,17 @@ public sealed class RetentionPurgeTests
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, early.ErrorCode);
         var noStepUp = await Assert.ThrowsAsync<AuthorityException>(() => service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve), Guid.CreateVersion7(), Ct));
         Assert.Equal(AuthorityErrorCodes.StepUpRequired, noStepUp.ErrorCode);
-        var approved = await service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp), Guid.CreateVersion7(), Ct);
+        // C16-AIR-R04: an approval names the scope the approver saw; none, or a different one (here: another form), is refused.
+        var unshown = await Assert.ThrowsAsync<AuthorityException>(() => service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp), Guid.CreateVersion7(), Ct));
+        Assert.Equal((RetentionErrorCodes.ScopeMismatch, 409), (unshown.ErrorCode, unshown.HttpStatusCode));
+        var shown = Shown(h, id, RetentionAuthorizedCategories.ArchivedRecords, DateTimeOffset.MinValue, null, service);
+        var other = await Assert.ThrowsAsync<AuthorityException>(() => service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id,
+            new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp, shown with { ScopeKind = RetentionScopeKinds.Form, FormDefinitionId = Guid.CreateVersion7() }), Guid.CreateVersion7(), Ct));
+        Assert.Equal(RetentionErrorCodes.ScopeMismatch, other.ErrorCode);
+        var later = await Assert.ThrowsAsync<AuthorityException>(() => service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id,
+            new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp, shown with { Cutoffs = [new RetentionCategoryCutoff(RetentionAuthorizedCategories.ArchivedRecords, shown.Cutoffs[0].CutoffOn.AddDays(1))] }), Guid.CreateVersion7(), Ct));
+        Assert.Equal(RetentionErrorCodes.ScopeMismatch, later.ErrorCode);
+        var approved = await service.DecideAsync(ContentHistoryTests.Harness.Actor(h.Reader), id, new DecideRetentionPurgeRequest(h.Org, RetentionPurgeDecisions.Approve, StepUp, shown), Guid.CreateVersion7(), Ct);
         Assert.Equal((RetentionPurgeAuthorizationStates.Approved, h.Reader), (approved.AuthorizationStatus, approved.DecidedByAuthorityUserId));
 
         // A retention-policy proposal without a cut-off for each category is refused; a user without either role cannot propose.
@@ -98,8 +115,11 @@ public sealed class RetentionPurgeTests
         var id = await ApprovedAsync(service, h, RetentionAuthorizedCategories.ArchivedRecords);
         var contentRevision = h.State.ContentIntegrityRevision;
 
-        var purged = await service.PurgeRecordContentAsync(id, Purge(h), Guid.CreateVersion7(), Ct);
+        // C16-AIR-R01: attachment-version rows the Authority never accepted (here: a value row, and bytes that are not a row) yield no object key.
+        var notAttachments = new[] { h.Snapshots[2].First(i => i.ItemKind == ManifestItemKind.FieldValue).CanonicalBytesBase64, Convert.ToBase64String("documents/x/y"u8.ToArray()) };
+        var purged = await service.PurgeRecordContentAsync(id, Purge(h) with { AttachmentVersionRowsBase64 = notAttachments }, Guid.CreateVersion7(), Ct);
         Assert.False(purged.AlreadyPurged);
+        Assert.Equal((0, 2), (purged.VerifiedStorageObjectKeys?.Count ?? 0, purged.UnverifiedAttachmentRowCount));
         Assert.NotNull(h.Head.ContentHeadPurgedOn);
         Assert.Equal(contentRevision + 1, h.State.ContentIntegrityRevision);
         var journaled = Assert.Single(h.Store.Journal, j => j.JournalEventKind == RetentionPurgeService.RecordContentPurgedKind);
@@ -193,12 +213,20 @@ public sealed class RetentionPurgeTests
         // No Authority-recorded protection upgrade: nothing is disposed.
         Assert.Equal(RetentionErrorCodes.NotEligible, (await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeFieldHistoryAsync(id, new DisposeFieldHistoryRequest(h.Org, h.Record, h.Field), Guid.CreateVersion7(), Ct))).ErrorCode);
 
-        // The field was upgraded between revisions 1 and 2: only revision 1 may lack the field's plaintext row (C16-AIR-03).
+        // The field was first upgraded between revisions 1 and 2: only revision 1 may lack the field's plaintext row (C16-AIR-03). The requirement
+        // was re-published after revision 3 (a classification raise moves its registration time): the bound stays at the FIRST upgrade (C16-AIR-R02).
         var revision2 = h.Store.Commits.Single(c => c.FormRecordId == h.Record && c.CommittedContentRevision == 2).ManifestCommittedOn;
+        var revision3 = h.Store.Commits.Single(c => c.FormRecordId == h.Record && c.CommittedContentRevision == 3).ManifestCommittedOn;
         h.Store.Resources.Add(new AuthorityResource
         {
             AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = h.Org, ResourceTypeName = ResourceTypeNames.FieldProtectionRequirement, ResourceEntityId = h.Field,
-            ParentResourceEntityId = ContributorWriteFixtures.Ids.Form, ResourceRegisteredOn = revision2.AddTicks(-1),
+            ParentResourceEntityId = ContributorWriteFixtures.Ids.Form, ResourceRegisteredOn = revision3.AddTicks(1),
+        });
+        Assert.Equal(RetentionErrorCodes.NotEligible, (await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeFieldHistoryAsync(id, new DisposeFieldHistoryRequest(h.Org, h.Record, h.Field), Guid.CreateVersion7(), Ct))).ErrorCode);
+        h.Store.FieldProtectionFirstUpgrades.Add(new FieldProtectionFirstUpgrade
+        {
+            FieldProtectionFirstUpgradeId = Guid.CreateVersion7(), OrganizationId = h.Org, FieldDefinitionId = h.Field, FormDefinitionId = ContributorWriteFixtures.Ids.Form,
+            FirstUpgradedOn = revision2.AddTicks(-1), FirstUpgradeSecurityCommandId = Guid.CreateVersion7(),
         });
         var disposed = await service.DisposeFieldHistoryAsync(id, new DisposeFieldHistoryRequest(h.Org, h.Record, h.Field), Guid.CreateVersion7(), Ct);
         Assert.Equal(2, disposed.DisposedBeforeContentRevision);
@@ -220,10 +248,51 @@ public sealed class RetentionPurgeTests
     {
         var (service, h) = Create(await new ContentHistoryTests.Harness().WithRevisionsAsync(2));
         var id = await ApprovedAsync(service, h, RetentionAuthorizedCategories.SoftDeletedAttachmentVersions);
-        var refused = await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeAttachmentVersionAsync(id, new DisposeAttachmentVersionRequest(h.Org, h.Record, Guid.CreateVersion7(), 1), Guid.CreateVersion7(), Ct));
+        var noRow = await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeAttachmentVersionAsync(id, new DisposeAttachmentVersionRequest(h.Org, h.Record, Guid.CreateVersion7(), 1), Guid.CreateVersion7(), Ct));
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, noRow.ErrorCode); // C16-AIR-R01: the version row is required
+        var anyRow = h.Snapshots[2].First(i => i.ItemKind == ManifestItemKind.FieldValue).CanonicalBytesBase64; // a valid signed row, but not that accepted version
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeAttachmentVersionAsync(id, new DisposeAttachmentVersionRequest(h.Org, h.Record, Guid.CreateVersion7(), 1, anyRow), Guid.CreateVersion7(), Ct));
         Assert.Equal(RetentionErrorCodes.NotEligible, refused.ErrorCode);
         Assert.Empty(h.Store.RecordContentDispositions);
         var verification = await h.Service.VerifyProjectionAsync(ContentHistoryTests.Harness.Actor(h.Owner), new VerifyRecordProjectionRequest(h.Org, h.Record, RequestedAction.Read, h.Snapshots[2]), Guid.CreateVersion7(), Ct);
         Assert.Null(verification.RetentionDisposedAttachmentVersions); // nothing Authority-recorded: no document is "disposed"
+    }
+
+    [Fact]
+    public async Task ADispositionNeverDecidesOnATruncatedHistory()
+    {
+        // C16-AIR-R09: an incomplete accepted history (a missing commit) is refused instead of scanned partially.
+        var (service, h) = Create(await new ContentHistoryTests.Harness().WithRevisionsAsync(3));
+        h.Store.AddFieldFormBindingForTest(new FieldFormBinding { OrganizationId = h.Org, FieldDefinitionId = h.Field, FormDefinitionId = ContributorWriteFixtures.Ids.Form });
+        h.Store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = h.Org, ResourceTypeName = ResourceTypeNames.FieldProtectionRequirement, ResourceEntityId = h.Field,
+            ParentResourceEntityId = ContributorWriteFixtures.Ids.Form, ResourceRegisteredOn = DateTimeOffset.UtcNow.AddDays(-1),
+        });
+        h.Store.FieldProtectionFirstUpgrades.Add(new FieldProtectionFirstUpgrade
+        {
+            FieldProtectionFirstUpgradeId = Guid.CreateVersion7(), OrganizationId = h.Org, FieldDefinitionId = h.Field, FirstUpgradedOn = DateTimeOffset.UtcNow.AddDays(-1), FirstUpgradeSecurityCommandId = Guid.CreateVersion7(),
+        });
+        var id = await ApprovedAsync(service, h, RetentionAuthorizedCategories.PreEncryptionPlaintextHistory);
+        h.Store.Commits.RemoveAll(c => c.FormRecordId == h.Record && c.CommittedContentRevision == 2);
+
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => service.DisposeFieldHistoryAsync(id, new DisposeFieldHistoryRequest(h.Org, h.Record, h.Field), Guid.CreateVersion7(), Ct));
+        Assert.Equal(RetentionErrorCodes.NotEligible, refused.ErrorCode);
+        Assert.Empty(h.Store.RecordContentDispositions);
+    }
+
+    [Fact]
+    public void AVersionDisposalIsRecordedOnlyForAKeyInTheVersionsOwnKeySpace()
+    {
+        // C16-AIR2-N03: checked before the disposal is journaled, so the Authority never records the disposal of an object the worker keeps.
+        Guid org = Guid.CreateVersion7(), record = Guid.CreateVersion7(), attachment = Guid.CreateVersion7();
+        var own = $"documents/{org:N}/{record:N}/{attachment:N}/v2-{Guid.CreateVersion7():N}";
+        Assert.True(RetentionPurgeService.IsVersionObjectKey(own, org, record, attachment, 2));
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, org, record, attachment, 1));                    // another version
+        Assert.False(RetentionPurgeService.IsVersionObjectKey($"documents/{org:N}/{record:N}/{attachment:N}/v20-x", org, record, attachment, 2)); // v2 vs v20
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, org, Guid.CreateVersion7(), attachment, 2));      // another record
+        Assert.False(RetentionPurgeService.IsVersionObjectKey(own, Guid.CreateVersion7(), record, attachment, 2));   // another organization
+        Assert.False(RetentionPurgeService.IsVersionObjectKey($"documents/{org:N}/{record:N}/{attachment:N}/v2-/../../other", org, record, attachment, 2));
+        Assert.False(RetentionPurgeService.IsVersionObjectKey("exports/" + own, org, record, attachment, 2));
     }
 }

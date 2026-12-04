@@ -33,6 +33,9 @@ public static class RetentionErrorCodes
 
     /// <summary>C16-AIR-01: the record's head moved since the worker read it (409, retried).</summary>
     public const string HeadChanged = "RETENTION_HEAD_CHANGED";
+
+    /// <summary>C16-AIR-R04: the approver's displayed scope is not the scope the Authority holds.</summary>
+    public const string ScopeMismatch = "RETENTION_SCOPE_MISMATCH";
 }
 
 public static class RetentionPurgeDecisions
@@ -61,7 +64,12 @@ public sealed record ProposeRetentionPurgeRequest(
 public sealed record RetentionCategoryCutoff(string CategoryName, DateTimeOffset CutoffOn);
 
 /// <summary>Approve (step-up) or Reject a proposed purge; the decider must differ from the proposer.</summary>
-public sealed record DecideRetentionPurgeRequest(Guid OrganizationId, string Decision, string? StepUpEvidence = null);
+/// <remarks>C16-AIR-R04: an approval carries the scope the approver was shown (<paramref name="ExpectedScope"/>); the Authority refuses it unless it is exactly the
+/// structured scope it holds (409 RETENTION_SCOPE_MISMATCH).</remarks>
+public sealed record DecideRetentionPurgeRequest(Guid OrganizationId, string Decision, string? StepUpEvidence = null, RetentionApprovedScope? ExpectedScope = null);
+
+/// <summary>C16-AIR-R04: a purge scope as an approver sees it (scope kind, form, categories and their cut-offs).</summary>
+public sealed record RetentionApprovedScope(string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames, IReadOnlyList<RetentionCategoryCutoff> Cutoffs);
 
 public sealed record WithdrawRetentionPurgeRequest(Guid OrganizationId);
 
@@ -87,9 +95,14 @@ public sealed record RetentionPurgeAuthorizationState(
 /// C16-AIR-01: <c>ObservedItems</c> are the record's current accepted rows as the worker read them; the Authority verifies them against
 /// the accepted head in the same call (tampering quarantines instead of purging) and reads the signed header status from them.
 /// </remarks>
-public sealed record PurgeRecordContentRequest(Guid OrganizationId, Guid FormRecordId, string CategoryName, Guid ExpectedCommittedOperationId, IReadOnlyList<StagedContentItem> ObservedItems);
+/// <remarks>C16-AIR-R01: <paramref name="AttachmentVersionRowsBase64"/> are the canonical bytes of every attachment-version row the worker would delete the
+/// ciphertext of; the Authority returns only the object keys of rows it accepted at some revision of this record.</remarks>
+public sealed record PurgeRecordContentRequest(Guid OrganizationId, Guid FormRecordId, string CategoryName, Guid ExpectedCommittedOperationId, IReadOnlyList<StagedContentItem> ObservedItems,
+    IReadOnlyList<string>? AttachmentVersionRowsBase64 = null);
 
-public sealed record PurgeRecordContentResult(Guid FormRecordId, bool AlreadyPurged, long PurgedContentRevision, DateTimeOffset ContentPurgedOn);
+/// <remarks>C16-AIR-R01: the worker deletes exactly <paramref name="VerifiedStorageObjectKeys"/>; rows the Authority never accepted are counted, never deleted.</remarks>
+public sealed record PurgeRecordContentResult(Guid FormRecordId, bool AlreadyPurged, long PurgedContentRevision, DateTimeOffset ContentPurgedOn,
+    IReadOnlyList<string>? VerifiedStorageObjectKeys = null, int UnverifiedAttachmentRowCount = 0);
 
 /// <summary>Workload: dispose one field's values in every accepted revision before the current head (DR-C7-4).</summary>
 public sealed record DisposeFieldHistoryRequest(Guid OrganizationId, Guid FormRecordId, Guid FieldDefinitionId);
@@ -98,9 +111,11 @@ public sealed record DisposeFieldHistoryRequest(Guid OrganizationId, Guid FormRe
 public sealed record DisposeFieldHistoryResult(Guid FormRecordId, Guid FieldDefinitionId, long DisposedBeforeContentRevision, Guid? CurrentCommittedOperationId, bool AlreadyDisposed);
 
 /// <summary>C16-AIR-02: workload: dispose one attachment version's ciphertext (never a version of the current head).</summary>
-public sealed record DisposeAttachmentVersionRequest(Guid OrganizationId, Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber);
+/// <remarks>C16-AIR-R01: <paramref name="AttachmentVersionCanonicalBytesBase64"/> is the version row; its digest must equal the accepted leaf.</remarks>
+public sealed record DisposeAttachmentVersionRequest(Guid OrganizationId, Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, string? AttachmentVersionCanonicalBytesBase64 = null);
 
-public sealed record DisposeAttachmentVersionResult(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, bool AlreadyDisposed);
+/// <remarks>C16-AIR-R01: the only object the worker may delete: the storage key of the accepted version row.</remarks>
+public sealed record DisposeAttachmentVersionResult(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, bool AlreadyDisposed, string? VerifiedStorageObjectKey = null);
 
 /// <summary>C16-AIR-02: an attachment version whose ciphertext an approved purge disposed (Authority-recorded).</summary>
 public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);

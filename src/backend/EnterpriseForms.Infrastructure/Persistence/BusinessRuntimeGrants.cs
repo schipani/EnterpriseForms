@@ -75,6 +75,8 @@ public static class BusinessRuntimeGrants
         "field_concepts",
         // Phase C16 (OD-AI-9): retention configuration, holds, proposals and runs (state columns change; never deleted by the runtime).
         "retention_policies", "legal_holds", "retention_purge_proposals", "retention_purge_runs",
+        // C16-AIR-R08: per-item failed business disposal attempts (counter rows; never deleted by the runtime).
+        "retention_item_attempts",
     ];
 
     /// <summary>

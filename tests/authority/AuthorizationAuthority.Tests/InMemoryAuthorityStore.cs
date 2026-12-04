@@ -203,6 +203,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold> RetentionLegalHolds { get; } = [];
 
+    public List<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade> FieldProtectionFirstUpgrades { get; } = [];
+
     private InMemoryRetentionStore? retention;
 
     public IRetentionAuthorityStore RetentionStore => retention ??= new InMemoryRetentionStore(this);
@@ -226,6 +228,19 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.RetentionLegalHolds.Where(h => h.OrganizationId == organizationId && (!activeOnly || h.HoldStatusName == AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHoldStates.Active)).ToList());
 
         public void AddLegalHold(AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold hold) => owner.RetentionLegalHolds.Add(hold);
+
+        public Task<AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade?> FindFirstProtectionUpgradeAsync(Guid organizationId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.FieldProtectionFirstUpgrades.FirstOrDefault(u => u.OrganizationId == organizationId && u.FieldDefinitionId == fieldDefinitionId));
+
+        public void AddFirstProtectionUpgrade(AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade upgrade)
+        {
+            if (owner.FieldProtectionFirstUpgrades.Any(u => u.OrganizationId == upgrade.OrganizationId && u.FieldDefinitionId == upgrade.FieldDefinitionId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_field_protection_first_upgrade_field");
+            }
+
+            owner.FieldProtectionFirstUpgrades.Add(upgrade);
+        }
     }
 
     private InMemoryRecordChallengeStore? recordChallenges;

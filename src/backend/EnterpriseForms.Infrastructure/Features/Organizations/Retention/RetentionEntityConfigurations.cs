@@ -136,3 +136,16 @@ public sealed class RetentionDispositionItemConfiguration : IEntityTypeConfigura
             "disposition_outcome_name IN ('Deleted','RetainedByLegalHold','RetainedByImmutableAuditPolicy','ExceptionRequiresManualReview')"));
     }
 }
+
+public sealed class RetentionItemAttemptConfiguration : IEntityTypeConfiguration<RetentionItemAttempt>
+{
+    public void Configure(EntityTypeBuilder<RetentionItemAttempt> builder)
+    {
+        builder.MapSnakeCase("retention_item_attempts");
+        builder.HasKey(a => a.RetentionItemAttemptId);
+        builder.Property(a => a.RetentionCategoryName).HasMaxLength(60);
+        builder.HasIndex(a => new { a.RetentionPurgeRunId, a.RetentionCategoryName, a.DisposedEntityId }).IsUnique().HasDatabaseName("uq_retention_item_attempts_item");
+        builder.HasOne<RetentionPurgeRun>().WithMany().HasForeignKey(a => a.RetentionPurgeRunId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_retention_item_attempts_run");
+        builder.ToTable(t => t.HasCheckConstraint("ck_retention_item_attempts_count", "failed_attempt_count >= 1"));
+    }
+}

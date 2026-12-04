@@ -80,6 +80,14 @@ public static class RetentionEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapGet("/proposals/{retentionPurgeProposalId:guid}/authority-scope", static async Task<Ok<RetentionAuthorityScopeResponse>> (Guid retentionPurgeProposalId, HttpContext http, RetentionHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handlers.GetAuthorityScopeAsync(BusinessAuthentication.RequireContext(http), retentionPurgeProposalId, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRetentionPurgeAuthorityScope")
+            .WithSummary("Phase C16 (C16-AIR-R04): the scope the Authority holds for the proposal (kind, form, categories and cut-offs) and whether it matches the proposal; shown to the approver before deciding.");
+
         group.MapPost("/proposals/{retentionPurgeProposalId:guid}/withdraw", static async Task<Ok<RetentionPurgeProposalResponse>> (Guid retentionPurgeProposalId, HttpContext http, RetentionHandlers handlers, CancellationToken cancellationToken) =>
             {
                 http.Response.Headers.CacheControl = "no-store";

@@ -24,6 +24,12 @@ public interface IRetentionAuthorityStore
     Task<List<RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken);
 
     void AddLegalHold(RetentionLegalHold hold);
+
+    /// <summary>C16-AIR-R02: the field's write-once first encryption upgrade, or null.</summary>
+    Task<FieldProtectionFirstUpgrade?> FindFirstProtectionUpgradeAsync(Guid organizationId, Guid fieldDefinitionId, CancellationToken cancellationToken);
+
+    /// <summary>C16-AIR-R02: records the field's first encryption upgrade (the planner adds it only when none is recorded; never replaced).</summary>
+    void AddFirstProtectionUpgrade(FieldProtectionFirstUpgrade upgrade);
 }
 
 /// <summary>Phase C16: the retention state of a scope that holds none: nothing is recorded, so nothing is excused; writes are refused.</summary>
@@ -44,4 +50,11 @@ public sealed class NoRetentionState : IRetentionAuthorityStore
     public Task<List<RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionLegalHold>());
 
     public void AddLegalHold(RetentionLegalHold hold) => throw new NotSupportedException("this scope holds no retention state");
+
+    public Task<FieldProtectionFirstUpgrade?> FindFirstProtectionUpgradeAsync(Guid organizationId, Guid fieldDefinitionId, CancellationToken cancellationToken) => Task.FromResult<FieldProtectionFirstUpgrade?>(null);
+
+    /// <summary>Not recorded here: without the fact, no field history is ever disposable (fail closed), which is all such a scope needs.</summary>
+    public void AddFirstProtectionUpgrade(FieldProtectionFirstUpgrade upgrade)
+    {
+    }
 }

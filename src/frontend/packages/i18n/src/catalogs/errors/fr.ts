@@ -916,6 +916,7 @@ export const fr = {
   "errors.code.RETENTION_PURGE_PERMISSION_REQUIRED": "Vous n'avez pas l'autorisation de proposer ou de trancher des éliminations",
   "errors.code.RETENTION_RECORD_QUARANTINED": "Cette fiche est en quarantaine et ne peut pas être éliminée tant qu'elle n'est pas rapprochée",
   "errors.code.RETENTION_WORKER_NOT_CONFIGURED": "Les éliminations de conservation ne sont pas offertes : l'identifiant de l'agent de conservation n'est pas configuré",
+  "errors.code.RETENTION_SCOPE_MISMATCH": "La portée détenue par l'Autorité n'est pas celle de cette proposition ; rien n'a été approuvé",
   "errors.code.RETENTION_LEGAL_HOLD_ACTIVE": "Une suspension pour litige s'applique à cet élément ; il est donc conservé",
   "errors.code.RETENTION_OUT_OF_SCOPE": "Cet élément est hors de la portée approuvée de l'élimination",
   "errors.code.RETENTION_NOT_ELIGIBLE": "Cet élément n'est pas admissible à l'élimination approuvée",

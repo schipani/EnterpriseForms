@@ -59,7 +59,9 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     /// <summary>The workload name recorded on verifications made for a disposition.</summary>
     public const string WorkloadName = "business-retention-worker";
 
-    private const int HistoryScanLimit = 5000;
+    // C16-AIR-R09: history is paged completely; a record with more accepted revisions than this is refused (never scanned partially).
+    private const int HistoryScanLimit = 20000;
+    private const int HistoryPageSize = 1000;
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex DigestHex();
@@ -161,6 +163,12 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             throw new AuthorityException(RetentionErrorCodes.SelfApprovalRefused, 403, false, "the proposer cannot decide their own purge proposal");
         }
 
+        if (request.Decision == RetentionPurgeDecisions.Approve && (request.ExpectedScope is null || !ScopeMatches(authorization, request.ExpectedScope)))
+        {
+            // C16-AIR-R04: an approval is of the scope the approver saw; a different (for example wider) Authority-held scope is never approved.
+            throw new AuthorityException(RetentionErrorCodes.ScopeMismatch, 409, false, "the approved scope is not the scope the Authority holds");
+        }
+
         var target = request.Decision == RetentionPurgeDecisions.Approve ? RetentionPurgeAuthorizationStates.Approved : RetentionPurgeAuthorizationStates.Rejected;
         if (authorization.AuthorizationStatusName == target && authorization.DecidedByAuthorityUserId == bound.AuthorityUserId)
         {
@@ -213,6 +221,29 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     }
 
     /// <summary>Workload read of an authorization (the worker checks it, and takes its scope from it, before a run).</summary>
+    /// <summary>C16-AIR-R04: the authorization and its Authority-held scope for an approver (Organization Owner or Security Administrator).</summary>
+    public async Task<RetentionPurgeAuthorizationState> GetForActorAsync(VerifiedActor actor, Guid organizationId, Guid retentionPurgeAuthorizationId, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        await RequirePermissionAsync(actor, organizationId, correlationId, cancellationToken).ConfigureAwait(false);
+        return await GetAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>C16-AIR-R04: exact equality of an approver's scope with the Authority-held structured scope (cut-offs to the millisecond).</summary>
+    public static bool ScopeMatches(RetentionPurgeAuthorization authorization, RetentionApprovedScope expected)
+    {
+        ArgumentNullException.ThrowIfNull(authorization);
+        ArgumentNullException.ThrowIfNull(expected);
+        var held = ParseCutoffs(authorization.AuthorizedCutoffsJson);
+        var heldCategories = authorization.AuthorizedCategoryNames.Split(',', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal).ToList();
+        var expectedCutoffs = (expected.Cutoffs ?? []).ToList();
+        return string.Equals(authorization.AuthorizedScopeKindName, expected.ScopeKind, StringComparison.Ordinal)
+               && authorization.AuthorizedFormDefinitionId == expected.FormDefinitionId
+               && heldCategories.SequenceEqual((expected.CategoryNames ?? []).Order(StringComparer.Ordinal), StringComparer.Ordinal)
+               && held.Count == expectedCutoffs.Count
+               && expectedCutoffs.All(c => held.TryGetValue(c.CategoryName, out var on) && on.ToUnixTimeMilliseconds() == c.CutoffOn.ToUnixTimeMilliseconds());
+    }
+
     public async Task<RetentionPurgeAuthorizationState> GetAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -342,7 +373,8 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         var (authorization, resource, head) = await RequireDisposableAsync(scope, state, retentionPurgeAuthorizationId, request.FormRecordId, request.CategoryName, cancellationToken).ConfigureAwait(false);
         if (head.ContentHeadPurgedOn is { } purgedOn)
         {
-            return new PurgeRecordContentResult(request.FormRecordId, true, head.CommittedContentRevision, purgedOn);
+            var (keptKeys, keptUnverified) = await VerifiedAttachmentKeysAsync(scope, state.OrganizationId, request.FormRecordId, head.CommittedContentRevision, request.AttachmentVersionRowsBase64, cancellationToken).ConfigureAwait(false);
+            return new PurgeRecordContentResult(request.FormRecordId, true, head.CommittedContentRevision, purgedOn, keptKeys, keptUnverified);
         }
 
         if (authorization.DispositionBasisName == RetentionDispositionBasisNames.RetentionPolicy && request.CategoryName != RetentionAuthorizedCategories.ArchivedRecords)
@@ -384,6 +416,8 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             }
         }
 
+        // C16-AIR-R01: the object keys the worker may delete, from attachment-version rows the Authority accepted for this record.
+        var (keys, unverified) = await VerifiedAttachmentKeysAsync(scope, state.OrganizationId, request.FormRecordId, head.CommittedContentRevision, request.AttachmentVersionRowsBase64, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         head.ContentHeadPurgedOn = now;
         head.ContentHeadModifiedOn = now;
@@ -402,7 +436,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordContentPurgedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new PurgeRecordContentResult(request.FormRecordId, false, head.CommittedContentRevision, now);
+        return new PurgeRecordContentResult(request.FormRecordId, false, head.CommittedContentRevision, now, keys, unverified);
     }
 
     public async Task<DisposeFieldHistoryResult> DisposeFieldHistoryAsync(Guid retentionPurgeAuthorizationId, DisposeFieldHistoryRequest request, Guid correlationId, CancellationToken cancellationToken)
@@ -444,13 +478,16 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             throw NotEligible("the field has no Authority-recorded protection upgrade");
         }
 
-        var upgradedOn = requirement.ResourceRegisteredOn;
+        // C16-AIR-R02: the bound is the write-once first upgrade, never the requirement's (re-publishable) registration time.
+        var firstUpgrade = await scope.Retention.FindFirstProtectionUpgradeAsync(state.OrganizationId, request.FieldDefinitionId, cancellationToken).ConfigureAwait(false)
+            ?? throw NotEligible("the field has no recorded first protection upgrade");
+        var upgradedOn = firstUpgrade.FirstUpgradedOn;
         if (authorization.DispositionBasisName == RetentionDispositionBasisNames.RetentionPolicy && upgradedOn >= Cutoff(authorization, RetentionAuthorizedCategories.PreEncryptionPlaintextHistory))
         {
             throw NotEligible("the field was upgraded after the authorized cut-off");
         }
 
-        var commits = await scope.GetManifestCommitsAsync(state.OrganizationId, request.FormRecordId, 0, HistoryScanLimit, cancellationToken).ConfigureAwait(false);
+        var commits = await AllCommitsAsync(scope, state.OrganizationId, request.FormRecordId, head.CommittedContentRevision, cancellationToken).ConfigureAwait(false);
         var firstAfterUpgrade = commits.Where(c => c.ManifestCommittedOn >= upgradedOn).Select(c => (long?)c.CommittedContentRevision).Min();
         var disposedBefore = Math.Min(firstAfterUpgrade ?? head.CommittedContentRevision, head.CommittedContentRevision);
         if (disposedBefore <= 1)
@@ -481,9 +518,9 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     public async Task<DisposeAttachmentVersionResult> DisposeAttachmentVersionAsync(Guid retentionPurgeAuthorizationId, DisposeAttachmentVersionRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.FileAttachmentId == Guid.Empty || request.AttachmentVersionNumber < 1)
+        if (request.FileAttachmentId == Guid.Empty || request.AttachmentVersionNumber < 1 || string.IsNullOrEmpty(request.AttachmentVersionCanonicalBytesBase64))
         {
-            throw AuthorityException.Invalid("file_attachment_id and a positive attachment_version_number are required");
+            throw AuthorityException.Invalid("file_attachment_id, a positive attachment_version_number and the version row are required");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -495,16 +532,32 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             throw new AuthorityException(RetentionErrorCodes.RecordPurged, 410, false, "the record's content was purged");
         }
 
+        // C16-AIR-R01: the submitted version row must be the row the Authority accepted for this version; its signed storage key is the only
+        // object the worker may delete (a business key pointing at another record's or organization's object is refused).
+        var (versionKeys, versionUnverified) = await VerifiedAttachmentKeysAsync(scope, state.OrganizationId, request.FormRecordId, head.CommittedContentRevision, [request.AttachmentVersionCanonicalBytesBase64!],
+            cancellationToken, (request.FileAttachmentId, request.AttachmentVersionNumber)).ConfigureAwait(false);
+        if (versionUnverified > 0 || versionKeys.Count != 1)
+        {
+            throw NotEligible("the attachment version row is not the row the Authority accepted for this version");
+        }
+
+        // C16-AIR2-N03: the disposal is recorded only for an object the worker will delete: the accepted key must lie in this version's own key
+        // space (documents/{organization}/{record}/{attachment}/v{version}-...); otherwise nothing is recorded and the object is kept.
+        if (!IsVersionObjectKey(versionKeys[0], state.OrganizationId, request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber))
+        {
+            throw NotEligible("the accepted object key lies outside the version's own key space");
+        }
+
         var dispositions = await scope.Retention.GetDispositionsAsync(state.OrganizationId, request.FormRecordId, cancellationToken).ConfigureAwait(false);
         if (dispositions.Any(d => d.DispositionKindName == RecordContentDispositionKinds.AttachmentVersionDisposed && d.DisposedFileAttachmentId == request.FileAttachmentId
                                   && d.DisposedAttachmentVersionNumber == request.AttachmentVersionNumber))
         {
-            return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, true);
+            return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, true, versionKeys[0]);
         }
 
         // From the Authority's accepted manifests: the version was accepted at some revision, is not in the current head, and the first commit
         // without it after its last appearance (when it left the head) was accepted before the cut-off.
-        var commits = (await scope.GetManifestCommitsAsync(state.OrganizationId, request.FormRecordId, 0, HistoryScanLimit, cancellationToken).ConfigureAwait(false)).OrderBy(c => c.CommittedContentRevision).ToList();
+        var commits = (await AllCommitsAsync(scope, state.OrganizationId, request.FormRecordId, head.CommittedContentRevision, cancellationToken).ConfigureAwait(false)).OrderBy(c => c.CommittedContentRevision).ToList();
         DateTimeOffset? leftHeadOn = null;
         var seen = false;
         foreach (var commit in commits)
@@ -550,7 +603,110 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordAttachmentVersionDisposedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, false);
+        return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, false, versionKeys[0]);
+    }
+
+    /// <summary>C16-AIR2-N03: whether an accepted object key lies in the version's own key space (the only objects a version disposal may delete).</summary>
+    public static bool IsVersionObjectKey(string key, Guid organizationId, Guid formRecordId, Guid fileAttachmentId, int versionNumber) =>
+        key is not null && !key.Contains("..", StringComparison.Ordinal)
+        && key.StartsWith(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"documents/{organizationId:N}/{formRecordId:N}/{fileAttachmentId:N}/v{versionNumber}-"), StringComparison.Ordinal);
+
+    /// <summary>
+    /// C16-AIR-R01: the storage object keys of the submitted attachment-version rows that the Authority accepted for this record: the SHA-256 of
+    /// each row's canonical bytes must equal the digest of an accepted Attachment leaf of the same attachment and version (at any revision), and
+    /// its signed organization, record, attachment and version columns must match. A row that does not is counted, never trusted.
+    /// </summary>
+    private static async Task<(List<string> Keys, int Unverified)> VerifiedAttachmentKeysAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, long headRevision,
+        IReadOnlyList<string>? rowsBase64, CancellationToken cancellationToken, (Guid FileAttachmentId, int VersionNumber)? only = null)
+    {
+        var keys = new List<string>();
+        if (rowsBase64 is not { Count: > 0 })
+        {
+            return (keys, 0);
+        }
+
+        var accepted = new HashSet<(Guid, int, string)>();
+        foreach (var commit in await AllCommitsAsync(scope, organizationId, formRecordId, headRevision, cancellationToken).ConfigureAwait(false))
+        {
+            foreach (var leaf in await scope.GetManifestLeavesAsync(commit.RecordManifestCommitId, cancellationToken).ConfigureAwait(false))
+            {
+                if (leaf.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && leaf.AttachmentVersionNumber is { } version)
+                {
+                    accepted.Add((leaf.ManifestItemId, version, Convert.ToHexStringLower(leaf.CanonicalPayloadDigest)));
+                }
+            }
+        }
+
+        var unverified = 0;
+        foreach (var rowBase64 in rowsBase64)
+        {
+            string? key = null;
+            try
+            {
+                var bytes = Convert.FromBase64String(rowBase64);
+                var document = RowCanonicalDecoder.Decode(bytes);
+                var attachment = document.Column("file_attachment_id")?.AsUuid();
+                var version = document.Column("version_number")?.AsInt32();
+                if (document.Header.OrganizationId == organizationId && document.Column("tenant_id")?.AsUuid() == organizationId
+                    && document.Column("form_record_id")?.AsUuid() == formRecordId && attachment is { } a && version is { } v
+                    && (only is null || only == (a, v))
+                    && accepted.Contains((a, v, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))))
+                {
+                    key = document.Column("storage_object_key")?.AsText();
+                }
+            }
+            catch (FormatException)
+            {
+            }
+            catch (EnterpriseForms.Integrity.IntegrityFormatException)
+            {
+            }
+
+            if (string.IsNullOrEmpty(key))
+            {
+                unverified++;
+            }
+            else if (!keys.Contains(key, StringComparer.Ordinal))
+            {
+                keys.Add(key);
+            }
+        }
+
+        return (keys, unverified);
+    }
+
+    /// <summary>
+    /// C16-AIR-R09: every accepted commit of the record (revisions 1..head, paged in order). Fails closed (NotEligible) when the history is
+    /// longer than the scan limit or is not the complete contiguous sequence up to the head, so a decision never rests on a truncated history.
+    /// </summary>
+    private static async Task<List<RecordManifestCommit>> AllCommitsAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, long headRevision, CancellationToken cancellationToken)
+    {
+        if (headRevision > HistoryScanLimit)
+        {
+            throw NotEligible("the record has more accepted revisions than a disposition may scan");
+        }
+
+        var commits = new List<RecordManifestCommit>();
+        var after = 0L;
+        while (true)
+        {
+            var page = await scope.GetManifestCommitsAsync(organizationId, formRecordId, after, HistoryPageSize, cancellationToken).ConfigureAwait(false);
+            commits.AddRange(page);
+            if (page.Count < HistoryPageSize)
+            {
+                break;
+            }
+
+            after = page.Max(c => c.CommittedContentRevision);
+        }
+
+        var revisions = commits.Select(c => c.CommittedContentRevision).Order().ToList();
+        if (revisions.Count != headRevision || (revisions.Count > 0 && (revisions[0] != 1 || revisions[^1] != headRevision)))
+        {
+            throw NotEligible("the record's accepted history is not complete");
+        }
+
+        return commits;
     }
 
     /// <summary>

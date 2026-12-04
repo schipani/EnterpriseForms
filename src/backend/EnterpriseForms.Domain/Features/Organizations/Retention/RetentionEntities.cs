@@ -211,3 +211,24 @@ public sealed class RetentionDispositionItem
 
     public DateTimeOffset DispositionRecordedOn { get; set; }
 }
+
+/// <summary>
+/// C16-AIR-R08: the failed business disposal attempts of one item of a run (an item the Authority already accepted but whose business rows
+/// could not be deleted). Counted per item, not per run lease; once the limit is reached the item is recorded for manual review.
+/// </summary>
+public sealed class RetentionItemAttempt
+{
+    public Guid RetentionItemAttemptId { get; set; }
+
+    public Guid TenantId { get; set; }
+
+    public Guid RetentionPurgeRunId { get; set; }
+
+    public string RetentionCategoryName { get; set; } = string.Empty;
+
+    public Guid DisposedEntityId { get; set; }
+
+    public int FailedAttemptCount { get; set; }
+
+    public DateTimeOffset LastFailedOn { get; set; }
+}

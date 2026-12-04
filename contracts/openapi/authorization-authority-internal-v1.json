@@ -4040,6 +4040,47 @@
         }
       }
     },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/approved-scope": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-R04): the authorization and its Authority-held structured scope, for the approval screen (Organization Owner or Security Administrator).",
+        "operationId": "GetRetentionPurgeApprovedScope",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}": {
       "get": {
         "tags": [
@@ -8502,6 +8543,16 @@
               "null",
               "string"
             ]
+          },
+          "expected_scope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RetentionApprovedScope"
+              }
+            ]
           }
         }
       },
@@ -8591,6 +8642,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "attachment_version_canonical_bytes_base64": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -8621,6 +8678,12 @@
           },
           "already_disposed": {
             "type": "boolean"
+          },
+          "verified_storage_object_key": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -19223,6 +19286,15 @@
             "items": {
               "$ref": "#/components/schemas/StagedContentItem"
             }
+          },
+          "attachment_version_rows_base64": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -19253,6 +19325,24 @@
           "content_purged_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "verified_storage_object_keys": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "unverified_attachment_row_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -20061,6 +20151,39 @@
           "resource_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RetentionApprovedScope": {
+        "required": [
+          "scope_kind",
+          "form_definition_id",
+          "category_names",
+          "cutoffs"
+        ],
+        "type": "object",
+        "properties": {
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCutoff"
+            }
           }
         }
       },

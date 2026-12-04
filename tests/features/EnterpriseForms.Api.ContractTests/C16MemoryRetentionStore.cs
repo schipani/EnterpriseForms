@@ -178,8 +178,22 @@ internal sealed class MemoryRetentionStore : IRetentionStore
 
     public Task<List<RetentionPlaintextHistoryCandidate>> GetPlaintextHistoryCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionPlaintextHistoryCandidate>());
 
-    public Task<List<string>> GetRecordObjectKeysAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) =>
-        Task.FromResult(Versions.Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId).Select(v => v.StorageObjectKey).ToList());
+    /// <summary>A stand-in for the canonical signed row: the record, attachment, version and object key as stored (the fake Authority compares them).</summary>
+    public static string FakeRow(VersionRow v) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{v.FormRecordId:N}|{v.FileAttachmentId:N}|{v.VersionNumber}|{v.StorageObjectKey}"));
+
+    public Task<List<RetentionAttachmentVersionRow>> GetAttachmentVersionRowsAsync(Guid tenantId, Guid formRecordId, Guid? fileAttachmentVersionId, CancellationToken cancellationToken) =>
+        Task.FromResult(Versions.Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId && (fileAttachmentVersionId is null || v.FileAttachmentVersionId == fileAttachmentVersionId))
+            .Select(v => new RetentionAttachmentVersionRow(v.FileAttachmentVersionId, FakeRow(v), v.StorageObjectKey)).ToList());
+
+    /// <summary>C16-AIR-R08: failed business disposals per (run, category, entity).</summary>
+    public Dictionary<(Guid, string, Guid), int> ItemFailures { get; } = [];
+
+    public Task<int> RecordItemFailureAsync(Guid tenantId, Guid retentionPurgeRunId, string categoryName, Guid entityId, DateTimeOffset failedOn, CancellationToken cancellationToken)
+    {
+        var key = (retentionPurgeRunId, categoryName, entityId);
+        ItemFailures[key] = ItemFailures.GetValueOrDefault(key) + 1;
+        return Task.FromResult(ItemFailures[key]);
+    }
 
     public Task DeleteRecordContentAsync(Guid tenantId, Guid formRecordId, RetentionDispositionItem item, CancellationToken cancellationToken)
     {

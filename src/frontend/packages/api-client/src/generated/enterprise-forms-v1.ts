@@ -2945,6 +2945,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/authority-scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C16 (C16-AIR-R04): the scope the Authority holds for the proposal (kind, form, categories and cut-offs) and whether it matches the proposal; shown to the approver before deciding. */
+        get: operations["GetRetentionPurgeAuthorityScope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw": {
         parameters: {
             query?: never;
@@ -6212,6 +6229,8 @@ export interface components {
             releasedOn: null | string;
             /** Format: int64 */
             holdRevision: number | string;
+            /** @default false */
+            businessDetailsMissing: boolean;
         };
         ListDependenciesResponse: {
             /** Format: int64 */
@@ -7604,6 +7623,17 @@ export interface components {
             /** Format: uuid */
             fromFormVersionId: string;
         };
+        RetentionAuthorityScopeResponse: {
+            /** Format: uuid */
+            retentionPurgeProposalId: string;
+            scopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formDefinitionName: null | string;
+            cutoffs: components["schemas"]["RetentionScopeCutoffResponse"][];
+            authorizationStatus: string;
+            matchesProposal: boolean;
+        };
         RetentionCategoryCountsResponse: {
             retentionCategoryName: string;
             /** Format: int32 */
@@ -7713,6 +7743,11 @@ export interface components {
             run: components["schemas"]["RetentionPurgeRunResponse"];
             items: components["schemas"]["RetentionDispositionItemResponse"][];
             itemsTruncated: boolean;
+        };
+        RetentionScopeCutoffResponse: {
+            categoryName: string;
+            /** Format: date-time */
+            cutoffOn: string;
         };
         RetryFieldProtectionMigrationRequest: {
             retryReason: string;
@@ -14757,6 +14792,28 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetRetentionPurgeAuthorityScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                retentionPurgeProposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionAuthorityScopeResponse"];
                 };
             };
         };

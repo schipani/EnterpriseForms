@@ -21,6 +21,7 @@ public static class RetentionProblemCodes
     public const string SelfApprovalRefused = "RETENTION_PURGE_SELF_APPROVAL_REFUSED";
     public const string ProposalConflict = "RETENTION_PURGE_PROPOSAL_CONFLICT";
     public const string RecordPurged = "RECORD_PURGED";
+    public const string ScopeMismatch = "RETENTION_SCOPE_MISMATCH";
 }
 
 /// <summary>
@@ -42,20 +43,26 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
         var tenant = context.OrganizationId;
         var policies = await store.GetPoliciesAsync(tenant, cancellationToken).ConfigureAwait(false);
         var holds = await store.GetHoldsAsync(tenant, activeOnly: false, cancellationToken).ConfigureAwait(false);
+        var authorityHolds = await retentionAuthority.GetRetentionLegalHoldsAsync(context.ToDelegatedUser(), tenant, cancellationToken).ConfigureAwait(false);
         var proposals = await store.GetProposalsAsync(tenant, 50, cancellationToken).ConfigureAwait(false);
         var runs = await store.GetRunsAsync(tenant, 50, cancellationToken).ConfigureAwait(false);
         var approvals = await store.GetApprovalsAsync(tenant, proposals.Select(p => p.RetentionPurgeProposalId).ToList(), cancellationToken).ConfigureAwait(false);
         var userIds = holds.Select(h => h.PlacedByUserId).Concat(proposals.Select(p => p.ProposedByUserId)).Concat(approvals.Select(a => a.ApproverUserId)).Distinct().ToList();
         var users = await store.GetUserDisplayNamesAsync(tenant, userIds, cancellationToken).ConfigureAwait(false);
-        var formIds = holds.Select(h => h.FormDefinitionId).Concat(proposals.Select(p => p.FormDefinitionId)).OfType<Guid>().Distinct().ToList();
+        var formIds = authorityHolds.Select(h => h.FormDefinitionId).Concat(proposals.Select(p => p.FormDefinitionId)).OfType<Guid>().Distinct().ToList();
         var forms = await store.GetFormNamesAsync(tenant, formIds, cancellationToken).ConfigureAwait(false);
 
         var policyRows = RetentionCategories.Configurable.Select(category => policies.FirstOrDefault(p => p.RetentionCategoryName == category) is { } p
             ? new RetentionPolicyResponse(category, p.RetentionPeriodDays, p.IsPolicyEnabled, p.PolicyRevision, p.ModifiedOn)
             : new RetentionPolicyResponse(category, null, false, 0, null)).ToList();
-        var holdRows = holds.OrderByDescending(h => h.HoldStatusName == LegalHoldStates.Active).ThenByDescending(h => h.PlacedOn)
-            .Select(h => new LegalHoldResponse(h.LegalHoldId, h.HoldScopeName, h.FormDefinitionId, h.FormDefinitionId is { } f ? forms.GetValueOrDefault(f) : null, h.FormRecordId, h.HoldReasonText,
-                h.HoldStatusName, h.PlacedByUserId, users.GetValueOrDefault(h.PlacedByUserId), h.PlacedOn, h.ReleasedOn, h.HoldRevision)).ToList();
+        // C16-AIR-R07: the holds that block purges are the Authority's; the business row (reason, placer) is only a display copy and may be missing.
+        var copies = holds.ToDictionary(h => h.LegalHoldId);
+        var holdRows = authorityHolds.OrderByDescending(h => h.HoldStatusName == LegalHoldStates.Active).ThenByDescending(h => h.HoldPlacedOn)
+            .Select(h => copies.TryGetValue(h.RetentionLegalHoldId, out var copy)
+                ? new LegalHoldResponse(h.RetentionLegalHoldId, h.HoldScopeName, h.FormDefinitionId, h.FormDefinitionId is { } f ? forms.GetValueOrDefault(f) : null, h.FormRecordId, copy.HoldReasonText,
+                    h.HoldStatusName, copy.PlacedByUserId, users.GetValueOrDefault(copy.PlacedByUserId), h.HoldPlacedOn, h.HoldReleasedOn, copy.HoldRevision)
+                : new LegalHoldResponse(h.RetentionLegalHoldId, h.HoldScopeName, h.FormDefinitionId, h.FormDefinitionId is { } g ? forms.GetValueOrDefault(g) : null, h.FormRecordId, string.Empty,
+                    h.HoldStatusName, Guid.Empty, null, h.HoldPlacedOn, h.HoldReleasedOn, 0, BusinessDetailsMissing: true)).ToList();
         var now = clock.GetUtcNow();
         var proposalRows = proposals.Select(p => ToProposal(p, approvals.FirstOrDefault(a => a.RetentionPurgeProposalId == p.RetentionPurgeProposalId),
             runs.FirstOrDefault(r => r.RetentionPurgeProposalId == p.RetentionPurgeProposalId), users, forms, context, now)).ToList();
@@ -178,16 +185,28 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
         }
 
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);
-        var hold = (await store.GetHoldsAsync(context.OrganizationId, activeOnly: false, cancellationToken).ConfigureAwait(false)).FirstOrDefault(h => h.LegalHoldId == legalHoldId)
-                   ?? throw new BusinessException("NOT_FOUND", 404, "legal hold not found");
-        if (hold.HoldStatusName != LegalHoldStates.Active || hold.HoldRevision != request.ExpectedHoldRevision)
+        // C16-AIR-R07: the Authority's hold decides (the business row is a display copy and may be missing; such a hold can still be released).
+        var authorityHold = (await retentionAuthority.GetRetentionLegalHoldsAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false))
+                            .FirstOrDefault(h => h.RetentionLegalHoldId == legalHoldId) ?? throw new BusinessException("NOT_FOUND", 404, "legal hold not found");
+        var hold = (await store.GetHoldsAsync(context.OrganizationId, activeOnly: false, cancellationToken).ConfigureAwait(false)).FirstOrDefault(h => h.LegalHoldId == legalHoldId);
+        if (authorityHold.HoldStatusName != LegalHoldStates.Active || (hold is not null && hold.HoldRevision != request.ExpectedHoldRevision))
         {
             throw new BusinessException(RetentionProblemCodes.RevisionConflict, 409, "the hold changed since it was read");
         }
 
-        await retentionAuthority.ReleaseRetentionLegalHoldAsync(context.ToDelegatedUser(), context.OrganizationId, hold.LegalHoldId,
+        var released = await retentionAuthority.ReleaseRetentionLegalHoldAsync(context.ToDelegatedUser(), context.OrganizationId, legalHoldId,
             request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
+        if (hold is null)
+        {
+            var audit = new RetentionChangeSet();
+            audit.Added.Add(Audit(context, AuditActions.LegalHoldReleased, "Legal hold released", "LegalHold", legalHoldId, new { holdScopeName = authorityHold.HoldScopeName, legalHoldId },
+                formDefinitionId: authorityHold.FormDefinitionId, formRecordId: authorityHold.FormRecordId));
+            await store.SaveAsync(audit, cancellationToken).ConfigureAwait(false);
+            return new LegalHoldResponse(legalHoldId, released.HoldScopeName, released.FormDefinitionId, null, released.FormRecordId, string.Empty, released.HoldStatusName, Guid.Empty, null,
+                released.HoldPlacedOn, released.HoldReleasedOn, 0, BusinessDetailsMissing: true);
+        }
+
         hold.HoldStatusName = LegalHoldStates.Released;
         hold.ReleasedByUserId = context.LocalUserId;
         hold.ReleasedOn = now;
@@ -209,7 +228,7 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
         var (_, form, categories) = ValidateScope(request.ProposalScopeName, request.FormDefinitionId, request.CategoryNames);
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);
         var cutoffs = RetentionRules.Cutoffs(await store.GetPoliciesAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false), categories, clock.GetUtcNow());
-        var holds = await store.GetHoldsAsync(context.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
+        var holds = await ActiveAuthorityHoldsAsync(context, cancellationToken).ConfigureAwait(false);
         var rows = new List<RetentionEligibilityCategoryResponse>();
         foreach (var category in categories)
         {
@@ -245,7 +264,7 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
             throw new BusinessException(RetentionProblemCodes.PolicyRequired, 422, "no enabled retention policy covers the requested categories");
         }
 
-        var holds = await store.GetHoldsAsync(context.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
+        var holds = await ActiveAuthorityHoldsAsync(context, cancellationToken).ConfigureAwait(false);
         var estimate = 0;
         foreach (var (category, cutoff) in cutoffs)
         {
@@ -295,10 +314,25 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
             throw new BusinessException(RetentionProblemCodes.ProposalConflict, 409, "the proposal is not awaiting a decision");
         }
 
+        // C16-AIR-R04: an approval is of the proposal as recorded here, which the approver was shown; the Authority must hold exactly that scope.
+        var shown = ProposalScope(proposal);
+        if (request.Approve)
+        {
+            var held = await retentionAuthority.GetRetentionPurgeApprovedScopeAsync(context.ToDelegatedUser(), context.OrganizationId, proposalId, cancellationToken).ConfigureAwait(false);
+            if (!ScopeMatches(held, shown))
+            {
+                throw new BusinessException(RetentionProblemCodes.ScopeMismatch, 409, "the scope the Authority holds is not the proposal's scope; nothing was approved");
+            }
+        }
+
         try
         {
             await retentionAuthority.DecideRetentionPurgeAsync(context.ToDelegatedUser(), context.OrganizationId, proposalId, request.Approve,
-                request.Approve && request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, cancellationToken).ConfigureAwait(false);
+                request.Approve && request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, request.Approve ? shown : null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityRetentionErrorCodes.ScopeMismatch)
+        {
+            throw new BusinessException(RetentionProblemCodes.ScopeMismatch, 409, "the scope the Authority holds is not the proposal's scope; nothing was approved");
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityRetentionErrorCodes.SelfApprovalRefused)
         {
@@ -338,6 +372,40 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
         await store.SaveAsync(change, cancellationToken).ConfigureAwait(false);
         return ToProposal(proposal, approval, run, new Dictionary<Guid, string> { [context.LocalUserId] = context.DisplayName }, new Dictionary<Guid, string>(), context, now);
     }
+
+    /// <summary>C16-AIR-R04: the scope the Authority holds for the proposal, for the approval screen (and whether it matches the proposal).</summary>
+    public async Task<RetentionAuthorityScopeResponse> GetAuthorityScopeAsync(RequestContext context, Guid proposalId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);
+        var proposal = await FindProposalAsync(context, proposalId, cancellationToken).ConfigureAwait(false);
+        var held = await retentionAuthority.GetRetentionPurgeApprovedScopeAsync(context.ToDelegatedUser(), context.OrganizationId, proposalId, cancellationToken).ConfigureAwait(false);
+        var forms = held.FormDefinitionId is { } form ? await store.GetFormNamesAsync(context.OrganizationId, [form], cancellationToken).ConfigureAwait(false) : new Dictionary<Guid, string>();
+        return new RetentionAuthorityScopeResponse(proposalId, held.ScopeKind, held.FormDefinitionId, held.FormDefinitionId is { } f ? forms.GetValueOrDefault(f) : null,
+            held.Cutoffs.OrderBy(c => c.CategoryName, StringComparer.Ordinal).Select(c => new RetentionScopeCutoffResponse(c.CategoryName, c.CutoffOn)).ToList(), held.AuthorizationStatus,
+            ScopeMatches(held, ProposalScope(proposal)));
+    }
+
+    private static AuthorityRetentionScope ProposalScope(RetentionPurgeProposal proposal)
+    {
+        var cutoffs = RetentionRules.ParseCutoffs(proposal.ProposalCutoffsJson);
+        return new AuthorityRetentionScope(proposal.ProposalScopeName, proposal.FormDefinitionId, cutoffs.Keys.Order(StringComparer.Ordinal).ToList(),
+            cutoffs.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new AuthorityRetentionCutoff(c.Key, c.Value)).ToList());
+    }
+
+    /// <summary>Exact scope equality (cut-offs to the millisecond), mirrored by the Authority's own check at decision.</summary>
+    private static bool ScopeMatches(AuthorityRetentionPurgeAuthorization held, AuthorityRetentionScope shown) =>
+        string.Equals(held.ScopeKind, shown.ScopeKind, StringComparison.Ordinal) && held.FormDefinitionId == shown.FormDefinitionId
+        && held.CategoryNames.Order(StringComparer.Ordinal).SequenceEqual(shown.CategoryNames.Order(StringComparer.Ordinal), StringComparer.Ordinal)
+        && held.Cutoffs.Count == shown.Cutoffs.Count
+        && shown.Cutoffs.All(c => held.Cutoffs.Any(h => h.CategoryName == c.CategoryName && h.CutoffOn.ToUnixTimeMilliseconds() == c.CutoffOn.ToUnixTimeMilliseconds()));
+
+    /// <summary>C16-AIR-R07: the Authority's Active holds, as hold rows for the eligibility estimates (display only; dispositions ask the Authority).</summary>
+    private async Task<List<LegalHold>> ActiveAuthorityHoldsAsync(RequestContext context, CancellationToken cancellationToken) =>
+        (await retentionAuthority.GetRetentionLegalHoldsAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false))
+        .Where(h => h.HoldStatusName == LegalHoldStates.Active)
+        .Select(h => new LegalHold { LegalHoldId = h.RetentionLegalHoldId, TenantId = context.OrganizationId, HoldScopeName = h.HoldScopeName, FormDefinitionId = h.FormDefinitionId, FormRecordId = h.FormRecordId, HoldStatusName = h.HoldStatusName })
+        .ToList();
 
     public async Task<RetentionPurgeProposalResponse> WithdrawAsync(RequestContext context, Guid proposalId, CancellationToken cancellationToken)
     {

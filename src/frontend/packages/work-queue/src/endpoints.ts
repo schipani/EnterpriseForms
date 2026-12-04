@@ -84,6 +84,7 @@ export const ENDPOINTS = {
   "organization.decideRetentionPurge": { method: "POST", path: "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/decide" },
   "organization.withdrawRetentionPurge": { method: "POST", path: "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw" },
   "organization.retentionRunReport": { method: "GET", path: "/api/v1/organizations/current/retention/runs/{retentionPurgeRunId}" },
+  "organization.retentionAuthorityScope": { method: "GET", path: "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/authority-scope" },
   "forms.updateAccess": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/access" },
   "forms.updateOptions": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/options" },
   "forms.syncOptions": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/options/sync" },
