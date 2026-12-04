@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "6e3af59b1a8250b586b47662fb3abbc3925fd2d1463540109b648ccf703abf0c",
-      "bytes": 23313
+      "sha256": "bfd37425c368eb7e6fe81149ff68849982335d8dc57091ad8771a77a19d91f5e",
+      "bytes": 23361
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -434,8 +434,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "020cfceb9aa0fd49822cd0d5ed29b8caae3463f8766bd69964dd873c518d444d",
-      "bytes": 201855
+      "sha256": "3fd5867c08044b2ed968b7947bb9132b59a6de6efafa52888dccb98b0862e851",
+      "bytes": 202038
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -584,8 +584,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "7f9df8c05c721bde0ac47af0778590a738e77c578ec0d30475a884914f3749b8",
-      "bytes": 444018
+      "sha256": "f91e947f9ecb3baceac61ad99ae3a16124d7a378598d98d9f9effdde25f73b18",
+      "bytes": 447081
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1034,8 +1034,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "4620acd2417ce5e2cc26821c45dad8f1d10f4653ced93108eac8acefb9dbb882",
-      "bytes": 8385
+      "sha256": "f4376476c958f253da09cbce80bc6e7850ebc549fd90882b1dedabb4190d0723",
+      "bytes": 10858
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
