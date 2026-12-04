@@ -393,7 +393,7 @@ export const en = {
   "errors.code.RECORD_CHALLENGE_RECOVERY_CONFLICT": "The record already has an open passphrase recovery request, or this request is no longer open",
   "errors.code.RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED": "You cannot do this with this passphrase recovery request",
   "errors.code.RECORD_CHALLENGE_SETUP_REQUIRED": "This record must be protected by a passphrase that its owner has not set up yet",
-  "errors.code.RECORD_CHALLENGE_UNLOCK_REQUIRED": "Unlock the record with its current passphrase before changing or removing it",
+  "errors.code.RECORD_CHALLENGE_UNLOCK_REQUIRED": "Unlock the record with its current passphrase before changing or turning off the passphrase",
   "errors.code.RECORD_SECURITY_POLICY_VERSION_CONFLICT": "The record security policy was changed by someone else; reload",
   "errors.code.RECORD_ENTRY_MISSING": "A record entry is missing",
   "errors.code.RECORD_IDENTITY_CHANGED": "The record's identity changed",
