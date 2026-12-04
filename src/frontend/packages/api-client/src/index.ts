@@ -35,6 +35,20 @@ export type UiPreferenceResponse = S["UiPreferenceResponse"];
 export type UpdateUiPreferenceRequest = S["UpdateUiPreferenceRequest"];
 export type OrganizationSettingsResponse = S["OrganizationSettingsResponse"];
 export type UpdateOrganizationSettingsRequest = S["UpdateOrganizationSettingsRequest"];
+/** Phase C16 (PG-067): retention, legal holds and the two-person purge workflow. */
+export type RetentionOverviewResponse = S["RetentionOverviewResponse"];
+export type RetentionPolicyResponse = S["RetentionPolicyResponse"];
+export type LegalHoldResponse = S["LegalHoldResponse"];
+export type RetentionPurgeProposalResponse = S["RetentionPurgeProposalResponse"];
+export type RetentionPurgeRunResponse = S["RetentionPurgeRunResponse"];
+export type RetentionRunReportResponse = S["RetentionRunReportResponse"];
+export type RetentionEligibilityResponse = S["RetentionEligibilityResponse"];
+export type UpdateRetentionPolicyRequest = S["UpdateRetentionPolicyRequest"];
+export type PlaceLegalHoldRequest = S["PlaceLegalHoldRequest"];
+export type ReleaseLegalHoldRequest = S["ReleaseLegalHoldRequest"];
+export type RetentionEligibilityRequest = S["RetentionEligibilityRequest"];
+export type ProposeRetentionPurgeRequest = S["ProposeRetentionPurgeRequest"];
+export type DecideRetentionPurgeRequest = S["DecideRetentionPurgeRequest"];
 export type UserPreferencesResponse = S["UserPreferencesResponse"];
 export type UpdateUserPreferencesRequest = S["UpdateUserPreferencesRequest"];
 export type CountryCatalogResponse = S["CountryCatalogResponse"];
@@ -596,6 +610,18 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       objectToOwnerRecovery: (caseId: string, request: OwnerRecoveryObjectionRequest) => write<OwnerRecoveryObjectionResponse>("POST", "organization.objectToOwnerRecovery", { caseId }, request, { lane: "security", resourceKey: "organization:owner-recovery" }),
       securityPolicy: (signal?: AbortSignal) => read<OrganizationSecurityPolicyResponse>("organization.securityPolicy", undefined, undefined, "interactive-read", signal),
       updateSecurityPolicy: (request: UpdateOrganizationSecurityPolicyRequest) => write<OrganizationSecurityPolicyResponse>("PUT", "organization.updateSecurityPolicy", undefined, request, { resourceKey: "security-policy" }),
+      /** Phase C16 (PG-067): retention policies, legal holds, eligibility, two-person purge proposals and run reports. */
+      retention: (signal?: AbortSignal) => read<RetentionOverviewResponse>("organization.retention", undefined, undefined, "interactive-read", signal),
+      updateRetentionPolicy: (retentionCategoryName: string, request: UpdateRetentionPolicyRequest) =>
+        write<RetentionPolicyResponse>("PUT", "organization.updateRetentionPolicy", { retentionCategoryName }, request, { resourceKey: "organization:retention" }),
+      placeLegalHold: (request: PlaceLegalHoldRequest) => write<LegalHoldResponse>("POST", "organization.placeLegalHold", undefined, request, { lane: "security", resourceKey: "organization:retention" }),
+      releaseLegalHold: (legalHoldId: string, request: ReleaseLegalHoldRequest) => write<LegalHoldResponse>("POST", "organization.releaseLegalHold", { legalHoldId }, request, { lane: "security", resourceKey: "organization:retention" }),
+      retentionEligibility: (request: RetentionEligibilityRequest) => write<RetentionEligibilityResponse>("POST", "organization.retentionEligibility", undefined, request, { resourceKey: "organization:retention-preview" }),
+      proposeRetentionPurge: (request: ProposeRetentionPurgeRequest) => write<RetentionPurgeProposalResponse>("POST", "organization.proposeRetentionPurge", undefined, request, { lane: "security", resourceKey: "organization:retention" }),
+      decideRetentionPurge: (retentionPurgeProposalId: string, request: DecideRetentionPurgeRequest) =>
+        write<RetentionPurgeProposalResponse>("POST", "organization.decideRetentionPurge", { retentionPurgeProposalId }, request, { lane: "security", resourceKey: "organization:retention" }),
+      withdrawRetentionPurge: (retentionPurgeProposalId: string) => write<RetentionPurgeProposalResponse>("POST", "organization.withdrawRetentionPurge", { retentionPurgeProposalId }, {}, { lane: "security", resourceKey: "organization:retention" }),
+      retentionRunReport: (retentionPurgeRunId: string, signal?: AbortSignal) => read<RetentionRunReportResponse>("organization.retentionRunReport", { retentionPurgeRunId }, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-041): independently computed parts; owners and Security Administrators only. */
       overview: (signal?: AbortSignal) => read<OrganizationOverviewResponse>("organization.overview", undefined, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-050, read-only): projection rows labelled as such, Security Administrator badges from the Authority roster. */

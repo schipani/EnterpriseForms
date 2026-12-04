@@ -1,4 +1,5 @@
 import type { Translation } from "@enterpriseforms/i18n";
+import { retentionFr } from "./retention.fr";
 import type { en } from "./en";
 
 /**
@@ -475,4 +476,5 @@ export const fr = {
   "organizations.recovery.rejected": "La demande de récupération a été refusée.",
   "organizations.recovery.notAllowed": "Vous ne pouvez pas décider de cette demande : elle est peut-être la vôtre, ou vous ne détenez pas le rôle requis.",
   "organizations.recovery.conflict": "Cette demande n'est plus ouverte. La liste a été rechargée.",
+  ...retentionFr,
 } as const satisfies Translation<typeof en>;

@@ -16,7 +16,8 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 namespace EnterpriseForms.Application.Features.Documents.Documents;
 
 /// <summary>Authorized document projection, version history, download (server-side decrypt) and removal (new content revision without the leaf).</summary>
-public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions)
+public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions,
+    Organizations.Retention.Ports.IRetentionDispositionLookup? retention = null)
 {
     public async Task<IReadOnlyList<DocumentSummaryResponse>> ListAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
     {
@@ -122,6 +123,12 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
             }
             catch (StoredObjectMissingException)
             {
+                // Phase C16 (OD-AI-9): an approved retention purge deleted this earlier version's ciphertext; that is a disposition, not tampering.
+                if (retention is not null && await retention.IsAttachmentVersionDisposedAsync(captured.TenantId, captured.FileAttachmentVersionId, CancellationToken.None).ConfigureAwait(false))
+                {
+                    throw new BusinessException("CONTENT_DISPOSED_BY_RETENTION", 410, "this earlier document version was disposed by retention");
+                }
+
                 // DOC-MO1 (G14 4R item 3): the accepted version's ciphertext is gone. Nothing is released, no other version is substituted,
                 // and the existing integrity incident is recorded (deduplicated per record). Not retryable. No byte has been written yet.
                 await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, SecurityIncidentDetectionSources.DocumentVersionDownload, MissingContentCode), CancellationToken.None).ConfigureAwait(false);

@@ -1,4 +1,5 @@
 import type { Catalog } from "@enterpriseforms/i18n";
+import { retentionEn } from "./retention.en";
 
 /**
  * Interface text of the organizations feature (Phase C14 §3.1): the administration shell and its navigation, the overview,
@@ -478,4 +479,5 @@ export const en = {
   "organizations.recovery.rejected": "The recovery request was rejected.",
   "organizations.recovery.notAllowed": "You cannot decide this request: it may be your own, or you may not hold the required role.",
   "organizations.recovery.conflict": "This request is no longer open. The list was reloaded.",
+  ...retentionEn,
 } as const satisfies Catalog;

@@ -184,6 +184,28 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts { get; } = [];
 
+    /// <summary>Phase C16: retention purge authorizations and accepted content dispositions.</summary>
+    public List<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization> RetentionAuthorizations { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition> RecordContentDispositions { get; } = [];
+
+    private InMemoryRetentionStore? retention;
+
+    public IRetentionAuthorityStore RetentionStore => retention ??= new InMemoryRetentionStore(this);
+
+    private sealed class InMemoryRetentionStore(InMemoryAuthorityStore owner) : IRetentionAuthorityStore
+    {
+        public Task<AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization?> FindAuthorizationAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RetentionAuthorizations.FirstOrDefault(a => a.OrganizationId == organizationId && a.RetentionPurgeAuthorizationId == retentionPurgeAuthorizationId));
+
+        public void AddAuthorization(AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization authorization) => owner.RetentionAuthorizations.Add(authorization);
+
+        public Task<List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>> GetDispositionsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.FormRecordId == formRecordId).ToList());
+
+        public void AddDisposition(AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition disposition) => owner.RecordContentDispositions.Add(disposition);
+    }
+
     private InMemoryRecordChallengeStore? recordChallenges;
 
     public IRecordChallengeStore RecordChallengeStore => recordChallenges ??= new InMemoryRecordChallengeStore(this);
@@ -548,6 +570,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IOrganizationCatalogStore OrganizationCatalogs => s.CatalogStore;
 
         public IRecordChallengeStore RecordChallenges => s.RecordChallengeStore;
+
+        public IRetentionAuthorityStore Retention => s.RetentionStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

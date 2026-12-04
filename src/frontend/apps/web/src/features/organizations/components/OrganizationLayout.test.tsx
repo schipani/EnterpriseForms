@@ -32,7 +32,7 @@ describe("OrganizationLayout navigation", () => {
     expect(lists.map((l) => within(l).getAllByRole("link").map((a) => a.textContent))).toEqual([
       ["Overview", "People", "Teams"],
       ["Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies"],
-      ["Data Protection", "Security Administrators", "Passphrase recovery"],
+      ["Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds"],
     ]);
     // Each list is named by its group heading, and the headings are text, not links.
     expect(lists.map((l) => l.getAttribute("aria-labelledby"))).toEqual(groups.map((_, i) => within(nav).getAllByRole("heading", { level: 2 })[i]!.id));
@@ -49,7 +49,7 @@ describe("OrganizationLayout navigation", () => {
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Organization" });
     const icons = [...nav.querySelectorAll("svg")];
-    expect(icons).toHaveLength(3 + 12);
+    expect(icons).toHaveLength(3 + 13);
     expect(icons.every((i) => i.getAttribute("aria-hidden") === "true" && i.getAttribute("stroke-width") === "2")).toBe(true);
     expect(icons.slice(0, 1)[0]!.getAttribute("width")).toBe("18");
     expect(nav.querySelectorAll("li svg")[0]!.getAttribute("width")).toBe("16");
@@ -64,7 +64,7 @@ describe("OrganizationLayout navigation", () => {
       "building-complex", // Lucide 1.x registers the specified name "building-2" as an alias of this icon (same glyph)
       "layout-dashboard", "users", "users-round",
       "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "globe",
-      "shield-check", "lock-keyhole", "shield-user", "lock-keyhole",
+      "shield-check", "lock-keyhole", "shield-user", "lock-keyhole", "clipboard-check",
     ]);
   });
 

@@ -179,6 +179,7 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordSecurityPolicyService>(); // Phase C15 outstanding
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeRecoveryService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Retention.RetentionPurgeService>(); // Phase C16
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).
@@ -269,6 +270,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
+        AuthorizationAuthority.Api.Features.Retention.RetentionEndpoints.MapRetentionEndpoints(app); // Phase C16
         app.MapOperatorEndpoints();
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);

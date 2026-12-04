@@ -1,0 +1,481 @@
+import { useApi } from "@enterpriseforms/app-runtime";
+import type { LegalHoldResponse, RetentionEligibilityResponse, RetentionPolicyResponse, RetentionPurgeProposalResponse, RetentionPurgeRunResponse } from "@enterpriseforms/api-client";
+import { Badge, Button, Card, Checkbox, DataTable, Dialog, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, TextInput, useFormatter } from "@enterpriseforms/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ErrorPanel } from "../../support";
+import { OrganizationLayout } from "../components/OrganizationLayout";
+import { has, lookup, useText } from "../i18n";
+
+/** The configurable categories, in display order (stable identifiers from the server). */
+const CATEGORIES = ["ArchivedRecords", "DeletedRecords", "SoftDeletedAttachmentVersions", "PreEncryptionPlaintextHistory", "ResolvedAccessRequests", "ImportJobMetadata", "ExportJobMetadata"] as const;
+const QUERY_KEY = ["organization", "retention"] as const;
+
+/** A server code rendered from the catalogue; an unknown code is shown as the code itself (never a key path). */
+function codeText(prefix: string, code: string): string {
+  const key = `${prefix}.${code}`;
+  return has(key) ? (lookup(key) ?? code) : code;
+}
+
+function useCategoryText() {
+  useText(); // re-render on a language change
+  return (category: string) => codeText("organizations.retention.category", category);
+}
+
+/**
+ * PG-067 (Phase C16, OD-AI-9): retention periods per category (owner), legal holds, eligibility preview, two-person purge proposals and the
+ * runs' disposition reports. Every section loads from one server read and refreshes after each action; the server authorizes every request.
+ */
+export function RetentionPage() {
+  const t = useText();
+  const api = useApi();
+  const overview = useQuery({ queryKey: QUERY_KEY, queryFn: ({ signal }) => api.organization.retention(signal).then((r) => r.result) });
+  return (
+    <OrganizationLayout title={t("organizations.pages.retention.title")} lead={t("organizations.pages.retention.lead")}>
+      {overview.isPending ? <LoadingBlock label={t("organizations.retention.loading")} /> : null}
+      {overview.isError ? <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} /> : null}
+      {overview.data ? (
+        <div className="flex flex-col gap-6">
+          <PoliciesCard policies={overview.data.policies} canManage={overview.data.canManagePolicies} />
+          <HoldsCard holds={overview.data.holds} />
+          <ProposeCard />
+          <ProposalsCard proposals={overview.data.proposals} />
+          <RunsCard runs={overview.data.runs} />
+        </div>
+      ) : null}
+    </OrganizationLayout>
+  );
+}
+
+function PoliciesCard({ policies, canManage }: { policies: RetentionPolicyResponse[]; canManage: boolean }) {
+  const t = useText();
+  const categoryText = useCategoryText();
+  return (
+    <Card title={<span id="retention-policies-heading">{t("organizations.retention.policies.title")}</span>} aria-labelledby="retention-policies-heading">
+      <p className="text-sm text-muted">{t("organizations.retention.policies.intro")}</p>
+      {!canManage ? <StatusMessage tone="info">{t("organizations.retention.policies.ownerOnly")}</StatusMessage> : null}
+      <ul className="flex flex-col gap-4">
+        {policies.map((policy) => (
+          <li key={policy.retentionCategoryName}>
+            <PolicyRow policy={policy} canManage={canManage} label={categoryText(policy.retentionCategoryName)} />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function PolicyRow({ policy, canManage, label }: { policy: RetentionPolicyResponse; canManage: boolean; label: string }) {
+  const t = useText();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [enabled, setEnabled] = useState(policy.isPolicyEnabled);
+  const [days, setDays] = useState(policy.retentionPeriodDays == null ? "" : String(policy.retentionPeriodDays));
+  const parsed = Number.parseInt(days, 10);
+  const valid = !enabled || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 36500);
+  const save = useMutation({
+    mutationFn: () =>
+      api.organization
+        .updateRetentionPolicy(policy.retentionCategoryName, { retentionPeriodDays: enabled ? parsed : days === "" ? null : parsed, isPolicyEnabled: enabled, expectedPolicyRevision: Number(policy.policyRevision) })
+        .then((r) => r.result),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+  });
+  if (!canManage) {
+    return (
+      <p>
+        <span className="font-semibold">{label}</span>: {policy.isPolicyEnabled && policy.retentionPeriodDays != null ? t("organizations.retention.policies.days", { days: String(policy.retentionPeriodDays) }) : t("organizations.retention.policies.indefinite")}
+      </p>
+    );
+  }
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3">
+      <legend className="font-semibold">{label}</legend>
+      <Checkbox label={t("organizations.retention.policies.enabledLabel", { category: label })} checked={enabled} onCheckedChange={(checked) => setEnabled(checked === true)} />
+      {enabled ? (
+        <TextInput label={t("organizations.retention.policies.daysLabel", { category: label })} inputMode="numeric" value={days} onChange={(event) => setDays(event.target.value)} required />
+      ) : (
+        <p className="text-sm text-muted">{t("organizations.retention.policies.indefinite")}</p>
+      )}
+      {save.isError ? <ErrorPanel error={save.error} /> : null}
+      {save.isSuccess ? <StatusMessage tone="success" title={t("organizations.retention.policies.saved")} /> : null}
+      <div>
+        <Button busy={save.isPending} disabled={!valid} aria-label={t("organizations.retention.policies.saveNamed", { category: label })} onClick={() => save.mutate()}>
+          {t("organizations.retention.policies.save")}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
+  const t = useText();
+  const api = useApi();
+  const formatter = useFormatter();
+  const queryClient = useQueryClient();
+  const [scope, setScope] = useState("Organization");
+  const [formId, setFormId] = useState("");
+  const [recordId, setRecordId] = useState("");
+  const [reason, setReason] = useState("");
+  const [releasing, setReleasing] = useState<LegalHoldResponse | null>(null);
+  const place = useMutation({
+    mutationFn: () =>
+      api.organization
+        .placeLegalHold({ holdScopeName: scope, formDefinitionId: scope === "Form" ? formId.trim() : null, formRecordId: scope === "Record" ? recordId.trim() : null, holdReasonText: reason.trim() })
+        .then((r) => r.result),
+    onSuccess: async () => {
+      setReason("");
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+  const targetReady = scope === "Organization" || (scope === "Form" ? formId.trim().length > 0 : recordId.trim().length > 0);
+  const scopeText = (value: string) => codeText("organizations.retention.holds.scope", value);
+  return (
+    <Card title={<span id="retention-holds-heading">{t("organizations.retention.holds.title")}</span>} aria-labelledby="retention-holds-heading">
+      <p className="text-sm text-muted">{t("organizations.retention.holds.intro")}</p>
+      {holds.length === 0 ? (
+        <EmptyState title={t("organizations.retention.holds.empty")} />
+      ) : (
+        <DataTable
+          caption={t("organizations.retention.holds.caption")}
+          rows={holds}
+          rowKey={(hold) => hold.legalHoldId}
+          columns={[
+            { key: "scope", header: t("organizations.retention.holds.scope"), isRowHeader: true, render: (hold) => scopeText(hold.holdScopeName) },
+            { key: "target", header: t("organizations.retention.holds.target"), render: (hold) => hold.formDefinitionName ?? hold.formRecordId ?? hold.formDefinitionId ?? "—" },
+            {
+              key: "reason",
+              header: t("organizations.retention.holds.reason"),
+              render: (hold) => (
+                <div>
+                  <p>{hold.holdReasonText}</p>
+                  <p className="text-sm text-muted">{t("organizations.retention.holds.placedBy", { name: hold.placedByDisplayName ?? "—", date: formatter.date(hold.placedOn) })}</p>
+                </div>
+              ),
+            },
+            { key: "status", header: t("organizations.retention.holds.status"), render: (hold) => <Badge tone={hold.holdStatusName === "Active" ? "warning" : "neutral"}>{codeText("organizations.retention.holds.status", hold.holdStatusName)}</Badge> },
+            {
+              key: "actions",
+              header: <span className="sr-only">{t("organizations.retention.holds.release")}</span>,
+              isActions: true,
+              render: (hold) =>
+                hold.holdStatusName === "Active" ? (
+                  <Button variant="secondary" aria-label={t("organizations.retention.holds.releaseNamed", { reason: hold.holdReasonText })} onClick={() => setReleasing(hold)}>
+                    {t("organizations.retention.holds.release")}
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      )}
+      <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3">
+        <legend className="font-semibold">{t("organizations.retention.holds.place")}</legend>
+        <Select label={t("organizations.retention.holds.scope")} value={scope} onValueChange={setScope} options={["Organization", "Form", "Record"].map((value) => ({ value, label: scopeText(value) }))} />
+        {scope === "Form" ? <TextInput label={t("organizations.retention.holds.formId")} value={formId} onChange={(event) => setFormId(event.target.value)} required /> : null}
+        {scope === "Record" ? <TextInput label={t("organizations.retention.holds.recordId")} value={recordId} onChange={(event) => setRecordId(event.target.value)} required /> : null}
+        <TextArea label={t("organizations.retention.holds.reasonLabel")} helpText={t("organizations.retention.holds.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
+        {place.isError ? <ErrorPanel error={place.error} /> : null}
+        {place.isSuccess ? <StatusMessage tone="success" title={t("organizations.retention.holds.placed")} /> : null}
+        <div>
+          <Button busy={place.isPending} disabled={!targetReady || reason.trim().length < 10} onClick={() => place.mutate()}>
+            {t("organizations.retention.holds.place")}
+          </Button>
+        </div>
+      </fieldset>
+      {releasing ? <ReleaseHoldDialog hold={releasing} onClose={() => setReleasing(null)} /> : null}
+    </Card>
+  );
+}
+
+function ReleaseHoldDialog({ hold, onClose }: { hold: LegalHoldResponse; onClose: () => void }) {
+  const t = useText();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState("");
+  const release = useMutation({
+    mutationFn: () => api.organization.releaseLegalHold(hold.legalHoldId, { releaseReasonText: reason.trim(), expectedHoldRevision: Number(hold.holdRevision) }).then((r) => r.result),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={t("organizations.retention.holds.releaseTitle")}
+      locked={release.isPending}
+      footer={
+        <Button busy={release.isPending} disabled={reason.trim().length < 10} onClick={() => release.mutate()}>
+          {t("organizations.retention.holds.release")}
+        </Button>
+      }
+    >
+      <p>{hold.holdReasonText}</p>
+      <TextArea label={t("organizations.retention.holds.releaseReason")} helpText={t("organizations.retention.holds.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
+      {release.isError ? <ErrorPanel error={release.error} /> : null}
+    </Dialog>
+  );
+}
+
+function ProposeCard() {
+  const t = useText();
+  const api = useApi();
+  const formatter = useFormatter();
+  const queryClient = useQueryClient();
+  const categoryText = useCategoryText();
+  const [selected, setSelected] = useState<string[]>(["ArchivedRecords"]);
+  const [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<RetentionEligibilityResponse | null>(null);
+  const check = useMutation({
+    mutationFn: () => api.organization.retentionEligibility({ proposalScopeName: "Organization", formDefinitionId: null, categoryNames: selected }).then((r) => r.result),
+    onSuccess: setPreview,
+  });
+  const propose = useMutation({
+    mutationFn: () => api.organization.proposeRetentionPurge({ proposalScopeName: "Organization", formDefinitionId: null, categoryNames: selected, proposalReasonText: reason.trim() }).then((r) => r.result),
+    onSuccess: async () => {
+      setReason("");
+      setPreview(null);
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+  const toggle = (category: string, checked: boolean) => {
+    setPreview(null);
+    setSelected((current) => (checked ? [...current, category] : current.filter((c) => c !== category)));
+  };
+  return (
+    <Card title={<span id="retention-propose-heading">{t("organizations.retention.purge.title")}</span>} aria-labelledby="retention-propose-heading">
+      <p className="text-sm text-muted">{t("organizations.retention.purge.intro")}</p>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="font-semibold">{t("organizations.retention.purge.categories")}</legend>
+        {CATEGORIES.map((category) => (
+          <Checkbox key={category} label={categoryText(category)} checked={selected.includes(category)} onCheckedChange={(checked) => toggle(category, checked === true)} />
+        ))}
+      </fieldset>
+      <div>
+        <Button variant="secondary" busy={check.isPending} disabled={selected.length === 0} onClick={() => check.mutate()}>
+          {t("organizations.retention.purge.preview")}
+        </Button>
+      </div>
+      {check.isError ? <ErrorPanel error={check.error} /> : null}
+      {preview ? (
+        <>
+          <DataTable
+            caption={t("organizations.retention.purge.previewCaption")}
+            rows={preview.categories}
+            rowKey={(row) => row.retentionCategoryName}
+            columns={[
+              { key: "category", header: t("organizations.retention.report.category"), isRowHeader: true, render: (row) => categoryText(row.retentionCategoryName) },
+              {
+                key: "eligible",
+                header: t("organizations.retention.purge.eligible"),
+                render: (row) =>
+                  row.hasPolicy
+                    ? row.countIsCapped
+                      ? t("organizations.retention.purge.capped", { count: formatter.number(Number(row.eligibleCount)) })
+                      : formatter.number(Number(row.eligibleCount))
+                    : t("organizations.retention.purge.noPolicy"),
+              },
+              { key: "held", header: t("organizations.retention.purge.held"), render: (row) => formatter.number(Number(row.retainedByLegalHoldCount)) },
+            ]}
+          />
+          <p className="text-sm text-muted">{t("organizations.retention.purge.evidence", { count: formatter.number(Number(preview.retainedAuditEventCount)) })}</p>
+        </>
+      ) : null}
+      <TextArea label={t("organizations.retention.purge.reason")} helpText={t("organizations.retention.purge.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
+      {propose.isError ? <ErrorPanel error={propose.error} /> : null}
+      {propose.isSuccess ? <StatusMessage tone="success" title={t("organizations.retention.purge.proposed")} /> : null}
+      <div>
+        <Button busy={propose.isPending} disabled={selected.length === 0 || reason.trim().length < 10} onClick={() => propose.mutate()}>
+          {t("organizations.retention.purge.propose")}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function ProposalsCard({ proposals }: { proposals: RetentionPurgeProposalResponse[] }) {
+  const t = useText();
+  const api = useApi();
+  const formatter = useFormatter();
+  const queryClient = useQueryClient();
+  const categoryText = useCategoryText();
+  const [deciding, setDeciding] = useState<RetentionPurgeProposalResponse | null>(null);
+  const withdraw = useMutation({
+    mutationFn: (id: string) => api.organization.withdrawRetentionPurge(id).then((r) => r.result),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+  });
+  return (
+    <Card title={<span id="retention-proposals-heading">{t("organizations.retention.proposals.title")}</span>} aria-labelledby="retention-proposals-heading">
+      {withdraw.isError ? <ErrorPanel error={withdraw.error} /> : null}
+      {proposals.length === 0 ? (
+        <EmptyState title={t("organizations.retention.proposals.empty")} />
+      ) : (
+        <DataTable
+          caption={t("organizations.retention.proposals.caption")}
+          rows={proposals}
+          rowKey={(proposal) => proposal.retentionPurgeProposalId}
+          columns={[
+            {
+              key: "categories",
+              header: t("organizations.retention.purge.categories"),
+              isRowHeader: true,
+              render: (proposal) => (
+                <div>
+                  <p>{proposal.categoryNames.map(categoryText).join(", ")}</p>
+                  <p className="text-sm text-muted">{proposal.proposalReasonText}</p>
+                </div>
+              ),
+            },
+            { key: "proposer", header: t("organizations.retention.proposals.proposedBy"), render: (proposal) => `${proposal.proposedByDisplayName ?? "—"} (${formatter.date(proposal.proposedOn)})` },
+            { key: "items", header: t("organizations.retention.proposals.items"), render: (proposal) => formatter.number(Number(proposal.estimatedItemCount)) },
+            { key: "status", header: t("organizations.retention.proposals.status"), render: (proposal) => <Badge tone={proposal.proposalStatusName === "Approved" ? "success" : proposal.proposalStatusName === "Proposed" ? "warning" : "neutral"}>{codeText("organizations.retention.proposals.status", proposal.proposalStatusName)}</Badge> },
+            {
+              key: "actions",
+              header: <span className="sr-only">{t("organizations.retention.proposals.status")}</span>,
+              isActions: true,
+              render: (proposal) =>
+                proposal.proposalStatusName !== "Proposed" ? null : proposal.isCallerProposer ? (
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="text-sm text-muted">{t("organizations.retention.proposals.yours")}</span>
+                    <Button variant="secondary" busy={withdraw.isPending} onClick={() => withdraw.mutate(proposal.retentionPurgeProposalId)}>
+                      {t("organizations.retention.proposals.withdraw")}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button onClick={() => setDeciding(proposal)}>{t("organizations.retention.proposals.decideTitle")}</Button>
+                ),
+            },
+          ]}
+        />
+      )}
+      {deciding ? <DecideDialog proposal={deciding} onClose={() => setDeciding(null)} /> : null}
+    </Card>
+  );
+}
+
+function DecideDialog({ proposal, onClose }: { proposal: RetentionPurgeProposalResponse; onClose: () => void }) {
+  const t = useText();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState("");
+  const [stepUp, setStepUp] = useState(false);
+  const decide = useMutation({
+    mutationFn: (approve: boolean) =>
+      api.organization.decideRetentionPurge(proposal.retentionPurgeProposalId, { approve, decisionReasonText: reason.trim() || null, useDevelopmentStepUp: approve ? stepUp : null }).then((r) => r.result),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={t("organizations.retention.proposals.decideTitle")}
+      description={t("organizations.retention.proposals.decideBody")}
+      locked={decide.isPending}
+      footer={
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" busy={decide.isPending} onClick={() => decide.mutate(false)}>
+            {t("organizations.retention.proposals.reject")}
+          </Button>
+          <Button busy={decide.isPending} disabled={!stepUp} onClick={() => decide.mutate(true)}>
+            {t("organizations.retention.proposals.approve")}
+          </Button>
+        </div>
+      }
+    >
+      <p>{proposal.proposalReasonText}</p>
+      <TextArea label={t("organizations.retention.proposals.decisionReason")} value={reason} rows={2} maxLength={500} onChange={(event) => setReason(event.target.value)} />
+      <Checkbox label={t("organizations.retention.proposals.stepUp")} helpText={t("organizations.retention.proposals.stepUpHelp")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} />
+      {decide.isError ? <ErrorPanel error={decide.error} /> : null}
+    </Dialog>
+  );
+}
+
+function RunsCard({ runs }: { runs: RetentionPurgeRunResponse[] }) {
+  const t = useText();
+  const formatter = useFormatter();
+  const [open, setOpen] = useState<RetentionPurgeRunResponse | null>(null);
+  const totals = (run: RetentionPurgeRunResponse) => {
+    const rows = run.categories.filter((c) => c.retentionCategoryName !== "ImmutableSecurityEvidence");
+    const sum = (pick: (c: (typeof rows)[number]) => number | string) => rows.reduce((total, c) => total + Number(pick(c)), 0);
+    return t("organizations.retention.runs.totals", {
+      deleted: formatter.number(sum((c) => c.deletedCount)),
+      held: formatter.number(sum((c) => c.retainedByLegalHoldCount)),
+      review: formatter.number(sum((c) => c.exceptionRequiresManualReviewCount)),
+    });
+  };
+  return (
+    <Card title={<span id="retention-runs-heading">{t("organizations.retention.runs.title")}</span>} aria-labelledby="retention-runs-heading">
+      {runs.length === 0 ? (
+        <EmptyState title={t("organizations.retention.runs.empty")} />
+      ) : (
+        <DataTable
+          caption={t("organizations.retention.runs.caption")}
+          rows={runs}
+          rowKey={(run) => run.retentionPurgeRunId}
+          columns={[
+            { key: "queued", header: t("organizations.retention.runs.queued"), isRowHeader: true, render: (run) => formatter.date(run.runQueuedOn) },
+            { key: "status", header: t("organizations.retention.runs.status"), render: (run) => <Badge tone={run.runStatusName === "Completed" ? "success" : run.runStatusName === "Failed" ? "danger" : "info"}>{codeText("organizations.retention.runs.status", run.runStatusName)}</Badge> },
+            { key: "totals", header: t("organizations.retention.report.outcome"), render: totals },
+            {
+              key: "actions",
+              header: <span className="sr-only">{t("organizations.retention.runs.report")}</span>,
+              isActions: true,
+              render: (run) => (
+                <Button variant="secondary" aria-label={t("organizations.retention.runs.reportNamed", { date: formatter.date(run.runQueuedOn) })} onClick={() => setOpen(run)}>
+                  {t("organizations.retention.runs.report")}
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
+      {open ? <RunReportDialog run={open} onClose={() => setOpen(null)} /> : null}
+    </Card>
+  );
+}
+
+function RunReportDialog({ run, onClose }: { run: RetentionPurgeRunResponse; onClose: () => void }) {
+  const t = useText();
+  const api = useApi();
+  const formatter = useFormatter();
+  const categoryText = useCategoryText();
+  const report = useQuery({ queryKey: [...QUERY_KEY, "run", run.retentionPurgeRunId], queryFn: ({ signal }) => api.organization.retentionRunReport(run.retentionPurgeRunId, signal).then((r) => r.result) });
+  const outcomeText = (outcome: string) => codeText("organizations.retention.outcome", outcome);
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())} title={t("organizations.retention.report.title")} size="large" footer={<Button variant="secondary" onClick={onClose}>{t("organizations.retention.report.close")}</Button>}>
+      <DataTable
+        caption={t("organizations.retention.report.caption")}
+        rows={run.categories}
+        rowKey={(row) => row.retentionCategoryName}
+        columns={[
+          { key: "category", header: t("organizations.retention.report.category"), isRowHeader: true, render: (row) => categoryText(row.retentionCategoryName) },
+          { key: "deleted", header: outcomeText("Deleted"), render: (row) => formatter.number(Number(row.deletedCount)) },
+          { key: "held", header: outcomeText("RetainedByLegalHold"), render: (row) => formatter.number(Number(row.retainedByLegalHoldCount)) },
+          { key: "evidence", header: outcomeText("RetainedByImmutableAuditPolicy"), render: (row) => formatter.number(Number(row.retainedByImmutableAuditPolicyCount)) },
+          { key: "review", header: outcomeText("ExceptionRequiresManualReview"), render: (row) => formatter.number(Number(row.exceptionRequiresManualReviewCount)) },
+        ]}
+      />
+      {report.isPending ? <LoadingBlock label={t("organizations.retention.loading")} /> : null}
+      {report.isError ? <ErrorPanel error={report.error} onRetry={() => void report.refetch()} /> : null}
+      {report.data ? (
+        <>
+          <DataTable
+            caption={t("organizations.retention.report.itemsCaption")}
+            rows={report.data.items}
+            rowKey={(item) => `${item.retentionCategoryName}:${item.disposedEntityId}`}
+            columns={[
+              { key: "category", header: t("organizations.retention.report.category"), isRowHeader: true, render: (item) => categoryText(item.retentionCategoryName) },
+              { key: "item", header: t("organizations.retention.report.item"), render: (item) => <span className="font-mono text-sm">{item.disposedEntityId}</span> },
+              { key: "outcome", header: t("organizations.retention.report.outcome"), render: (item) => outcomeText(item.dispositionOutcomeName) },
+              { key: "reason", header: t("organizations.retention.report.reasonCode"), render: (item) => item.dispositionReasonCode ?? "—" },
+            ]}
+          />
+          {report.data.itemsTruncated ? <StatusMessage tone="info">{t("organizations.retention.report.truncated")}</StatusMessage> : null}
+        </>
+      ) : null}
+    </Dialog>
+  );
+}

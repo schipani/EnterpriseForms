@@ -355,7 +355,11 @@ public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentCo
 /// <c>Projection</c> uses the current form layout and current field labels (labels are not part of the signed content); its
 /// values, documents and status are those of the version.
 /// </summary>
-public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision);
+public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision)
+{
+    /// <summary>Phase C16 (DR-C7-4): values of this earlier version disposed by an approved retention purge (shown as "disposed by retention", never as an integrity failure).</summary>
+    public int RetentionDisposedValueCount { get; init; }
+}
 
 /// <summary>
 /// Phase C6 M3: restore request. <c>SourceOperationId</c> is the operation the Authority's history lists for the version (the

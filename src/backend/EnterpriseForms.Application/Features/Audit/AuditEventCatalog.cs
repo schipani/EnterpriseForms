@@ -526,6 +526,21 @@ public static partial class AuditEventCatalog
                 Code("previous.defaultRegionCode", "Previous region"), Code("current.defaultRegionCode", "Region")],
             [Reason]);
 
+        // Phase C16 (OD-AI-9, PG-067): retention, legal holds and the two-person purge workflow; reasons are withheld (free text).
+        Add(AuditActions.RetentionPolicyUpdated, "Retention policy changed", "An organization owner changed a retention period; nothing is deleted until a purge is proposed and approved.",
+            [Code("retentionCategoryName", "Retention category"), Count("retentionPeriodDays", "Retention period (days)"), Status("isPolicyEnabled", "Policy enabled"), Count("policyRevision", "Policy revision")]);
+        Add(AuditActions.LegalHoldPlaced, "Legal hold placed", "A legal hold was placed; nothing in its scope can be purged while it is active.",
+            [Code("holdScopeName", "Hold scope"), Id("legalHoldId", "Legal hold")]);
+        Add(AuditActions.LegalHoldReleased, "Legal hold released", "A legal hold was released.", [Code("holdScopeName", "Hold scope"), Id("legalHoldId", "Legal hold")]);
+        Add(AuditActions.RetentionPurgeProposed, "Purge proposed", "An administrator proposed a retention purge; a different administrator must approve it.",
+            [Id("retentionPurgeProposalId", "Purge proposal"), Code("proposalScopeName", "Purge scope"), Count("categoryCount", "Categories"), Count("estimatedItemCount", "Eligible items")]);
+        Add(AuditActions.RetentionPurgeApproved, "Purge approved", "A second administrator approved the retention purge with step-up; the worker disposes the eligible items.",
+            [Id("retentionPurgeProposalId", "Purge proposal"), Id("retentionPurgeRunId", "Purge run")]);
+        Add(AuditActions.RetentionPurgeRejected, "Purge rejected", "A second administrator rejected the retention purge; nothing was deleted.", [Id("retentionPurgeProposalId", "Purge proposal")]);
+        Add(AuditActions.RetentionPurgeWithdrawn, "Purge withdrawn", "The proposer withdrew the retention purge; nothing was deleted.", [Id("retentionPurgeProposalId", "Purge proposal")]);
+        Add(AuditActions.RetentionPurgeCompleted, "Purge completed", "The retention worker finished a purge run; the disposition report lists each outcome.",
+            [Id("retentionPurgeRunId", "Purge run"), Count("deletedCount", "Deleted"), Count("retainedByLegalHoldCount", "Retained by legal hold"), Count("manualReviewCount", "Needs manual review")]);
+
         // Phase C14b (WP-0 §3.8): organization catalogue availability, list defaults, dependencies and affinities. Codes, ids, counts and
         // Authority head revisions only; the owner's reason is withheld (free text); never record values or labels.
         foreach (var (action, label, description) in new[]

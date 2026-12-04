@@ -160,6 +160,17 @@ public static class AuditActions
     public const string OrganizationSettingsUpdated = "ORGANIZATION_SETTINGS_UPDATED";
     public const string UserPreferencesUpdated = "USER_PREFERENCES_UPDATED";
 
+    // Phase C16 (OD-AI-9, PG-067): retention policies, legal holds and the two-person purge workflow. Categories, ids, counts and states only;
+    // hold, proposal and decision reasons are administrative text and are withheld from the audit metadata; never record values.
+    public const string RetentionPolicyUpdated = "RETENTION_POLICY_UPDATED";
+    public const string LegalHoldPlaced = "LEGAL_HOLD_PLACED";
+    public const string LegalHoldReleased = "LEGAL_HOLD_RELEASED";
+    public const string RetentionPurgeProposed = "RETENTION_PURGE_PROPOSED";
+    public const string RetentionPurgeApproved = "RETENTION_PURGE_APPROVED";
+    public const string RetentionPurgeRejected = "RETENTION_PURGE_REJECTED";
+    public const string RetentionPurgeWithdrawn = "RETENTION_PURGE_WITHDRAWN";
+    public const string RetentionPurgeCompleted = "RETENTION_PURGE_COMPLETED";
+
     // Phase C14b (WP-0 §3.8): organization catalogue availability, list defaults, list dependencies and affinity overrides (OrganizationOwner
     // commands, Authority-anchored). Codes, ids, counts and head revisions only; the owner's reason text is withheld; never record values.
     // Refused changes are recorded with the same action and a refusal outcome.

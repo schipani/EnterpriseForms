@@ -26,4 +26,11 @@ public sealed class RecordContentHead
     public string? QuarantineReasonCode { get; set; }
 
     public DateTimeOffset ContentHeadModifiedOn { get; set; }
+
+    /// <summary>
+    /// Phase C16 (OD-AI-9): set once when an approved retention purge disposed the record's content. Afterwards the head is not
+    /// verified (the business rows are gone by design): reads answer <c>RECORD_PURGED</c>, never an integrity failure, and no write is
+    /// accepted. The manifests, leaves and journal entries stay (immutable evidence).
+    /// </summary>
+    public DateTimeOffset? ContentHeadPurgedOn { get; set; }
 }

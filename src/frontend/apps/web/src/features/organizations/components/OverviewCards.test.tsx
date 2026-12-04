@@ -28,14 +28,14 @@ describe("organizationNavigation", () => {
     expect(labels(organizationNavigation((c) => c === "organization.manage"))).toEqual([
       { group: "Organization", items: ["Overview", "People", "Teams"] },
       { group: "Appearance & Localization", items: ["Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies"] },
-      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery"] },
+      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds"] },
     ]);
   });
 
   it("gives a Security Administrator no Appearance & Localization group at all (never an empty heading) and adds Search Approvals", () => {
     expect(labels(organizationNavigation((c) => c === "security.administer"))).toEqual([
       { group: "Organization", items: ["Overview", "People", "Teams"] },
-      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery", "Search Approvals"] },
+      { group: "Security & Governance", items: ["Data Protection", "Security Administrators", "Passphrase recovery", "Search Approvals", "Retention and Legal Holds"] },
     ]);
   });
 
@@ -55,6 +55,7 @@ describe("organizationNavigation", () => {
       "/app/organization/security-administrators",
       "/app/organization/passphrase-recovery",
       "/app/organization/search-approvals",
+      "/app/organization/security/retention", // Phase C16 (PG-067)
     ]);
   });
 

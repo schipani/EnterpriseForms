@@ -12,7 +12,9 @@ public static class AuthorityRuntimeGrants
     /// <summary>R-53 (C-148): tables the runtime may only read and insert (no UPDATE, no DELETE). E3-M2e (L-8): the data-key ledger. C-188 (D-H7): field-to-form bindings.</summary>
     public static readonly string[] InsertOnlyTables = ["content_item_identities", "content_data_key_bindings", "field_form_bindings",
         // Phase C14b: the journalled body of every catalogue head revision (immutable, replayable).
-        "organization_catalog_head_revisions"];
+        "organization_catalog_head_revisions",
+        // Phase C16 (OD-AI-9): accepted content dispositions (record purges, disposed field history) are insert-only.
+        "record_content_dispositions"];
 
     private static readonly string[] AppendOnlyTables =
     [
@@ -45,6 +47,8 @@ public static class AuthorityRuntimeGrants
         // Phase C15 outstanding: record security policies (changes are updates) and recovery requests (transitions are updates), guarded
         // by triggers; never deleted by the runtime.
         "record_security_policies", "record_challenge_recovery_requests",
+        // Phase C16 (OD-AI-9): retention purge authorizations (approve, reject and withdraw are updates; never deleted by the runtime).
+        "retention_purge_authorizations",
     ];
 
     /// <summary>

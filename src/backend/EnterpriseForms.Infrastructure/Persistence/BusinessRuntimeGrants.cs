@@ -43,6 +43,9 @@ public static class BusinessRuntimeGrants
         // No DELETE: an abandoned candidate is tombstoned by its state column.
         "organization_catalog_option_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities",
         "organization_catalog_changes", "organization_setting_candidates",
+        // Phase C16 (OD-AI-9): purge decisions and the per-item disposition report are insert-only evidence for the runtime role (the purge
+        // role inserts items too); nothing is deletable by the runtime.
+        "retention_purge_approvals", "retention_disposition_items",
     ];
 
     /// <summary>
@@ -62,6 +65,8 @@ public static class BusinessRuntimeGrants
         "upload_sessions", "file_attachments", "document_processing_jobs",
         "organization_brandings", "user_ui_preferences", "organization_security_policies", "organization_settings", "user_preferences",
         "field_protection_migrations", "field_protection_migration_items", "field_protection_reconciliations",
+        // Phase C16 (OD-AI-9): retention configuration, holds, proposals and runs (state columns change; never deleted by the runtime).
+        "retention_policies", "legal_holds", "retention_purge_proposals", "retention_purge_runs",
     ];
 
     /// <summary>
