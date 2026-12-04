@@ -806,6 +806,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("content_head_modified_on");
 
+                    b.Property<DateTimeOffset?>("ContentHeadPurgedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("content_head_purged_on");
+
                     b.Property<bool>("ContentHeadQuarantined")
                         .HasColumnType("boolean")
                         .HasColumnName("content_head_quarantined");
@@ -4240,6 +4244,132 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition", b =>
+                {
+                    b.Property<Guid>("RecordContentDispositionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_content_disposition_id");
+
+                    b.Property<DateTimeOffset>("ContentDisposedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("content_disposed_on");
+
+                    b.Property<long>("DisposedBeforeContentRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("disposed_before_content_revision");
+
+                    b.Property<Guid?>("DisposedFieldDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposed_field_definition_id");
+
+                    b.Property<string>("DispositionKindName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disposition_kind_name");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("RetentionPurgeAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_authorization_id");
+
+                    b.HasKey("RecordContentDispositionId");
+
+                    b.HasIndex("OrganizationId", "FormRecordId")
+                        .HasDatabaseName("ix_record_content_disposition_record");
+
+                    b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_content_disposition_item");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId"), false);
+
+                    b.ToTable("record_content_dispositions", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_content_disposition_kind", "(disposition_kind_name = 'RecordPurged' AND disposed_field_definition_id IS NULL) OR (disposition_kind_name = 'FieldHistoryDisposed' AND disposed_field_definition_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_record_content_disposition_revision", "disposed_before_content_revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization", b =>
+                {
+                    b.Property<Guid>("RetentionPurgeAuthorizationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_authorization_id");
+
+                    b.Property<DateTimeOffset?>("AuthorizationDecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_decided_on");
+
+                    b.Property<DateTimeOffset>("AuthorizationExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_expires_on");
+
+                    b.Property<DateTimeOffset>("AuthorizationModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_modified_on");
+
+                    b.Property<DateTimeOffset>("AuthorizationProposedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_proposed_on");
+
+                    b.Property<string>("AuthorizationScopeDigestHex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("authorization_scope_digest_hex");
+
+                    b.Property<string>("AuthorizationStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("authorization_status_name");
+
+                    b.Property<Guid?>("DecidedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_authority_user_id");
+
+                    b.Property<string>("DispositionBasisName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("disposition_basis_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("ProposedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposed_by_authority_user_id");
+
+                    b.HasKey("RetentionPurgeAuthorizationId");
+
+                    b.HasIndex("OrganizationId", "AuthorizationStatusName")
+                        .HasDatabaseName("ix_retention_purge_authorization_org_status");
+
+                    b.ToTable("retention_purge_authorizations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_purge_authorization_basis", "disposition_basis_name IN ('RetentionPolicy','OrganizationOffboarding')");
+
+                            t.HasCheckConstraint("ck_retention_purge_authorization_decision", "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND authorization_decided_on IS NULL) OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL) OR (authorization_status_name IN ('Approved','Rejected') AND decided_by_authority_user_id IS NOT NULL AND authorization_decided_on IS NOT NULL AND decided_by_authority_user_id <> proposed_by_authority_user_id)");
+
+                            t.HasCheckConstraint("ck_retention_purge_authorization_digest", "authorization_scope_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_retention_purge_authorization_status", "authorization_status_name IN ('Proposed','Approved','Rejected','Withdrawn')");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>
                 {
                     b.Property<Guid>("SearchAccessCheckpointId")
@@ -7074,6 +7204,35 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_record_challenge_attempt_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_content_disposition_org");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeAuthorizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_content_disposition_authorization");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_purge_authorization_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>

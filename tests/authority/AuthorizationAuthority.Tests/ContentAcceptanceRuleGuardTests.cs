@@ -1,4 +1,4 @@
-using AuthorizationAuthority.Api.Composition;
+﻿using AuthorizationAuthority.Api.Composition;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Content;
@@ -242,6 +242,19 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C16: the retention purge authorizations, content dispositions and the purged-head column with their update guards (not
+        // SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204033737_AuthorityC16RetentionPurge", ids[^1]);
+        var retention = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033737_AuthorityC16RetentionPurge.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, retention, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", retention, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_record_content_head_purge", "guard_retention_purge_authorization_update" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", retention, StringComparison.Ordinal);
+        }
+
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content
         // acceptance floor.
         Assert.Equal("20261203220824_AuthorityC15RecordAccessChallenges", ids[^1]);

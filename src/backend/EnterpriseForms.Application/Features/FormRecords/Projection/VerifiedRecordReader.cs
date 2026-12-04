@@ -179,6 +179,12 @@ public sealed class VerifiedRecordReader(IBusinessStore store, IAuthorizationAut
         {
             head = await authority.GetCommittedContentRevisionAsync(user, context.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
         }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == "RECORD_PURGED")
+        {
+            // Phase C16 (OD-AI-9): the content was disposed by an approved retention purge; the caller (who can discover the record) learns
+            // exactly that, never an integrity failure.
+            throw new BusinessException("RECORD_PURGED", 410, "the record's content was disposed by retention");
+        }
         catch (AuthorityClientException ex) when (SecurityIncidentClassifier.FromAuthorityError(ex) is not null)
         {
             await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentClassifier.FromAuthorityError(ex)!, formRecordId, source, ex.ErrorCode), cancellationToken).ConfigureAwait(false);
@@ -201,6 +207,11 @@ public sealed class VerifiedRecordReader(IBusinessStore store, IAuthorizationAut
         {
             await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentClassifier.FromAuthorityError(ex)!, formRecordId, source, ex.ErrorCode, head.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
             throw;
+        }
+
+        if (!verification.Verified && verification.FailureReasonCode == "RECORD_PURGED")
+        {
+            throw new BusinessException("RECORD_PURGED", 410, "the record's content was disposed by retention");
         }
 
         if (!verification.Verified)

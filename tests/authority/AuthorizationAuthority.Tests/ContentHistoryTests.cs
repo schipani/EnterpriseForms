@@ -45,6 +45,14 @@ public sealed class ContentHistoryTests
                 return Task.FromResult(Markers!((Guid)args![0]!));
             }
 
+            if (targetMethod?.Name == nameof(ISpiceDbProjection.CheckBulkAsync))
+            {
+                // Phase C16: organization permission batches (retention purge authorizations) answer from the same pairs.
+                DuringCheck?.Invoke();
+                var checks = (IReadOnlyList<SpiceDbCheck>)args![0]!;
+                return Task.FromResult<IReadOnlyList<SpiceDbCheckOutcome>>(checks.Select(c => Allowed.Contains((c.Permission, c.SubjectId)) ? SpiceDbCheckOutcome.Allowed : SpiceDbCheckOutcome.Denied).ToList());
+            }
+
             if (targetMethod?.Name != nameof(ISpiceDbProjection.CheckAsync))
             {
                 throw new NotSupportedException("unexpected call " + targetMethod?.Name);

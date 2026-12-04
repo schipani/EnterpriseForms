@@ -1,0 +1,42 @@
+namespace EnterpriseForms.Contracts.Features;
+
+// Phase C16 (OD-AI-9, PG-067): retention, legal holds and the two-person purge workflow (/api/v1/organizations/current/retention/*).
+// Counts, identifiers, categories and states only; never record values or file names.
+
+public sealed record RetentionPolicyResponse(string RetentionCategoryName, int? RetentionPeriodDays, bool IsPolicyEnabled, long PolicyRevision, DateTimeOffset? ModifiedOn);
+
+public sealed record LegalHoldResponse(Guid LegalHoldId, string HoldScopeName, Guid? FormDefinitionId, string? FormDefinitionName, Guid? FormRecordId, string HoldReasonText, string HoldStatusName,
+    Guid PlacedByUserId, string? PlacedByDisplayName, DateTimeOffset PlacedOn, DateTimeOffset? ReleasedOn, long HoldRevision);
+
+public sealed record RetentionPurgeProposalResponse(Guid RetentionPurgeProposalId, string ProposalScopeName, Guid? FormDefinitionId, string? FormDefinitionName, IReadOnlyList<string> CategoryNames,
+    string ProposalStatusName, string ProposalReasonText, int EstimatedItemCount, Guid ProposedByUserId, string? ProposedByDisplayName, DateTimeOffset ProposedOn, DateTimeOffset ProposalExpiresOn,
+    Guid? DecidedByUserId, string? DecidedByDisplayName, DateTimeOffset? DecidedOn, bool IsCallerProposer, Guid? RetentionPurgeRunId);
+
+public sealed record RetentionCategoryCountsResponse(string RetentionCategoryName, int DeletedCount, int RetainedByLegalHoldCount, int RetainedByImmutableAuditPolicyCount, int ExceptionRequiresManualReviewCount);
+
+public sealed record RetentionPurgeRunResponse(Guid RetentionPurgeRunId, Guid? RetentionPurgeProposalId, string DispositionBasisName, string RunStatusName, DateTimeOffset RunQueuedOn,
+    DateTimeOffset? RunStartedOn, DateTimeOffset? RunCompletedOn, string? LastErrorCode, IReadOnlyList<RetentionCategoryCountsResponse> Categories);
+
+public sealed record RetentionDispositionItemResponse(string RetentionCategoryName, string DisposedEntityTypeName, Guid DisposedEntityId, string DispositionOutcomeName, string? DispositionReasonCode, DateTimeOffset DispositionRecordedOn);
+
+public sealed record RetentionRunReportResponse(RetentionPurgeRunResponse Run, IReadOnlyList<RetentionDispositionItemResponse> Items, bool ItemsTruncated);
+
+public sealed record RetentionOverviewResponse(bool CanManagePolicies, bool CanAdminister, IReadOnlyList<RetentionPolicyResponse> Policies, IReadOnlyList<LegalHoldResponse> Holds,
+    IReadOnlyList<RetentionPurgeProposalResponse> Proposals, IReadOnlyList<RetentionPurgeRunResponse> Runs);
+
+/// <summary>A null period with <c>IsPolicyEnabled=false</c> means "retain indefinitely" (no policy).</summary>
+public sealed record UpdateRetentionPolicyRequest(int? RetentionPeriodDays, bool IsPolicyEnabled, long? ExpectedPolicyRevision);
+
+public sealed record PlaceLegalHoldRequest(string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string HoldReasonText);
+
+public sealed record ReleaseLegalHoldRequest(string ReleaseReasonText, long ExpectedHoldRevision);
+
+public sealed record RetentionEligibilityRequest(string ProposalScopeName, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames);
+
+public sealed record RetentionEligibilityCategoryResponse(string RetentionCategoryName, bool HasPolicy, int EligibleCount, int RetainedByLegalHoldCount, bool CountIsCapped, DateTimeOffset? Cutoff);
+
+public sealed record RetentionEligibilityResponse(IReadOnlyList<RetentionEligibilityCategoryResponse> Categories, int RetainedAuditEventCount);
+
+public sealed record ProposeRetentionPurgeRequest(string ProposalScopeName, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames, string ProposalReasonText);
+
+public sealed record DecideRetentionPurgeRequest(bool Approve, string? DecisionReasonText, bool? UseDevelopmentStepUp);

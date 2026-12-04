@@ -155,6 +155,7 @@ public sealed class Program
         app.MapTeamEndpoints();
         app.MapDashboardEndpoints();
         app.MapOrganizationEndpoints();
+        EnterpriseForms.Api.Features.Organizations.RetentionEndpoints.MapRetentionEndpoints(app); // Phase C16 (OD-AI-9, PG-067)
         app.MapSearchEndpoints();
         app.MapSecurityIncidentEndpoints();
         app.MapAuditExplorerEndpoints();

@@ -157,6 +157,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
+        EnterpriseForms.Infrastructure.Features.Organizations.Retention.RetentionRegistration.AddRetention(services, configuration); // Phase C16 (OD-AI-9)
 
         // Phase C13 WP2/WP3: personal import jobs (feature Imports). Bounds are validated at startup (WP-0 §3.11, §8, PB-09).
         var importOptions = configuration.GetSection(EnterpriseForms.Application.Features.Imports.ImportOptions.SectionName).Get<EnterpriseForms.Application.Features.Imports.ImportOptions>() ?? new EnterpriseForms.Application.Features.Imports.ImportOptions();

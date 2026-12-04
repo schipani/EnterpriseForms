@@ -167,7 +167,10 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             FormNameSourceLanguage = localizedName?.SourceLanguage,
             FormNameTranslations = localizedName?.Translations,
         };
-        return new RecordVersionViewResponse(ToItem(entry, names, labels, restoredFrom, sharedEdits), projection, page.CurrentContentRevision);
+        return new RecordVersionViewResponse(ToItem(entry, names, labels, restoredFrom, sharedEdits), projection, page.CurrentContentRevision)
+        {
+            RetentionDisposedValueCount = verified.Verification.RetentionDisposedItems?.Count ?? 0, // Phase C16 (DR-C7-4)
+        };
     }
 
     private async Task<(Dictionary<Guid, string> Names, Dictionary<long, (string Action, Guid? Actor, string Description)> Labels, Dictionary<long, long> RestoredFrom, HashSet<long> SharedEdits)> DescribeAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
