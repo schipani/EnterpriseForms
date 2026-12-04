@@ -7393,6 +7393,7 @@ export interface components {
             noteCreatedOn: string;
             authorDisplayName: string;
             investigationNoteText: string;
+            noteJournaled?: null | boolean;
         };
         SecurityIncidentOccurrenceResponse: {
             /** Format: uuid */

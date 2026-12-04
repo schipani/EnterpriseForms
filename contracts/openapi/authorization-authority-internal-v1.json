@@ -5709,6 +5709,37 @@
         }
       }
     },
+    "/internal/v1/field-search/searchable-forms": {
+      "post": {
+        "tags": [
+          "FieldSearch"
+        ],
+        "summary": "Phase C16 (C16-AIR-06): the live forms of the organization with an Active field-search approval on which the delegated user holds query_fields, while plaintext search is permitted, at one authorization revision (503 AUTHORITY_NOT_READY if it moved). Search across forms takes its candidate forms only from this list. Ids only.",
+        "operationId": "GetSearchableForms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchableFormsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchableFormsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/field-search/administration": {
       "post": {
         "tags": [
@@ -9774,6 +9805,10 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_caller_decider": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -9865,6 +9900,19 @@
           },
           "archive_delivery_state": {
             "type": "string"
+          },
+          "security_incident_note_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "investigation_note_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17459,6 +17507,19 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "security_incident_note_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "investigation_note_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18080,6 +18141,52 @@
           "in_current_version": {
             "type": "boolean",
             "default": true
+          }
+        }
+      },
+      "SearchableFormsRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SearchableFormsResponse": {
+        "required": [
+          "organization_id",
+          "authorization_revision",
+          "form_definition_ids",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "form_definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

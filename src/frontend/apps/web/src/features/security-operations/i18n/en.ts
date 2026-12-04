@@ -300,6 +300,9 @@ export const en = {
   "securityOperations.notes.help": "Notes are kept with the incident and cannot be edited. Do not include record content or personal information.",
   "securityOperations.notes.required": "Write a note first.",
   "securityOperations.notes.submit": "Add note",
+  "securityOperations.notes.journaled": "Recorded in the Authority journal",
+  "securityOperations.notes.notJournaled": "No matching entry in the Authority journal",
+  "securityOperations.notes.journalUnknown": "The Authority journal could not be checked for this note",
 
   // Security monitoring (dashboard)
   "securityOperations.monitoring.title": "Security monitoring",

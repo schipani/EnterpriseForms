@@ -306,6 +306,9 @@ export const fr = {
   "securityOperations.notes.help": "Les notes sont conservées avec l'incident et ne peuvent pas être modifiées. N'incluez aucun contenu de fiche ni aucun renseignement personnel.",
   "securityOperations.notes.required": "Rédigez d'abord une note.",
   "securityOperations.notes.submit": "Ajouter la note",
+  "securityOperations.notes.journaled": "Consignée dans le journal de l'Autorité",
+  "securityOperations.notes.notJournaled": "Aucune entrée correspondante dans le journal de l'Autorité",
+  "securityOperations.notes.journalUnknown": "Le journal de l'Autorité n'a pas pu être vérifié pour cette note",
 
   // Security monitoring (dashboard)
   "securityOperations.monitoring.title": "Surveillance de la sécurité",
