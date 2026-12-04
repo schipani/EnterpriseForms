@@ -16,6 +16,7 @@ import { DesignerInspector, newElementFor, type DesignerInspectorProps, type Pla
 import { EditFieldDialog, fieldLifecycleLabel, type FieldEditSubmission } from "../components/EditFieldDialog";
 import { FieldConfigModal } from "../components/FieldConfigModal";
 import { OptionListsDialog } from "../components/OptionListsDialog";
+import { FormRecordSecurityPolicyCard } from "../../sharing";
 import { FormAccessPanel } from "../components/FormAccessPanel";
 import { GridOperationDialog } from "../components/GridOperationDialog";
 import { RemoveSectionDialog } from "../components/RemoveSectionDialog";
@@ -936,7 +937,7 @@ export function DesignerPage() {
         </Card>
       ),
     },
-    { value: "access", label: t("designer.views.access"), icon: <NavIcon d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" />, content: <FormAccessPanel formDefinitionId={formDefinitionId} canManage={canDesign} /> },
+    { value: "access", label: t("designer.views.access"), icon: <NavIcon d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" />, content: <div className="flex flex-col gap-4"><FormAccessPanel formDefinitionId={formDefinitionId} canManage={canDesign} /><FormRecordSecurityPolicyCard formDefinitionId={formDefinitionId} /></div> },
     {
       value: "relationships",
       label: <>{t("designer.views.relationships")} <Count n={form.relationships.length} /></>,

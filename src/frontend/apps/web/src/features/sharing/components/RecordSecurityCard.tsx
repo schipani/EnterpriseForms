@@ -1,13 +1,18 @@
-import { Button, Card, Checkbox, DescriptionList, Dialog, LoadingBlock, Select, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Checkbox, DescriptionList, Dialog, LoadingBlock, Select, StatusMessage, TextArea, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ErrorPanel } from "../../support";
-import { UNLOCK_LIFETIME_CHOICES, recordSecurityQueryKey, useRecordSecurityApi, type RecordChallengeAction, type RecordSecurityResponse } from "../api/recordSecurityApi";
+import { UnlockRecordDialog } from "./UnlockRecordDialog";
+import { UNLOCK_LIFETIME_CHOICES, recordSecurityQueryKey, useRecordSecurityApi, type ConfigureRecordChallengeRequest, type RecordChallengeAction } from "../api/recordSecurityApi";
+import { useRecordSecurityPolicyApi, type RecordSecurityDetail } from "../api/recordSecurityPolicyApi";
 import { useText } from "../i18n";
 import {
   PASSPHRASE_MAXIMUM_LENGTH,
   PASSPHRASE_MINIMUM_LENGTH,
+  RECORD_CHALLENGE_RECOVERY_CONFLICT,
+  RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED,
   RECORD_CHALLENGE_SECRET_INVALID,
+  RECORD_CHALLENGE_UNLOCK_REQUIRED,
   RECORD_CHALLENGE_VERSION_CONFLICT,
   errorCodeOf,
   passphraseLength,
@@ -15,7 +20,7 @@ import {
   refreshRecordContent,
 } from "./recordChallenge";
 
-type SecurityCommand = RecordChallengeAction | "RevokeUnlocks";
+type SecurityCommand = RecordChallengeAction | "RevokeUnlocks" | "RecoveryRotate";
 
 const DEFAULT_LIFETIME_MINUTES = 15;
 
@@ -37,9 +42,36 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
   const t = useText();
   const securityApi = useRecordSecurityApi();
   const security = useQuery({ queryKey: recordSecurityQueryKey(formRecordId), queryFn: ({ signal }) => securityApi.get(formRecordId, signal), retry: false });
+  const policyApi = useRecordSecurityPolicyApi();
+  const queryClient = useQueryClient();
   const [command, setCommand] = useState<SecurityCommand | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const state = security.data;
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<unknown>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const state = security.data as RecordSecurityDetail | undefined;
+  const required = state?.effectiveChallengeRequirement === "Required";
+  const unlocked = Boolean(state?.callerUnlockExpiresOn && Date.parse(state.callerUnlockExpiresOn) > Date.now());
+  const recovery = state?.recoveryRequest ?? null;
+  const recoveryOpenState = recovery?.recoveryStatusName === "Requested" || recovery?.recoveryStatusName === "Approved";
+  const approvedRecovery = recovery?.recoveryStatusName === "Approved" && recovery.isCallerRequester ? recovery : null;
+  const withdraw = async () => {
+    if (!recovery) {
+      return;
+    }
+    setWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await policyApi.decideRecovery(recovery.recordChallengeRecoveryRequestId, "withdraw", true);
+      setNotice(t("sharing.security.recoveryWithdrawn"));
+      await queryClient.invalidateQueries({ queryKey: recordSecurityQueryKey(formRecordId) });
+    } catch (failure) {
+      setWithdrawError(failure);
+    } finally {
+      setWithdrawing(false);
+    }
+  };
   const instant = (value: string) => getActiveFormatter().instant(value);
   const lockedOutUntil = state?.callerLockedOutUntil && Date.parse(state.callerLockedOutUntil) > Date.now() ? state.callerLockedOutUntil : null;
   if (managersOnly && !state?.canManageChallenge) {
@@ -65,7 +97,7 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
         <>
           <DescriptionList
             items={[
-              { term: t("sharing.security.termChallenge"), detail: state.isChallengeEnabled ? t("sharing.security.challengeOn") : t("sharing.security.challengeOff") },
+              { term: t("sharing.security.termChallenge"), detail: <>{state.isChallengeEnabled ? t("sharing.security.challengeOn") : t("sharing.security.challengeOff")}{required ? <> <Badge tone="warning">{t("sharing.security.badgeRequired")}</Badge></> : null}</> },
               ...(state.isChallengeEnabled && state.unlockLifetimeMinutes ? [{ term: t("sharing.security.termLifetime"), detail: t("sharing.security.lifetimeMinutes", { count: Number(state.unlockLifetimeMinutes) }) }] : []),
               ...(state.isChallengeEnabled || state.isProtectedByAncestor
                 ? [{ term: t("sharing.security.termYourUnlock"), detail: state.callerUnlockExpiresOn ? t("sharing.security.yourUnlockUntil", { time: instant(state.callerUnlockExpiresOn) }) : t("sharing.security.yourUnlockNone") }]
@@ -75,15 +107,30 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
           {state.isProtectedByAncestor ? <StatusMessage tone="info" title={t("sharing.security.protectedByAncestor")} /> : null}
           {lockedOutUntil ? <StatusMessage tone="warning" title={t("sharing.security.lockedOutUntil", { time: instant(lockedOutUntil) })} /> : null}
           <p className="text-sm text-muted">{t("sharing.security.explanation")}</p>
+          {state.isSetupRequired && state.canManageChallenge ? (
+            <StatusMessage tone="warning" title={t("sharing.security.setupRequiredTitle")} actions={<Button size="sm" onClick={() => setCommand("Enable")}>{t("sharing.security.setupNow")}</Button>}>
+              <p>{t("sharing.security.setupRequiredBody")}</p>
+            </StatusMessage>
+          ) : null}
+          {state.isSetupRequired && !state.canManageChallenge ? <StatusMessage tone="info" title={t("sharing.security.setupOthers")} /> : null}
+          {required && state.isChallengeEnabled ? <p className="text-sm text-muted">{t("sharing.security.requiredNote")}</p> : null}
+          {state.isChallengeEnabled && state.canManageChallenge && !unlocked && !approvedRecovery ? <p className="text-sm text-muted">{t("sharing.security.unlockToManage")}</p> : null}
+          {recovery ? <StatusMessage tone={recovery.recoveryStatusName === "Approved" ? "success" : "info"} title={t(`sharing.security.recoveryStatus.${recovery.recoveryStatusName}`, { time: instant(recovery.recoveryCompletionDeadline ?? recovery.recoveryRequestExpiresOn) })} /> : null}
+          {withdrawError ? <ErrorPanel error={withdrawError} /> : null}
           {state.canManageChallenge ? (
             <div className="flex flex-wrap gap-2">
               {state.isChallengeEnabled ? (
                 <>
-                  <Button size="sm" variant="secondary" onClick={() => setCommand("Rotate")}>{t("sharing.security.rotate")}</Button>
+                  {unlocked ? <Button size="sm" variant="secondary" onClick={() => setCommand("Rotate")}>{t("sharing.security.rotate")}</Button> : <Button size="sm" variant="secondary" onClick={() => setUnlockOpen(true)}>{t("sharing.security.unlockToManageAction")}</Button>}
                   <Button size="sm" variant="secondary" onClick={() => setCommand("RevokeUnlocks")}>{t("sharing.security.revokeUnlocks")}</Button>
-                  <Button size="sm" variant="danger" onClick={() => setCommand("Disable")}>{t("sharing.security.disable")}</Button>
+                  {unlocked && !required ? <Button size="sm" variant="danger" onClick={() => setCommand("Disable")}>{t("sharing.security.disable")}</Button> : null}
+                  {approvedRecovery ? <Button size="sm" onClick={() => setCommand("RecoveryRotate")}>{t("sharing.security.recoveryRotate")}</Button> : null}
+                  {recovery?.recoveryStatusName === "Requested" && recovery.isCallerRequester ? (
+                    <Button size="sm" variant="secondary" busy={withdrawing} onClick={() => void withdraw()}>{t("sharing.security.recoveryWithdraw")}</Button>
+                  ) : null}
+                  {!recoveryOpenState ? <Button size="sm" variant="ghost" onClick={() => setRecoveryOpen(true)}>{t("sharing.security.recoveryAction")}</Button> : null}
                 </>
-              ) : (
+              ) : state.isSetupRequired ? null : (
                 <Button size="sm" onClick={() => setCommand("Enable")}>{t("sharing.security.enable")}</Button>
               )}
             </div>
@@ -91,6 +138,18 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
             <p className="text-sm text-muted">{t("sharing.security.readOnlyNote")}</p>
           )}
         </>
+      ) : null}
+      {unlockOpen ? <UnlockRecordDialog formRecordId={formRecordId} onClose={() => setUnlockOpen(false)} onUnlocked={() => void security.refetch()} /> : null}
+      {recoveryOpen ? (
+        <RecoveryRequestDialog
+          formRecordId={formRecordId}
+          onClose={() => setRecoveryOpen(false)}
+          onDone={() => {
+            setRecoveryOpen(false);
+            setNotice(t("sharing.security.recoverySent"));
+            void security.refetch();
+          }}
+        />
       ) : null}
       {command && state ? (
         <ChallengeCommandDialog
@@ -112,11 +171,11 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
  * One owner command. The passphrase and its confirmation live only in this dialog's state; both are cleared when the command is sent
  * (before the answer) and on close. The call is a plain async request, not a TanStack mutation, so no secret is kept as a variable.
  */
-function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone }: { formRecordId: string; command: SecurityCommand; state: RecordSecurityResponse; onClose: () => void; onDone: (message: string) => void }) {
+function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone }: { formRecordId: string; command: SecurityCommand; state: RecordSecurityDetail; onClose: () => void; onDone: (message: string) => void }) {
   const t = useText();
   const securityApi = useRecordSecurityApi();
   const queryClient = useQueryClient();
-  const needsSecret = command === "Enable" || command === "Rotate";
+  const needsSecret = command === "Enable" || command === "Rotate" || command === "RecoveryRotate";
   const [secret, setSecret] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [lifetime, setLifetime] = useState(String(state.unlockLifetimeMinutes && UNLOCK_LIFETIME_CHOICES.some((minutes) => minutes === state.unlockLifetimeMinutes) ? state.unlockLifetimeMinutes : DEFAULT_LIFETIME_MINUTES));
@@ -125,6 +184,8 @@ function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone 
   const [error, setError] = useState<unknown>(null);
   const [secretRejected, setSecretRejected] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [unlockNeeded, setUnlockNeeded] = useState(false);
+  const [recoveryRejected, setRecoveryRejected] = useState(false);
 
   const length = passphraseLength(secret);
   const tooLong = length > PASSPHRASE_MAXIMUM_LENGTH;
@@ -132,6 +193,7 @@ function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone 
   const secretValid = !needsSecret || (passphraseMeetsRule(secret) && confirmation === secret);
   const texts = {
     Enable: { title: t("sharing.security.enableTitle"), description: t("sharing.security.enableDescription"), confirm: t("sharing.security.confirmEnable"), done: t("sharing.security.doneEnabled") },
+    RecoveryRotate: { title: t("sharing.security.recoveryRotate"), description: t("sharing.security.rotateRecoveryDescription"), confirm: t("sharing.security.confirmRotate"), done: t("sharing.security.doneRotated") },
     Rotate: { title: t("sharing.security.rotateTitle"), description: t("sharing.security.rotateDescription"), confirm: t("sharing.security.confirmRotate"), done: t("sharing.security.doneRotated") },
     Disable: { title: t("sharing.security.disableTitle"), description: t("sharing.security.disableDescription"), confirm: t("sharing.security.confirmDisable"), done: t("sharing.security.doneDisabled") },
     RevokeUnlocks: { title: t("sharing.security.revokeTitle"), description: t("sharing.security.revokeDescription"), confirm: t("sharing.security.confirmRevoke"), done: t("sharing.security.doneRevoked") },
@@ -155,16 +217,19 @@ function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone 
     setError(null);
     setSecretRejected(false);
     setConflict(false);
+    setUnlockNeeded(false);
+    setRecoveryRejected(false);
     try {
       const next =
         command === "RevokeUnlocks"
           ? await securityApi.revokeUnlocks(formRecordId, true)
           : await securityApi.configureChallenge(formRecordId, {
-              challengeAction: command,
+              challengeAction: command === "RecoveryRotate" ? "Rotate" : command,
+              ...(command === "RecoveryRotate" && state.recoveryRequest ? { recoveryRequestId: state.recoveryRequest.recordChallengeRecoveryRequestId } : {}),
               ...(needsSecret ? { challengeSecret, unlockLifetimeMinutes: Number(lifetime) } : {}),
               expectedChallengePolicyVersion: state.challengePolicyVersion,
               useDevelopmentStepUp: true,
-            });
+            } as ConfigureRecordChallengeRequest);
       queryClient.setQueryData(recordSecurityQueryKey(formRecordId), next);
       onDone(texts.done);
       // Every command ends the record's unlocks: drop what this tab shows of the record and fetch it again through the gate.
@@ -173,6 +238,12 @@ function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone 
       const code = errorCodeOf(failure);
       if (code === RECORD_CHALLENGE_SECRET_INVALID) {
         setSecretRejected(true);
+      } else if (code === RECORD_CHALLENGE_UNLOCK_REQUIRED) {
+        setUnlockNeeded(true);
+        await queryClient.invalidateQueries({ queryKey: recordSecurityQueryKey(formRecordId) });
+      } else if (code === RECORD_CHALLENGE_RECOVERY_CONFLICT || code === RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED) {
+        setRecoveryRejected(true);
+        await queryClient.invalidateQueries({ queryKey: recordSecurityQueryKey(formRecordId) });
       } else if (code === RECORD_CHALLENGE_VERSION_CONFLICT) {
         setConflict(true);
         await queryClient.invalidateQueries({ queryKey: recordSecurityQueryKey(formRecordId) });
@@ -242,6 +313,72 @@ function ChallengeCommandDialog({ formRecordId, command, state, onClose, onDone 
         ) : null}
         <Checkbox label={t("sharing.stepUp.label")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText={t("sharing.stepUp.helpChallenge")} />
         {conflict ? <StatusMessage tone="warning" title={t("sharing.security.conflict")} /> : null}
+        {unlockNeeded ? <StatusMessage tone="warning" title={t("sharing.security.unlockRequired")} /> : null}
+        {recoveryRejected ? <StatusMessage tone="warning" title={t("sharing.security.recoveryConflict")} /> : null}
+        {error ? <ErrorPanel error={error} /> : null}
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * The lost-passphrase recovery request (dual control, CLAUDE.md §4C.5): a reason of 10 to 500 characters. No passphrase is involved; an
+ * organization owner or security administrator other than the requester decides, and never sees record content.
+ */
+function RecoveryRequestDialog({ formRecordId, onClose, onDone }: { formRecordId: string; onClose: () => void; onDone: () => void }) {
+  const t = useText();
+  const policyApi = useRecordSecurityPolicyApi();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [conflict, setConflict] = useState(false);
+  const length = [...reason.trim()].length;
+  const valid = length >= 10 && length <= 500;
+  const formId = `record-recovery-${formRecordId}`;
+  const submit = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (busy || !valid) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setConflict(false);
+    try {
+      await policyApi.requestRecovery(formRecordId, reason.trim());
+      onDone();
+    } catch (failure) {
+      if (errorCodeOf(failure) === RECORD_CHALLENGE_RECOVERY_CONFLICT) {
+        setConflict(true);
+        await queryClient.invalidateQueries({ queryKey: recordSecurityQueryKey(formRecordId) });
+      } else {
+        setError(failure);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={t("sharing.security.recoveryTitle")}
+      description={t("sharing.security.recoveryDescription")}
+      locked={busy}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {t("sharing.common.cancel")}
+          </Button>
+          <Button type="submit" form={formId} busy={busy} disabled={!valid || conflict}>
+            {t("sharing.security.recoveryConfirm")}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
+        <TextArea label={t("sharing.security.recoveryReasonLabel")} required rows={4} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} helpText={t("sharing.security.recoveryReasonHelp", { count: length })} />
+        {conflict ? <StatusMessage tone="warning" title={t("sharing.security.recoveryConflict")} /> : null}
         {error ? <ErrorPanel error={error} /> : null}
       </form>
     </Dialog>

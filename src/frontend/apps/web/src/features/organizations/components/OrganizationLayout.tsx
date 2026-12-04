@@ -53,6 +53,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
     items: [
       { to: "/app/organization/data-protection", labelKey: "organizations.layout.item.dataProtection", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
       { to: "/app/organization/security-administrators", labelKey: "organizations.layout.item.securityAdministrators", icon: NavigationIcons.shieldUser, visible: (c) => c.administrator },
+      // C15 outstanding: record passphrase recovery requests (dual control): organization owners and Security Administrators decide; the server re-checks.
+      { to: "/app/organization/passphrase-recovery", labelKey: "organizations.layout.item.passphraseRecovery", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
       { to: "/app/organization/search-approvals", labelKey: "organizations.layout.item.searchApprovals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
     ],
   },

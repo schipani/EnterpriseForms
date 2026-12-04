@@ -13,6 +13,12 @@ vi.mock("../api/recordSecurityApi", async (importOriginal) => ({
   useRecordSecurityApi: () => securityApi,
 }));
 
+const policyApi = { decideRecovery: vi.fn(), requestRecovery: vi.fn() };
+vi.mock("../api/recordSecurityPolicyApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/recordSecurityPolicyApi")>()),
+  useRecordSecurityPolicyApi: () => policyApi,
+}));
+
 const { RecordSecurityCard } = await import("./RecordSecurityCard");
 const { clearUnlockExpiryState } = await import("./recordChallenge");
 
@@ -29,6 +35,7 @@ const state = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const UNLOCKED = { callerUnlockExpiresOn: "2099-01-01T00:00:00Z" };
 const SECRET = "a long enough passphrase";
 const STEP_UP = "Confirm with the development-only step-up";
 
@@ -124,7 +131,7 @@ describe("RecordSecurityCard", () => {
   });
 
   it("shows the server's rule refusal on the passphrase field and clears both fields", async () => {
-    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 30 }));
+    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 30, ...UNLOCKED }));
     securityApi.configureChallenge.mockRejectedValue(problem(422, "RECORD_CHALLENGE_SECRET_INVALID"));
     renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Change passphrase" }));
@@ -140,7 +147,7 @@ describe("RecordSecurityCard", () => {
   });
 
   it("disables and ends unlocks with the step-up and no passphrase; a version conflict reloads the state", async () => {
-    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 5 }));
+    securityApi.get.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 5, ...UNLOCKED }));
     securityApi.revokeUnlocks.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", unlockLifetimeMinutes: 5 }));
     securityApi.configureChallenge.mockRejectedValue(problem(409, "RECORD_CHALLENGE_VERSION_CONFLICT"));
     renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);

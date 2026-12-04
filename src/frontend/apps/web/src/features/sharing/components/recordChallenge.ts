@@ -11,6 +11,12 @@ export const RECORD_CHALLENGE_FAILED = "RECORD_CHALLENGE_FAILED";
 export const RECORD_CHALLENGE_LOCKED = "RECORD_CHALLENGE_LOCKED";
 export const RECORD_CHALLENGE_SECRET_INVALID = "RECORD_CHALLENGE_SECRET_INVALID";
 export const RECORD_CHALLENGE_VERSION_CONFLICT = "RECORD_CHALLENGE_VERSION_CONFLICT";
+/** A required passphrase is not set yet: content is withheld from everyone who cannot set it (C15 outstanding). */
+export const RECORD_CHALLENGE_SETUP_REQUIRED = "RECORD_CHALLENGE_SETUP_REQUIRED";
+/** Changing or disabling a passphrase needs the caller's valid unlock of the record. */
+export const RECORD_CHALLENGE_UNLOCK_REQUIRED = "RECORD_CHALLENGE_UNLOCK_REQUIRED";
+export const RECORD_CHALLENGE_RECOVERY_CONFLICT = "RECORD_CHALLENGE_RECOVERY_CONFLICT";
+export const RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED = "RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED";
 /** The server's short-term refusal of a verify (429 per-user rate, 503 passphrase hashing saturated); it costs no attempt. */
 export const RATE_LIMITED = "RATE_LIMITED";
 
@@ -25,6 +31,11 @@ export function errorCodeOf(error: unknown): string | undefined {
 /** A record content call refused because the record has an active passphrase challenge and the caller holds no valid unlock. */
 export function isRecordChallengeRequired(error: unknown): boolean {
   return errorCodeOf(error) === RECORD_CHALLENGE_REQUIRED;
+}
+
+/** A record content call refused because the record requires a passphrase that has not been set yet. */
+export function isRecordSetupRequired(error: unknown): boolean {
+  return errorCodeOf(error) === RECORD_CHALLENGE_SETUP_REQUIRED;
 }
 
 /** Characters (code points) of the passphrase as the server counts them: after NFC normalization. */

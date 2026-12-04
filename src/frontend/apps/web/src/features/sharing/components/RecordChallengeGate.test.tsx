@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,11 @@ const securityApi = { get: vi.fn(), verifyChallenge: vi.fn(), configureChallenge
 vi.mock("../api/recordSecurityApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/recordSecurityApi")>()),
   useRecordSecurityApi: () => securityApi,
+}));
+
+vi.mock("../api/recordSecurityPolicyApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/recordSecurityPolicyApi")>()),
+  useRecordSecurityPolicyApi: () => ({ decideRecovery: vi.fn(), requestRecovery: vi.fn() }),
 }));
 
 const { RecordChallengeErrorInterceptor, RecordChallengeStatus } = await import("./RecordChallengeGate");
@@ -57,14 +62,34 @@ describe("record challenge interception", () => {
     expect(within(dialog).getByLabelText(/^Passphrase/)).toHaveAttribute("type", "password");
   });
 
+  it("turns RECORD_CHALLENGE_SETUP_REQUIRED into an explanation, with the set-up action only for a person who may manage the passphrase", async () => {
+    const securityState = { organizationId: "org-1", formRecordId: RECORD_ID, isChallengeEnabled: false, challengeTypeName: null, challengePolicyVersion: 1, unlockLifetimeMinutes: null, callerUnlockExpiresOn: null, callerLockedOutUntil: null, isSetupRequired: true, effectiveChallengeRequirement: "Required" };
+    securityApi.get.mockResolvedValue({ ...securityState, canManageChallenge: false });
+    const { container, unmount } = renderPanel(problem(403, "RECORD_CHALLENGE_SETUP_REQUIRED"));
+    expect(screen.getByText("A passphrase must be set before this record can be shown")).toBeInTheDocument();
+    expect(screen.queryByText(/RECORD_CHALLENGE_SETUP_REQUIRED/)).toBeNull();
+    await waitFor(() => expect(securityApi.get).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Set a passphrase now" })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    unmount();
+
+    securityApi.get.mockResolvedValue({ ...securityState, canManageChallenge: true });
+    renderPanel(problem(403, "RECORD_CHALLENGE_SETUP_REQUIRED"));
+    expect(await screen.findByRole("button", { name: "Set a passphrase now" })).toBeInTheDocument();
+  });
+
   it("gives the record's owner the record security section in the locked state, so the passphrase is managed without unlocking", async () => {
     const securityState = { organizationId: "org-1", formRecordId: RECORD_ID, isChallengeEnabled: true, challengeTypeName: "Passphrase", challengePolicyVersion: 4, unlockLifetimeMinutes: 15, callerUnlockExpiresOn: null, callerLockedOutUntil: null };
     securityApi.get.mockResolvedValue({ ...securityState, canManageChallenge: true });
     securityApi.revokeUnlocks.mockResolvedValue({ ...securityState, canManageChallenge: true, challengePolicyVersion: 5 });
     const { container } = renderPanel(problem(403, "RECORD_CHALLENGE_REQUIRED"));
     const card = await screen.findByRole("region", { name: "Record security" });
-    for (const name of ["Change passphrase", "End all unlocks", "Disable passphrase"]) {
+    // Changing or disabling the passphrase needs the owner's own unlock first; ending every unlock does not.
+    for (const name of ["Unlock to manage", "End all unlocks"]) {
       expect(within(card).getByRole("button", { name })).toBeInTheDocument();
+    }
+    for (const name of ["Change passphrase", "Disable passphrase"]) {
+      expect(within(card).queryByRole("button", { name })).toBeNull();
     }
     expect(await axeViolations(container)).toEqual([]);
 
