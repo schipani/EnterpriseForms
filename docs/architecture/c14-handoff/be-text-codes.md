@@ -129,6 +129,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Retention); Authority pass-through (C16) |
 | `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Retention) |
 | `RETENTION_RECORD_QUARANTINED` | — | — | This record is quarantined and cannot be purged until it is reconciled | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_WORKER_NOT_CONFIGURED` | — | — | Retention purges are not available: the retention worker credential is not configured | L-RET (C16-AIR-01) |
 | `RETENTION_LEGAL_HOLD_ACTIVE` | — | — | A legal hold applies to this item, so it is retained | L-RET (C16-AIR-01); Authority pass-through (C16) |
 | `RETENTION_OUT_OF_SCOPE` | — | — | This item is outside the approved purge scope | L-RET (C16-AIR-01); Authority pass-through (C16) |
 | `RETENTION_NOT_ELIGIBLE` | — | — | This item is not eligible for disposal under the approved purge | L-RET (C16-AIR-01); Authority pass-through (C16) |

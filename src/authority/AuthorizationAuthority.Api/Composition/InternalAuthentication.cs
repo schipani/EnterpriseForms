@@ -373,6 +373,7 @@ public sealed class IdentityPolicyStartupGuard(IOptions<IdentityOptions> options
         }
 
         ValidateReconciler(identity, environment, configuration);
+        ValidateRetentionWorker(identity);
         ValidatePlatformConsole(identity, environment, configuration);
         ValidateSearchIndexBuilder(identity, environment, configuration);
 
@@ -507,6 +508,32 @@ public sealed class IdentityPolicyStartupGuard(IOptions<IdentityOptions> options
         if (!syntheticEnvironment && !string.Equals(configuration["Kestrel:EndpointDefaults:ClientCertificateMode"], "RequireCertificate", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("Outside Development/Testing the reconciler policy requires the server to demand client certificates (Kestrel:EndpointDefaults:ClientCertificateMode = RequireCertificate, C-1).");
+        }
+    }
+    /// <summary>
+    /// C16-AIR-01: the retention worker credential is complete or absent, and has its own key and issuer (distinct from every other workload
+    /// credential), so no other caller — the business API's workload credential above all — can mint a retention-worker token.
+    /// </summary>
+    public static void ValidateRetentionWorker(IdentityOptions identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        var worker = identity.RetentionWorker;
+        var partlyConfigured = !string.IsNullOrWhiteSpace(worker.Issuer) || !string.IsNullOrWhiteSpace(worker.Audience) || !string.IsNullOrWhiteSpace(worker.SharedKeyBase64);
+        if (partlyConfigured && !worker.IsConfigured)
+        {
+            throw new InvalidOperationException("Identity:RetentionWorker must be configured completely (issuer, audience, ≥256-bit key) or not at all.");
+        }
+
+        if (!worker.IsConfigured)
+        {
+            return;
+        }
+
+        var others = new[] { identity.Workload, identity.Operator, identity.UserAssertion, identity.Verifier, identity.Reconciler, identity.SearchIndexBuilder, identity.PlatformConsole, identity.OperatorAssertion };
+        if (others.Any(o => !string.IsNullOrWhiteSpace(o.SharedKeyBase64) && o.SharedKeyBase64 == worker.SharedKeyBase64)
+            || others.Any(o => !string.IsNullOrWhiteSpace(o.Issuer) && o.Issuer == worker.Issuer))
+        {
+            throw new InvalidOperationException("The retention worker credential must have its own key and issuer, distinct from every other workload credential (C16-AIR-01).");
         }
     }
 }

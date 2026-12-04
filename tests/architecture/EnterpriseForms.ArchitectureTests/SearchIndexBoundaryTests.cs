@@ -57,11 +57,12 @@ public sealed partial class SearchIndexBoundaryTests
     [Fact]
     public void TheFourRevisionSitesAreTheOnlyCallersOfTheCoordinator()
     {
-        // Phase C16 (OD-AI-9): the retention purge service is the fifth site (record purge with index deletion; disposed history, no index change).
+        // Phase C16 (OD-AI-9): the retention purge service is the fifth site (record purge with index deletion; disposed history, no index change;
+        // C16-AIR-02: a journaled attachment-version disposal, no index change — attachment bytes are never indexed).
         Assert.Equal(["AuthorizationAuthority.Application/Features/Content/ContentService.cs", "AuthorizationAuthority.Application/Features/Retention/RetentionPurgeService.cs"], Matching(CoordinatorCall()));
         var retention = AuthoritySources().Single(s => s.Path.EndsWith("Features/Retention/RetentionPurgeService.cs", StringComparison.Ordinal)).Text;
         var retentionCalls = CoordinatorCall().Matches(retention).Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(["AdvanceForRecordPurgeAsync", "AdvanceWithoutIndexChangeAsync"], retentionCalls);
+        Assert.Equal(["AdvanceForRecordPurgeAsync", "AdvanceWithoutIndexChangeAsync", "AdvanceWithoutIndexChangeAsync"], retentionCalls);
         Assert.DoesNotMatch(@"ContentIntegrityRevision\s*(\+\+|\+=|-=)", retention);
         var service = AuthoritySources().Single(s => s.Path.EndsWith("Features/Content/ContentService.cs", StringComparison.Ordinal)).Text;
         var calls = CoordinatorCall().Matches(service).Select(m => m.Groups[1].Value).ToList();

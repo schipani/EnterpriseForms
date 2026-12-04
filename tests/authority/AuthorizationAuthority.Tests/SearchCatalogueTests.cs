@@ -429,6 +429,23 @@ public sealed partial class SearchCatalogueTests
     }
 
     [Fact]
+    public async Task APurgedRecordLeavesTheCatalogueAndInvalidatesSnapshotsThatListedIt()
+    {
+        // C16-AIR-05: a record whose content an approved retention purge disposed is out of every catalogue (its content is gone; listing it
+        // would make every verified search of its form fail permanently), and a snapshot that listed it is no longer valid.
+        var h = new Harness();
+        var kept = await h.RecordAsync(h.FormA);
+        var purged = await h.RecordAsync(h.FormA);
+        var snapshot = (await h.UserCatalogueAsync(h.Owner, h.FormA)).SearchCatalogueSnapshotId;
+
+        h.Head(purged).ContentHeadPurgedOn = DateTimeOffset.UtcNow;
+        h.AdvanceContentRevision();
+
+        Assert.Equal([kept], (await h.UserCatalogueAsync(h.Owner, h.FormA)).Entries.Select(e => e.FormRecordId));
+        Assert.Equal(CatalogueInvalidationReasons.ContentChanged, (await h.ValidateAsync(h.Owner, snapshot)).InvalidationReason);
+    }
+
+    [Fact]
     public async Task ARecordThatLeavesTheRegistryScopeDoesNotDisappearSilently()
     {
         var h = new Harness();

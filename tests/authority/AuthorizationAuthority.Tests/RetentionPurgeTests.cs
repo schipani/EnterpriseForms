@@ -208,6 +208,7 @@ public sealed class RetentionPurgeTests
         Assert.True(revision1.Verified);
         var item = Assert.Single(revision1.RetentionDisposedItems!);
         Assert.Equal((ManifestItemKind.FieldValue, h.Item), (item.ItemKind, item.ItemId));
+        Assert.Equal([h.Field], revision1.RetentionDisposedFieldDefinitionIds); // C16-AIR-04: a restore keeps this field's current value
 
         // Revision 2 was accepted after the upgrade: its missing row is tampering, not a disposition.
         var revision2Missing = await h.VerifyHistoricAsync(h.Owner, 2, h.Snapshots[2].Where(i => i.ItemKind != ManifestItemKind.FieldValue).ToList());
