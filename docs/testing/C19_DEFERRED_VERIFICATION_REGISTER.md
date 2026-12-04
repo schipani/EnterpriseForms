@@ -78,3 +78,8 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C16-D-04 | Rolling deployment order: deploy the Authority before the business API (nested-group commit rule; content acceptance rules version not bumped, Commit re-derives the rule) | release runbook |
 | C16-D-05 | Search request types remain hand-written in the web client (generated nullable/int64 shapes) | backlog |
 | C16-D-06 | Investigation notes stay plaintext administrative metadata with on-screen disclosure (SD-4, OD-AI-12); now journaled as digests | residual |
+| C16-D-07 | Purge does not list object storage; an object under a record's prefix that no business row names stays orphaned (storage interface has no listing) | backlog |
+| C16-D-08 | Purge request carries every attachment-version row and the Authority reads leaves per commit; may exceed request limits or hold the organization lock at PB-09 sizes | PB-09 / PRD-4 |
+| C16-D-09 | First-upgrade facts seeded from current registration time for fields re-published before the migration (pre-production data); retention-less scope silently ignores the fact | backlog |
+| C16-D-10 | Legal-hold release is a one-person act (step-up, journaled) while purge is two-person; offboarding-basis proposals gated only in C17 | residual |
+| C16-D-11 | Unsalted note/resolution digests allow confirming a guessed note (informational) | residual |
