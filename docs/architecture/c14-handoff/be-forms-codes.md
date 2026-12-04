@@ -21,6 +21,8 @@ Meanings use `{parameter}` placeholders.
 | `CONTINUATION_INVALIDATED` | — | — | The protection reconciliation must start again (internal worker state) | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `DECLASSIFICATION_REQUIRED` | — | — | Removing encryption needs an approved declassification first | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `DRAFT_REVISION_CONFLICT` | — | — | The draft was changed by someone else; reload and compare | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_CONCEPT_EXISTS` | — | — | A concept with this key already exists | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_CONCEPT_REVISION_CONFLICT` | — | — | The concept was changed by someone else; reload and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_KEY_EXISTS` | — | — | A field with this key already exists; re-add the existing field instead | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_KEY_IMMUTABLE` | — | — | A field key never changes | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `FIELD_PROTECTION_DOWNGRADE_REFUSED` | — | — | The Authority refused to remove this field's encryption | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -67,6 +69,11 @@ Meanings use `{parameter}` placeholders.
 | `INVALID_REQUEST` | `DECLASSIFICATION_NOT_LOWER` | `classification:code` | The field is already {classification}; declassification must lower the classification | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `DECLASSIFICATION_TARGET_INVALID` | — | A field can only be declassified to Public or Internal | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `DOCUMENTS_IN_REPEATING_SECTION` | — | Document collections cannot be placed in a section that allows multiple entries | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_CONCEPT_DATA_TYPE_INVALID` | — | Choose the concept's data type: text, whole number, decimal number, date, date and time, or yes/no | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_CONCEPT_DESCRIPTION_INVALID` | `maxLength:number` | The concept description can have at most {maxLength} characters, without markup | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_CONCEPT_KEY_INVALID` | `maxLength:number` | The concept key needs 1 to {maxLength} lower-case letters, digits or underscores, starting with a letter | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_CONCEPT_NAME_INVALID` | `maxLength:number` | The concept name needs 1 to {maxLength} characters, without markup | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `INVALID_REQUEST` | `FIELD_CONCEPT_STATUS_INVALID` | — | A concept is active or retired | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `FIELD_DEFINITIONS_INVALID` | `maxCount:number` | Give 1 to {maxCount} fields with unique snake_case keys and display names | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `FIELD_DEFINITION_INVALID` | `maxLength:number` | Give a snake_case key, a display name of at most {maxLength} characters and a supported data type | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `INVALID_REQUEST` | `FIELD_DISPLAY_INVALID` | `maxDescriptionLength:number`, `maxLength:number` | The display name needs 1 to {maxLength} characters and the description at most {maxDescriptionLength} | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -211,6 +218,9 @@ Meanings use `{parameter}` placeholders.
 | `LIMIT_EXCEEDED` | `OPTION_LIMIT_REACHED` | `maxCount:number` | A list can have at most {maxCount} options | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `PRECONDITION_FAILED` | `NAME_TRANSLATIONS_STALE` | — | The form name translations changed in the meantime; reload them and try again | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `PRECONDITION_REQUIRED` | `NAME_TRANSLATIONS_ETAG_REQUIRED` | — | Reload the form name translations and try again (the version they are based on is missing) | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_CONCEPT_NOT_COMPATIBLE` | `FIELD_CONCEPT_FIELD_PROTECTED` | — | Only a Public or Internal field in standard storage can be mapped to a concept; Confidential, Restricted and encrypted fields are never searchable | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_CONCEPT_NOT_COMPATIBLE` | `FIELD_CONCEPT_RETIRED` | — | A retired concept cannot receive new mappings | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `FIELD_CONCEPT_NOT_COMPATIBLE` | `FIELD_CONCEPT_TYPE_MISMATCH` | — | The field's storage type differs from the concept's | L-BE-FORMS (FormDefinitions, FormDesigner) |
 
 ## Presentation codes (not errors)
 
@@ -256,6 +266,10 @@ text): `FORM_TRANSLATIONS_PUBLISHED` — `versionNumber`, `sourceLanguage`, `pre
 `translationLanguageCount`, `translatedTextCount`, `translatableTextCount`, `changedTranslationCount`;
 `FORM_DEFINITION_TRANSLATIONS_UPDATED` — `languagesAdded`, `languagesChanged`, `languagesRemoved`, `previousNameSourceLanguage`,
 `nameSourceLanguage`, `nameTranslationsRevision`.
+
+Phase C16: the FormDesigner field-concept handlers emit `FIELD_CONCEPT_CHANGED` (in `AuditActions` and `AuditEventCatalog`) with codes, ids
+and revisions only: `conceptChange` (`Created`, `Updated`, `Retired`, `Reactivated`, `FieldMapped`, `FieldUnmapped`), `conceptDataType`,
+`fieldConceptId`, `previousFieldConceptId`, `fieldConceptRevision`, `fieldDefinitionRevision`.
 
 ## Deprecated fallbacks remaining by design
 

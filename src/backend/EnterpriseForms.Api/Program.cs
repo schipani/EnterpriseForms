@@ -123,6 +123,7 @@ public sealed class Program
             sp.GetRequiredService<EnterpriseForms.Application.Features.Search.FieldSearch.IFieldSearchEngineObserver>()));
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchIndexedEngine>(); // IX-4 (inactive unless Engine=Indexed)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchHandler>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.CrossFormSearch.CrossFormSearchHandler>(); // Phase C16 (§11 #13)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.Verification.TrustedScopeVerifier>();
         builder.Services.Configure<DocumentProcessingHostOptions>(builder.Configuration.GetSection(DocumentProcessingHostOptions.SectionName));
         builder.Services.AddHostedService<DocumentProviderStartupGuard>();

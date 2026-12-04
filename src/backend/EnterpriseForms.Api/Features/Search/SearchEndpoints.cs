@@ -1,4 +1,5 @@
 using EnterpriseForms.Api.Composition;
+using EnterpriseForms.Application.Features.Search.CrossFormSearch;
 using EnterpriseForms.Application.Features.Search.FieldSearch;
 using EnterpriseForms.Application.Features.Search.FieldSearchPolicy;
 using EnterpriseForms.Contracts.Features;
@@ -39,13 +40,37 @@ public static class SearchEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        search.MapPost("/field-search/page", static async Task<Ok<FieldSearchResponse>> (FieldSearchPageRequest request, HttpContext http, FieldSearchHandler handler, CancellationToken cancellationToken) =>
+        search.MapPost("/field-search/page", static async Task<Ok<FieldSearchResponse>> (FieldSearchPageRequest request, HttpContext http, FieldSearchHandler handler, CrossFormSearchHandler crossForm, CancellationToken cancellationToken) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(await handler.PageAsync(SearchTestingSession.Context(http), request, cancellationToken).ConfigureAwait(false));
+                var context = SearchTestingSession.Context(http);
+                // Phase C16: a result of a search across forms is paged by its own handler (re-validates every snapshot of the result).
+                return TypedResults.Ok(CrossFormSearchCursor.IsCrossFormToken(request?.Cursor)
+                    ? await crossForm.PageAsync(context, request!.Cursor, cancellationToken).ConfigureAwait(false)
+                    : await handler.PageAsync(context, request, cancellationToken).ConfigureAwait(false));
             })
             .WithName("PageFieldSearchResults")
             .WithSummary("Another page of a verified advanced-search result: the opaque cursor is bound to the caller, session, query digest and verified snapshot; a changed authorization or content snapshot returns 409 SEARCH_SNAPSHOT_CHANGED (restart from page one). Nothing is re-evaluated: the page comes from the verified result the cursor carries, after the Authority re-validates its snapshot.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        // ---- Phase C16 (CLAUDE.md §11 #13 within ADR-PB-004): search across the forms the caller may search.
+        search.MapGet("/cross-form-search-capabilities", static async Task<Ok<CrossFormSearchCapabilitiesResponse>> (HttpContext http, CrossFormSearchHandler handler, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handler.CapabilitiesAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetCrossFormSearchCapabilities")
+            .WithSummary("Phase C16: whether search across forms can run (TRUSTED_SEARCH_NOT_ENABLED where trusted execution is off), the text length bounds of the all-text-fields mode and the organization's Active field concepts with the operators of their storage type. Which fields of which form take part is decided per search by the Authority's field approvals for the caller.");
+
+        search.MapPost("/cross-form-search", static async Task<Ok<FieldSearchResponse>> (CrossFormSearchRequest request, HttpContext http, CrossFormSearchHandler handler, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handler.SearchAsync(SearchTestingSession.Context(http), request, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("SearchFormRecordsAcrossForms")
+            .WithSummary("Phase C16 (CLAUDE.md §11 #13 within ADR-PB-004): FreeText — a substring in any text field the Authority approved for the caller with contains; Concept — a typed condition on the fields mapped to a field concept that the Authority approved for the caller with that operator (OR within a form). Confidential, Restricted and encrypted fields never take part. Every form searched is verified completely at one Authority snapshot, all at one authorization revision (resultBasis VerifiedScan); otherwise a typed failure, never a partial result: SEARCH_VERIFICATION_LIMIT (limit_kind forms, fields, records, bytes or time), SEARCH_SNAPSHOT_CHANGED, SEARCH_VERIFICATION_UNAVAILABLE, SEARCH_REQUEST_INVALID, SEARCH_OPERATOR_NOT_SUPPORTED. Later pages: POST /field-search/page with the returned cursor.")
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);

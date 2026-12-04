@@ -679,3 +679,8 @@ which withdraws the uncommitted version, then publishes).
 * **G23** (new): logout is client-side only; stateless session tickets stay valid until they expire. Needs an owner decision.
 * Approved plaintext stays readable to a business DBA (ADR-PB-004 §3).
 * Unverified display metadata (form name, creator) in result rows keeps the existing caveat.
+
+## 9. Phase C16 disposition of §11 #13 and DR-C7-5
+
+CLAUDE.md §11 #13 (global free-text and FieldConcept semantic search) is met within ADR-PB-004 limits by search across forms over the V1
+verified path, and DR-C7-5 was delivered by C8 M4-4: see `docs/architecture/C16_SEARCH_DISPOSITION.md`.

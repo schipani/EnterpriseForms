@@ -386,7 +386,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         }
     }
 
-    private static bool MetadataMatches(FieldSearchRequest request, AcceptedRecordHeaderFacts header) =>
+    internal static bool MetadataMatches(FieldSearchRequest request, AcceptedRecordHeaderFacts header) =>
         (request.IncludeChildren || header.ParentFormRecordId is null)
         && (request.RecordStatus is null || string.Equals(header.RecordStatus, request.RecordStatus, StringComparison.Ordinal))
         // As in My Records: archived records only when asked for (a status filter or includeArchived).

@@ -58,6 +58,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<OptionListItem> OptionListItems => Set<OptionListItem>();
 
+    public DbSet<FieldConcept> FieldConcepts => Set<FieldConcept>();
+
     public DbSet<FieldProtectionMigration> FieldProtectionMigrations => Set<FieldProtectionMigration>();
 
     public DbSet<FieldProtectionMigrationItem> FieldProtectionMigrationItems => Set<FieldProtectionMigrationItem>();

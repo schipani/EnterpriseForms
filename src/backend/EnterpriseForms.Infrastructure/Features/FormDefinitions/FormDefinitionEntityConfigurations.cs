@@ -103,6 +103,9 @@ public sealed class FieldDefinitionConfiguration : IEntityTypeConfiguration<Fiel
         builder.Property(f => f.OptionSelectionMode).HasMaxLength(10).HasDefaultValue("Single");
         builder.HasOne<OptionList>().WithMany().HasForeignKey(f => f.OptionListId).HasConstraintName("fk_field_definitions_option_list");
         builder.HasOne<GroupDefinition>().WithMany().HasForeignKey(f => f.GroupDefinitionId).HasConstraintName("fk_field_definitions_group");
+        // Phase C16: optional concept mapping (search metadata only; confers nothing).
+        builder.HasOne<FieldConcept>().WithMany().HasForeignKey(f => f.FieldConceptId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_field_definitions_field_concept");
+        builder.HasIndex(f => f.FieldConceptId).HasFilter("field_concept_id IS NOT NULL").HasDatabaseName("ix_field_definitions_field_concept");
         builder.HasIndex(f => new { f.FormDefinitionId, f.FieldKey }).IsUnique().HasDatabaseName("uq_field_definitions_form_key");
         builder.HasOne<FormDefinition>().WithMany().HasForeignKey(f => f.FormDefinitionId).HasConstraintName("fk_field_definitions_definition");
         builder.ToTable(t =>

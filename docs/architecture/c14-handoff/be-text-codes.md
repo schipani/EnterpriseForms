@@ -576,10 +576,13 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_TYPE_UNKNOWN` | conditionNumber:number | Condition {conditionNumber}: the kind of value is not known | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `CURSOR_REQUIRED` | — | The next page cannot be loaded; run the search again | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter code: recordStatus) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FIELD_CONCEPT_NOT_AVAILABLE` | — | This concept is not available for search (it may have been retired) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FIELD_CONCEPT_REQUIRED` | — | Choose a concept | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `FORM_REQUIRED` | — | Select a form: advanced search runs over one form | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `PAGE_SIZE_NOT_OFFERED` | — | Show 10, 25, 50 or 100 results per page | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `REQUEST_BODY_REQUIRED` | — | The search request is empty | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `RESULT_PAGE_INVALID` | — | This page of results is no longer valid; run the search again | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `SEARCH_MODE_INVALID` | — | Choose how to search across forms: all text fields or a concept | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `SORT_DIRECTION_INVALID` | — | Sort ascending or descending | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `SORT_FIELD_INVALID` | — | The list cannot be sorted by this column | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `TOO_MANY_CONDITIONS` | maxConditions:number | At most {maxConditions} conditions are allowed | L-BE-TEXT (Search) |
@@ -588,7 +591,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_SNAPSHOT_CHANGED` | — | — | Search snapshot changed | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_SNAPSHOT_NOT_FOUND` | — | — | No such search result | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_VERIFICATION_LIMIT` | — | — | Search verification limit | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
-| `SEARCH_VERIFICATION_LIMIT` | `VERIFICATION_LIMIT_REACHED` | limitKind:code | The search covers too many records to verify completely ({limitKind}: records, bytes, time, discoverable, items or results); narrow it | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_LIMIT` | `VERIFICATION_LIMIT_REACHED` | limitKind:code | The search covers too many records to verify completely ({limitKind}: records, bytes, time, discoverable, items, results, forms or fields); narrow it | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | — | — | Search verification unavailable | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_GATE_CLOSED` | — | Access is being updated; search again shortly | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_UNAVAILABLE` | — | The authorization authority is unavailable; search again shortly | L-BE-TEXT (Search) |
@@ -778,6 +781,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `MEMBERSHIP_REQUEST_REPLACED` | Membership request edited | A pending membership request was replaced by a new request awaiting two operator approvals. | L-BE-TEXT (Audit) |
 | `MEMBER_OWNED_RECORDS_VIEWED` | Member's owned records listed | The records a member owns were listed for reassignment. | L-BE-TEXT (Audit) |
 | `OPTION_LIST_CHANGED` | Shared option list changed | A shared option list was created or changed; fields keep their own copies until they sync. | L-BE-TEXT (Audit) |
+| `FIELD_CONCEPT_CHANGED` | Field concept changed | An organization field concept was created or changed, or a field was mapped to or unmapped from a concept; concepts confer no search or read permission. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_DISABLED` | Catalogue option disabled | The organization disabled a catalogue option for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_ENABLED` | Catalogue option enabled | The organization enabled a catalogue option again for new selections. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_LIST_DEFAULT_CHANGED` | List default changed | The organization's default option of a list changed; stored values are unchanged. | L-BE-TEXT (Audit) |
@@ -891,6 +895,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `complete` | — | Status | Complete projection | L-BE-TEXT (Audit) |
 | `completedRecordCount` | — | Count | Records completed | L-BE-TEXT (Audit) |
 | `compliantRecordCount` | — | Count | Compliant records | L-BE-TEXT (Audit) |
+| `conceptChange` | — | Code | Change | L-BE-TEXT (Audit) |
+| `conceptDataType` | — | Code | Concept data type | L-BE-TEXT (Audit) |
 | `conditionCode` | — | Code | Condition | L-BE-TEXT (Audit) |
 | `contentRevision` | — | Count | Content revision | L-BE-TEXT (Audit) |
 | `convertedValueCount` | — | Count | Values converted | L-BE-TEXT (Audit) |
@@ -941,6 +947,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `exposureWindowStart` | — | Code | Exposure window start | L-BE-TEXT (Audit) |
 | `failedRecordCount` | — | Count | Records failed | L-BE-TEXT (Audit) |
 | `failureCode` | — | Code | Failure code | L-BE-TEXT (Audit) |
+| `fieldConceptId` | — | Identifier | Concept | L-BE-TEXT (Audit) |
+| `fieldConceptRevision` | — | Count | Concept revision | L-BE-TEXT (Audit) |
 | `fieldDefinitionRevision` | — | Count | Field revision | L-BE-TEXT (Audit) |
 | `fieldKey` | — | Withheld DESIGN_LABEL | Field key | L-BE-TEXT (Audit) |
 | `fieldKeys` | — | Withheld RECORD_SCOPE | Shared fields | L-BE-TEXT (Audit) |
@@ -1034,6 +1042,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previousDefaultOptionListItemId` | — | Identifier | Previous default option | L-BE-TEXT (Audit) |
 | `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
+| `previousFieldConceptId` | — | Identifier | Previous concept | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
 | `previousLifecycleStatus` | — | Code | Previous lifecycle | L-LIFE (C16 Audit) |
 | `previousMacKeyVersion` | — | Count | Previous key version | L-IMPREC (C16 Imports) |
@@ -1196,6 +1205,7 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `FIELD_SEARCH_SCOPE_VERIFIED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were verified at one Authority snapshot ({pendingCreationCount} pending creations without accepted content cannot match). Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched. | L-BE-TEXT |
 | `FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK` | searchScope | As FIELD_SEARCH_SCOPE_VERIFIED; the search index could not answer this search, so every record in scope was verified instead. | L-BE-TEXT |
 | `FIELD_SEARCH_SCOPE_INDEXED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were searched at one Authority snapshot ({pendingCreationCount} pending creations cannot match); results reflect the content the Authority last accepted for each record. | L-BE-TEXT |
+| `FIELD_SEARCH_SCOPE_CROSS_FORM_VERIFIED` | searchScope | Complete: all {scopeRecordCount} records that you can find in the {searchedFormCount} forms you can search this way were verified at one Authority snapshot ({pendingCreationCount} pending creations without accepted content cannot match). Only approved fields you can read are searched; repeating sections, related records, documents and encrypted fields are not searched. | L-BE-TEXT |
 | `FORM_ACCESS_AUTHORITY_STATE` | formAccess | Authorization Authority (independent desired state, projection applied) | L-BE-TEXT |
 
 Phase C14b (lane WP-A1): availability statuses (`availabilityStatus`, `OptionAvailabilityStatuses`), catalogue type names

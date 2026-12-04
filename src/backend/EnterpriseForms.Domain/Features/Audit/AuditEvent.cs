@@ -25,6 +25,9 @@ public static class AuditActions
     public const string FieldReinstated = "FIELD_REINSTATED";
     public const string FieldOptionsChanged = "FIELD_OPTIONS_CHANGED";
     public const string OptionListChanged = "OPTION_LIST_CHANGED";
+
+    /// <summary>Phase C16: an organization field concept was created or changed, or a field was mapped to or unmapped from one (codes, ids and revisions only).</summary>
+    public const string FieldConceptChanged = "FIELD_CONCEPT_CHANGED";
     public const string FieldProtectionStrengthened = "FIELD_PROTECTION_STRENGTHENED";
     public const string FieldProtectionMigrationStarted = "FIELD_PROTECTION_MIGRATION_STARTED";
     public const string FieldValuesReprotected = "FIELD_VALUES_REPROTECTED";

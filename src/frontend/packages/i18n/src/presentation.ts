@@ -155,7 +155,9 @@ export function searchScopeText(code: string | null | undefined, parameters: unk
   if (records === undefined || pending === undefined) {
     return undefined;
   }
-  return presentationText.lookup(`presentation.statement.${code}`, { count: records, pending: formatCount(pending) }, language);
+  // Phase C16: a search across forms also names how many forms were searched (searchedFormCount).
+  const forms = count("searchedFormCount");
+  return presentationText.lookup(`presentation.statement.${code}`, { count: records, pending: formatCount(pending), ...(forms === undefined ? {} : { forms: formatCount(forms) }) }, language);
 }
 
 /** Publish-impact statement codes (`dataStatementCode`, `scopeStatementCode`) and protection `basisCode`. */
