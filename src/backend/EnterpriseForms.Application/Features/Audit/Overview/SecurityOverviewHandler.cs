@@ -20,7 +20,10 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
     public const string Archive = "archive";
     public const string Coverage = "coverage";
 
-    public static readonly IReadOnlyList<string> Sections = [Gate, Commands, Archive, Coverage];
+    /// <summary>Phase C16 (PG-057): signing provider, key versions, quarantined-record and integrity-failure counts (Security Administrators).</summary>
+    public const string Trust = "trust";
+
+    public static readonly IReadOnlyList<string> Sections = [Gate, Commands, Archive, Coverage, Trust];
 
     public const string FormNameStatement = "Form names are the business directory's current names; fields are identified by id only.";
 
@@ -60,6 +63,7 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
             {
                 Gate => new SecurityOverviewSectionResponse(Gate, overview.AuthorizationBasis, overview.ComputedOn, GateOf(overview.Gate ?? throw Unavailable()), null, null, null),
                 Commands => new SecurityOverviewSectionResponse(Commands, overview.AuthorizationBasis, overview.ComputedOn, null, CommandsOf(overview.Commands ?? throw Unavailable()), null, null),
+                Trust => new SecurityOverviewSectionResponse(Trust, overview.AuthorizationBasis, overview.ComputedOn, null, null, null, null, TrustOf(overview.Trust ?? throw Unavailable())),
                 _ => new SecurityOverviewSectionResponse(Archive, overview.AuthorizationBasis, overview.ComputedOn, null, null, ArchiveOf(overview.Archive ?? throw Unavailable()), null),
             };
         }
@@ -87,6 +91,9 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
     }
 
     private static BusinessException Unavailable() => new("AUTHORITY_UNAVAILABLE", 503, "the authorization authority returned an unexpected answer; this section cannot be shown");
+
+    private static SecurityOverviewTrustResponse TrustOf(AuthorityOverviewTrust t) => new(t.SigningProviderName, t.CurrentSigningKeyVersion, t.MinimumVerificationKeyVersion, t.KeyUsagePaused,
+        t.QuarantinedRecordCount, t.IntegrityIncidentCount, t.LatestIntegrityIncidentOn, t.TrustStatement);
 
     private static SecurityOverviewGateResponse GateOf(AuthorityOverviewGate g) => new(g.AuthorizationRevision, g.ProjectionAppliedRevision, g.ContentIntegrityRevision, g.GateState, g.IntegrityQuarantined);
 

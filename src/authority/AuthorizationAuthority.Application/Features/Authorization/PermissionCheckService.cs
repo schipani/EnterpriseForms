@@ -297,6 +297,9 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             (ResourceKind.Organization, RequestedAction.ManageOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_settings", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationCatalog) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_catalog", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationLocalization) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_localization", ResourceTypeNames.User, subject), false, null),
+            // Phase C16 (SD-2, SD-3): security summary counts and read-only incident access.
+            (ResourceKind.Organization, RequestedAction.ViewSecuritySummary) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_security_summary", ResourceTypeNames.User, subject), false, null),
+            (ResourceKind.Organization, RequestedAction.ViewSecurityIncidents) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_security_incidents", ResourceTypeNames.User, subject), false, null),
             _ => throw AuthorityException.Invalid($"action {request.RequestedAction} is not defined for {request.Resource.ResourceKind}"),
         };
     }

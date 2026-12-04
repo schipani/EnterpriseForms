@@ -2,6 +2,7 @@ using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Journal;
+using AuthorizationAuthority.Domain.Features.Keys;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
 
 namespace AuthorizationAuthority.Application.Features.SecurityOverview;
@@ -37,9 +38,9 @@ public sealed class SecurityOverviewService(IAuthorityStore store, TimeProvider 
     /// <summary>The roles that may read each section (§5.4 table).</summary>
     public static IReadOnlyList<string> RolesFor(string section) => section switch
     {
-        SecurityOverviewSections.Gate or SecurityOverviewSections.Commands => [OrganizationRoleNames.SystemAdministrator],
+        SecurityOverviewSections.Gate or SecurityOverviewSections.Commands or SecurityOverviewSections.Trust => [OrganizationRoleNames.SystemAdministrator],
         SecurityOverviewSections.Archive => [OrganizationRoleNames.SystemAdministrator, OrganizationRoleNames.SecurityAuditor],
-        _ => throw AuthorityException.Invalid("security overview: section must be gate, commands or archive"),
+        _ => throw AuthorityException.Invalid("security overview: section must be gate, commands, archive or trust"),
     };
 
     public async Task<SecurityOverviewResponse> ReadAsync(VerifiedActor actor, string? section, SecurityOverviewRequest request, CancellationToken cancellationToken)
@@ -62,8 +63,12 @@ public sealed class SecurityOverviewService(IAuthorityStore store, TimeProvider 
         SecurityOverviewGate? gate = null;
         SecurityOverviewCommands? commands = null;
         SecurityOverviewArchive? archive = null;
+        SecurityOverviewTrust? trust = null;
         switch (section)
         {
+            case SecurityOverviewSections.Trust:
+                trust = await TrustAsync(snapshot, state.OrganizationId, cancellationToken).ConfigureAwait(false);
+                break;
             case SecurityOverviewSections.Gate:
                 var gateState = await OrganizationGate.EvaluateAsync(snapshot, state, cancellationToken).ConfigureAwait(false);
                 gate = new SecurityOverviewGate(state.AuthorizationRevision, state.ProjectionAppliedRevision, state.ContentIntegrityRevision, gateState.ToString(), state.IntegrityQuarantineEnabled);
@@ -76,7 +81,21 @@ public sealed class SecurityOverviewService(IAuthorityStore store, TimeProvider 
                 break;
         }
 
-        return new SecurityOverviewResponse(state.OrganizationId, section, AuthorizationBasis, now, gate, commands, archive, request.CorrelationId);
+        return new SecurityOverviewResponse(state.OrganizationId, section, AuthorizationBasis, now, gate, commands, archive, request.CorrelationId, trust);
+    }
+
+    public const string TrustStatement =
+        "Signing configuration and integrity-failure evidence recorded by the Authorization Authority. A zero count is not a scan result: failures are recorded when "
+        + "content is verified (reads, census, index builds). Key material and key names are never shown.";
+
+    /// <summary>Phase C16 (PG-057): the row-integrity key registration (provider and versions only) and the integrity-failure counts.</summary>
+    private static async Task<SecurityOverviewTrust> TrustAsync(IAuthorityScope snapshot, Guid organizationId, CancellationToken cancellationToken)
+    {
+        var incidents = snapshot as IIntegrityIncidentScope ?? throw new AuthorityException(AuthorityErrorCodes.AuthorityNotReady, 503, true, "the store cannot read the trust section");
+        var key = await snapshot.FindKeyRegistrationAsync(organizationId, IntegrityKeyPurposes.RowIntegrityV1, cancellationToken).ConfigureAwait(false);
+        var quarantined = await incidents.CountQuarantinedContentHeadsAsync(organizationId, cancellationToken).ConfigureAwait(false);
+        var failures = await incidents.CountJournalEntriesOfKindAsync(organizationId, JournalStreamNames.Content, IntegrityIncidentService.IntegrityFailureEventKind, cancellationToken).ConfigureAwait(false);
+        return new SecurityOverviewTrust(key?.ProviderName, key?.CurrentSigningKeyVersion, key?.MinimumVerificationKeyVersion, key?.KeyUsagePaused, quarantined, failures.EntryCount, failures.LatestCreatedOn, TrustStatement);
     }
 
     private static ISecurityOverviewScope Overview(IAuthorityScope snapshot) =>

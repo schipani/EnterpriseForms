@@ -72,6 +72,18 @@ public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? App
 public sealed record UploadSessionStatistic(string SessionState, DateTimeOffset SessionCreatedOn);
 
 /// <summary>Incident status, severity, type and detection times (statistics only; no identifiers).</summary>
+/// <summary>Phase C16 (PG-059): one state of a durable job queue. <c>RetriedJobCount</c> is null for queues without an attempt counter.</summary>
+public sealed record JobQueueTally(string JobStateName, int JobCount, DateTimeOffset OldestCreatedOn, int? RetriedJobCount);
+
+public static class JobQueueNames
+{
+    public const string Documents = "documents";
+    public const string Exports = "exports";
+    public const string Imports = "imports";
+
+    public static readonly IReadOnlyList<string> All = [Documents, Exports, Imports];
+}
+
 public sealed record SecurityIncidentStatistic(string IncidentStatusName, string IncidentSeverityName, string IncidentTypeName, DateTimeOffset FirstDetectedOn, DateTimeOffset LastDetectedOn);
 
 public interface IBusinessStore
@@ -474,6 +486,12 @@ public interface IBusinessScope : IAsyncDisposable
 
     /// <summary>The incident's notes, oldest first.</summary>
     Task<List<SecurityIncidentNote>> GetSecurityIncidentNotesAsync(Guid securityIncidentId, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16 (SD-1): (request correlation id, incident id) of the tenant's detections with one of the correlation ids.</summary>
+    Task<List<(Guid CorrelationIdentifier, Guid SecurityIncidentId)>> FindSecurityIncidentsByCorrelationAsync(Guid tenantId, IReadOnlyCollection<Guid> correlationIdentifiers, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16 (PG-059): per-state job counts of one durable queue of the tenant (documents, exports or imports); counts and times only.</summary>
+    Task<List<JobQueueTally>> GetJobQueueTalliesAsync(Guid tenantId, string queueName, CancellationToken cancellationToken);
 
     // C11 WP1 (WP-0 Section 3.1): access requests. Untrusted business state; every caller-visible use is Authority-filtered.
     Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken);

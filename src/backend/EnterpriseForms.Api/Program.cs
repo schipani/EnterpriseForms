@@ -101,6 +101,7 @@ public sealed class Program
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Identity.Profile.UserProfileHandlers>();
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Identity.Presence.PresenceHandlers>();
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.SecurityOperations.Incidents.SecurityIncidentHandlers>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.SecurityOperations.Operations.SecurityJobQueueHandlers>(); // Phase C16 (PG-059)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Explorer.AuditExplorerHandlers>(); // C8 M4-2 PG-054/055
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Explorer.SecurityCommandTimelineHandler>(); // C8 M4-3 (AC-8.2)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Overview.SecurityOverviewHandler>(); // C8 M4-4 (AC-8.4/8.5)
