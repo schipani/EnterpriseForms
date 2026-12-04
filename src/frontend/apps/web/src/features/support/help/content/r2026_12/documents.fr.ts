@@ -27,7 +27,7 @@ export const documents: HelpArea = {
       prerequisites: ["Pour télécharger, vous pouvez lire le document. Pour remplacer ou retirer, vous pouvez modifier les documents de la fiche."],
       dependencies: ["Le partage d'une fiche ne partage les documents que s'ils ont été choisis dans le partage."],
       steps: ["Ouvrez les documents de la fiche et choisissez Télécharger.", "Choisissez Remplacer et sélectionnez le nouveau fichier. Il devient la version actuelle dès qu'il est prêt.", "Choisissez Versions pour consulter ou télécharger une version antérieure.", "Choisissez Retirer, saisissez une raison et confirmez."],
-      outcomes: ["Un document retiré est dissocié de la fiche, et ses versions sont conservées pour l'audit et la récupération."],
+      outcomes: ["Un document supprimé en vertu de la politique de conservation de l'organisation apparaît comme supprimé dans les versions antérieures qui le contenaient.", "Un document retiré est dissocié de la fiche, et ses versions sont conservées pour l'audit et la récupération."],
       guidance: ["Remplacez un document lorsqu'il s'agit du même document mis à jour. Retirez-le lorsqu'il ne doit plus faire partie de la fiche."],
       refusals: ["Un document qui n'est pas prêt, ou dont l'intégrité n'a pas pu être confirmée, n'est pas offert au téléchargement.", "Une personne qui reçoit un partage délégué peut consulter et télécharger, mais pas remplacer."],
       keywords: ["versions", "remplacer", "retirer", "télécharger"],
