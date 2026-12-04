@@ -62,6 +62,8 @@ public sealed class C15RecordChallengeContractTests : IDisposable
                 s.AddSingleton<IBrowserSessionStateAuthority>(sessions);
                 s.RemoveAll<RecordSecurityHandlers>();
                 s.AddSingleton(new RecordSecurityHandlers(authority, audit.Store, TimeProvider.System));
+                s.RemoveAll<RecordSecurityPolicyHandlers>();
+                s.AddSingleton(new RecordSecurityPolicyHandlers(authority, audit.Store, TimeProvider.System));
             });
         });
     }
@@ -430,6 +432,174 @@ public sealed class C15RecordChallengeContractTests : IDisposable
 
         var (status, problem, _) = await ProblemAsync(refusal);
         Assert.Equal((403, "RECORD_CHALLENGE_REQUIRED"), (status, problem.GetProperty("title").GetString()));
+    }
+
+    // ---- Phase C15 outstanding (OD-AI-1..6) ----
+
+    [Theory]
+    [InlineData(403)]
+    [InlineData(404)]
+    public async Task TheAuthoritysSetupRequiredDenialIsItsOwn403(int authorityStatus)
+    {
+        var (status, problem, _) = await ProblemAsync(new AuthorityClientException("RECORD_CHALLENGE_SETUP_REQUIRED", authorityStatus, false, "internal detail"));
+        Assert.Equal((403, "RECORD_CHALLENGE_SETUP_REQUIRED"), (status, problem.GetProperty("title").GetString()));
+
+        var locked = new GetRecordActivityHandler(null!, Authority(check: new PermissionDecision(false, "RECORD_CHALLENGE_SETUP_REQUIRED", 9, 9, null, Guid.CreateVersion7())));
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => locked.HandleAsync(Context("ZGlnZXN0"), Record, 10, Ct));
+        Assert.Equal(("RECORD_CHALLENGE_SETUP_REQUIRED", 403), (refused.ErrorCode, refused.HttpStatusCode));
+
+        // The other new Authority refusals pass through with their own status and code.
+        foreach (var (code, code409) in new[] { ("RECORD_CHALLENGE_UNLOCK_REQUIRED", 403), ("RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED", 403), ("RECORD_CHALLENGE_RECOVERY_CONFLICT", 409), ("RECORD_SECURITY_POLICY_VERSION_CONFLICT", 409), ("RECORD_CHALLENGE_MANDATORY", 409) })
+        {
+            var (passStatus, passProblem, _) = await ProblemAsync(new AuthorityClientException(code, code409, false, "detail"));
+            Assert.Equal((code409, code), (passStatus, passProblem.GetProperty("title").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task TheFormSecurityPolicyRoutesForwardToTheAuthorityWithIdempotencyAndStepUpAndAreAudited()
+    {
+        var session = SessionTestSupport.Issue(api, sessions);
+        var form = Guid.CreateVersion7();
+        authority.FormPolicy = new FormRecordSecurityPolicyState(Guid.CreateVersion7(), form, "Required", "Concealed", "Optional", "AuthorizedListing", "Required", "Concealed", 3, true);
+
+        var get = await SendAsync("GET", $"/api/v1/form-definitions/{form:D}/security-policy", session);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.True(get.Headers.CacheControl!.NoStore);
+        var body = await get.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(("Required", "Concealed", 3, true), (body.GetProperty("effectiveChallengeRequirement").GetString(), body.GetProperty("effectiveDiscoveryMode").GetString(), body.GetProperty("formPolicyRevision").GetInt32(), body.GetProperty("canManagePolicy").GetBoolean()));
+
+        Assert.Equal(HttpStatusCode.PreconditionRequired, (await SendAsync("PUT", $"/api/v1/form-definitions/{form:D}/security-policy", session, new { challengeRequirement = "Required", discoveryMode = "Concealed" })).StatusCode);
+        var put = await SendAsync("PUT", $"/api/v1/form-definitions/{form:D}/security-policy", session, new { challengeRequirement = "Required", discoveryMode = "Concealed", expectedPolicyRevision = 2, useDevelopmentStepUp = true }, idempotencyKey: "c15b-form-1");
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var (_, command, key) = authority.PolicyCalls.Single(c => c.Operation == "UpdateForm");
+        var update = Assert.IsType<UpdateRecordSecurityPolicyCommand>(command);
+        Assert.Equal(("Required", "Concealed", 2L, "synthetic-development-step-up", "record-security-policy:c15b-form-1"), (update.ChallengeRequirement, update.DiscoveryMode, update.ExpectedPolicyRevision!.Value, update.StepUpEvidence, key));
+        var recorded = Assert.Single(audit.Events);
+        Assert.Equal(AuditActions.RecordSecurityPolicyUpdated, recorded.EventAction);
+        Assert.Equal(AuditEventCatalog.Entries[AuditActions.RecordSecurityPolicyUpdated].Shown.Select(r => r.Key).Order(StringComparer.Ordinal), JsonDocument.Parse(recorded.EventMetadataJson).RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+
+        authority.Refusal = new AuthorityClientException("NOT_FOUND", 404, false);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync("GET", $"/api/v1/form-definitions/{form:D}/security-policy", session)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheOrganizationPolicyRoutesForwardAndAreAudited()
+    {
+        var session = SessionTestSupport.Issue(api, sessions);
+        authority.OrganizationPolicy = new OrganizationRecordSecurityPolicyState(Guid.CreateVersion7(), "Required", "AuthorizedListing", 1, true);
+
+        var get = await SendAsync("GET", "/api/v1/organizations/current/record-security-policy", session);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.True(get.Headers.CacheControl!.NoStore);
+        Assert.Equal("Required", (await get.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("challengeRequirement").GetString());
+        var put = await SendAsync("PUT", "/api/v1/organizations/current/record-security-policy", session, new { challengeRequirement = "Required", discoveryMode = "AuthorizedListing", useDevelopmentStepUp = true }, idempotencyKey: "c15b-org-1");
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal("organization-record-security-policy:c15b-org-1", authority.PolicyCalls.Single(c => c.Operation == "UpdateOrganization").Key);
+        Assert.Equal(AuditActions.OrganizationRecordSecurityPolicyUpdated, Assert.Single(audit.Events).EventAction);
+    }
+
+    [Fact]
+    public async Task RecoveryRoutesForwardTheReasonOnceListOnlyNamesAndTimesAndAuditEveryTransition()
+    {
+        var session = SessionTestSupport.Issue(api, sessions);
+        var request = Guid.CreateVersion7();
+        var requester = Guid.CreateVersion7();
+        authority.Recovery = new RecordChallengeRecoveryRequestState(request, Guid.CreateVersion7(), Record, requester, "lost it on holiday", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1),
+            "Requested", null, null, null, null, true);
+
+        var created = await SendAsync("POST", $"/api/v1/form-records/{Record:D}/challenge/recovery-requests", session, new { recoveryRequestReason = "lost it on holiday" });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        Assert.True(created.Headers.CacheControl!.NoStore);
+        var summary = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal((request, "Requested", true), (summary.GetProperty("recordChallengeRecoveryRequestId").GetGuid(), summary.GetProperty("recoveryStatusName").GetString(), summary.GetProperty("isCallerRequester").GetBoolean()));
+        Assert.Equal("lost it on holiday", Assert.IsType<CreateRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "Request").Command).RecoveryRequestReason);
+        Assert.DoesNotContain(audit.Events, e => e.EventMetadataJson.Contains("holiday", StringComparison.Ordinal)); // the reason stays with the Authority
+
+        authority.Recovery = authority.Recovery with { RecoveryStatusName = "Approved", DecidedByUserId = Guid.CreateVersion7(), RecoveryCompletionDeadline = DateTimeOffset.UnixEpoch.AddMinutes(30), IsCallerRequester = false };
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true })).StatusCode);
+        Assert.Equal("synthetic-development-step-up", Assert.IsType<DecideRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "approve").Command).StepUpEvidence);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/reject", session, new { useDevelopmentStepUp = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/withdraw", session, new { useDevelopmentStepUp = true })).StatusCode);
+        Assert.Null(Assert.IsType<DecideRecordChallengeRecoveryCommand>(authority.PolicyCalls.Single(c => c.Operation == "withdraw").Command).StepUpEvidence); // withdrawing needs none
+        Assert.Equal(
+            [AuditActions.RecordChallengeRecoveryRequested, AuditActions.RecordChallengeRecoveryApproved, AuditActions.RecordChallengeRecoveryRejected, AuditActions.RecordChallengeRecoveryWithdrawn],
+            audit.Events.Select(e => e.EventAction).ToArray());
+
+        authority.Refusal = new AuthorityClientException("RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED", 403, false, "self-approval");
+        var self = await SendAsync("POST", $"/api/v1/record-challenge-recovery-requests/{request:D}/approve", session, new { useDevelopmentStepUp = true });
+        Assert.Equal((HttpStatusCode.Forbidden, "RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED"), (self.StatusCode, await TitleAsync(self)));
+        Assert.Equal(4, audit.Events.Count); // a refused decision is not a transition
+    }
+
+    [Fact]
+    public async Task ARotationCompletingARecoveryForwardsTheRequestIdAndRecordsTheCompletion()
+    {
+        var session = SessionTestSupport.Issue(api, sessions);
+        authority.State = State(enabled: true);
+        var recovery = Guid.CreateVersion7();
+
+        var response = await SendAsync("PUT", $"/api/v1/form-records/{Record:D}/security/challenge", session,
+            new { challengeAction = "Rotate", challengeSecret = Secret, recoveryRequestId = recovery, useDevelopmentStepUp = true }, idempotencyKey: "c15b-recover-1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(recovery, Assert.Single(authority.Configured).Command.RecoveryRequestId);
+        Assert.Equal([AuditActions.RecordChallengeRotated, AuditActions.RecordChallengeRecoveryCompleted], audit.Events.Select(e => e.EventAction).ToArray());
+        await AssertSecretNowhereAsync(response);
+        var disable = await SendAsync("PUT", $"/api/v1/form-records/{Record:D}/security/challenge", session, new { challengeAction = "Disable", recoveryRequestId = recovery }, idempotencyKey: "c15b-recover-2");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, disable.StatusCode); // a recovery only completes a rotation
+    }
+
+    [Fact]
+    public async Task TheRecordSecurityStateCarriesTheEffectivePolicySetupAndRecovery()
+    {
+        var session = SessionTestSupport.Issue(api, sessions);
+        authority.State = State(enabled: false) with
+        {
+            EffectiveChallengeRequirement = "Required", EffectiveDiscoveryMode = "Concealed", IsSetupRequired = true,
+            RecoveryRequest = new RecordChallengeRecoverySummary(Guid.CreateVersion7(), "Approved", DateTimeOffset.UnixEpoch.AddDays(1), DateTimeOffset.UnixEpoch.AddMinutes(30), true),
+        };
+
+        var body = await (await SendAsync("GET", $"/api/v1/form-records/{Record:D}/security", session)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        Assert.Equal(("Required", "Concealed", true), (body.GetProperty("effectiveChallengeRequirement").GetString(), body.GetProperty("effectiveDiscoveryMode").GetString(), body.GetProperty("isSetupRequired").GetBoolean()));
+        Assert.Equal("Approved", body.GetProperty("recoveryRequest").GetProperty("recoveryStatusName").GetString());
+    }
+
+    [Fact]
+    public void TheSearchScopeStatementCarriesTheLockedRecordCount()
+    {
+        var parameters = Application.Features.Search.FieldSearch.FieldSearchHandler.ScopeParameters(12, 1, 3)!;
+        Assert.Equal(3L, parameters["lockedRecordCount"]);
+        Assert.False(Application.Features.Search.FieldSearch.FieldSearchHandler.ScopeParameters(12, 1)!.ContainsKey("lockedRecordCount")); // older cursors
+    }
+
+    [Fact]
+    public async Task MyAccessOmitsConcealedLockedRecordsAndNotificationsNeverNameThem()
+    {
+        var concealed = Guid.CreateVersion7();
+        var visible = Guid.CreateVersion7();
+        var access = new AuthorityMyAccess([new AuthorityMyAccessEntry(concealed, "Owner", null, null, null, null, false, IsConcealed: true), new AuthorityMyAccessEntry(visible, "Owner", null, null, null, null, false)], false, 7, 9);
+        var shareAuthority = Proxy<IShareDetailsAuthority>((method, _) => method.Name == nameof(IShareDetailsAuthority.GetMyAccessAsync) ? Task.FromResult(access) : throw new NotSupportedException(method.Name));
+        var store = Proxy<IBusinessStore>((method, _) => method.Name == nameof(IBusinessStore.BeginScopeAsync)
+            ? Task.FromResult(Proxy<IBusinessScope>((scopeMethod, scopeArgs) => scopeMethod.Name switch
+            {
+                nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
+                _ when scopeMethod.ReturnType.IsGenericType && scopeMethod.ReturnType.GetGenericTypeDefinition() == typeof(Task<>) => EmptyTask(scopeMethod.ReturnType.GetGenericArguments()[0]),
+                _ => throw new NotSupportedException(scopeMethod.Name),
+            }))
+            : throw new NotSupportedException(method.Name));
+
+        var mine = await new Application.Features.Sharing.MyAccess.MyAccessHandlers(store, shareAuthority).GetMyAccessAsync(Context("ZGlnZXN0"), Ct);
+
+        Assert.Equal([visible], mine.Entries.Select(e => e.FormRecordId).ToArray());
+    }
+
+    private static object EmptyTask(Type result)
+    {
+        object? value = result.IsValueType ? Activator.CreateInstance(result) : result.IsGenericType && result.GetGenericTypeDefinition() == typeof(Dictionary<,>) ? Activator.CreateInstance(result)
+            : result.IsGenericType && result.GetGenericTypeDefinition() == typeof(List<>) ? Activator.CreateInstance(result) : null;
+        return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(result).Invoke(null, [value])!;
     }
 
     // ---- helpers ----

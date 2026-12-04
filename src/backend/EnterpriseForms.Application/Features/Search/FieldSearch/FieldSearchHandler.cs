@@ -58,7 +58,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         var parameters = new Dictionary<string, object>(StringComparer.Ordinal) { ["scopeRecordCount"] = records, ["pendingCreationCount"] = pendingCreationCount ?? 0 };
         if (challengeLockedRecordCount is { } locked)
         {
-            parameters["challengeLockedRecordCount"] = locked;
+            parameters["lockedRecordCount"] = locked;
         }
 
         return parameters;

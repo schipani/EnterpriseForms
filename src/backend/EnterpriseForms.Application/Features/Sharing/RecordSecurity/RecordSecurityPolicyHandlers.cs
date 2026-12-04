@@ -20,7 +20,7 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
     public async Task<FormSecurityPolicyResponse> GetFormPolicyAsync(RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var state = await ConcealAsync(() => authority.GetFormRecordSecurityPolicyAsync(context.ToDelegatedUser(), context.OrganizationId, formDefinitionId, cancellationToken), "NOT_FOUND", "form definition not found").ConfigureAwait(false);
+        var state = await ConcealAsync(() => authority.GetFormRecordSecurityPolicyAsync(context.ToDelegatedUser(), context.OrganizationId, formDefinitionId, cancellationToken), FormNotFound).ConfigureAwait(false);
         return ToResponse(state, formDefinitionId);
     }
 
@@ -29,7 +29,7 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         var command = new UpdateRecordSecurityPolicyCommand(context.OrganizationId, request.ChallengeRequirement, request.DiscoveryMode, request.ExpectedPolicyRevision, StepUp(request.UseDevelopmentStepUp));
-        var state = await ConcealAsync(() => authority.UpdateFormRecordSecurityPolicyAsync(context.ToDelegatedUser(), formDefinitionId, command, "record-security-policy:" + idempotencyKey, cancellationToken), "NOT_FOUND", "form definition not found").ConfigureAwait(false);
+        var state = await ConcealAsync(() => authority.UpdateFormRecordSecurityPolicyAsync(context.ToDelegatedUser(), formDefinitionId, command, "record-security-policy:" + idempotencyKey, cancellationToken), FormNotFound).ConfigureAwait(false);
         await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Security, AuditActions.RecordSecurityPolicyUpdated, "form record security policy changed at the Authority", null, "Success",
             new { formDefinitionId, challengeRequirement = state.FormChallengeRequirement, discoveryMode = state.FormDiscoveryMode, policyRevision = state.FormPolicyRevision }, cancellationToken).ConfigureAwait(false);
         return ToResponse(state, formDefinitionId);
@@ -58,7 +58,7 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         var state = await ConcealAsync(() => authority.RequestRecordChallengeRecoveryAsync(context.ToDelegatedUser(), formRecordId, new CreateRecordChallengeRecoveryCommand(context.OrganizationId, request.RecoveryRequestReason ?? string.Empty), cancellationToken),
-            "RECORD_NOT_FOUND", "record not found").ConfigureAwait(false);
+            () => new BusinessException("RECORD_NOT_FOUND", 404, "record not found")).ConfigureAwait(false);
         if (state.FormRecordId != formRecordId)
         {
             throw new BusinessException("RECORD_NOT_FOUND", 404, "record not found");
@@ -90,7 +90,7 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
         ArgumentNullException.ThrowIfNull(request);
         var command = new DecideRecordChallengeRecoveryCommand(context.OrganizationId, decision == "withdraw" ? null : StepUp(request.UseDevelopmentStepUp));
         var state = await ConcealAsync(() => authority.DecideRecordChallengeRecoveryAsync(context.ToDelegatedUser(), recoveryRequestId, decision, command, cancellationToken),
-            "NOT_FOUND", "recovery request not found").ConfigureAwait(false);
+            () => new BusinessException("NOT_FOUND", 404, "recovery request not found")).ConfigureAwait(false);
         var (action, description) = decision switch
         {
             "approve" => (AuditActions.RecordChallengeRecoveryApproved, "passphrase recovery approved"),
@@ -122,7 +122,7 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
             new { recoveryRequestId = state.RecordChallengeRecoveryRequestId, recoveryStatus = state.RecoveryStatusName }, cancellationToken);
 
     /// <summary>The Authority's not-found is the concealing 404 of the addressed resource; everything else passes through.</summary>
-    private static async Task<T> ConcealAsync<T>(Func<Task<T>> call, string code, string message)
+    private static async Task<T> ConcealAsync<T>(Func<Task<T>> call, Func<BusinessException> notFound)
     {
         try
         {
@@ -130,7 +130,9 @@ public sealed class RecordSecurityPolicyHandlers(IRecordChallengeAuthority autho
         }
         catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
         {
-            throw new BusinessException(code, 404, message);
+            throw notFound();
         }
     }
+
+    private static BusinessException FormNotFound() => new("NOT_FOUND", 404, "form definition not found");
 }
