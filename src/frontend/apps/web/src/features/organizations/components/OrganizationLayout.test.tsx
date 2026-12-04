@@ -49,7 +49,7 @@ describe("OrganizationLayout navigation", () => {
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Organization" });
     const icons = [...nav.querySelectorAll("svg")];
-    expect(icons).toHaveLength(3 + 12);
+    expect(icons).toHaveLength(3 + 13); // C16 integration: retention (C16) and passphrase recovery (C15 outstanding) each added one item
     expect(icons.every((i) => i.getAttribute("aria-hidden") === "true" && i.getAttribute("stroke-width") === "2")).toBe(true);
     expect(icons.slice(0, 1)[0]!.getAttribute("width")).toBe("18");
     expect(nav.querySelectorAll("li svg")[0]!.getAttribute("width")).toBe("16");
