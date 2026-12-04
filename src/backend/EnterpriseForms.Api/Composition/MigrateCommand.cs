@@ -30,7 +30,7 @@ public static class MigrateCommand
         // Phase C16: the retention purge role exists only where the bootstrap created it (its own credential); without it purges fail closed.
         if (configuration["Database:RetentionPurgeRoleName"] is { Length: > 0 } purgeRole)
         {
-            BusinessRuntimeGrants.ApplyRetentionPurgeRole(context, purgeRole);
+            EnterpriseForms.Infrastructure.Features.Organizations.Retention.RetentionPurgeGrants.Apply(context, purgeRole);
             Console.WriteLine($"Retention purge grants applied to role '{purgeRole}'.");
         }
         Console.WriteLine($"Business migrations applied; runtime grants applied to role '{runtimeRole}'.");
