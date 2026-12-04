@@ -37,4 +37,18 @@ export const en = {
   "relatedForms.newChild.lead": "{relationship} on {parent}",
   "relatedForms.newChild.submit": "Add {name}",
   "relatedForms.newChild.cancel": "Cancel",
+
+  // PG-018 full related-records list (C16)
+  "relatedForms.list.openFull": "Open full list",
+  "relatedForms.list.sortBy": "Sort by",
+  "relatedForms.list.sortPosition": "Position",
+  "relatedForms.list.paging": "Pages of the list",
+  "relatedForms.list.previous": "Previous page",
+  "relatedForms.list.next": "Next page",
+  "relatedForms.list.pageOf": "Page {page} of {pages}",
+  "relatedForms.full.title": "Related records",
+  "relatedForms.full.lead": "Every item of this list, with its position, status and integrity check.",
+  "relatedForms.full.loading": "Loading the related records",
+  "relatedForms.full.back": "Back to the record",
+  "relatedForms.full.unavailable": "This list is not available to you on this record.",
 } as const satisfies Catalog;

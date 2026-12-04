@@ -1,5 +1,6 @@
 import { Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, type RouterHistory } from "@tanstack/react-router";
 import { parseHelpSearch } from "../features/support/help/routeSearch";
+import { parseConflictSearch, parseUnavailableSearch } from "../features/support/routeSearch";
 import { parseNewExportSearch } from "../features/exports/routeSearch";
 import { parseImportCenterSearch } from "../features/imports/routeSearch";
 import { parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
@@ -36,6 +37,15 @@ const appRoute = createRoute({
 const dashboardRoute = createRoute({ getParentRoute: () => appRoute, path: "/dashboard", component: lazyRouteComponent(() => import("../features/dashboard"), "DashboardPage") });
 const formsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms", component: lazyRouteComponent(() => import("../features/form-catalog"), "FormsPage") });
 const newFormRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/new", component: lazyRouteComponent(() => import("../features/form-catalog"), "NewFormPage") });
+// C16: PG-013 published form details; PG-014 /forms/:id/new is the address of the new-record flow (an alias, not a second page).
+const formDetailsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId", component: lazyRouteComponent(() => import("../features/form-catalog"), "FormDetailsPage") });
+const newRecordAliasRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/forms/$formDefinitionId/new",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/app/forms/$formDefinitionId/records/new", params: { formDefinitionId: params.formDefinitionId }, replace: true });
+  },
+});
 const designerRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId/design", component: lazyRouteComponent(() => import("../features/form-designer"), "DesignerPage") });
 // C14 PG-036 (R-PG036-1): form translations, beside the designer.
 const translationsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId/translations", component: lazyRouteComponent(() => import("../features/form-designer"), "TranslationsPage") });
@@ -55,6 +65,11 @@ const helpRoute = createRoute({ getParentRoute: () => appRoute, path: "/help", c
 const welcomeRoute = createRoute({ getParentRoute: () => appRoute, path: "/welcome", component: lazyRouteComponent(() => import("../features/support"), "WelcomePage") });
 const myAccessRoute = createRoute({ getParentRoute: () => appRoute, path: "/me/access", component: lazyRouteComponent(() => import("../features/sharing"), "MyAccessPage") });
 const newChildRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/related/$formRelationshipDefinitionId/new", component: lazyRouteComponent(() => import("../features/related-forms"), "NewChildRecordPage") });
+// C16: PG-018 full related-records list; PG-062 service degraded / quarantine; PG-063 concurrent edit conflict; PG-064 organization setup.
+const relatedCollectionRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/related/$formRelationshipDefinitionId", component: lazyRouteComponent(() => import("../features/related-forms"), "RelatedCollectionPage") });
+const unavailableRoute = createRoute({ getParentRoute: () => appRoute, path: "/unavailable", component: lazyRouteComponent(() => import("../features/support"), "UnavailableRoutePage"), validateSearch: parseUnavailableSearch });
+const conflictRoute = createRoute({ getParentRoute: () => appRoute, path: "/conflict", component: lazyRouteComponent(() => import("../features/support"), "ConflictRoutePage"), validateSearch: parseConflictSearch });
+const organizationSetupRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/setup", component: lazyRouteComponent(() => import("../features/organizations"), "SetupPage") });
 const uploadsRoute = createRoute({ getParentRoute: () => appRoute, path: "/uploads", component: lazyRouteComponent(() => import("../features/jobs"), "UploadCenterPage") });
 // Phase C12 (WP-0 §5 "Pages"): PG-068 authorized export builder (exports) and PG-026 personal exports and jobs (jobs).
 const newExportRoute = createRoute({ getParentRoute: () => appRoute, path: "/exports/new", component: lazyRouteComponent(() => import("../features/exports"), "NewExportPage"), validateSearch: parseNewExportSearch });
@@ -118,7 +133,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   publicHelpRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

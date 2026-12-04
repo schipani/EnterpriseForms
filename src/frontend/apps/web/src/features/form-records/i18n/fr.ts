@@ -404,4 +404,12 @@ export const fr = {
   "formRecords.restore.exclusion.status": "L'état de la fiche reste Brouillon.",
   "formRecords.restore.exclusion.protection": "Les valeurs sont stockées selon les réglages de protection actuels du formulaire, et non selon ceux en vigueur lors de l'enregistrement de la version.",
   "formRecords.edit.catalogRetry": "Enregistrer de nouveau",
+
+  // PG-014 étapes de création d'une fiche (C16)
+  "formRecords.new.ownerStep": "Propriétaire et partage",
+  "formRecords.new.owner": "Propriétaire de la fiche",
+  "formRecords.new.ownerMe": "Moi",
+  "formRecords.new.ownerHelp": "Vous êtes propriétaire de la fiche, sauf si vous choisissez une équipe dont vous faites partie. Tous les membres de cette équipe en sont alors propriétaires.",
+  "formRecords.new.shareAfter": "Ouvrir le partage une fois la fiche créée",
+  "formRecords.new.shareAfterHelp": "Le partage se configure sur la fiche une fois qu'elle existe ; personne d'autre n'y a accès tant que vous ne la partagez pas.",
 } as const satisfies Translation<typeof en>;

@@ -405,4 +405,12 @@ export const en = {
   "formRecords.restore.exclusion.status": "The record's status stays Draft.",
   "formRecords.restore.exclusion.protection": "Values are stored under the form's current protection settings, not the settings used when the version was saved.",
   "formRecords.edit.catalogRetry": "Save again",
+
+  // PG-014 new record steps (C16)
+  "formRecords.new.ownerStep": "Owner and sharing",
+  "formRecords.new.owner": "Owner of the record",
+  "formRecords.new.ownerMe": "Me",
+  "formRecords.new.ownerHelp": "You own the record unless you pick a team you belong to. Every member of that team then owns it.",
+  "formRecords.new.shareAfter": "Open sharing after the record is created",
+  "formRecords.new.shareAfterHelp": "Sharing is set up on the record once it exists; nobody else has access until you share it.",
 } as const satisfies Catalog;

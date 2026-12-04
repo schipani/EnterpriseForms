@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CONTRAST_PAIR_KEYS, contrastRatio, defaultTheme, meetsContrast, validateThemePairs } from "./contrast";
+import { CONTRAST_PAIR_KEYS, contrastRatio, darkTheme, defaultTheme, meetsContrast, validateThemePairs } from "./contrast";
 
 describe("WCAG contrast utilities", () => {
   it("computes the canonical black-on-white ratio", () => {
@@ -48,5 +50,51 @@ describe("WCAG contrast utilities", () => {
     const failures = validateThemePairs(worst);
     expect(failures.map((f) => f.pairKey)).toEqual([...CONTRAST_PAIR_KEYS]);
     expect(new Set(CONTRAST_PAIR_KEYS).size).toBe(CONTRAST_PAIR_KEYS.length);
+  });
+});
+
+describe("dark theme (C16)", () => {
+  const css = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
+  const block = (selector: string) => css.slice(css.indexOf(selector)).split("}")[0]!;
+  const variables = (selector: string) => Object.fromEntries([...block(selector).matchAll(/--ui-([a-z-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
+  const dark = variables(':root[data-theme="dark"]');
+  const light = variables(":root {");
+
+  it("validates every required pair", () => {
+    expect(validateThemePairs(darkTheme)).toEqual([]);
+  });
+
+  it("keeps the TypeScript dark theme identical to the stylesheet", () => {
+    expect(dark["primary-bg"]).toBe(darkTheme.primaryBackground);
+    expect(dark["primary-fg"]).toBe(darkTheme.primaryForeground);
+    expect(dark["secondary-bg"]).toBe(darkTheme.secondaryBackground);
+    expect(dark["secondary-fg"]).toBe(darkTheme.secondaryForeground);
+    expect(dark["secondary-border"]).toBe(darkTheme.secondaryBorder);
+    expect(dark["page"]).toBe(darkTheme.page);
+    expect(dark["surface"]).toBe(darkTheme.surface);
+    expect(dark["body-text"]).toBe(darkTheme.bodyText);
+    expect(dark["muted-text"]).toBe(darkTheme.mutedText);
+    expect(dark["input-border"]).toBe(darkTheme.inputBorder);
+    expect(dark["focus"]).toBe(darkTheme.focus);
+  });
+
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ])("keeps danger text, danger fill labels and status tones readable in the %s theme", (_name, v) => {
+    expect(meetsContrast(v["danger-text"]!, v["surface"]!, "normal-text")).toBe(true);
+    expect(meetsContrast(v["danger-text"]!, v["page"]!, "normal-text")).toBe(true);
+    // Danger button: label on the danger-text fill.
+    expect(meetsContrast(v["danger-fg"]!, v["danger-text"]!, "normal-text")).toBe(true);
+    for (const tone of ["info", "success", "warning", "danger"]) {
+      const text = tone === "danger" ? v["danger-surface-text"]! : v[`${tone}-text`]!;
+      expect(meetsContrast(text, v[`${tone}-bg`]!, "normal-text")).toBe(true);
+      expect(meetsContrast(v[`${tone}-border`]!, v[`${tone}-bg`]!, "essential-nontext")).toBe(true);
+    }
+  });
+
+  it("rejects the approved light branding default's secondary border in the dark theme", () => {
+    // Why branding is validated per theme: the light default (#111111 border on the white surface) disappears on the dark surface.
+    expect(validateThemePairs({ ...darkTheme, secondaryBorder: defaultTheme.secondaryBorder }).map((f) => f.pairKey)).toContain("secondaryButtonBorder");
   });
 });

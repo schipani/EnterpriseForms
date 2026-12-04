@@ -101,7 +101,9 @@ export function FormsPage() {
                         <FormName form={row} />
                       </Link>
                     ) : (
-                      <FormName form={row} />
+                      <Link to="/app/forms/$formDefinitionId" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                        <FormName form={row} />
+                      </Link>
                     )}
                     {row.lifecycleStatus === ARCHIVED_FORM_STATUS ? <Badge tone="neutral">{t("formCatalog.status.archived")}</Badge> : null}
                   </span>
@@ -136,6 +138,14 @@ export function FormsPage() {
                       </>
                     }
                     overflow={[
+                      {
+                        key: "details",
+                        content: (
+                          <Link to="/app/forms/$formDefinitionId" params={{ formDefinitionId: row.formDefinitionId }}>
+                            {t("formCatalog.actions.details")}
+                          </Link>
+                        ),
+                      },
                       ...(row.canDesign
                         ? [
                             {
