@@ -152,8 +152,8 @@ public sealed class AuthorityResourceConfiguration : IEntityTypeConfiguration<Au
         // Phase C7 AC-5: form-scoped catalogue enumeration without scanning the organization's registry.
         builder.HasIndex(e => new { e.OrganizationId, e.ResourceTypeName, e.ParentResourceEntityId, e.ResourceLifecycleState }).HasDatabaseName("ix_authority_resources_form_scope");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_resource_org");
-        // C10 M1-WP1: add Expired and Invalidated terminal states for record_share resources.
-        builder.ToTable(t => t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated')) OR (resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived')"));
+        // C10 M1-WP1: add Expired and Invalidated terminal states for record_share resources. Phase C16: Archived for form_definition (OD-AI-7) and Abandoned for form_record (OD-AI-10).
+        builder.ToTable(t => t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated')) OR (resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived') OR (resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')"));
     }
 }
 

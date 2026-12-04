@@ -431,6 +431,22 @@ public static partial class AuditEventCatalog
         // stay unreconciled keeps holding its source keys for other imports; this event names the job and the condition, never values.
         Add(AuditActions.ImportReconciliationUnresolved, "Import reconciliation unresolved", "An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16).",
             [Id("importJobId", "Import job"), Code("conditionCode", "Condition"), Count("attemptCount", "Attempts")]);
+        // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals decided by the Authority; ids, codes and counts only.
+        Add(AuditActions.ImportOperatorApprovalRequested, "Import operator approval requested", "A Security Administrator or Organization Owner requested a two-person approval to release an ended import's source keys or to rotate the duplicate-ledger MAC key.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job"), Count("expectedMacKeyVersion", "Current MAC key version")], [ChangeReason]);
+        Add(AuditActions.ImportOperatorApprovalApproved, "Import operator approval approved", "A second Security Administrator or Organization Owner approved an import operator action.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportOperatorApprovalRejected, "Import operator approval rejected", "A second Security Administrator or Organization Owner rejected an import operator action.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportOperatorApprovalWithdrawn, "Import operator approval withdrawn", "The requester withdrew an import operator approval.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportSourceKeysReleased, "Import source keys released", "An approved operator release of an ended import was executed from the Authority's evidence only: ledger entries were written for the records the Authority shows imported, and the import no longer holds its source keys.",
+            [Id("importJobId", "Import job"), Id("importOperatorApprovalId", "Operator approval"), Count("committedItemCount", "Committed items"), Count("ledgerEntryCount", "Ledger entries"),
+                Count("committedWithoutStoredKeyCount", "Committed items without a stored key"), Status("reconciliationStopped", "Reconciliation had stopped")]);
+        Add(AuditActions.ImportMacKeyRotated, "Import MAC key rotated", "An approved rotation created the organization's next duplicate-ledger MAC key version and made it current; earlier versions are kept while ledger entries use them.",
+            [Id("importOperatorApprovalId", "Operator approval"), Count("previousMacKeyVersion", "Previous key version"), Count("newMacKeyVersion", "New key version")], [ChangeReason]);
+        Add(AuditActions.RecordRegistrationAbandoned, "Record registration abandoned", "The Authority abandoned a record registration that never received accepted content; its list slot was freed and a later resumption is refused.",
+            [CommandId, Code("reasonCode", "Reason code"), Status("childLinkRemoved", "Child list slot freed")]);
         Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);

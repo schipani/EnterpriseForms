@@ -370,7 +370,28 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.Publications.Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == FormVersionPublicationStates.Registered)
                 .OrderByDescending(p => p.FormVersionNumber).FirstOrDefault());
+
+        public Task<ImportOperatorApproval?> FindOperatorApprovalAsync(Guid importOperatorApprovalId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportOperatorApprovals.FirstOrDefault(a => a.ImportOperatorApprovalId == importOperatorApprovalId));
+
+        public Task<List<ImportOperatorApproval>> GetOperatorApprovalsAsync(Guid organizationId, bool openOnly, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportOperatorApprovals.Where(a => a.OrganizationId == organizationId && (!openOnly || ImportOperatorApprovalStates.IsOpen(a.ApprovalStatusName)))
+                .OrderByDescending(a => a.ApprovalRequestedOn).Take(limit).ToList());
+
+        public void AddOperatorApproval(ImportOperatorApproval approval)
+        {
+            if (owner.ImportOperatorApprovals.Any(a => a.OrganizationId == approval.OrganizationId && a.OperatorActionName == approval.OperatorActionName && a.ImportJobId == approval.ImportJobId
+                                                       && ImportOperatorApprovalStates.IsOpen(a.ApprovalStatusName)))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_import_operator_approval_open");
+            }
+
+            owner.ImportOperatorApprovals.Add(approval);
+        }
     }
+
+    /// <summary>Phase C16: import operator approvals (tracked by reference; the open-approval unique key enforced on add).</summary>
+    public List<ImportOperatorApproval> ImportOperatorApprovals { get; } = [];
 
     private InMemorySearchAccessStore? searchAccess;
 

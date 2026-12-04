@@ -66,3 +66,35 @@ public sealed class ImportAuthorizationItemConfiguration : IEntityTypeConfigurat
         });
     }
 }
+
+/// <summary>
+/// Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals. One open (Requested or Approved) approval per organization, action
+/// and job (NULLS NOT DISTINCT: the rotation has no job); the decider differs from the requester; a completion needs an approval.
+/// </summary>
+public sealed class ImportOperatorApprovalConfiguration : IEntityTypeConfiguration<ImportOperatorApproval>
+{
+    public void Configure(EntityTypeBuilder<ImportOperatorApproval> builder)
+    {
+        builder.MapSnakeCase("import_operator_approvals");
+        builder.HasKey(e => e.ImportOperatorApprovalId);
+        builder.Property(e => e.OperatorActionName).HasMaxLength(40);
+        builder.Property(e => e.ApprovalRequestReason).HasMaxLength(500);
+        builder.Property(e => e.ApprovalStatusName).HasMaxLength(20);
+        builder.HasIndex(e => new { e.OrganizationId, e.OperatorActionName, e.ImportJobId }).IsUnique().AreNullsDistinct(false)
+            .HasFilter("approval_status_name IN ('Requested','Approved')").HasDatabaseName("uq_import_operator_approval_open");
+        builder.HasIndex(e => new { e.OrganizationId, e.ApprovalRequestedOn }).HasDatabaseName("ix_import_operator_approval_org");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_import_operator_approval_org");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_import_operator_approval_action",
+                "(operator_action_name = 'ReleaseImportSourceKeys' AND import_job_id IS NOT NULL AND expected_mac_key_version IS NULL AND completed_mac_key_version IS NULL)"
+                + " OR (operator_action_name = 'RotateImportDuplicateMacKey' AND import_job_id IS NULL AND expected_mac_key_version >= 0 AND released_ledger_entry_count IS NULL)");
+            t.HasCheckConstraint("ck_import_operator_approval_status", "approval_status_name IN ('Requested','Approved','Rejected','Withdrawn','Completed','Expired')");
+            t.HasCheckConstraint("ck_import_operator_approval_reason", "char_length(approval_request_reason) BETWEEN 10 AND 500 AND approval_expires_on > approval_requested_on");
+            t.HasCheckConstraint("ck_import_operator_approval_decision",
+                "decided_by_authority_user_id IS DISTINCT FROM requested_by_authority_user_id"
+                + " AND (approval_status_name NOT IN ('Approved','Rejected','Completed') OR (decided_by_authority_user_id IS NOT NULL AND approval_decided_on IS NOT NULL))"
+                + " AND (approval_completed_on IS NULL) = (approval_status_name <> 'Completed')");
+        });
+    }
+}

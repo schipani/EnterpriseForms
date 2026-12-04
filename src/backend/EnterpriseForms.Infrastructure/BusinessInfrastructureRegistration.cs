@@ -58,6 +58,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportOperatorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads
         // Phase C14b (L-BE-WRITE): the record, import and designer write paths and the record projections read effective option availability
@@ -173,6 +174,9 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.ImportJobHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
+        // Phase C16: the import operator workflow (R4 release, R14 rotation) and the registration abandonment sweep (OD-AI-10).
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Operations.ImportOperatorService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.RegistrationAbandonmentSweeper>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
 
         AddDocumentProviders(services, configuration);

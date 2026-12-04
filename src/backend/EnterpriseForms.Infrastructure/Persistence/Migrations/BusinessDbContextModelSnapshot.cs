@@ -5956,6 +5956,66 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.Property<Guid>("RecordRegistrationAbandonmentCheckId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_registration_abandonment_check_id");
+
+                    b.Property<int>("AbandonmentCheckCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("abandonment_check_count");
+
+                    b.Property<DateTimeOffset>("AbandonmentCheckedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("abandonment_checked_on");
+
+                    b.Property<string>("AbandonmentOutcomeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("abandonment_outcome_name");
+
+                    b.Property<string>("AbandonmentReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("abandonment_reason_code");
+
+                    b.Property<Guid?>("AbandonmentSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("abandonment_security_command_id");
+
+                    b.Property<DateTimeOffset?>("BusinessCleanupCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("business_cleanup_completed_on");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RecordRegistrationAbandonmentCheckId");
+
+                    b.HasIndex("AbandonmentOutcomeName", "AbandonmentCheckedOn")
+                        .HasDatabaseName("ix_record_registration_abandonment_checks_outcome");
+
+                    b.HasIndex("TenantId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_registration_abandonment_checks_record");
+
+                    b.ToTable("record_registration_abandonment_checks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_cleanup", "business_cleanup_completed_on IS NULL OR abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned')");
+
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_outcome", "abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned','NotEligible') AND abandonment_check_count >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
                 {
                     b.Property<Guid>("UserNotificationId")
@@ -22305,6 +22365,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_import_job_rows_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_registration_abandonment_checks_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>

@@ -144,6 +144,21 @@ public static class AuditActions
     public const string ImportOutcomesReconciled = "IMPORT_OUTCOMES_RECONCILED";
     /// <summary>C-221: an ended import's outcomes or duplicate ledger stay unreconciled (escalation schedule) or its reconciliation stopped.</summary>
     public const string ImportReconciliationUnresolved = "IMPORT_RECONCILIATION_UNRESOLVED";
+
+    /// <summary>Phase C16 (R4, R14): a Security Administrator or Organization Owner requested, decided or withdrew a two-person import operator approval.</summary>
+    public const string ImportOperatorApprovalRequested = "IMPORT_OPERATOR_APPROVAL_REQUESTED";
+    public const string ImportOperatorApprovalApproved = "IMPORT_OPERATOR_APPROVAL_APPROVED";
+    public const string ImportOperatorApprovalRejected = "IMPORT_OPERATOR_APPROVAL_REJECTED";
+    public const string ImportOperatorApprovalWithdrawn = "IMPORT_OPERATOR_APPROVAL_WITHDRAWN";
+
+    /// <summary>Phase C16 (R4): an approved operator release of an ended import's held source keys was executed from the Authority's evidence.</summary>
+    public const string ImportSourceKeysReleased = "IMPORT_SOURCE_KEYS_RELEASED";
+
+    /// <summary>Phase C16 (R14): an approved rotation created the organization's next duplicate-ledger MAC key version (versions only, never key material).</summary>
+    public const string ImportMacKeyRotated = "IMPORT_MAC_KEY_ROTATED";
+
+    /// <summary>Phase C16 (OD-AI-10): the Authority abandoned a record registration that never received accepted content.</summary>
+    public const string RecordRegistrationAbandoned = "RECORD_REGISTRATION_ABANDONED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";

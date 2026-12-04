@@ -64,6 +64,19 @@ public sealed class ImportOptions
 
     public List<string> TrustedSealKeyFingerprints { get; set; } = [];
 
+    /// <summary>
+    /// Phase C16 (OD-AI-10): the Worker nominates a record registration without accepted content to the Authority's abandonment only this many
+    /// hours after its creation attempt (or after its import ended). Organization configuration, not a product constant; the Authority applies
+    /// its own minimum age and every other eligibility fact.
+    /// </summary>
+    public int RegistrationAbandonmentAgeHours { get; set; } = 24;
+
+    /// <summary>Phase C16: hours before a nomination the Authority refused (NotEligible) is nominated again.</summary>
+    public int RegistrationAbandonmentRecheckHours { get; set; } = 24;
+
+    /// <summary>Phase C16: record ids nominated per sweep (the Authority's batch bound).</summary>
+    public int RegistrationAbandonmentBatchSize { get; set; } = 100;
+
     public ImportSourceLimits Limits() => new()
     {
         MaximumTextSourceBytes = MaximumTextSourceBytes,
@@ -76,7 +89,8 @@ public sealed class ImportOptions
         if (MaximumTextSourceBytes is < 1024 or > 100L * 1024 * 1024 || MaximumArchiveBytes is < 1024 or > 2L * 1024 * 1024 * 1024 || MaximumItems is < 1 or > 2000
             || MaximumOpenJobsPerUser is < 1 or > 3 || StepItemLimit is < 1 or > 25 || StepByteLimit is < 1024 or > 64L * 1024 * 1024 || StepTimeLimitSeconds is < 1 or > 10
             || LeaseSeconds is < 30 or > 600 || MaximumRecordsPerSecond is < 1 or > 5 || AbandonmentHours is < 1 or > 24 || ArtifactRetentionDays is < 1 or > 7 || SweepIntervalSeconds is < 5 or > 600
-            || SweepBatchSize is < 1 or > 50 || MaximumConsecutiveFailures is < 1 or > 5 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
+            || SweepBatchSize is < 1 or > 50 || MaximumConsecutiveFailures is < 1 or > 5 || RegistrationAbandonmentAgeHours is < 1 or > 8760 || RegistrationAbandonmentRecheckHours is < 1 or > 720
+            || RegistrationAbandonmentBatchSize is < 1 or > 100 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
             throw new InvalidOperationException("Imports: bounds outside the WP-0 §3.11/§8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
         }
@@ -117,6 +131,15 @@ public static class ImportErrorCodes
     public const string EncryptionUnavailable = "ENCRYPTION_UNAVAILABLE";
     public const string AuthorityUnavailable = "AUTHORITY_UNAVAILABLE";
     public const string Expired = "IMPORT_EXPIRED";
+
+    /// <summary>Phase C16 (R4): the Authority has not stated the import's authorization ended, or its evidence is incomplete (retry later).</summary>
+    public const string ReleaseEvidenceUnavailable = "IMPORT_RELEASE_EVIDENCE_UNAVAILABLE";
+
+    /// <summary>Phase C16 (R4): the import's rows belong to another organization (a rewritten job); its keys stay held (fail closed).</summary>
+    public const string ReleaseTenantMismatch = "IMPORT_RELEASE_TENANT_MISMATCH";
+
+    /// <summary>Phase C16 (R14): the organization's current MAC key version is no longer the one the approval was requested for.</summary>
+    public const string MacKeyVersionChanged = "IMPORT_MAC_KEY_VERSION_CHANGED";
 
     /// <summary>The business catalog no longer reproduces the approval (the job is Stale; AI review M1).</summary>
     public const string CatalogChanged = "IMPORT_CATALOG_CHANGED";

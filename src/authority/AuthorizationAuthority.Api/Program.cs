@@ -162,6 +162,9 @@ public sealed class Program
         AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions.Validate(importOptions);
         builder.Services.AddSingleton(importOptions);
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationService>();
+        // Phase C16: two-person import operator approvals (audit stream only) and record-registration abandonment (OD-AI-10).
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportOperatorApprovalService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.RecordRegistrationAbandonmentService>();
         // Phase C14b: organization catalogue heads (no security command, no revision change, no signing).
         // CM-2: trust-on-first-use bootstrap only when the Authority itself runs in Development or Testing (never configurable by a request).
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(builder.Environment.EnvironmentName));
@@ -265,6 +268,7 @@ public sealed class Program
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
+        AuthorizationAuthority.Api.Features.Imports.ImportOperatorEndpoints.MapImportOperatorEndpoints(app); // Phase C16
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
         app.MapOperatorEndpoints();

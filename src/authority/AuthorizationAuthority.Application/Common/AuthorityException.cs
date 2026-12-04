@@ -258,6 +258,12 @@ public static class AuthorityErrorCodes
 
     /// <summary>503, retryable: the AuditAccessAuthorized entry could not be committed (failure, timeout or unknown outcome); nothing was served.</summary>
     public const string AuditEvidenceUnavailable = "AUDIT_EVIDENCE_UNAVAILABLE";
+
+    /// <summary>
+    /// Phase C16 (OD-AI-10, DR-C7-1): 409, not retryable: the record registration was abandoned (it never received accepted content); a
+    /// resumption of the same creation or import is refused for ever. The client creates a new record.
+    /// </summary>
+    public const string RecordRegistrationAbandoned = "RECORD_REGISTRATION_ABANDONED";
 }
 
 /// <summary>Thrown by application services; mapped to an ErrorResponse by the host. Never carries secrets or protected values.</summary>

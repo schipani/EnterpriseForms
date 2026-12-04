@@ -59,4 +59,22 @@ public static class ImportErrorCodes
     /// live authorization of that importer (revoked, expired, or another actor).
     /// </summary>
     public const string ContentNotAuthorized = "IMPORT_CONTENT_NOT_AUTHORIZED";
+
+    /// <summary>
+    /// Phase C16: 403: the caller may not request or decide import operator approvals (neither a Security Administrator nor an Organization
+    /// Owner of the organization), or tried to approve or reject an approval they requested (two-person rule).
+    /// </summary>
+    public const string OperatorApprovalNotAllowed = "IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED";
+
+    /// <summary>Phase C16: 404: no import operator approval with this id in the organization.</summary>
+    public const string OperatorApprovalNotFound = "IMPORT_OPERATOR_APPROVAL_NOT_FOUND";
+
+    /// <summary>
+    /// Phase C16: 409: an open approval of the same action (and job) already exists, or the approval is not in a state that permits the
+    /// transition (decided, withdrawn, completed or expired).
+    /// </summary>
+    public const string OperatorApprovalConflict = "IMPORT_OPERATOR_APPROVAL_CONFLICT";
+
+    /// <summary>Phase C16: 422: the approval request is malformed (unknown action, missing job or key version, reason not 10..500 characters).</summary>
+    public const string OperatorApprovalInvalid = "IMPORT_OPERATOR_APPROVAL_INVALID";
 }

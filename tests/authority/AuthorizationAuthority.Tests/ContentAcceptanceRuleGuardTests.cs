@@ -248,6 +248,8 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, archive, StringComparison.Ordinal);
         Assert.DoesNotContain("SECURITY DEFINER", archive, StringComparison.Ordinal);
         Assert.Contains("(resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived')", archive, StringComparison.Ordinal);
+        // C16 integration: the later migration keeps the earlier import migration's Abandoned state (union constraint).
+        Assert.Contains("(resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')", archive, StringComparison.Ordinal);
         ids = ids.Take(ids.Count - 1).ToList();
 
         // Phase C16 AC-3: the operation intent and restore source columns, their CHECKs and the immutability guard (not SECURITY DEFINER);
@@ -257,6 +259,18 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, intents, StringComparison.Ordinal);
         Assert.DoesNotContain("SECURITY DEFINER", intents, StringComparison.Ordinal);
         Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_content_operation_intent() FROM PUBLIC;", intents, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // Phase C16: the import operator approvals with their update guard and the abandoned-registration guard (not SECURITY DEFINER); no
+        // content acceptance floor.
+        Assert.Equal("20261204033442_AuthorityC16ImportOperatorApprovals", ids[^1]);
+        var operatorApprovals = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033442_AuthorityC16ImportOperatorApprovals.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, operatorApprovals, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", operatorApprovals, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_import_operator_approval_update", "guard_abandoned_record_registration" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", operatorApprovals, StringComparison.Ordinal);
+        }
         ids = ids.Take(ids.Count - 1).ToList();
 
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content

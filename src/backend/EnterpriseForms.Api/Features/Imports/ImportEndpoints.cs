@@ -4,6 +4,7 @@ using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.Imports;
 using EnterpriseForms.Application.Features.Imports.DryRun;
 using EnterpriseForms.Application.Features.Imports.Execution;
+using EnterpriseForms.Application.Features.Imports.Operations;
 using EnterpriseForms.Application.Features.Imports.RecordImporters;
 using EnterpriseForms.Contracts.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -170,6 +171,61 @@ public static class ImportEndpoints
             .WithSummary("The dry-run or execution report as CSV (codes, row numbers, item paths, target field keys, source columns by index; no values). Importer only; session and permission rechecked; no-store, attachment.")
             .Produces(StatusCodes.Status200OK, contentType: "text/csv")
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // Phase C16 (C13 WP-0 §18 R4, R14): the operator workflow of Security Administrators and Organization Owners. The Authority decides the
+        // role, step-up and the two-person rule; a non-operator gets its 403 IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED before anything is read.
+        var operations = endpoints.MapGroup(ApiVersions.V1Prefix + "/import-operations").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
+        operations.MapGet("/", static async Task<Ok<ImportOperationsResponse>> (HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.GetAsync(Context(http), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetImportOperations")
+            .WithSummary("Phase C16: ended imports of the organization that may still hold source keys (provisional outcomes, unreconciled duplicate ledger, reconciliation stopped on an integrity failure), the import operator approvals and the duplicate-ledger MAC key versions (never key material). Security Administrators and Organization Owners only (403).")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+        operations.MapPost("/jobs/{importJobId:guid}/release-requests", static async Task<Ok<ImportOperatorApprovalResponse>> (Guid importJobId, RequestImportKeyReleaseRequest request, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RequestReleaseAsync(Context(http), importJobId, request, cancellationToken).ConfigureAwait(false)))
+            .WithName("RequestImportKeyRelease")
+            .WithSummary("Phase C16 (R4), step-up: requests a two-person release of an ended import's held source keys (reason 10..500 characters). A different Security Administrator or Organization Owner must approve; the release is then executed from the Authority's evidence only.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        operations.MapPost("/mac-key-rotations", static async Task<Ok<ImportOperatorApprovalResponse>> (RequestImportMacKeyRotationRequest request, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RequestMacKeyRotationAsync(Context(http), request, cancellationToken).ConfigureAwait(false)))
+            .WithName("RequestImportMacKeyRotation")
+            .WithSummary("Phase C16 (R14), step-up: requests a two-person rotation of the organization's duplicate-ledger MAC key, bound to the current version (reason 10..500 characters).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        operations.MapPost("/approvals/{importOperatorApprovalId:guid}/approve", static async Task<Ok<ImportOperatorApprovalResponse>> (Guid importOperatorApprovalId, DecideImportOperatorApprovalRequest request, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ApproveAsync(Context(http), importOperatorApprovalId, request, cancellationToken).ConfigureAwait(false)))
+            .WithName("ApproveImportOperatorApproval")
+            .WithSummary("Phase C16, step-up: a different Security Administrator or Organization Owner approves; the action is executed at once (release from the Authority's evidence; rotation by one idempotent insert of the next key version) and reported completed.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        operations.MapPost("/approvals/{importOperatorApprovalId:guid}/reject", static async Task<Ok<ImportOperatorApprovalResponse>> (Guid importOperatorApprovalId, DecideImportOperatorApprovalRequest request, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RejectAsync(Context(http), importOperatorApprovalId, request, cancellationToken).ConfigureAwait(false)))
+            .WithName("RejectImportOperatorApproval")
+            .WithSummary("Phase C16, step-up: a different Security Administrator or Organization Owner rejects an import operator approval.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        operations.MapPost("/approvals/{importOperatorApprovalId:guid}/withdraw", static async Task<Ok<ImportOperatorApprovalResponse>> (Guid importOperatorApprovalId, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.WithdrawAsync(Context(http), importOperatorApprovalId, cancellationToken).ConfigureAwait(false)))
+            .WithName("WithdrawImportOperatorApproval")
+            .WithSummary("Phase C16: the requester withdraws an open import operator approval.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        operations.MapPost("/approvals/{importOperatorApprovalId:guid}/execute", static async Task<Ok<ImportOperatorApprovalResponse>> (Guid importOperatorApprovalId, HttpContext http, ImportOperatorService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ExecuteAsync(Context(http), importOperatorApprovalId, cancellationToken).ConfigureAwait(false)))
+            .WithName("ExecuteImportOperatorApproval")
+            .WithSummary("Phase C16: executes an Approved, unexpired approval again after an interruption (the requester or the approver; idempotent).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
