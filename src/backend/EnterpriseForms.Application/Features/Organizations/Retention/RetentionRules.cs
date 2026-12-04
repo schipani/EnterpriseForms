@@ -18,6 +18,9 @@ public sealed class RetentionOptions
     /// <summary>An undecided proposal expires after this many days (the Authority authorization has its own, equal bound).</summary>
     public int ProposalLifetimeDays { get; set; } = 30;
 
+    /// <summary>C16-AIR-08: run attempts after which a business deletion that keeps failing is recorded for manual review.</summary>
+    public int MaximumItemAttempts { get; set; } = 5;
+
     /// <summary>Worker lease of one run.</summary>
     public int RunLeaseSeconds { get; set; } = 300;
 }

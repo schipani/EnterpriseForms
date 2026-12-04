@@ -172,4 +172,37 @@ public sealed partial class PhaseC6RestoreTests
         var refused = Assert.Throws<BusinessException>(() => RestoreDocumentPlanner.Plan([], [Document(Guid.CreateVersion7(), 1)], DocumentLayout(), Fields, [Guid.CreateVersion7()]));
         Assert.Equal(("RESTORE_SELECTION_INVALID", 422), (refused.ErrorCode, refused.HttpStatusCode));
     }
+
+    [Fact]
+    public void AFieldWhoseVersionValueWasDisposedByRetentionIsNeverClearedByARestore()
+    {
+        // C16-AIR-04: the Authority lists the field's disposed history; its absence in the version is not "no value".
+        var current = new RestorePlanner.Snapshot([Text(Title, "Current title"), Text(Notes, "notes now")], []);
+        var source = new RestorePlanner.Snapshot([Text(Title, "Original title")], []); // the Notes rows of this version were disposed
+
+        var plan = InProcessCompletion.Completed(RestorePlanner.BuildAsync(current, source, Layout(), Fields, Groups, new Dictionary<Guid, FieldOption>(), Crypto, CancellationToken.None,
+            RestorePlanner.Selection.All, new HashSet<Guid> { Notes.FieldDefinitionId }));
+
+        Assert.Equal(new Dictionary<string, string> { ["case_title"] = "Original title" }, plan.Values); // Notes is not written
+        Assert.Empty(plan.ClearedFieldKeys);
+        Assert.Equal(["case_notes"], plan.RetentionDisposedFieldKeys);
+        var notes = plan.Fields.Single(f => f.FieldKey == "case_notes");
+        Assert.Equal((RestorePlanner.Changes.DisposedByRetention, "notes now", "notes now"), (notes.Change, notes.CurrentValue, notes.RestoredValue));
+        Assert.Equal("notes now", Value(Apply(current, plan).Rows, Notes));
+
+        // Without the Authority's list the same version would clear Notes (the defect this guards against).
+        var unaware = Plan(current, source, new RestoreSelectionRequest());
+        Assert.Contains("case_notes", unaware.ClearedFieldKeys);
+    }
+
+    [Fact]
+    public void ADocumentVersionDisposedByRetentionIsShownAsDisposedAndNotRestorable()
+    {
+        // C16-AIR-14: the Authority-recorded disposal blocks the version in the preview (not an integrity failure at restore time).
+        Guid replaced = Guid.CreateVersion7();
+        var plan = RestoreDocumentPlanner.Plan([Document(replaced, 2)], [Document(replaced, 1)], DocumentLayout(maxFiles: 5), Fields, [replaced],
+            retentionDisposedVersions: new HashSet<(Guid, int)> { (replaced, 1) });
+        Assert.Equal(RestoreDocumentPlanner.BlockedCodes.DisposedByRetention, Assert.Single(plan.BlockedSelections).BlockedCode);
+        Assert.Empty(plan.Restores);
+    }
 }

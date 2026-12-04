@@ -90,7 +90,7 @@ public static class SearchAccessJournalVerifier
     /// <summary>IX-5b: the content stream's event kinds (ContentService); any other kind on the stream fails closed.</summary>
     public static readonly IReadOnlySet<string> ContentEventKinds = new HashSet<string>(StringComparer.Ordinal) { "ContentHeadCommitted", "IntegrityVerificationFailed", "CurrentSnapshotMismatch",
         // Phase C16 (OD-AI-9): retention dispositions; the record's value postings are re-derived (a purged record has no index entry left).
-        "RecordContentPurged", "RecordFieldHistoryDisposed" };
+        "RecordContentPurged", "RecordFieldHistoryDisposed", "RecordAttachmentVersionDisposed" };
 
     /// <summary>
     /// IX-5b: accepts content-stream event n only if it is the content checkpoint's successor: the same byte, envelope and chain

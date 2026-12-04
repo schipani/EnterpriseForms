@@ -21,6 +21,18 @@ public static class RetentionErrorCodes
 
     /// <summary>The record's content head is quarantined; a quarantined record is never disposed automatically (409, manual review).</summary>
     public const string RecordQuarantined = "RETENTION_RECORD_QUARANTINED";
+
+    /// <summary>C16-AIR-01: an Active Authority-held legal hold covers the record, its form or the organization (409; the item is retained).</summary>
+    public const string LegalHoldActive = "RETENTION_LEGAL_HOLD_ACTIVE";
+
+    /// <summary>C16-AIR-01: the item is outside the authorization's scope (form, category or basis) (409, manual review).</summary>
+    public const string OutOfScope = "RETENTION_OUT_OF_SCOPE";
+
+    /// <summary>C16-AIR-01: the Authority-held facts do not make the item eligible (status, cut-off, protection upgrade, current version) (409).</summary>
+    public const string NotEligible = "RETENTION_NOT_ELIGIBLE";
+
+    /// <summary>C16-AIR-01: the record's head moved since the worker read it (409, retried).</summary>
+    public const string HeadChanged = "RETENTION_HEAD_CHANGED";
 }
 
 public static class RetentionPurgeDecisions
@@ -30,7 +42,23 @@ public static class RetentionPurgeDecisions
 }
 
 /// <summary>Propose a purge (idempotent per id: the same proposer and scope digest replays the state).</summary>
-public sealed record ProposeRetentionPurgeRequest(Guid OrganizationId, Guid RetentionPurgeAuthorizationId, string DispositionBasis, string AuthorizationScopeDigestHex);
+/// <summary>
+/// C16-AIR-01: the approved scope is held by the Authority as structured, immutable fields: scope kind (Organization or Form), the form,
+/// the categories and, per category, the eligibility cut-off (UTC). Every later disposition is checked against these fields and Authority-held
+/// facts only. <c>AuthorizationScopeDigestHex</c> is the business proposal's digest, kept for correlation.
+/// </summary>
+public sealed record ProposeRetentionPurgeRequest(
+    Guid OrganizationId,
+    Guid RetentionPurgeAuthorizationId,
+    string DispositionBasis,
+    string AuthorizationScopeDigestHex,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<string> CategoryNames,
+    IReadOnlyList<RetentionCategoryCutoff> Cutoffs);
+
+/// <summary>C16-AIR-01: the eligibility cut-off of one authorized category (a list on the wire: category names stay exact identifiers).</summary>
+public sealed record RetentionCategoryCutoff(string CategoryName, DateTimeOffset CutoffOn);
 
 /// <summary>Approve (step-up) or Reject a proposed purge; the decider must differ from the proposer.</summary>
 public sealed record DecideRetentionPurgeRequest(Guid OrganizationId, string Decision, string? StepUpEvidence = null);
@@ -47,10 +75,18 @@ public sealed record RetentionPurgeAuthorizationState(
     DateTimeOffset AuthorizationProposedOn,
     Guid? DecidedByAuthorityUserId,
     DateTimeOffset? AuthorizationDecidedOn,
-    DateTimeOffset AuthorizationExpiresOn);
+    DateTimeOffset AuthorizationExpiresOn,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<string> CategoryNames,
+    IReadOnlyList<RetentionCategoryCutoff> Cutoffs);
 
 /// <summary>Workload: purge one record's content under an Approved authorization.</summary>
-public sealed record PurgeRecordContentRequest(Guid OrganizationId, Guid FormRecordId);
+/// <remarks>
+/// C16-AIR-01: <c>ObservedItems</c> are the record's current accepted rows as the worker read them; the Authority verifies them against
+/// the accepted head in the same call (tampering quarantines instead of purging) and reads the signed header status from them.
+/// </remarks>
+public sealed record PurgeRecordContentRequest(Guid OrganizationId, Guid FormRecordId, string CategoryName, Guid ExpectedCommittedOperationId, IReadOnlyList<StagedContentItem> ObservedItems);
 
 public sealed record PurgeRecordContentResult(Guid FormRecordId, bool AlreadyPurged, long PurgedContentRevision, DateTimeOffset ContentPurgedOn);
 
@@ -59,3 +95,28 @@ public sealed record DisposeFieldHistoryRequest(Guid OrganizationId, Guid FormRe
 
 /// <summary>Revisions strictly below <c>DisposedBeforeContentRevision</c> may now lack the field's value rows; the current head is never affected.</summary>
 public sealed record DisposeFieldHistoryResult(Guid FormRecordId, Guid FieldDefinitionId, long DisposedBeforeContentRevision, Guid? CurrentCommittedOperationId, bool AlreadyDisposed);
+
+/// <summary>C16-AIR-02: workload: dispose one attachment version's ciphertext (never a version of the current head).</summary>
+public sealed record DisposeAttachmentVersionRequest(Guid OrganizationId, Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber);
+
+public sealed record DisposeAttachmentVersionResult(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, bool AlreadyDisposed);
+
+/// <summary>C16-AIR-02: an attachment version whose ciphertext an approved purge disposed (Authority-recorded).</summary>
+public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);
+
+/// <summary>C16-AIR-01: place an Authority-held legal hold (Organization Owner or Security Administrator, step-up).</summary>
+public sealed record PlaceRetentionLegalHoldRequest(Guid OrganizationId, Guid RetentionLegalHoldId, string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string? StepUpEvidence = null);
+
+public sealed record ReleaseRetentionLegalHoldRequest(Guid OrganizationId, string? StepUpEvidence = null);
+
+public sealed record RetentionLegalHoldState(
+    Guid RetentionLegalHoldId,
+    Guid OrganizationId,
+    string HoldScopeName,
+    Guid? FormDefinitionId,
+    Guid? FormRecordId,
+    string HoldStatusName,
+    Guid PlacedByAuthorityUserId,
+    DateTimeOffset HoldPlacedOn,
+    Guid? ReleasedByAuthorityUserId,
+    DateTimeOffset? HoldReleasedOn);

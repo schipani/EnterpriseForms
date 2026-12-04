@@ -3673,7 +3673,7 @@
         "tags": [
           "Retention"
         ],
-        "summary": "Phase C16: the state of a purge authorization (workload read for the retention worker).",
+        "summary": "Phase C16: the state and approved scope of a purge authorization (retention worker identity only).",
         "operationId": "GetRetentionPurgeAuthorization",
         "parameters": [
           {
@@ -3702,6 +3702,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/active-legal-holds": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): the organization's Active Authority-held legal holds, for the retention worker's metadata categories (retention worker identity only).",
+        "operationId": "GetRetentionActiveLegalHolds",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RetentionLegalHoldState"
+                  }
                 }
               }
             }
@@ -3786,6 +3830,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DisposeFieldHistoryResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/dispose-attachment-version": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-02): records the disposal of one attachment version that left the record before the authorized cut-off (never a version of the current head), journaled as RecordAttachmentVersionDisposed. Retention worker identity only.",
+        "operationId": "DisposeAttachmentVersion",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisposeAttachmentVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisposeAttachmentVersionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-legal-holds": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the organization's legal holds (Organization Owner or Security Administrator).",
+        "operationId": "GetRetentionLegalHolds",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RetentionLegalHoldState"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): places an Authority-held legal hold on the organization, a form or a record (step-up; idempotent per id). Every later disposition in its scope is refused with 409 RETENTION_LEGAL_HOLD_ACTIVE.",
+        "operationId": "PlaceRetentionLegalHold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceRetentionLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionLegalHoldState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-legal-holds/{retentionLegalHoldId}/release": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): releases an Authority-held legal hold (step-up; idempotent).",
+        "operationId": "ReleaseRetentionLegalHold",
+        "parameters": [
+          {
+            "name": "retentionLegalHoldId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseRetentionLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionLegalHoldState"
                 }
               }
             }
@@ -7419,6 +7611,88 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DisposeAttachmentVersionRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DisposeAttachmentVersionResult": {
+        "required": [
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number",
+          "already_disposed"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "already_disposed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DisposedAttachmentVersion": {
+        "required": [
+          "file_attachment_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -14602,6 +14876,49 @@
           }
         }
       },
+      "PlaceRetentionLegalHoldRequest": {
+        "required": [
+          "organization_id",
+          "retention_legal_hold_id",
+          "hold_scope_name",
+          "form_definition_id",
+          "form_record_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retention_legal_hold_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_scope_name": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PlatformApprovalStatus": {
         "required": [
           "recorded",
@@ -16120,7 +16437,11 @@
           "organization_id",
           "retention_purge_authorization_id",
           "disposition_basis",
-          "authorization_scope_digest_hex"
+          "authorization_scope_digest_hex",
+          "scope_kind",
+          "form_definition_id",
+          "category_names",
+          "cutoffs"
         ],
         "type": "object",
         "properties": {
@@ -16137,6 +16458,28 @@
           },
           "authorization_scope_digest_hex": {
             "type": "string"
+          },
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCutoff"
+            }
           }
         }
       },
@@ -16661,7 +17004,10 @@
       "PurgeRecordContentRequest": {
         "required": [
           "organization_id",
-          "form_record_id"
+          "form_record_id",
+          "category_name",
+          "expected_committed_operation_id",
+          "observed_items"
         ],
         "type": "object",
         "properties": {
@@ -16672,6 +17018,19 @@
           "form_record_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "category_name": {
+            "type": "string"
+          },
+          "expected_committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observed_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StagedContentItem"
+            }
           }
         }
       },
@@ -17281,6 +17640,24 @@
           }
         }
       },
+      "ReleaseRetentionLegalHoldRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReportOrganizationCatalogMismatchRequest": {
         "required": [
           "organization_id",
@@ -17408,6 +17785,89 @@
           }
         }
       },
+      "RetentionCategoryCutoff": {
+        "required": [
+          "category_name",
+          "cutoff_on"
+        ],
+        "type": "object",
+        "properties": {
+          "category_name": {
+            "type": "string"
+          },
+          "cutoff_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RetentionLegalHoldState": {
+        "required": [
+          "retention_legal_hold_id",
+          "organization_id",
+          "hold_scope_name",
+          "form_definition_id",
+          "form_record_id",
+          "hold_status_name",
+          "placed_by_authority_user_id",
+          "hold_placed_on",
+          "released_by_authority_user_id",
+          "hold_released_on"
+        ],
+        "type": "object",
+        "properties": {
+          "retention_legal_hold_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_scope_name": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hold_status_name": {
+            "type": "string"
+          },
+          "placed_by_authority_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_placed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "released_by_authority_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hold_released_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "RetentionPurgeAuthorizationState": {
         "required": [
           "retention_purge_authorization_id",
@@ -17419,7 +17879,11 @@
           "authorization_proposed_on",
           "decided_by_authority_user_id",
           "authorization_decided_on",
-          "authorization_expires_on"
+          "authorization_expires_on",
+          "scope_kind",
+          "form_definition_id",
+          "category_names",
+          "cutoffs"
         ],
         "type": "object",
         "properties": {
@@ -17465,6 +17929,28 @@
           "authorization_expires_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCutoff"
+            }
           }
         }
       },
@@ -20544,6 +21030,25 @@
             ],
             "items": {
               "$ref": "#/components/schemas/VerifiedProjectionItem"
+            }
+          },
+          "retention_disposed_attachment_versions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DisposedAttachmentVersion"
+            }
+          },
+          "retention_disposed_field_definition_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         }

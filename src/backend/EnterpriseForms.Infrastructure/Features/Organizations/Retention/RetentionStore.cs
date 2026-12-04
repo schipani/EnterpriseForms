@@ -22,7 +22,7 @@ public sealed class RetentionPurgeConnection(string? connectionString)
 /// same transaction, so an item is either disposed and recorded, or neither. A record purge keeps the <c>form_records</c> row (identity,
 /// status <c>Deleted</c>; no content) so references stay valid; the Authority already answers RECORD_PURGED for it.
 /// </summary>
-public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore, IRetentionDispositionLookup
+public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore
 {
     /// <summary>The record status a purged record keeps (an existing reserved state; the Authority head is authoritative).</summary>
     public const string PurgedRecordStatus = "Deleted";
@@ -120,13 +120,6 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         return await context.FormRecords.AsNoTracking().AnyAsync(r => r.TenantId == tenantId && r.FormRecordId == formRecordId, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await context.RetentionDispositionItems.AsNoTracking().AnyAsync(i => i.TenantId == tenantId && i.DisposedEntityTypeName == "FileAttachmentVersion"
-            && i.DisposedEntityId == fileAttachmentVersionId && i.DispositionOutcomeName == "Deleted", cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task<int> CountAuditEventsAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -197,9 +190,9 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         var rows = await query
             .Where(r => !context.RetentionDispositionItems.Any(i => i.RetentionPurgeRunId == runId && i.RetentionCategoryName == category && i.DisposedEntityId == r.FormRecordId))
             .OrderBy(r => r.FormRecordId).Take(limit)
-            .Select(r => new { r.FormRecordId, r.FormDefinitionId, r.RecordStatus, Children = context.FormRecords.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != PurgedRecordStatus) })
+            .Select(r => new { r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.AcceptedContentChangeOperationId, Children = context.FormRecords.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != PurgedRecordStatus) })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.Children)).ToList();
+        return rows.Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.Children, r.AcceptedContentChangeOperationId)).ToList();
     }
 
     public async Task<List<RetentionAttachmentVersionCandidate>> GetAttachmentVersionCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken)
@@ -233,8 +226,8 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         }
 
         var rows = await query.OrderBy(x => x.v.FileAttachmentVersionId).Take(limit)
-            .Select(x => new { x.v.FileAttachmentVersionId, x.v.FormRecordId, x.FormDefinitionId, x.v.StorageObjectKey }).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.Select(x => new RetentionAttachmentVersionCandidate(x.FileAttachmentVersionId, x.FormRecordId, x.FormDefinitionId, x.StorageObjectKey)).ToList();
+            .Select(x => new { x.v.FileAttachmentVersionId, x.v.FormRecordId, x.FormDefinitionId, x.v.StorageObjectKey, x.v.FileAttachmentId, x.v.VersionNumber }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(x => new RetentionAttachmentVersionCandidate(x.FileAttachmentVersionId, x.FormRecordId, x.FormDefinitionId, x.StorageObjectKey, x.FileAttachmentId, x.VersionNumber)).ToList();
     }
 
     public async Task<List<RetentionJobCandidate>> GetImportJobCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken)

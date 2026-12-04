@@ -171,4 +171,5 @@ public sealed record VerifyRecordProjectionResult(
     bool ContributorWritesEnabled = false,
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null,
     IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
-    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null);
+    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null,
+    IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null, IReadOnlyList<Guid>? RetentionDisposedFieldDefinitionIds = null);

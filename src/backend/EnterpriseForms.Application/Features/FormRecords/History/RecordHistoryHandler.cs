@@ -29,8 +29,7 @@ namespace EnterpriseForms.Application.Features.FormRecords.History;
 /// Field-share readers, contributors, revoked users and former owners get the same 404 as for a missing record (V1: history
 /// needs full read now, so a value someone may no longer read never reaches them through history).
 /// </summary>
-public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, TimeProvider clock,
-    Organizations.Retention.Ports.IRetentionDispositionLookup? retention = null)
+public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, TimeProvider clock)
 {
     public const int DefaultPageSize = 50;
 
@@ -150,24 +149,14 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         var fields = verified.Fields
             .Select(f => new FieldDefinitionResponse(f.FieldDefinitionId, f.FieldKey, f.FieldDisplayName, f.FieldDescription, f.FieldDataType, f.FieldClassification, f.LifecycleStatus, options.GetValueOrDefault(f.FieldDefinitionId, []), f.FieldDefinitionRevision, f.FieldProtectionMode, f.ProtectionPolicyRevision, f.OptionSelectionMode, GroupDefinitionId: f.GroupDefinitionId))
             .ToList();
-        // Phase C16 (OD-AI-9): a document version whose ciphertext an approved retention purge deleted is shown as disposed, not offered.
-        var disposedVersions = new HashSet<Guid>();
-        if (retention is not null)
-        {
-            foreach (var attachment in verified.AuthorizedAttachments)
-            {
-                if (await retention.IsAttachmentVersionDisposedAsync(context.OrganizationId, attachment.FileAttachmentVersionId, cancellationToken).ConfigureAwait(false))
-                {
-                    disposedVersions.Add(attachment.FileAttachmentVersionId);
-                }
-            }
-        }
+        // Phase C16 (C16-AIR-02): document versions whose ciphertext an approved purge disposed, as the Authority recorded them.
+        var disposedVersions = (verified.Verification.RetentionDisposedAttachmentVersions ?? []).Select(d => (d.FileAttachmentId, d.AttachmentVersionNumber)).ToHashSet();
 
         var documents = verified.AuthorizedAttachments
             .OrderBy(a => a.UploadedOn)
             .Select(a => new DocumentSummaryResponse(a.FileAttachmentId, a.FieldDefinitionId, a.OriginalFileName, a.VersionNumber, a.DetectedContentType, a.PlaintextSizeBytes, a.ScanVerdict, "Ready", a.UploadedOn, a.UploadedByUserId, true)
             {
-                IsDisposedByRetention = disposedVersions.Contains(a.FileAttachmentVersionId),
+                IsDisposedByRetention = disposedVersions.Contains((a.FileAttachmentId, a.VersionNumber)),
             })
             .ToList();
         var version = verified.LayoutVersion;

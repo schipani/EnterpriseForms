@@ -297,10 +297,12 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         var plan = await RestorePlanner.BuildAsync(
             new RestorePlanner.Snapshot(current.AllRows.OfType<FieldValueRowBase>().ToList(), current.Occurrences),
             new RestorePlanner.Snapshot(source.AllRows.OfType<FieldValueRowBase>().ToList(), source.Occurrences),
-            current.Layout, current.Fields, current.Groups, current.OptionsById, current.Encryption, cancellationToken, selection).ConfigureAwait(false);
+            current.Layout, current.Fields, current.Groups, current.OptionsById, current.Encryption, cancellationToken, selection,
+            source.Verification.RetentionDisposedFieldDefinitionIds?.ToHashSet()).ConfigureAwait(false); // C16-AIR-04
         // Phase C16 FR-C6-05: documents of the two complete verified snapshots; only selected ones are restored.
         var documents = RestoreDocumentPlanner.Plan(current.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().ToList(), source.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().ToList(),
-            current.Layout, current.Fields, selectionRequest?.DocumentIds);
+            current.Layout, current.Fields, selectionRequest?.DocumentIds,
+            retentionDisposedVersions: (current.Verification.RetentionDisposedAttachmentVersions ?? []).Select(d => (d.FileAttachmentId, d.AttachmentVersionNumber)).ToHashSet()); // C16-AIR-14
         return new Loaded(current, source, entry, plan, documents, selection);
     }
 

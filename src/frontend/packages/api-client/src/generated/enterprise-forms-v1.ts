@@ -6333,6 +6333,7 @@ export interface components {
             /** Format: uuid */
             formRecordId: null | string;
             holdReasonText: string;
+            useDevelopmentStepUp?: null | boolean;
         };
         PresenceHeartbeatRequest: {
             /** Format: int32 */
@@ -6878,6 +6879,7 @@ export interface components {
             releaseReasonText: string;
             /** Format: int64 */
             expectedHoldRevision: number | string;
+            useDevelopmentStepUp?: null | boolean;
         };
         RemoveDocumentRequest: {
             /** Format: int64 */

@@ -22370,6 +22370,12 @@
           },
           "holdReasonText": {
             "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -24516,6 +24522,12 @@
               "string"
             ],
             "format": "int64"
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

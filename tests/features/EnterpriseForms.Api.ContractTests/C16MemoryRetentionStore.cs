@@ -11,7 +11,7 @@ namespace EnterpriseForms.Api.ContractTests;
 /// versions and resolved access requests (other categories have no population here). Dispositions delete the rows and record the item in one
 /// step, exactly once per (run, category, entity) — the unique index of the real store is enforced.
 /// </summary>
-internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDispositionLookup
+internal sealed class MemoryRetentionStore : IRetentionStore
 {
     public sealed record RecordRow(Guid FormRecordId, Guid TenantId, Guid FormDefinitionId, string RecordStatus, DateTimeOffset ModifiedOn)
     {
@@ -19,11 +19,22 @@ internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDisposit
 
         public Guid? ParentFormRecordId { get; init; }
 
+        /// <summary>The accepted content operation the business row claims (the Authority verifies it).</summary>
+        public Guid AcceptedOperationId { get; init; } = Guid.CreateVersion7();
+
         /// <summary>Content rows (values, revisions, groups) of the record; cleared by a purge.</summary>
         public int ContentRowCount { get; set; } = 5;
     }
 
-    public sealed record VersionRow(Guid FileAttachmentVersionId, Guid FormRecordId, Guid TenantId, string StorageObjectKey, bool Current, DateTimeOffset ModifiedOn);
+    public sealed record VersionRow(Guid FileAttachmentVersionId, Guid FormRecordId, Guid TenantId, string StorageObjectKey, bool Current, DateTimeOffset ModifiedOn)
+    {
+        public Guid FileAttachmentId { get; init; }
+
+        public int VersionNumber { get; init; }
+    }
+
+    /// <summary>Record ids whose business content deletion fails (a database error), for C16-AIR-08.</summary>
+    public HashSet<Guid> FailingDeletes { get; } = [];
 
     public sealed record AccessRequestRow(Guid RecordAccessRequestId, Guid FormRecordId, Guid TenantId, DateTimeOffset ResolvedOn);
 
@@ -81,9 +92,6 @@ internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDisposit
     public Task<bool> RecordExistsAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken) => Task.FromResult(Records.Any(r => r.TenantId == tenantId && r.FormRecordId == formRecordId));
 
     public Task<int> CountAuditEventsAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(ImmutableAuditEventCount + Audit.Count(a => a.TenantId == tenantId));
-
-    public Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken) =>
-        Task.FromResult(Items.Any(i => i.TenantId == tenantId && i.DisposedEntityId == fileAttachmentVersionId && i.DispositionOutcomeName == "Deleted"));
 
     public Task SaveAsync(RetentionChangeSet change, CancellationToken cancellationToken)
     {
@@ -152,13 +160,13 @@ internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDisposit
                 && (filter.Cutoff is null || r.ModifiedOn < filter.Cutoff) && (filter.FormDefinitionId is null || r.FormDefinitionId == filter.FormDefinitionId)
                 && (filter.FormRecordId is null || r.FormRecordId == filter.FormRecordId) && !Recorded(runId, category, r.FormRecordId))
             .OrderBy(r => r.FormRecordId).Take(limit)
-            .Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, Records.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != "Deleted"))).ToList());
+            .Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, Records.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != "Deleted"), r.AcceptedOperationId)).ToList());
 
     public Task<List<RetentionAttachmentVersionCandidate>> GetAttachmentVersionCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) =>
         Task.FromResult(Versions.Where(v => v.TenantId == filter.TenantId && !v.Current && (filter.Cutoff is null || v.ModifiedOn < filter.Cutoff)
                 && Records.Any(r => r.FormRecordId == v.FormRecordId && r.RecordStatus != "Deleted")
                 && !Items.Any(i => i.DisposedEntityId == v.FileAttachmentVersionId && (i.RetentionPurgeRunId == runId || i.DispositionOutcomeName == "Deleted")))
-            .Take(limit).Select(v => new RetentionAttachmentVersionCandidate(v.FileAttachmentVersionId, v.FormRecordId, Records.Single(r => r.FormRecordId == v.FormRecordId).FormDefinitionId, v.StorageObjectKey)).ToList());
+            .Take(limit).Select(v => new RetentionAttachmentVersionCandidate(v.FileAttachmentVersionId, v.FormRecordId, Records.Single(r => r.FormRecordId == v.FormRecordId).FormDefinitionId, v.StorageObjectKey, v.FileAttachmentId, v.VersionNumber)).ToList());
 
     public Task<List<RetentionJobCandidate>> GetImportJobCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionJobCandidate>());
 
@@ -175,6 +183,11 @@ internal sealed class MemoryRetentionStore : IRetentionStore, IRetentionDisposit
 
     public Task DeleteRecordContentAsync(Guid tenantId, Guid formRecordId, RetentionDispositionItem item, CancellationToken cancellationToken)
     {
+        if (FailingDeletes.Contains(formRecordId))
+        {
+            throw new InvalidOperationException("simulated database error (the transaction rolls back; nothing is recorded)");
+        }
+
         AddItem(item);
         var record = Records.Single(r => r.TenantId == tenantId && r.FormRecordId == formRecordId);
         record.ContentRowCount = 0;

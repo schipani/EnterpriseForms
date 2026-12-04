@@ -45,6 +45,8 @@ export function changeLabel(change: string): string {
       return t("formRecords.restore.change.Cleared");
     case "Changed":
       return t("formRecords.restore.change.Changed");
+    case "DisposedByRetention":
+      return t("formRecords.restore.change.DisposedByRetention");
     default:
       return t("formRecords.restore.change.Unchanged");
   }
@@ -225,6 +227,8 @@ export function documentBlockedText(code: string | null | undefined): string {
       return t("formRecords.restore.documentBlocked.CONTENT_TYPE_NOT_ALLOWED");
     case "FILE_COUNT_EXCEEDED":
       return t("formRecords.restore.documentBlocked.FILE_COUNT_EXCEEDED");
+    case "DOCUMENT_DISPOSED_BY_RETENTION":
+      return t("formRecords.restore.documentBlocked.DOCUMENT_DISPOSED_BY_RETENTION");
     default:
       return t("formRecords.restore.documentBlocked.other");
   }

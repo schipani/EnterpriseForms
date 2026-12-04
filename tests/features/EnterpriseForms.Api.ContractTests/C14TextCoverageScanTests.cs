@@ -36,6 +36,7 @@ public sealed partial class C14TextCoverageScanTests
         "src/backend/EnterpriseForms.Application/Features/UserPreferences/PreferenceHandlers.cs :: code",
         "src/backend/EnterpriseForms.Infrastructure/Authority/AuthorityHttpClient.cs :: code",
         "src/backend/EnterpriseForms.Infrastructure/Authority/ProtectionVerifierHttpClient.cs :: code",
+        "src/backend/EnterpriseForms.Infrastructure/Authority/RetentionWorkerHttpClient.cs :: code", // C16-AIR-01: Authority retention codes (listed) passed through
         "src/backend/EnterpriseForms.Infrastructure/Authority/SearchIndexBuilderHttpClient.cs :: code",
     ];
 

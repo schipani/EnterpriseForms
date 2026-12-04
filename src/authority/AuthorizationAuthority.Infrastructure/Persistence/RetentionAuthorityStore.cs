@@ -24,4 +24,15 @@ internal sealed class RetentionAuthorityStore(AuthorityDbContext context) : IRet
     }
 
     public void AddDisposition(RecordContentDisposition disposition) => context.RecordContentDispositions.Add(disposition);
+
+    public async Task<List<RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken)
+    {
+        var stored = await context.RetentionLegalHolds.AsTracking()
+            .Where(h => h.OrganizationId == organizationId && (!activeOnly || h.HoldStatusName == RetentionLegalHoldStates.Active)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var pending = context.RetentionLegalHolds.Local.Where(h => h.OrganizationId == organizationId && (!activeOnly || h.HoldStatusName == RetentionLegalHoldStates.Active)
+            && stored.All(s => s.RetentionLegalHoldId != h.RetentionLegalHoldId));
+        return [.. stored, .. pending];
+    }
+
+    public void AddLegalHold(RetentionLegalHold hold) => context.RetentionLegalHolds.Add(hold);
 }

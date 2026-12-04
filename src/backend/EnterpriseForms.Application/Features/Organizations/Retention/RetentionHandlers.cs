@@ -149,10 +149,15 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
             throw new BusinessException(RetentionProblemCodes.HoldScopeInvalid, 422, "the record does not exist in this organization");
         }
 
+        // C16-AIR-01: the hold is Authority-held (step-up; journaled there); this row is its display projection under the same id.
+        var holdId = Guid.CreateVersion7();
+        await retentionAuthority.PlaceRetentionLegalHoldAsync(context.ToDelegatedUser(), context.OrganizationId, holdId, request.HoldScopeName,
+            request.HoldScopeName == LegalHoldScopes.Form ? request.FormDefinitionId : null, request.HoldScopeName == LegalHoldScopes.Record ? request.FormRecordId : null,
+            request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var hold = new LegalHold
         {
-            LegalHoldId = Guid.CreateVersion7(), TenantId = context.OrganizationId, HoldScopeName = request.HoldScopeName, FormDefinitionId = request.FormDefinitionId, FormRecordId = request.FormRecordId,
+            LegalHoldId = holdId, TenantId = context.OrganizationId, HoldScopeName = request.HoldScopeName, FormDefinitionId = request.FormDefinitionId, FormRecordId = request.FormRecordId,
             HoldReasonText = request.HoldReasonText.Trim(), HoldStatusName = LegalHoldStates.Active, PlacedByUserId = context.LocalUserId, PlacedOn = now, HoldRevision = 1,
         };
         var change = new RetentionChangeSet();
@@ -180,6 +185,8 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
             throw new BusinessException(RetentionProblemCodes.RevisionConflict, 409, "the hold changed since it was read");
         }
 
+        await retentionAuthority.ReleaseRetentionLegalHoldAsync(context.ToDelegatedUser(), context.OrganizationId, hold.LegalHoldId,
+            request.UseDevelopmentStepUp == true ? HumanCommandPayload.SyntheticStepUpMarker : null, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         hold.HoldStatusName = LegalHoldStates.Released;
         hold.ReleasedByUserId = context.LocalUserId;
@@ -250,7 +257,8 @@ public sealed class RetentionHandlers(IRetentionStore store, IAuthorizationAutho
         var digest = RetentionRules.ScopeDigestHex(context.OrganizationId, proposalId, RetentionDispositionBases.RetentionPolicy, scope, form, cutoffsJson);
 
         // The Authority authorization first: a business row without it would never be executable.
-        await retentionAuthority.ProposeRetentionPurgeAsync(context.ToDelegatedUser(), context.OrganizationId, proposalId, RetentionDispositionBases.RetentionPolicy, digest, cancellationToken).ConfigureAwait(false);
+        await retentionAuthority.ProposeRetentionPurgeAsync(context.ToDelegatedUser(), context.OrganizationId, proposalId, RetentionDispositionBases.RetentionPolicy, digest,
+            new AuthorityRetentionScope(scope, form, cutoffs.Keys.Order(StringComparer.Ordinal).ToList(), cutoffs.Select(c => new AuthorityRetentionCutoff(c.Key, c.Value)).ToList()), cancellationToken).ConfigureAwait(false);
         var proposal = new RetentionPurgeProposal
         {
             RetentionPurgeProposalId = proposalId, TenantId = context.OrganizationId, DispositionBasisName = RetentionDispositionBases.RetentionPolicy, ProposalScopeName = scope, FormDefinitionId = form,
