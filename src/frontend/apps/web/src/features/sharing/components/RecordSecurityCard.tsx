@@ -50,7 +50,7 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [withdrawError, setWithdrawError] = useState<unknown>(null);
   const [withdrawing, setWithdrawing] = useState(false);
-  const state = security.data as RecordSecurityDetail | undefined;
+  const state = security.data as RecordSecurityDetail | undefined; // narrows the generated string enumerations
   const required = state?.effectiveChallengeRequirement === "Required";
   const unlocked = Boolean(state?.callerUnlockExpiresOn && Date.parse(state.callerUnlockExpiresOn) > Date.now());
   const recovery = state?.recoveryRequest ?? null;

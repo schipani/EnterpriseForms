@@ -85,10 +85,10 @@ export function PassphraseRecoveryPage() {
                 isActions: true,
                 render: (row) => (
                   <div className="flex gap-2">
-                    <Button size="sm" aria-label={t("organizations.recovery.approveLabel", { requester: row.requestedByDisplayName })} onClick={() => setDecision({ item: row, kind: "approve" })}>
+                    <Button size="sm" aria-label={t("organizations.recovery.approveLabel", { requester: row.requestedByDisplayName ?? "" })} onClick={() => setDecision({ item: row, kind: "approve" })}>
                       {t("organizations.recovery.approve")}
                     </Button>
-                    <Button size="sm" variant="secondary" aria-label={t("organizations.recovery.rejectLabel", { requester: row.requestedByDisplayName })} onClick={() => setDecision({ item: row, kind: "reject" })}>
+                    <Button size="sm" variant="secondary" aria-label={t("organizations.recovery.rejectLabel", { requester: row.requestedByDisplayName ?? "" })} onClick={() => setDecision({ item: row, kind: "reject" })}>
                       {t("organizations.recovery.reject")}
                     </Button>
                   </div>

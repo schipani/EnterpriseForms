@@ -1,4 +1,11 @@
-import type { RecordSecurityResponse } from "@enterpriseforms/api-client";
+import type {
+  FormSecurityPolicyResponse as GeneratedFormSecurityPolicyResponse,
+  OrganizationRecordSecurityPolicyResponse as GeneratedOrganizationRecordSecurityPolicyResponse,
+  RecordChallengeRecoveryRequestItemResponse,
+  RecordChallengeRecoveryRequestSummary,
+  RecordSecurityResponse,
+  UpdateRecordSecurityPolicyRequest,
+} from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
@@ -6,64 +13,34 @@ import { useMemo } from "react";
 /**
  * Phase C15 outstanding: record security policy (form and organization) and lost-passphrase recovery requests.
  *
- * The wire types below mirror the business public contract by hand (one file, so the generated client types can replace them once the
- * OpenAPI artifact carries them). No call here ever carries a passphrase; the rotate-after-recovery command stays in `recordSecurityApi`.
+ * Wire types come from the generated client; the enumerations (string on the wire) are narrowed to their closed unions here.
  */
 export type ChallengeRequirement = "Optional" | "Required";
 export type DiscoveryMode = "AuthorizedListing" | "Concealed";
 export type RecoveryStatus = "Requested" | "Approved" | "Rejected" | "Withdrawn" | "Expired" | "Completed";
 
-export interface FormSecurityPolicyResponse {
-  organizationId?: string;
-  formDefinitionId: string;
+type PolicyEnums = { challengeRequirement: ChallengeRequirement; discoveryMode: DiscoveryMode };
+export type FormSecurityPolicyResponse = Omit<
+  GeneratedFormSecurityPolicyResponse,
+  "formChallengeRequirement" | "formDiscoveryMode" | "organizationChallengeRequirement" | "organizationDiscoveryMode" | "effectiveChallengeRequirement" | "effectiveDiscoveryMode"
+> & {
   formChallengeRequirement: ChallengeRequirement;
   formDiscoveryMode: DiscoveryMode;
   organizationChallengeRequirement: ChallengeRequirement;
   organizationDiscoveryMode: DiscoveryMode;
   effectiveChallengeRequirement: ChallengeRequirement;
   effectiveDiscoveryMode: DiscoveryMode;
-  formPolicyRevision: number | string;
-  canManagePolicy: boolean;
-}
+};
+export type OrganizationRecordSecurityPolicyResponse = Omit<GeneratedOrganizationRecordSecurityPolicyResponse, "challengeRequirement" | "discoveryMode"> & PolicyEnums;
+export type SecurityPolicyRequest = Omit<UpdateRecordSecurityPolicyRequest, "challengeRequirement" | "discoveryMode" | "expectedPolicyRevision" | "useDevelopmentStepUp"> &
+  PolicyEnums & { expectedPolicyRevision?: number; useDevelopmentStepUp: boolean };
+export type RecoveryRequestListItem = Omit<RecordChallengeRecoveryRequestItemResponse, "recoveryStatusName"> & { recoveryStatusName: RecoveryStatus };
+export type RecoveryRequestSummary = Omit<RecordChallengeRecoveryRequestSummary, "recoveryStatusName"> & { recoveryStatusName: RecoveryStatus };
 
-export interface OrganizationRecordSecurityPolicyResponse {
-  organizationId?: string;
-  challengeRequirement: ChallengeRequirement;
-  discoveryMode: DiscoveryMode;
-  policyRevision: number | string;
-  canManagePolicy: boolean;
-}
-
-export interface SecurityPolicyRequest {
-  challengeRequirement: ChallengeRequirement;
-  discoveryMode: DiscoveryMode;
-  expectedPolicyRevision?: number;
-  useDevelopmentStepUp: boolean;
-}
-
-export interface RecoveryRequestListItem {
-  recordChallengeRecoveryRequestId: string;
-  formRecordId: string;
-  requestedByDisplayName: string;
-  recoveryRequestReason: string;
-  recoveryRequestedOn: string;
-  recoveryRequestExpiresOn: string;
-  recoveryStatusName: RecoveryStatus;
-}
-
-export interface RecoveryRequestSummary {
-  recordChallengeRecoveryRequestId: string;
-  recoveryStatusName: RecoveryStatus;
-  recoveryRequestExpiresOn: string;
-  recoveryCompletionDeadline?: string | null;
-  isCallerRequester: boolean;
-}
-
-/** The record security state with the C15-outstanding members (optional until the generated client carries them). */
-export type RecordSecurityDetail = RecordSecurityResponse & {
-  effectiveChallengeRequirement?: ChallengeRequirement;
-  effectiveDiscoveryMode?: DiscoveryMode;
-  isSetupRequired?: boolean;
+/** The record security state: the generated response with its enumerations narrowed. */
+export type RecordSecurityDetail = Omit<RecordSecurityResponse, "effectiveChallengeRequirement" | "effectiveDiscoveryMode" | "recoveryRequest"> & {
+  effectiveChallengeRequirement: ChallengeRequirement;
+  effectiveDiscoveryMode: DiscoveryMode;
   recoveryRequest?: RecoveryRequestSummary | null;
 };
 
