@@ -45,6 +45,9 @@ services:
       POSTGRES_PASSWORD: ${BUSINESS_DB_ADMIN_PASSWORD:?set in .env}
       BUSINESS_RUNTIME_USER: ${BUSINESS_RUNTIME_USER:?set in .env}
       BUSINESS_RUNTIME_PASSWORD: ${BUSINESS_RUNTIME_PASSWORD:?set in .env}
+      # Phase C16 (OD-AI-9): the retention purge role (created on first cluster initialization only; defaults keep older .env files valid).
+      BUSINESS_RETENTION_PURGE_USER: ${BUSINESS_RETENTION_PURGE_USER:-business_retention_purge}
+      BUSINESS_RETENTION_PURGE_PASSWORD: ${BUSINESS_RETENTION_PURGE_PASSWORD:-business-retention-purge-dev-only-change-me}
     networks: [business-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
@@ -328,6 +331,8 @@ services:
     environment:
       ConnectionStrings__BusinessDbMigration: Host=business-db;Database=${BUSINESS_DB_NAME};Username=${BUSINESS_DB_ADMIN_USER};Password=${BUSINESS_DB_ADMIN_PASSWORD}
       Database__RuntimeRoleName: ${BUSINESS_RUNTIME_USER}
+      # Phase C16: grants of the retention purge role (skipped with a notice when the role does not exist, e.g. an older cluster).
+      Database__RetentionPurgeRoleName: ${BUSINESS_RETENTION_PURGE_USER:-business_retention_purge}
     depends_on:
       business-db:
         condition: service_healthy
@@ -391,6 +396,8 @@ services:
       DOTNET_ENVIRONMENT: ${BUSINESS_ENVIRONMENT:-Development}
       Worker__TrustAuthorityBaseAddress: http://authority:8080
       ConnectionStrings__BusinessDb: Host=business-db;Database=${BUSINESS_DB_NAME};Username=${BUSINESS_RUNTIME_USER};Password=${BUSINESS_RUNTIME_PASSWORD}
+      # Phase C16 (OD-AI-9): the retention purge credential exists in the worker only (the API never deletes; G08).
+      ConnectionStrings__BusinessRetentionPurge: Host=business-db;Database=${BUSINESS_DB_NAME};Username=${BUSINESS_RETENTION_PURGE_USER:-business_retention_purge};Password=${BUSINESS_RETENTION_PURGE_PASSWORD:-business-retention-purge-dev-only-change-me}
       TrustAuthority__BaseAddress: http://authority:8080
       TrustAuthority__WorkloadIssuer: ${WORKLOAD_ISSUER}
       TrustAuthority__WorkloadAudience: ${WORKLOAD_AUDIENCE}

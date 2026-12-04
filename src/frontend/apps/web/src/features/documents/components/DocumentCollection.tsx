@@ -315,7 +315,7 @@ function VersionHistoryDialog({ formRecordId, document, onClose }: { formRecordI
             { key: "scan", header: t("documents.column.scanner"), render: (row) => t("documents.scan.withScanner", { verdict: codeText("documents.scan", row.scanVerdict), scanner: row.scannerName }) },
             { key: "state", header: t("documents.column.state"), render: (row) => <Badge tone={row.versionState === "Current" ? "success" : row.versionState === "Processed" ? "warning" : "neutral"}>{codeText("documents.versionState", row.versionState)}</Badge> },
             { key: "uploaded", header: t("documents.column.uploaded"), render: (row) => getActiveFormatter().instant(row.uploadedOn) },
-            { key: "dl", header: t("documents.column.actions"), isActions: true, render: (row) => (row.versionState !== "Processed" ? <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${row.versionNumber}`} download={row.originalFileName} className="underline underline-offset-4">{t("documents.history.download", { version: String(row.versionNumber) })}</a> : null) },
+            { key: "dl", header: t("documents.column.actions"), isActions: true, render: (row) => (row.isDisposedByRetention ? <span className="text-sm text-muted">{t("documents.history.disposed")}</span> : row.versionState !== "Processed" ? <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${row.versionNumber}`} download={row.originalFileName} className="underline underline-offset-4">{t("documents.history.download", { version: String(row.versionNumber) })}</a> : null) },
           ]}
         />
       ) : null}

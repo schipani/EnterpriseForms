@@ -10,6 +10,7 @@ import { has, lookup, useText } from "../i18n";
 /** The configurable categories, in display order (stable identifiers from the server). */
 const CATEGORIES = ["ArchivedRecords", "DeletedRecords", "SoftDeletedAttachmentVersions", "PreEncryptionPlaintextHistory", "ResolvedAccessRequests", "ImportJobMetadata", "ExportJobMetadata"] as const;
 const QUERY_KEY = ["organization", "retention"] as const;
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A server code rendered from the catalogue; an unknown code is shown as the code itself (never a key path). */
 function codeText(prefix: string, code: string): string {
@@ -120,14 +121,17 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
   const place = useMutation({
     mutationFn: () =>
       api.organization
-        .placeLegalHold({ holdScopeName: scope, formDefinitionId: scope === "Form" ? formId.trim() : null, formRecordId: scope === "Record" ? recordId.trim() : null, holdReasonText: reason.trim() })
+        .placeLegalHold({ holdScopeName: scope, formDefinitionId: scope === "Form" ? formId : null, formRecordId: scope === "Record" ? recordId.trim() : null, holdReasonText: reason.trim() })
         .then((r) => r.result),
     onSuccess: async () => {
       setReason("");
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
-  const targetReady = scope === "Organization" || (scope === "Form" ? formId.trim().length > 0 : recordId.trim().length > 0);
+  // Form scope picks from the forms the caller can see; Record scope takes the record identifier (a UUID, validated before sending).
+  const forms = useQuery({ queryKey: ["forms", "list"], queryFn: ({ signal }) => api.forms.list(signal).then((r) => r.result), enabled: scope === "Form" });
+  const recordIdValid = RECORD_ID.test(recordId.trim());
+  const targetReady = scope === "Organization" || (scope === "Form" ? formId.length > 0 : recordIdValid);
   const scopeText = (value: string) => codeText("organizations.retention.holds.scope", value);
   return (
     <Card title={<span id="retention-holds-heading">{t("organizations.retention.holds.title")}</span>} aria-labelledby="retention-holds-heading">
@@ -170,8 +174,32 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
       <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3">
         <legend className="font-semibold">{t("organizations.retention.holds.place")}</legend>
         <Select label={t("organizations.retention.holds.scope")} value={scope} onValueChange={setScope} options={["Organization", "Form", "Record"].map((value) => ({ value, label: scopeText(value) }))} />
-        {scope === "Form" ? <TextInput label={t("organizations.retention.holds.formId")} value={formId} onChange={(event) => setFormId(event.target.value)} required /> : null}
-        {scope === "Record" ? <TextInput label={t("organizations.retention.holds.recordId")} value={recordId} onChange={(event) => setRecordId(event.target.value)} required /> : null}
+        {scope === "Form" ? (
+          forms.isError ? (
+            <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} />
+          ) : (
+            <Select
+              label={t("organizations.retention.holds.form")}
+              value={formId}
+              onValueChange={setFormId}
+              placeholder={forms.isPending ? t("organizations.retention.holds.formsLoading") : t("organizations.retention.holds.formChoose")}
+              options={(forms.data ?? []).map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName }))}
+              required
+            />
+          )
+        ) : null}
+        {scope === "Record" ? (
+          <TextInput
+            label={t("organizations.retention.holds.recordId")}
+            helpText={t("organizations.retention.holds.recordIdHelp")}
+            error={recordId.trim().length > 0 && !recordIdValid ? t("organizations.retention.holds.recordIdInvalid") : undefined}
+            value={recordId}
+            onChange={(event) => setRecordId(event.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+            required
+          />
+        ) : null}
         <TextArea label={t("organizations.retention.holds.reasonLabel")} helpText={t("organizations.retention.holds.reasonHelp")} value={reason} rows={2} maxLength={500} required onChange={(event) => setReason(event.target.value)} />
         {place.isError ? <ErrorPanel error={place.error} /> : null}
         {place.isSuccess ? <StatusMessage tone="success" title={t("organizations.retention.holds.placed")} /> : null}

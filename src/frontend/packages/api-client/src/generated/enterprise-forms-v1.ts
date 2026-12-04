@@ -4209,6 +4209,7 @@ export interface components {
             /** Format: uuid */
             uploadedByUserId: string;
             inAcceptedManifest: boolean;
+            isDisposedByRetention?: boolean;
         };
         DocumentVersionResponse: {
             /** Format: uuid */
@@ -4228,6 +4229,7 @@ export interface components {
             versionState: string;
             /** Format: int64 */
             contentRevision: null | number | string;
+            isDisposedByRetention?: boolean;
         };
         DowngradeFieldProtectionRequest: {
             changeReason: string;
