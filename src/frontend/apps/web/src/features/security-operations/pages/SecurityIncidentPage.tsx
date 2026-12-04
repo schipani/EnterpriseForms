@@ -8,6 +8,7 @@ import { ErrorPanel } from "../../support";
 import { INCIDENT_STATUSES, detectionSourceLabel, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
 import { AuditActionName, AuditEvidenceText } from "../../audit";
 import { Statement } from "../components/Statement";
+import type { SecurityIncidentDetail } from "../api/securityOperationsApi";
 import { useText } from "../i18n";
 
 const UNASSIGNED = "unassigned";
@@ -15,6 +16,8 @@ const UNASSIGNED = "unassigned";
 /**
  * Incident detail (PG-056): metadata, detection history, safe technical evidence, notes, investigator, status and audit
  * trail. No record content is ever shown, and no action here repairs, re-signs or releases a record.
+ * Phase C16: Security Auditors read the incident without the investigation and note controls (SD-3, the server refuses their
+ * changes too); every change is journaled by the Authority and the journaled dispositions are listed (SD-1).
  */
 export function SecurityIncidentPage() {
   useFormatter();
@@ -23,14 +26,15 @@ export function SecurityIncidentPage() {
   const api = useApi();
   const session = useSession();
   const client = useQueryClient();
-  const detail = useQuery({ queryKey: ["security", "incident", securityIncidentId], queryFn: ({ signal }) => api.security.incident(securityIncidentId, signal).then((r) => r.result), enabled: session.hasCapability("security.administer") });
+  const canRead = session.hasCapability("security.administer") || session.hasCapability("security.incidents.view");
+  const detail = useQuery({ queryKey: ["security", "incident", securityIncidentId], queryFn: ({ signal }) => api.security.incident(securityIncidentId, signal).then((r) => r.result as SecurityIncidentDetail), enabled: canRead });
   const store = (result: SecurityIncidentDetailResponse) => {
     client.setQueryData(["security", "incident", securityIncidentId], result);
     void client.invalidateQueries({ queryKey: ["security", "incidents"] });
     void client.invalidateQueries({ queryKey: ["security", "incident-summary"] });
   };
 
-  if (!session.hasCapability("security.administer")) {
+  if (!canRead) {
     return (
       <>
         <PageHeader title={t("securityOperations.incident.pageTitle")} />
@@ -52,6 +56,7 @@ export function SecurityIncidentPage() {
     );
   }
   const data = detail.data;
+  const canManage = data.canManageIncident ?? false;
   const incident = data.incident;
   const severity = severityOf(incident.incidentSeverityName);
   const status = statusOf(incident.incidentStatusName);
@@ -101,9 +106,16 @@ export function SecurityIncidentPage() {
               ]}
             />
           </Card>
-          <InvestigationCard key={String(data.incidentRevision)} data={data} onSaved={store} update={(request) => api.security.updateIncident(securityIncidentId, request).then((r) => r.result)} />
+          {canManage ? (
+            <InvestigationCard key={String(data.incidentRevision)} data={data} onSaved={store} update={(request) => api.security.updateIncident(securityIncidentId, request).then((r) => r.result)} />
+          ) : (
+            <Card title={t("securityOperations.investigation.title")}>
+              <p className="text-sm text-muted">{t("securityOperations.incident.readOnly")}</p>
+            </Card>
+          )}
         </div>
-        <NotesCard data={data} onSaved={store} add={(note) => api.security.addIncidentNote(securityIncidentId, { investigationNote: note }).then((r) => r.result)} />
+        <NotesCard data={data} canAdd={canManage} onSaved={store} add={(note) => api.security.addIncidentNote(securityIncidentId, { investigationNote: note }).then((r) => r.result)} />
+        <DispositionsCard data={data} />
         <Card title={t("securityOperations.incident.historyTitle")}>
           <p className="text-help text-muted">{t("securityOperations.incident.historyHelp")}</p>
           <DataTable
@@ -226,7 +238,44 @@ function InvestigationCard({ data, update, onSaved }: { data: SecurityIncidentDe
   );
 }
 
-function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailResponse; add: (note: string) => Promise<SecurityIncidentDetailResponse>; onSaved: (result: SecurityIncidentDetailResponse) => void }) {
+/** SD-1: the investigation history as journaled by the Authority (hash-chained, archived), compared by revision with this copy. */
+function DispositionsCard({ data }: { data: SecurityIncidentDetail }) {
+  useFormatter();
+  const t = useText();
+  const items = data.journaledDispositions ?? [];
+  return (
+    <Card title={t("securityOperations.dispositions.title")}>
+      <p className="text-help text-muted">{t("securityOperations.dispositions.help")}</p>
+      {!data.dispositionHistoryAvailable ? (
+        <StatusMessage tone="warning" title={t("securityOperations.dispositions.unavailableTitle")}>
+          {t("securityOperations.dispositions.unavailableBody")}
+        </StatusMessage>
+      ) : (
+        <DataTable
+          caption={t("securityOperations.dispositions.title")}
+          rows={[...items]}
+          rowKey={(row) => String(row.journalStreamRevision)}
+          emptyMessage={t("securityOperations.dispositions.empty")}
+          columns={[
+            { key: "when", header: t("securityOperations.incident.when"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.recordedOn)}</span> },
+            { key: "status", header: t("securityOperations.incident.status"), render: (row) => statusOf(row.incidentStatusName).label },
+            { key: "investigator", header: t("securityOperations.incident.investigator"), render: (row) => (row.assignedToUserId ? (row.assignedToDisplayName ?? t("securityOperations.common.unknownPerson")) : t("securityOperations.common.unassigned")) },
+            {
+              key: "resolution",
+              header: t("securityOperations.dispositions.resolution"),
+              render: (row) => (!row.resolutionDigestPresent ? "—" : row.resolutionDigestMatchesCurrent ? t("securityOperations.dispositions.resolutionMatches") : <Badge tone="warning">{t("securityOperations.dispositions.resolutionDiffers")}</Badge>),
+            },
+            { key: "revision", header: t("securityOperations.dispositions.incidentRevision"), render: (row) => String(row.incidentRevision) },
+            { key: "by", header: t("securityOperations.incident.by"), render: (row) => <bdi dir="auto">{row.actorDisplayName}</bdi> },
+            { key: "journal", header: t("securityOperations.dispositions.journalEntry"), render: (row) => <code className="break-all text-help">{`#${row.journalStreamRevision} · ${row.journalEntryDigestHex.slice(0, 12)}…`}</code> },
+          ]}
+        />
+      )}
+    </Card>
+  );
+}
+
+function NotesCard({ data, canAdd, add, onSaved }: { data: SecurityIncidentDetailResponse; canAdd: boolean; add: (note: string) => Promise<SecurityIncidentDetailResponse>; onSaved: (result: SecurityIncidentDetailResponse) => void }) {
   useFormatter();
   const t = useText();
   const [note, setNote] = useState("");
@@ -251,6 +300,8 @@ function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailRespons
           </li>
         ))}
       </ol>
+      <p className="text-help text-muted">{t("securityOperations.notes.disclosure")}</p>
+      {canAdd ? (
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
@@ -271,6 +322,7 @@ function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailRespons
           </Button>
         </div>
       </form>
+      ) : null}
     </Card>
   );
 }

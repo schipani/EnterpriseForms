@@ -204,7 +204,8 @@ export function usePrimaryNavItems(): Array<{ to: string; label: string; exact?:
     { to: "/app/organization", label: t("shell.nav.organization"), show: session.hasCapability("organization.manage") || session.hasCapability("security.administer") },
     // C8 M4-4 (D8-70, OD-5): either role, from the existing capabilities only; exact, so it is not also active on its sub pages.
     { to: "/app/security", label: t("shell.nav.securityHome"), show: session.hasCapability("security.administer") || session.hasCapability("audit.view"), exact: true },
-    { to: "/app/security/incidents", label: t("shell.nav.securityIncidents"), show: session.hasCapability("security.administer") },
+    // Phase C16 (SD-3): Security Auditors read incidents too (view_security_incidents).
+    { to: "/app/security/incidents", label: t("shell.nav.securityIncidents"), show: session.hasCapability("security.administer") || session.hasCapability("security.incidents.view") },
     { to: "/app/security/audit", label: t("shell.nav.audit"), show: session.hasCapability("audit.view") },
   ];
   return items.filter((item) => item.show);
