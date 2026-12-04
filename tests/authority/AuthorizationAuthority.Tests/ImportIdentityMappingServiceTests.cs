@@ -166,10 +166,10 @@ public sealed class ImportIdentityMappingServiceTests
     [Fact]
     public async Task AMigrationTransferNeedsAMatchingOwnerEntryOfTheLiveApproval()
     {
-        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
         var job = Guid.CreateVersion7();
         await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner),
             Approval(job, [User(world.Other, owner: true, source: sourceOwner), User(world.Designer, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
+        var record = ImportedRecordOwnedBy(world.OrganizationOwner);
 
         // No approval for the named job, another claim, a non-owner entry, another target, another actor: refused.
         await RefusedAsync(world.OrganizationOwner, record, Migrated(record, Guid.CreateVersion7(), sourceOwner, world.Other));
@@ -192,6 +192,7 @@ public sealed class ImportIdentityMappingServiceTests
         await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner), Approval(job, [User(world.Other, owner: true, source: sourceOwner)]), Guid.CreateVersion7(), ImportWorld.Ct);
 
         var record = ImportedRecordOwnedBy(world.OrganizationOwner);
+        Assert.Equal(24, world.Options.IdentityMappingApprovalLifetimeHours); // C17 re-review R-7: a day by default, not a week
         world.Clock.Advance(TimeSpan.FromHours(world.Options.IdentityMappingApprovalLifetimeHours + 1));
         await RefusedAsync(world.OrganizationOwner, record, Migrated(record, job, sourceOwner, world.Other));
 
@@ -202,6 +203,32 @@ public sealed class ImportIdentityMappingServiceTests
     }
 
     [Fact]
+    public async Task C17R7AMigrationTransferIsBoundToTheJobsOwnImportedRecordAndThePackagesOwnerClaim()
+    {
+        var job = Guid.CreateVersion7();
+        var before = ImportedRecordOwnedBy(world.OrganizationOwner); // registered before the approval
+        world.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Service.ApproveAsync(ImportWorld.Actor(world.OrganizationOwner),
+            Approval(job, [User(world.Other, owner: true, source: sourceOwner), User(world.Designer, owner: true, source: sourceReader)]), Guid.CreateVersion7(), ImportWorld.Ct);
+
+        // A record the approver already owned (registered before the approval) is not one this job imported.
+        await RefusedAsync(world.OrganizationOwner, before, Migrated(before, job, sourceOwner, world.Other));
+
+        // A record another person registered after the approval (then handed to the approver) is not either.
+        world.AddUser(world.Org, world.Importer);
+        var foreign = ImportedRecordOwnedBy(world.OrganizationOwner, registeredBy: world.Importer);
+        await RefusedAsync(world.OrganizationOwner, foreign, Migrated(foreign, job, sourceOwner, world.Other));
+
+        // The job's own record, but naming a source record outside the package, or a claim that does not own the source record.
+        var imported = ImportedRecordOwnedBy(world.OrganizationOwner);
+        await RefusedAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceOwner, world.Other, source: Guid.CreateVersion7()));
+        await RefusedAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceReader, world.Designer));
+
+        await SubmitAsync(world.OrganizationOwner, imported, Migrated(imported, job, sourceOwner, world.Other));
+        Assert.Contains(world.Store.Edges, e => e.ResourceEntityId == imported && e.RelationshipName == "owner" && e.SubjectEntityId == world.Other && e.RemovedBySecurityCommandId is null);
+    }
+
+    [Fact]
     public async Task AnOrdinaryTransferStillNeedsStepUp()
     {
         var record = ImportedRecordOwnedBy(world.OrganizationOwner);
@@ -209,16 +236,26 @@ public sealed class ImportIdentityMappingServiceTests
         Assert.Equal(AuthorityErrorCodes.StepUpRequired, refused.ErrorCode);
     }
 
-    private Guid ImportedRecordOwnedBy(Guid owner)
+    /// <summary>A record registered now by <paramref name="registeredBy"/> (default: the owner) through a registration command (C17 re-review R-7).</summary>
+    private Guid ImportedRecordOwnedBy(Guid owner, Guid? registeredBy = null)
     {
         var record = Guid.CreateVersion7();
+        var binding = world.Store.Bindings.Single(b => b.OrganizationId == world.Org && b.AuthorityUserId == (registeredBy ?? owner));
+        var command = new SecurityCommand
+        {
+            SecurityCommandId = Guid.CreateVersion7(), OrganizationId = world.Org, ActorIdentityBindingId = binding.IdentityBindingId, CommandKindName = "RegisterFormRecord",
+            CommandIdempotencyKey = "register-" + record.ToString("N"), CommandRequestDigest = new byte[32], CommandStateName = SecurityCommandStates.Effective, CommandCreatedOn = world.Clock.GetUtcNow(),
+            CommandModifiedOn = world.Clock.GetUtcNow(),
+        };
+        world.Store.Commands.Add(command);
         world.AddResource(ResourceTypeNames.FormRecord, record, world.FormA);
+        world.Store.Resources.Single(r => r.ResourceEntityId == record).RegisteredBySecurityCommandId = command.SecurityCommandId;
         world.AddEdge(ResourceTypeNames.FormRecord, record, "owner", owner);
         return record;
     }
 
-    private static TransferOwnershipPayload Migrated(Guid record, Guid job, Guid sourceClaim, Guid newOwner) =>
-        new(record, newOwner, null, null, job, ImportIdentityPrincipalKinds.User, sourceClaim);
+    private TransferOwnershipPayload Migrated(Guid record, Guid job, Guid sourceClaim, Guid newOwner, Guid? source = null) =>
+        new(record, newOwner, null, null, job, ImportIdentityPrincipalKinds.User, sourceClaim, source ?? sourceRecord);
 
     private async Task RefusedAsync(Guid actor, Guid record, TransferOwnershipPayload payload)
     {

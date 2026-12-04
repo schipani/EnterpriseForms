@@ -65,7 +65,8 @@ public sealed record OffboardingReceipt(
 
 public sealed record OffboardingDispositionPendingQuery(int? Limit);
 
-public sealed record OffboardingDispositionPendingItem(Guid CaseId, Guid OrganizationId, DateTimeOffset DispositionAuthorizedOn);
+/// <remarks>C17 re-review R-8: <c>RetainedExportJobId</c> is the bound export the run keeps (its package stays available to the case owners until it expires).</remarks>
+public sealed record OffboardingDispositionPendingItem(Guid CaseId, Guid OrganizationId, DateTimeOffset DispositionAuthorizedOn, Guid? RetainedExportJobId = null);
 
 public sealed record OffboardingDispositionPending(IReadOnlyList<OffboardingDispositionPendingItem> Items, Guid CorrelationId);
 
@@ -108,7 +109,9 @@ public sealed record OffboardingCaseDetail(
 /// One operator decision on one case. <c>Decision</c>: <c>approve</c> (the stage named by <c>Stage</c>, which must be the one the case
 /// awaits), <c>withdraw</c> (the operator's own pending approval of that stage), <c>pause</c>, <c>resume</c>, <c>fail</c> and
 /// <c>cancel</c>. Export needs <c>ExportJobId</c> and <c>ExportManifestSha256</c>; EvaluateHolds needs <c>LegalHoldDetermination</c> and
-/// <c>LegalHoldReference</c>. The statement (and its SHA-256 every evidence signs) binds those inputs.
+/// <c>LegalHoldReference</c>; ReevaluateHolds (C17 re-review R-4, two operators) needs the same and may place one hold
+/// (<c>PlaceHoldScope</c> Organization, Form with <c>PlaceHoldFormDefinitionId</c>, or Record with <c>PlaceHoldFormRecordId</c>). The statement
+/// (and its SHA-256 every evidence signs) binds those inputs.
 /// </summary>
 public sealed record OffboardingDecisionRequest(
     string? Decision,
@@ -121,7 +124,10 @@ public sealed record OffboardingDecisionRequest(
     Guid? ExportJobId = null,
     string? ExportManifestSha256 = null,
     string? LegalHoldDetermination = null,
-    string? LegalHoldReference = null);
+    string? LegalHoldReference = null,
+    string? PlaceHoldScope = null,
+    Guid? PlaceHoldFormDefinitionId = null,
+    Guid? PlaceHoldFormRecordId = null);
 
 public sealed record OffboardingDecisionResponse(
     bool DryRun,

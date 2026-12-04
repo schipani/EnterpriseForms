@@ -62,7 +62,10 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         // The Authority authorization must be Approved (two different administrators); its basis must be the run's (C16-AIR-07); its
         // Authority-held scope decides the categories, the form and the cut-offs.
         var authorization = await authority.GetRetentionPurgeAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
-        if (authorization.AuthorizationStatus != RetentionPurgeProposalStates.Approved || authorization.DecidedByAuthorityUserId is null)
+        // Two different administrators, or (C17 re-review m10) the platform operators' ceremony of an offboarding case.
+        var decided = authorization.DecidedByAuthorityUserId is not null
+                      || (authorization.DispositionBasis == RetentionDispositionBases.OrganizationOffboarding && authorization.DecidedByPlatformOperatorId is not null);
+        if (authorization.AuthorizationStatus != RetentionPurgeProposalStates.Approved || !decided)
         {
             throw new InvalidOperationException("the purge authorization is not approved");
         }
@@ -83,13 +86,16 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         var budget = Math.Max(1, options.ItemsPerCall);
         var skipped = new HashSet<Guid>();
         var complete = true;
+        var offboarding = run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding;
+        // C17 re-review R-8: under offboarding a parent record waits for its children (related-form trees are disposed leaves first).
+        var deferredParents = offboarding ? new Dictionary<Guid, string>() : null;
+        RetentionCandidateFilter Filter(string category) => new(run.TenantId, form, run.FormRecordId, offboarding ? null : cutoffs[category]) { ExcludedExportJobId = request.RetainedExportJobId };
         foreach (var category in Order.Where(categories.Contains))
         {
-            var filter = new RetentionCandidateFilter(run.TenantId, form, run.FormRecordId,
-                run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding ? null : cutoffs[category]);
+            var filter = Filter(category);
             while (budget > 0)
             {
-                var processed = await ProcessBatchAsync(run, category, filter, Math.Min(budget, 100), skipped, cancellationToken).ConfigureAwait(false);
+                var processed = await ProcessBatchAsync(run, category, filter, Math.Min(budget, 100), skipped, cancellationToken, deferredParents).ConfigureAwait(false);
                 if (processed.Fetched == 0)
                 {
                     break;
@@ -106,6 +112,47 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             {
                 complete = false;
                 break;
+            }
+        }
+
+        if (complete && deferredParents is { Count: > 0 })
+        {
+            // Retry the parents now that their children were disposed; a parent whose children stay (held, review) is reported once.
+            while (deferredParents.Count > 0 && budget > 0)
+            {
+                var before = deferredParents.Count;
+                skipped.ExceptWith(deferredParents.Keys);
+                deferredParents.Clear();
+                foreach (var category in Order.Where(c => c is RetentionCategories.ArchivedRecords or RetentionCategories.DeletedRecords && categories.Contains(c)))
+                {
+                    while (budget > 0)
+                    {
+                        var processed = await ProcessBatchAsync(run, category, Filter(category), Math.Min(budget, 100), skipped, cancellationToken, deferredParents).ConfigureAwait(false);
+                        budget -= processed.Fetched;
+                        if (processed.Fetched == 0 || processed.Progress == 0)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                if (deferredParents.Count >= before)
+                {
+                    break;
+                }
+            }
+
+            if (budget <= 0 && deferredParents.Count > 0)
+            {
+                complete = false;
+            }
+            else
+            {
+                foreach (var (parent, category) in deferredParents)
+                {
+                    await store.RecordItemAsync(Item(run, category, "FormRecord", parent, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "RECORD_HAS_CHILD_RECORDS"), cancellationToken).ConfigureAwait(false);
+                    skipped.Remove(parent);
+                }
             }
         }
 
@@ -196,6 +243,13 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         IReadOnlyList<AuthorityRetentionLegalHold> holds, CancellationToken cancellationToken)
     {
         RetentionDispositionItem Outcome(string outcome, string? reason) => Item(run, category, candidate.EntityTypeName, candidate.EntityId, outcome, reason);
+        if (RetentionCategories.ReportedOnlyClasses.TryGetValue(category, out var keptReason))
+        {
+            // C17 re-review R-6: kept and listed, never reported as deleted.
+            await store.RecordItemAsync(Outcome(RetentionDispositionOutcomes.ExceptionRequiresManualReview, keptReason), cancellationToken).ConfigureAwait(false);
+            return (OffboardingOutcome.Done, null);
+        }
+
         if (category == RetentionCategories.DirectoryIdentifiers)
         {
             // Ids and sign-in subjects stay: immutable evidence references the ids, and the owners named on the case sign in with their subject
@@ -272,7 +326,8 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
     private static int Count(List<(string Category, string Outcome, int Count)> counts, string category, string outcome) =>
         counts.Where(c => c.Category == category && c.Outcome == outcome).Sum(c => c.Count);
 
-    private async Task<(int Fetched, int Progress)> ProcessBatchAsync(RetentionPurgeRun run, string category, RetentionCandidateFilter filter, int limit, HashSet<Guid> skipped, CancellationToken cancellationToken)
+    private async Task<(int Fetched, int Progress)> ProcessBatchAsync(RetentionPurgeRun run, string category, RetentionCandidateFilter filter, int limit, HashSet<Guid> skipped, CancellationToken cancellationToken,
+        Dictionary<Guid, string>? deferredParents = null)
     {
         // Candidates already recorded for the run are excluded by the store; skipped (retryable) ones are excluded here.
         var fetchLimit = limit + skipped.Count;
@@ -291,7 +346,7 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                 foreach (var candidate in (await store.GetRecordCandidatesAsync(filter, category == RetentionCategories.ArchivedRecords, run.RetentionPurgeRunId, category, fetchLimit, cancellationToken).ConfigureAwait(false)).Where(c => !skipped.Contains(c.FormRecordId)).Take(limit))
                 {
                     fetched++;
-                    progress += await DisposeRecordAsync(run, category, candidate, skipped, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+                    progress += await DisposeRecordAsync(run, category, candidate, skipped, cancellationToken, deferredParents).ConfigureAwait(false) ? 1 : 0;
                 }
 
                 break;
@@ -363,8 +418,16 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         return (fetched, progress);
     }
 
-    private async Task<bool> DisposeRecordAsync(RetentionPurgeRun run, string category, RetentionRecordCandidate candidate, HashSet<Guid> skipped, CancellationToken cancellationToken)
+    private async Task<bool> DisposeRecordAsync(RetentionPurgeRun run, string category, RetentionRecordCandidate candidate, HashSet<Guid> skipped, CancellationToken cancellationToken,
+        Dictionary<Guid, string>? deferredParents = null)
     {
+        if (candidate.HasLiveChildren && deferredParents is not null)
+        {
+            deferredParents[candidate.FormRecordId] = category; // retried after its children (C17 re-review R-8)
+            skipped.Add(candidate.FormRecordId);
+            return false;
+        }
+
         if (candidate.HasLiveChildren)
         {
             await store.RecordItemAsync(Item(run, category, "FormRecord", candidate.FormRecordId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "RECORD_HAS_CHILD_RECORDS"), cancellationToken).ConfigureAwait(false);

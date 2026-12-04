@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace EnterpriseForms.PlatformConsole.Features.OrganizationOffboarding;
 
 /// <summary>A dry run as the browser may ask for it: the decision, the stage and its inputs; the Authority returns the statement to review.</summary>
-public sealed record OffboardingPreviewInput(string Decision, string? Stage = null, Guid? ExportJobId = null, string? ExportManifestSha256 = null, string? LegalHoldDetermination = null, string? LegalHoldReference = null);
+public sealed record OffboardingPreviewInput(string Decision, string? Stage = null, Guid? ExportJobId = null, string? ExportManifestSha256 = null, string? LegalHoldDetermination = null, string? LegalHoldReference = null,
+    string? PlaceHoldScope = null, Guid? PlaceHoldFormDefinitionId = null, Guid? PlaceHoldFormRecordId = null);
 
 /// <summary>
 /// C17 organization offboarding (PB-13, OD-AI-17): the operators' queue, case detail and stage decisions. Every endpoint needs a live
@@ -43,7 +44,8 @@ public static class OrganizationOffboardingEndpoints
         group.MapPost("/offboarding/{caseId:guid}/preview", static async Task<Ok<OffboardingDecisionResponse>> (Guid caseId, OffboardingPreviewInput input, HttpContext http, AuthorityPlatformClient authority, OperatorSessionStore store, IHostEnvironment environment, CancellationToken cancellationToken) =>
             {
                 var session = RequireOperatorSession.Current(http);
-                var request = new OffboardingDecisionRequest(input.Decision, input.Stage, null, OperatorDecisionService.StatusCheckJustification, null, null, DryRun: true, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference);
+                var request = new OffboardingDecisionRequest(input.Decision, input.Stage, null, OperatorDecisionService.StatusCheckJustification, null, null, DryRun: true, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference,
+                    input.PlaceHoldScope, input.PlaceHoldFormDefinitionId, input.PlaceHoldFormRecordId);
                 return TypedResults.Ok(await OperatorSessionGuard.RunAsync(http, session, store, environment, () =>
                     authority.DecideOffboardingAsync(session.SubjectIdentifier, caseId, request, SessionEndpoints.Correlation(http), cancellationToken)).ConfigureAwait(false));
             })

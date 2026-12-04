@@ -115,6 +115,8 @@ public sealed class OffboardingRetentionReconciliationTests
         Assert.Equal((caseId, RetentionDispositionBasisNames.OrganizationOffboarding, RetentionScopeKinds.Organization, "{}"),
             (materialized.RetentionPurgeAuthorizationId, materialized.DispositionBasisName, materialized.AuthorizedScopeKindName, materialized.AuthorizedCutoffsJson));
         Assert.Equal(RetentionAuthorizedCategories.All.Count, materialized.AuthorizedCategoryNames.Split(',').Length);
+        Assert.Null(materialized.DecidedByAuthorityUserId); // C17 re-review m10: the completing platform operator is in its own column
+        Assert.Equal(h.Store.OffboardingApprovals.Where(a => a.OrganizationOffboardingCaseId == caseId).OrderBy(a => a.ApprovalRecordedOn).Last().PlatformOperatorId, materialized.DecidedByPlatformOperatorId);
         Assert.Single(h.Store.Journal, j => j.JournalEventKind == RetentionPurgeService.RecordContentPurgedKind
                                             && j.JournalEventBodyJson.Contains(RetentionDispositionBasisNames.OrganizationOffboarding, StringComparison.Ordinal));
         Assert.Single(h.Store.RecordContentDispositions, d => d.RetentionPurgeAuthorizationId == caseId && d.DispositionKindName == RecordContentDispositionKinds.RecordPurged);

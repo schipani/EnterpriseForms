@@ -399,7 +399,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceForRecordPurgeAsync(scope, state, request.FormRecordId, cancellationToken).ConfigureAwait(false);
         var body = new RecordContentPurgedBody(request.FormRecordId, head.CommittedContentRevision, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordContentPurgedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new PurgeRecordContentResult(request.FormRecordId, false, head.CommittedContentRevision, now);
@@ -472,7 +472,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceWithoutIndexChangeAsync(scope, state, cancellationToken).ConfigureAwait(false); // history is never indexed
         var body = new RecordFieldHistoryDisposedBody(request.FormRecordId, request.FieldDefinitionId, disposedBefore, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordFieldHistoryDisposedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new DisposeFieldHistoryResult(request.FormRecordId, request.FieldDefinitionId, disposedBefore, head.CommittedOperationId, false);
@@ -547,7 +547,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         });
         await revisions.AdvanceWithoutIndexChangeAsync(scope, state, cancellationToken).ConfigureAwait(false); // attachment bytes are never indexed
         var body = new RecordAttachmentVersionDisposedBody(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
-            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, now, correlationId);
+            authorization.DispositionBasisName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordAttachmentVersionDisposedKind, body, null, head.CommittedOperationId, clock));
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new DisposeAttachmentVersionResult(request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber, false);
@@ -574,8 +574,10 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
         Guid retentionPurgeAuthorizationId, Guid formRecordId, string category, CancellationToken cancellationToken)
     {
         var authorization = await RequireAuthorizationForDispositionAsync(scope, state, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
-        if (authorization.AuthorizationStatusName != RetentionPurgeAuthorizationStates.Approved || authorization.DecidedByAuthorityUserId is null
-            || authorization.DecidedByAuthorityUserId == authorization.ProposedByAuthorityUserId)
+        // Two different people (an ordinary authorization), or the operators' ceremony recorded by its completing operator (a case's; m10).
+        var decided = authorization.DecidedByAuthorityUserId is { } decider ? decider != authorization.ProposedByAuthorityUserId
+            : authorization.DispositionBasisName == RetentionDispositionBasisNames.OrganizationOffboarding && authorization.DecidedByPlatformOperatorId is not null;
+        if (authorization.AuthorizationStatusName != RetentionPurgeAuthorizationStates.Approved || !decided)
         {
             throw Conflict("the purge authorization is not approved");
         }
@@ -725,7 +727,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             AuthorizationScopeDigestHex = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("OrganizationOffboarding:" + organizationId.ToString("D") + ":" + caseId.ToString("D")))),
             ProposedByAuthorityUserId = offboardingCase.RequestedByAuthorityUserId,
             AuthorizationProposedOn = offboardingCase.OffboardingRequestedOn,
-            DecidedByAuthorityUserId = approvals[^1].PlatformOperatorId, // platform operator id: the operator who completed the stage
+            DecidedByPlatformOperatorId = approvals[^1].PlatformOperatorId, // C17 re-review m10: the operator who completed the stage, in its own column
             AuthorizationDecidedOn = authorizedOn,
             AuthorizationExpiresOn = authorizedOn.Add(AuthorizationLifetime), // nominal: a case-backed authorization is bounded by the case state
             AuthorizationModifiedOn = authorizedOn,
@@ -801,12 +803,40 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     private static RetentionPurgeAuthorizationState ToState(RetentionPurgeAuthorization a) => new(
         a.RetentionPurgeAuthorizationId, a.OrganizationId, a.DispositionBasisName, a.AuthorizationStatusName, a.AuthorizationScopeDigestHex, a.ProposedByAuthorityUserId,
         a.AuthorizationProposedOn, a.DecidedByAuthorityUserId, a.AuthorizationDecidedOn, a.AuthorizationExpiresOn, a.AuthorizedScopeKindName, a.AuthorizedFormDefinitionId,
-        a.AuthorizedCategoryNames.Split(',', StringSplitOptions.RemoveEmptyEntries), ParseCutoffs(a.AuthorizedCutoffsJson).Select(c => new RetentionCategoryCutoff(c.Key, c.Value)).ToList());
+        a.AuthorizedCategoryNames.Split(',', StringSplitOptions.RemoveEmptyEntries), ParseCutoffs(a.AuthorizedCutoffsJson).Select(c => new RetentionCategoryCutoff(c.Key, c.Value)).ToList(), a.DecidedByPlatformOperatorId);
 
     private static RetentionLegalHoldState ToState(RetentionLegalHold h) => new(
-        h.RetentionLegalHoldId, h.OrganizationId, h.HoldScopeName, h.FormDefinitionId, h.FormRecordId, h.HoldStatusName, h.PlacedByAuthorityUserId, h.HoldPlacedOn, h.ReleasedByAuthorityUserId, h.HoldReleasedOn);
+        h.RetentionLegalHoldId, h.OrganizationId, h.HoldScopeName, h.FormDefinitionId, h.FormRecordId, h.HoldStatusName, h.PlacedByAuthorityUserId, h.HoldPlacedOn, h.ReleasedByAuthorityUserId, h.HoldReleasedOn, h.PlacedByPlatformOperatorId);
 
-    private static Dictionary<string, object?> HoldBody(RetentionLegalHold hold, Guid actorUserId, Guid correlationId) => new()
+    /// <summary>
+    /// C17 re-review R-4: a legal hold two platform operators place while re-evaluating the holds of an organization being offboarded (after
+    /// revocation no organization user holds a role that could place it). Journaled on the organization's audit stream like any other hold.
+    /// </summary>
+    public static RetentionLegalHold PlaceOperatorHold(IAuthorityScope scope, OrganizationAuthorizationState state, Guid holdId, string holdScopeName, Guid? formDefinitionId, Guid? formRecordId,
+        Guid platformOperatorId, IReadOnlyList<Guid> approvingOperatorIds, Guid correlationId, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(clock);
+        var hold = new RetentionLegalHold
+        {
+            RetentionLegalHoldId = holdId,
+            OrganizationId = state.OrganizationId,
+            HoldScopeName = holdScopeName,
+            FormDefinitionId = formDefinitionId,
+            FormRecordId = formRecordId,
+            HoldStatusName = RetentionLegalHoldStates.Active,
+            PlacedByPlatformOperatorId = platformOperatorId,
+            HoldPlacedOn = clock.GetUtcNow(),
+        };
+        scope.Retention.AddLegalHold(hold);
+        var body = HoldBody(hold, null, correlationId);
+        body["placed_by_platform_operator_ids"] = approvingOperatorIds;
+        AuditJournal.Append(scope, state, LegalHoldPlacedKind, body, clock);
+        return hold;
+    }
+
+    private static Dictionary<string, object?> HoldBody(RetentionLegalHold hold, Guid? actorUserId, Guid correlationId) => new()
     {
         ["retention_legal_hold_id"] = hold.RetentionLegalHoldId,
         ["hold_scope_name"] = hold.HoldScopeName,
@@ -819,11 +849,11 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
 
     // Content-stream journal bodies (snake_case canonical JSON; form_record_id is read by the search-access replay).
     private sealed record RecordContentPurgedBody(Guid FormRecordId, long PurgedContentRevision, Guid? PurgedOperationId, Guid RetentionPurgeAuthorizationId, string DispositionBasis, string CategoryName,
-        Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentPurgedOn, Guid CorrelationId);
+        Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentPurgedOn, Guid CorrelationId);
 
     private sealed record RecordFieldHistoryDisposedBody(Guid FormRecordId, Guid FieldDefinitionId, long DisposedBeforeContentRevision, Guid? CurrentOperationId, Guid RetentionPurgeAuthorizationId,
-        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
+        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
 
     private sealed record RecordAttachmentVersionDisposedBody(Guid FormRecordId, Guid FileAttachmentId, int AttachmentVersionNumber, Guid? CurrentOperationId, Guid RetentionPurgeAuthorizationId,
-        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
+        string DispositionBasis, Guid ProposedByAuthorityUserId, Guid? ApprovedByAuthorityUserId, Guid? ApprovedByPlatformOperatorId, DateTimeOffset ContentDisposedOn, Guid CorrelationId);
 }

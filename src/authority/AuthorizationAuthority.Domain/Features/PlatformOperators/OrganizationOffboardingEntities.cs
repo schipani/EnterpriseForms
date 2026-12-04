@@ -67,6 +67,9 @@ public sealed class OrganizationOffboardingCase
     /// <summary>C17-M5: how many Active Authority-held legal holds the snapshot contains.</summary>
     public int? LegalHoldSnapshotCount { get; set; }
 
+    /// <summary>C17 re-review R-4: when two operators last re-evaluated the holds (the snapshot may change only together with this time).</summary>
+    public DateTimeOffset? LegalHoldsReevaluatedOn { get; set; }
+
     /// <summary>
     /// C17-M3: the Authority's own verification of the disposition report (canonical JSON: the facts it counted and every mismatch code). A
     /// report with any mismatch moves the case to Failed for manual review and is never accepted as Disposed.
@@ -214,10 +217,21 @@ public static class OffboardingStages
     /// <summary>Not a main-line stage: the approvals of a Cancel once the organization is frozen (two distinct operators release the fence).</summary>
     public const string Cancel = "Cancel";
 
+    /// <summary>
+    /// C17 re-review R-4: not a main-line stage. Two distinct operators re-evaluate the legal holds of a case at HoldsEvaluated or Revoked whose
+    /// disposition was not reported yet: optionally placing one hold (after revocation no organization user can), then binding a new
+    /// determination and Authority hold snapshot. It never moves the case's state.
+    /// </summary>
+    public const string ReevaluateHolds = "ReevaluateHolds";
+
     public static readonly IReadOnlyList<string> All = [Verify, Approve, Freeze, Export, EvaluateHolds, Revoke, AuthorizeDisposition, Complete];
 
-    /// <summary>Every name an approval row may carry (the main-line stages and Cancel).</summary>
-    public static readonly IReadOnlyList<string> ApprovalStages = [.. All, Cancel];
+    /// <summary>Every name an approval row may carry (the main-line stages, Cancel and ReevaluateHolds).</summary>
+    public static readonly IReadOnlyList<string> ApprovalStages = [.. All, Cancel, ReevaluateHolds];
+
+    /// <summary>C17 re-review R-4: whether the holds of a case in this state can be re-evaluated (not interrupted, nothing reported yet).</summary>
+    public static bool CanReevaluateHolds(OrganizationOffboardingCase c) =>
+        c is not null && c.OffboardingStateName is OffboardingStates.HoldsEvaluated or OffboardingStates.Revoked && c.DispositionReportJson is null && c.InterruptedStateName is null;
 
     /// <summary>The stage the case awaits in <paramref name="state"/> (null when none: Revoked with disposition authorized awaits the business report).</summary>
     public static string? Next(string state, bool dispositionAuthorized) => state switch
@@ -235,7 +249,7 @@ public static class OffboardingStages
 
     /// <summary>Destructive or tenant-wide stages need two distinct operators; the others one.</summary>
     /// <remarks>C17 review C17-M6/m1: Export (it gates disposition) and a Cancel once frozen (it releases a tenant-wide fence) need two as well.</remarks>
-    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Export or Revoke or AuthorizeDisposition or Complete or Cancel ? 2 : 1;
+    public static int RequiredApprovals(string stage) => stage is Approve or Freeze or Export or Revoke or AuthorizeDisposition or Complete or Cancel or ReevaluateHolds ? 2 : 1;
 }
 
 /// <summary>
@@ -260,11 +274,23 @@ public static class OffboardingDispositionCategories
     public const string MigrationImportJobs = "MigrationImportJobs";
     public const string ImportedRecordProvenance = "ImportedRecordProvenance";
 
+    // C17 re-review R-6: operational rows the engine deletes, and kept classes it reports for manual review.
+    public const string OperationalRecords = "OperationalRecords";
+    public const string OrganizationRecord = "OrganizationRecord";
+    public const string SecurityIncidents = "SecurityIncidents";
+    public const string RetentionAdministration = "RetentionAdministration";
+
+    /// <summary>
+    /// C17 re-review R-2: the only classes whose retained counts do not keep a case Retained: the immutable security evidence and the users'
+    /// identifiers that evidence references. Anything else not deleted means the case is Retained, never Disposed.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DesignatedEvidence = new HashSet<string>(StringComparer.Ordinal) { ImmutableSecurityEvidence, DirectoryIdentifiers };
+
     public static readonly IReadOnlyList<string> Required =
     [
         DeletedRecords, ArchivedRecords, SoftDeletedAttachmentVersions, ImportJobMetadata, ExportJobMetadata, ResolvedAccessRequests, PreEncryptionPlaintextHistory,
         ImmutableSecurityEvidence, FormDefinitions, DirectoryPersonalData, DirectoryIdentifiers, OrganizationSettings, RetentionPoliciesAndReleasedHolds, MigrationImportJobs,
-        ImportedRecordProvenance,
+        ImportedRecordProvenance, OperationalRecords, OrganizationRecord, SecurityIncidents, RetentionAdministration,
     ];
 }
 

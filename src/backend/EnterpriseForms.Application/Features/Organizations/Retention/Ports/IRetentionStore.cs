@@ -41,7 +41,11 @@ public sealed class RetentionDisposalBlockedException(string reasonCode, Excepti
 }
 
 /// <summary>Eligibility filter: the organization, an optional form, an optional record, and the reference-time cut-off (null: no cut-off, offboarding).</summary>
-public sealed record RetentionCandidateFilter(Guid TenantId, Guid? FormDefinitionId, Guid? FormRecordId, DateTimeOffset? Cutoff);
+public sealed record RetentionCandidateFilter(Guid TenantId, Guid? FormDefinitionId, Guid? FormRecordId, DateTimeOffset? Cutoff)
+{
+    /// <summary>C17 re-review R-8: an export job never offered as a candidate (the offboarding case's bound export).</summary>
+    public Guid? ExcludedExportJobId { get; init; }
+}
 
 /// <summary>
 /// Phase C16 (OD-AI-9): the business PostgreSQL port of the retention feature. Administrative reads/writes use the runtime credential; the

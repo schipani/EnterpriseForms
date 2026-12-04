@@ -3236,7 +3236,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationOffboardingCaseId", "OffboardingStageName", "PlatformOperatorId")
                         .IsUnique()
                         .HasDatabaseName("uq_offboarding_approval_operator_stage")
-                        .HasFilter("approval_state_name IN ('Valid','Consumed')");
+                        .HasFilter("approval_state_name = 'Valid' OR (approval_state_name = 'Consumed' AND offboarding_stage_name <> 'ReevaluateHolds')");
 
                     b.ToTable("organization_offboarding_approvals", "authority", t =>
                         {
@@ -3244,7 +3244,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
 
-                            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel')");
+                            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel','ReevaluateHolds')");
 
                             t.HasCheckConstraint("ck_offboarding_approval_state", "approval_state_name IN ('Valid','Consumed','Withdrawn','Invalidated')");
                         });
@@ -3355,6 +3355,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("legal_hold_snapshot_digest_hex");
+
+                    b.Property<DateTimeOffset?>("LegalHoldsReevaluatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("legal_holds_reevaluated_on");
 
                     b.Property<DateTimeOffset?>("OffboardingApprovedOn")
                         .HasColumnType("timestamp with time zone")
@@ -5222,9 +5226,13 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
-                    b.Property<Guid>("PlacedByAuthorityUserId")
+                    b.Property<Guid?>("PlacedByAuthorityUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("placed_by_authority_user_id");
+
+                    b.Property<Guid?>("PlacedByPlatformOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("placed_by_platform_operator_id");
 
                     b.Property<Guid?>("ReleasedByAuthorityUserId")
                         .HasColumnType("uuid")
@@ -5237,6 +5245,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("retention_legal_holds", "authority", t =>
                         {
+                            t.HasCheckConstraint("ck_retention_legal_hold_placer", "(placed_by_authority_user_id IS NULL) <> (placed_by_platform_operator_id IS NULL)");
+
                             t.HasCheckConstraint("ck_retention_legal_hold_scope", "(hold_scope_name = 'Organization' AND form_definition_id IS NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Form' AND form_definition_id IS NOT NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Record' AND form_definition_id IS NULL AND form_record_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_retention_legal_hold_status", "(hold_status_name = 'Active' AND hold_released_on IS NULL AND released_by_authority_user_id IS NULL) OR (hold_status_name = 'Released' AND hold_released_on IS NOT NULL AND released_by_authority_user_id IS NOT NULL)");
@@ -5309,6 +5319,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("decided_by_authority_user_id");
 
+                    b.Property<Guid?>("DecidedByPlatformOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_platform_operator_id");
+
                     b.Property<string>("DispositionBasisName")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -5332,7 +5346,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_retention_purge_authorization_basis", "disposition_basis_name IN ('RetentionPolicy','OrganizationOffboarding')");
 
-                            t.HasCheckConstraint("ck_retention_purge_authorization_decision", "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND authorization_decided_on IS NULL) OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL) OR (authorization_status_name IN ('Approved','Rejected') AND decided_by_authority_user_id IS NOT NULL AND authorization_decided_on IS NOT NULL AND decided_by_authority_user_id <> proposed_by_authority_user_id)");
+                            t.HasCheckConstraint("ck_retention_purge_authorization_decision", "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND decided_by_platform_operator_id IS NULL AND authorization_decided_on IS NULL) OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL AND decided_by_platform_operator_id IS NULL) OR (authorization_status_name IN ('Approved','Rejected') AND decided_by_authority_user_id IS NOT NULL AND authorization_decided_on IS NOT NULL AND decided_by_authority_user_id <> proposed_by_authority_user_id AND decided_by_platform_operator_id IS NULL) OR (authorization_status_name = 'Approved' AND disposition_basis_name = 'OrganizationOffboarding' AND decided_by_authority_user_id IS NULL AND decided_by_platform_operator_id IS NOT NULL AND authorization_decided_on IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_retention_purge_authorization_digest", "authorization_scope_digest_hex ~ '^[0-9a-f]{64}$'");
 

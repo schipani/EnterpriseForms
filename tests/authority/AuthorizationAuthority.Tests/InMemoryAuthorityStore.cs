@@ -351,6 +351,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     /// <summary>C17: organization offboarding cases and stage approvals (tracked by reference; the active-case unique key enforced on add).</summary>
     public List<OrganizationOffboardingCase> OffboardingCases { get; } = [];
 
+    /// <summary>How many times a scope flushed pending changes without committing (C17 re-review R-1).</summary>
+    public int FlushCount { get; set; }
+
     public List<OrganizationOffboardingApproval> OffboardingApprovals { get; } = [];
 
     private InMemoryOffboardingStore? offboarding;
@@ -406,7 +409,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public void AddApproval(OrganizationOffboardingApproval approval)
         {
             if (approval.ApprovalStateName is OnboardingApprovalStates.Valid or OnboardingApprovalStates.Consumed && owner.OffboardingApprovals.Any(a => a.OrganizationOffboardingCaseId == approval.OrganizationOffboardingCaseId
-                    && a.OffboardingStageName == approval.OffboardingStageName && a.PlatformOperatorId == approval.PlatformOperatorId && a.ApprovalStateName is OnboardingApprovalStates.Valid or OnboardingApprovalStates.Consumed))
+                    && a.OffboardingStageName == approval.OffboardingStageName && a.PlatformOperatorId == approval.PlatformOperatorId
+                    && (a.ApprovalStateName == OnboardingApprovalStates.Valid || (a.ApprovalStateName == OnboardingApprovalStates.Consumed && a.OffboardingStageName != OffboardingStages.ReevaluateHolds))))
             {
                 throw new InvalidOperationException("duplicate key value violates unique constraint uq_offboarding_approval_operator_stage");
             }
@@ -1407,7 +1411,11 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public Task<int> CountSessionsCreatedSinceAsync(Guid identityBindingId, DateTimeOffset since, CancellationToken cancellationToken) =>
             Task.FromResult(s.Sessions.Count(x => x.IdentityBindingId == identityBindingId && x.SessionCreatedOn >= since));
 
-        public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task FlushAsync(CancellationToken cancellationToken)
+        {
+            s.FlushCount++; // C17 re-review R-1: the replay writes each event before the next one
+            return Task.CompletedTask;
+        }
 
         public Task CommitAsync(CancellationToken cancellationToken)
         {

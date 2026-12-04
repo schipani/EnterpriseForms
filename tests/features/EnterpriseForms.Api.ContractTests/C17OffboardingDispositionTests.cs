@@ -93,6 +93,9 @@ public sealed class C17OffboardingDispositionTests
         w.Store.Users.AddRange([(alice, org), (bob, org), (Guid.CreateVersion7(), C16RetentionWorld.OtherOrganization)]);
         w.Store.Teams.Add((Guid.CreateVersion7(), org));
         w.Store.SettingsTenants.UnionWith([org, C16RetentionWorld.OtherOrganization]);
+        w.Store.OperationalTenants.Add(org);
+        w.Store.TenantRows.Add(org);
+        w.Store.Incidents.Add((Guid.CreateVersion7(), org));
         await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
         Approve(w);
 
@@ -116,9 +119,75 @@ public sealed class C17OffboardingDispositionTests
         Assert.Equal((1, 1), (policies.DeletedCount, policies.RetainedByLegalHoldCount)); // the policy after use; the Active hold row stays
         Assert.Contains(w.Store.Items, i => i.RetentionCategoryName == RetentionCategories.FormDefinitions && i.DisposedEntityId == referencedForm && i.DispositionReasonCode == "REFERENCED_BY_RETAINED_ROWS");
 
+        // C17 re-review R-6: operational rows deleted; the tenant row, incidents and the disposition's own records kept and listed.
+        Assert.Equal((1, 0, 0, 0), Counts(Class(result, RetentionCategories.OperationalRecords)));
+        Assert.Empty(w.Store.OperationalTenants);
+        Assert.Equal((0, 0, 0, 1), Counts(Class(result, RetentionCategories.OrganizationRecord)));
+        Assert.Equal((0, 0, 0, 1), Counts(Class(result, RetentionCategories.SecurityIncidents)));
+        Assert.True(Class(result, RetentionCategories.RetentionAdministration).ExceptionRequiresManualReviewCount >= 1); // at least this run
+        Assert.Contains(w.Store.Items, i => i.RetentionCategoryName == RetentionCategories.OrganizationRecord && i.DispositionReasonCode == "TENANT_ROW_ANCHORS_RETAINED_ROWS");
+
         // Idempotent: a second call disposes and counts nothing twice.
         var again = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
         Assert.Equal(result.Categories, again.Categories);
+    }
+
+    [Fact]
+    public async Task C17R8ARelatedFormTreeIsDisposedChildrenFirstInsteadOfLeavingTheParentForReview()
+    {
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var parent = w.AddArchivedRecord(ageDays: 1);
+        var child = w.AddArchivedRecord(ageDays: 1);
+        var index = w.Store.Records.IndexOf(child);
+        w.Store.Records[index] = child with { ParentFormRecordId = parent.FormRecordId };
+        Approve(w);
+
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.Equal((2, 0, 0, 0), Counts(Class(result, RetentionCategories.ArchivedRecords))); // the parent waited for its child, then went too
+        Assert.All(w.Store.Records.Where(r => r.TenantId == org), r => Assert.Equal("Deleted", r.RecordStatus));
+        Assert.DoesNotContain(w.Store.Items, i => i.DispositionReasonCode == "RECORD_HAS_CHILD_RECORDS");
+    }
+
+    [Fact]
+    public async Task C17R8AParentWhoseChildIsHeldIsReportedOnceForReview()
+    {
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var parent = w.AddArchivedRecord(ageDays: 1);
+        var child = w.AddArchivedRecord(ageDays: 1);
+        w.Store.Records[w.Store.Records.IndexOf(child)] = child with { ParentFormRecordId = parent.FormRecordId };
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Record", null, child.FormRecordId, "Matter retained past offboarding", true), Ct);
+        Approve(w);
+
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.Equal((0, 1, 0, 1), Counts(Class(result, RetentionCategories.ArchivedRecords)));
+        Assert.Single(w.Store.Items, i => i.DisposedEntityId == parent.FormRecordId && i.DispositionReasonCode == "RECORD_HAS_CHILD_RECORDS");
+    }
+
+    [Fact]
+    public async Task C17M10TheOperatorsCeremonyDecidesOnlyAnOffboardingAuthorization()
+    {
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var record = w.AddArchivedRecord(ageDays: 1);
+        var now = DateTimeOffset.UtcNow;
+        // An offboarding case's authorization names the completing platform operator in its own field (no Authority user id).
+        w.Authority.Authorizations[Case] = new AuthorityRetentionPurgeAuthorization(Case, org, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('b', 64),
+            C16RetentionWorld.Owner, now, null, now, now.AddDays(30), "Organization", null, RetentionCategories.Configurable, [], DecidedByPlatformOperatorId: Guid.CreateVersion7());
+
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+        Assert.True(result.IsComplete);
+        Assert.Equal("Deleted", record.RecordStatus);
+
+        // The same shape under the retention-policy basis is not an approval (two administrators decide those).
+        var other = Guid.CreateVersion7();
+        w.Authority.Authorizations[other] = w.Authority.Authorizations[Case] with { RetentionPurgeAuthorizationId = other, DispositionBasis = RetentionDispositionBases.RetentionPolicy };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => w.Engine.DisposeAsync(new RetentionDispositionRequest(org, other, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
     }
 
     [Fact]

@@ -242,6 +242,17 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // C17 re-review (R-1, R-4, m10): the grant guard compares a target approval with its own time (replayable), the case guard lets the hold
+        // snapshot change only with a later re-evaluation, the re-evaluation approvals and the operator-placed holds (not SECURITY DEFINER).
+        Assert.Equal("20261204185028_AuthorityC17ReplayStepsAndHoldReevaluation", ids[^1]);
+        var replaySteps = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204185028_AuthorityC17ReplayStepsAndHoldReevaluation.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, replaySteps, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", replaySteps, StringComparison.Ordinal);
+        Assert.Contains("NEW.target_approved_on >= OLD.grant_expires_on", replaySteps, StringComparison.Ordinal);
+        Assert.DoesNotContain("statement_timestamp() >= OLD.grant_expires_on", replaySteps[..replaySteps.IndexOf("protected override void Down", StringComparison.Ordinal)], StringComparison.Ordinal);
+        Assert.Contains("NEW.legal_holds_reevaluated_on IS NOT DISTINCT FROM OLD.legal_holds_reevaluated_on", replaySteps, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // C17 fix round 2 (C17-M3/M5): the hold snapshot and verification columns, the case guard writing them once and the fence guard that
         // refuses a legal-hold release while the organization is frozen (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204171332_AuthorityC17OffboardingDispositionVerification", ids[^1]);

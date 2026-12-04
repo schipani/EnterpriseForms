@@ -18,9 +18,16 @@ export interface OffboardingStageInputs {
   exportManifestSha256?: string | null;
   legalHoldDetermination?: string | null;
   legalHoldReference?: string | null;
+  /** C17 re-review R-4: the hold two operators place while re-evaluating the holds (Organization, Form or Record). */
+  placeHoldScope?: string | null;
+  placeHoldFormDefinitionId?: string | null;
+  placeHoldFormRecordId?: string | null;
 }
 
+/** C17 re-review R-4: the out-of-line, two-operator stage that re-evaluates the legal holds (it never moves the case's state). */
+export const REEVALUATE_HOLDS_STAGE = "ReevaluateHolds";
+
 /** Stages that need two different operators (the Authority enforces it; the screen only explains it). */
-export const TWO_PERSON_STAGES = new Set(["Approve", "Freeze", "Export", "Revoke", "AuthorizeDisposition", "Complete"]);
+export const TWO_PERSON_STAGES = new Set(["Approve", "Freeze", "Export", "Revoke", "AuthorizeDisposition", "Complete", REEVALUATE_HOLDS_STAGE]);
 
 export const OFFBOARDING_STATUS_FILTERS = ["All", "Requested", "Verified", "Approved", "Frozen", "Exported", "HoldsEvaluated", "Revoked", "Disposed", "Retained", "Completed", "Paused", "Failed", "Withdrawn", "Cancelled"] as const;

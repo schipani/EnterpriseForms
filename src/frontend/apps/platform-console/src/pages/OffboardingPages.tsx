@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError } from "../api/client";
 import {
   OFFBOARDING_STATUS_FILTERS,
+  REEVALUATE_HOLDS_STAGE,
   TWO_PERSON_STAGES,
   type OffboardingCaseDetail,
   type OffboardingDecisionKind,
@@ -129,7 +130,7 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
   const detail = useQuery({ queryKey: ["offboarding-detail", caseId], queryFn: () => consoleApi.offboardingDetail(caseId), staleTime: Infinity, gcTime: 0 });
   const [justification, setJustification] = useState("");
   const [inputs, setInputs] = useState<OffboardingStageInputs>({});
-  const [dialog, setDialog] = useState<{ kind: OffboardingDecisionKind; preview: OffboardingDecisionResponse } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: OffboardingDecisionKind; preview: OffboardingDecisionResponse; reevaluate: boolean } | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
@@ -146,22 +147,28 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
 
   const data = detail.data;
   const stage = data?.case.nextStage ?? null;
-  const stageInputs = (kind: OffboardingDecisionKind): OffboardingStageInputs =>
-    kind === "approve" ? { ...inputs, stage } : kind === "withdraw" ? { stage: data?.approvals.find((a) => a.isMine && a.state === "Valid")?.stage ?? null } : {};
+  const stageInputs = (kind: OffboardingDecisionKind, reevaluate = false): OffboardingStageInputs =>
+    kind === "approve"
+      ? reevaluate
+        ? { ...inputs, stage: REEVALUATE_HOLDS_STAGE }
+        : { ...inputs, stage, placeHoldScope: null, placeHoldFormDefinitionId: null, placeHoldFormRecordId: null }
+      : kind === "withdraw"
+        ? { stage: data?.approvals.find((a) => a.isMine && a.state === "Valid")?.stage ?? null }
+        : {};
 
-  const open = async (kind: OffboardingDecisionKind) => {
+  const open = async (kind: OffboardingDecisionKind, reevaluate = false) => {
     setFailure(null);
     setSuccess(null);
     setReviewed(false);
     setBusy(true);
     try {
-      const preview = await consoleApi.previewOffboarding(caseId, kind, stageInputs(kind));
+      const preview = await consoleApi.previewOffboarding(caseId, kind, stageInputs(kind, reevaluate));
       touch();
       if (!preview.eligible) {
         setFailure(new ConsoleApiError(409, preview.refusalCode ?? "INVALID_REQUEST", preview.refusalDetail ?? "", false));
         return;
       }
-      setDialog({ kind, preview });
+      setDialog({ kind, preview, reevaluate });
     } catch (error) {
       if (!handleError(error)) setFailure(error);
     } finally {
@@ -173,7 +180,7 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
     if (!dialog) return;
     setBusy(true);
     try {
-      const response = await consoleApi.decideOffboarding(caseId, dialog.kind, { ...stageInputs(dialog.kind), expectedStatementSha256: dialog.preview.statementSha256, justification: trimmed });
+      const response = await consoleApi.decideOffboarding(caseId, dialog.kind, { ...stageInputs(dialog.kind, dialog.reevaluate), expectedStatementSha256: dialog.preview.statementSha256, justification: trimmed });
       touch();
       setDialog(null);
       setJustification("");
@@ -218,6 +225,7 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
           justificationHelp={help}
           canDecide={justificationOk && !busy}
           onDecide={(kind) => void open(kind)}
+          onReevaluate={() => void open("approve", true)}
           onReload={() => void detail.refetch()}
           reloading={detail.isFetching}
         />
@@ -268,6 +276,7 @@ function CaseBody({
   justificationHelp,
   canDecide,
   onDecide,
+  onReevaluate,
   onReload,
   reloading,
 }: {
@@ -281,6 +290,7 @@ function CaseBody({
   justificationHelp: string;
   canDecide: boolean;
   onDecide: (kind: OffboardingDecisionKind) => void;
+  onReevaluate: () => void;
   onReload: () => void;
   reloading: boolean;
 }) {
@@ -289,6 +299,9 @@ function CaseBody({
   const closed = c.state === "Completed" || c.state === "Withdrawn" || c.state === "Cancelled";
   const interrupted = c.state === "Paused" || c.state === "Failed";
   const revoked = c.revokedOn !== null;
+  // C17 re-review R-4: two operators may re-evaluate the holds (and place one) until the disposition is reported.
+  const canReevaluate = (c.state === "HoldsEvaluated" || c.state === "Revoked") && c.dispositionReportedOn === null;
+  const holdScopes = ["None", "Organization", "Form", "Record"];
   const myPending = data.approvals.some((a) => a.isMine && a.state === "Valid");
   const times: Array<[string, string | null]> = [
     ["requestedOn", c.requestedOn],
@@ -411,6 +424,40 @@ function CaseBody({
           {revoked ? <p className="text-sm text-muted">{t("console.offboarding.irreversibleNotice")}</p> : null}
         </Card>
       )}
+      {canReevaluate ? (
+        <Card title={t("console.offboarding.reevaluate.title")}>
+          <p className="m-0 text-sm">{t("console.offboarding.reevaluate.lead")}</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <Select
+              label={t("console.offboarding.legalHold")}
+              value={inputs.legalHoldDetermination ?? undefined}
+              placeholder={t("console.offboarding.holdPlaceholder")}
+              onValueChange={(value) => onInputs({ ...inputs, legalHoldDetermination: value })}
+              options={["NoHoldsKnown", "HoldsPresent"].map((value) => ({ value, label: lookup(`console.offboarding.hold.${value}`) ?? value }))}
+            />
+            <TextInput label={t("console.offboarding.holdReference")} value={inputs.legalHoldReference ?? ""} onChange={(e) => onInputs({ ...inputs, legalHoldReference: e.target.value || null })} />
+            <Select
+              label={t("console.offboarding.reevaluate.placeHold")}
+              value={inputs.placeHoldScope ?? "None"}
+              onValueChange={(value) => onInputs({ ...inputs, placeHoldScope: value === "None" ? null : value, placeHoldFormDefinitionId: null, placeHoldFormRecordId: null })}
+              options={holdScopes.map((value) => ({ value, label: lookup(`console.offboarding.reevaluate.scope.${value}`) ?? value }))}
+              helpText={t("console.offboarding.reevaluate.placeHoldHelp")}
+            />
+            {inputs.placeHoldScope === "Form" ? (
+              <TextInput label={t("console.offboarding.reevaluate.formId")} value={inputs.placeHoldFormDefinitionId ?? ""} onChange={(e) => onInputs({ ...inputs, placeHoldFormDefinitionId: e.target.value.trim() || null })} />
+            ) : null}
+            {inputs.placeHoldScope === "Record" ? (
+              <TextInput label={t("console.offboarding.reevaluate.recordId")} value={inputs.placeHoldFormRecordId ?? ""} onChange={(e) => onInputs({ ...inputs, placeHoldFormRecordId: e.target.value.trim() || null })} />
+            ) : null}
+          </div>
+          <p className="m-0 text-sm">{t("console.offboarding.twoPersonNotice")}</p>
+          <div>
+            <Button variant="secondary" disabled={!canDecide} onClick={onReevaluate}>
+              {t("console.offboarding.reevaluate.action")}
+            </Button>
+          </div>
+        </Card>
+      ) : null}
     </>
   );
 }

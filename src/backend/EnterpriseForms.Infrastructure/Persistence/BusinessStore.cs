@@ -43,9 +43,14 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public async Task EnsureTenantAndUserProjectionAsync(Guid tenantId, Guid userId, string issuerUri, string subjectIdentifier, string displayName, CancellationToken cancellationToken)
         {
             var now = clock.GetUtcNow();
-            if (!await context.Tenants.AnyAsync(t => t.TenantId == tenantId, cancellationToken).ConfigureAwait(false))
+            var tenant = await context.Tenants.AsNoTracking().Where(t => t.TenantId == tenantId).Select(t => t.TenantLifecycleStatus).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (tenant is null)
             {
                 context.Tenants.Add(new Tenant { TenantId = tenantId, TenantName = "organization " + tenantId.ToString("N")[..8], TenantLifecycleStatus = "Active", CreatedOn = now, ModifiedOn = now });
+            }
+            else if (tenant == Tenant.OffboardedStatus)
+            {
+                return; // C17 re-review R-5: the erased directory is never re-filled from the identity provider
             }
 
             var user = await context.Users.FirstOrDefaultAsync(u => u.UserId == userId, cancellationToken).ConfigureAwait(false);
@@ -74,7 +79,7 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         {
             var user = context.Users.Local.FirstOrDefault(u => u.UserId == userId && u.TenantId == tenantId)
                        ?? await context.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.TenantId == tenantId, cancellationToken).ConfigureAwait(false);
-            if (user is not null)
+            if (user is not null && !await OffboardedAsync(tenantId, cancellationToken).ConfigureAwait(false))
             {
                 user.LastSignedInOn = signedInOn;
             }
@@ -83,8 +88,17 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<User?> FindUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
             context.Users.FirstOrDefaultAsync(u => u.TenantId == tenantId && u.UserId == userId && u.IsActive, cancellationToken);
 
+        /// <summary>C17 re-review R-5: offboarding erased the organization's directory (see <see cref="Tenant.OffboardedStatus"/>).</summary>
+        private Task<bool> OffboardedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            context.Tenants.AsNoTracking().AnyAsync(t => t.TenantId == tenantId && t.TenantLifecycleStatus == Tenant.OffboardedStatus, cancellationToken);
+
         public async Task TouchPresenceAsync(Guid tenantId, Guid userId, DateTimeOffset heartbeatOn, DateTimeOffset interactionOn, CancellationToken cancellationToken)
         {
+            if (await OffboardedAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            {
+                return; // no presence row is written again for an offboarded organization (C17 re-review R-5)
+            }
+
             var id = Guid.CreateVersion7();
             // One atomic upsert (parallel tabs cannot collide); the interaction time only moves forward and a repeat within 10 seconds writes nothing.
             await context.Database.ExecuteSqlInterpolatedAsync($@"

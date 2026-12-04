@@ -939,7 +939,7 @@ public static partial class CommandPlanner
             // identity mapping approval, approved with step-up by this actor (who still holds organization_owner). That approval is the
             // step-up assurance; no step-up marker is replayed.
             await Imports.ImportIdentityMappingService.RequireOwnerMappingAsync(scope, organizationId, actor.AuthorityUserId, graph, migrationImportJobId, payload.SourcePrincipalKind, payload.SourcePrincipalId,
-                payload.NewOwnerUserId, payload.NewOwnerTeamId, at, cancellationToken).ConfigureAwait(false);
+                payload.NewOwnerUserId, payload.NewOwnerTeamId, at, cancellationToken, payload.FormRecordId, payload.SourceFormRecordId).ConfigureAwait(false);
         }
         else
         {

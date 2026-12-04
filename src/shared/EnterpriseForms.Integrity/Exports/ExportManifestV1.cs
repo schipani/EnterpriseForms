@@ -69,8 +69,10 @@ public sealed record ExportManifestHistoryV3(Guid FormRecordId, IReadOnlyList<Ex
 
 /// <remarks>
 /// Review C17-m5: <paramref name="LeafCount"/> is the Authority's accepted leaf count of that commit and <paramref name="Items"/> the field
-/// value and selection items of the revision (identity and binding), so a history entry is bound to the Authority's accepted commit the way a
-/// current record is; the Authority checks both before it signs and an importer checks the entry's values against <paramref name="Items"/>.
+/// value and selection items of the revision (identity and binding). The Authority checks both against the accepted commit before it signs, and
+/// an importer checks that the entry's values are exactly those items. C17 re-review m5: this binds the item identities and the leaf count, not
+/// the values themselves: the exporter reads each value through the Authority's historic verification (HMAC and leaf digests), but the
+/// signed manifest does not carry a per-value digest an importer could recompute (that would need the canonical row bytes in the package).
 /// </remarks>
 public sealed record ExportManifestHistoryRevisionV3(long ContentRevision, Guid CommittedOperationId, string EntryName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LeafCount = null,

@@ -321,8 +321,9 @@ public sealed partial class ExportAuthorizationService
                     return "HISTORY_REVISION_UNCONFIRMED";
                 }
 
-                // Review C17-m5: the revision is bound to that accepted commit as a current record is: its leaf count, and exactly its field
-                // value and selection leaves (identity and kind) as the history entry's items.
+                // Review C17-m5: the revision is bound to that accepted commit by its leaf count and exactly its field value and selection leaves
+                // (identity and kind) as the history entry's items. The values are not bound here (the exporter reads them through the historic
+                // verification; per-value binding would need the canonical row bytes in the package, re-review m5).
                 var leaves = await scope.GetManifestLeavesAsync(commit.RecordManifestCommitId, cancellationToken).ConfigureAwait(false);
                 var expected = leaves.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection)
                     .Select(l => (l.ManifestItemKindCode, l.ManifestItemId)).ToHashSet();

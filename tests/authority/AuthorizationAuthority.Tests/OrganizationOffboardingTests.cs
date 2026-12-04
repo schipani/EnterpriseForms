@@ -166,10 +166,16 @@ public sealed class OrganizationOffboardingTests : IDisposable
     private Task<OffboardingStatusResponse> RequestAsync(Guid user, string? key = null, string? stepUp = FieldSearchApprovalGate.SyntheticStepUpEvidence) =>
         Service.RequestAsync(UserActor(user), new OffboardingRequestInput(org, Reason, stepUp), key ?? "offboarding-" + Guid.NewGuid().ToString("N"), Guid.CreateVersion7(), Ct);
 
-    private OffboardingDecisionRequest Input(string decision, string? stage, string? sha = null, string? evidence = null, bool dryRun = false, Guid? job = null, string? manifestSha = null, string? hold = null) =>
-        new(decision, stage, sha, Justification, dryRun ? null : Synthetic, evidence, dryRun, job ?? (stage == OffboardingStages.Export ? exportJob : null),
+    private (string Scope, Guid? Form, Guid? Record)? placeHold;
+
+    private OffboardingDecisionRequest Input(string decision, string? stage, string? sha = null, string? evidence = null, bool dryRun = false, Guid? job = null, string? manifestSha = null, string? hold = null)
+    {
+        var evaluating = stage is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds;
+        var place = stage == OffboardingStages.ReevaluateHolds ? placeHold : null;
+        return new(decision, stage, sha, Justification, dryRun ? null : Synthetic, evidence, dryRun, job ?? (stage == OffboardingStages.Export ? exportJob : null),
             manifestSha ?? (stage == OffboardingStages.Export ? Convert.ToHexStringLower(manifest) : null),
-            hold ?? (stage == OffboardingStages.EvaluateHolds ? LegalHoldDeterminations.NoHoldsKnown : null), stage == OffboardingStages.EvaluateHolds ? "LEGAL-2026-17" : null);
+            hold ?? (evaluating ? LegalHoldDeterminations.NoHoldsKnown : null), evaluating ? "LEGAL-2026-17" : null, place?.Scope, place?.Form, place?.Record);
+    }
 
     /// <summary>The console's flow: dry run for the statement, sign it, submit.</summary>
     private async Task<OffboardingDecisionResponse> DecideAsync(Op op, Guid caseId, string decision, string? stage = null, Guid? job = null, string? manifestSha = null, string? hold = null)
@@ -541,7 +547,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(OffboardingReceiptStatuses.RetainedByLegalHold, receipt.Classes.Single(c => c.ClassName == "Business.ResolvedAccessRequests").Status);
         Assert.Equal(5, receipt.Classes.Single(c => c.ClassName == "Business.ResolvedAccessRequests").RetainedCount);
         Assert.Equal(OffboardingReceiptStatuses.Deleted, receipt.Classes.Single(c => c.ClassName == "Business.ImportJobMetadata").Status);
-        Assert.Equal("AuthorityVerifiedDispositionReport", receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").EvidenceSource);
+        Assert.Equal("AuthorityAcceptedPurge", receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").EvidenceSource);
         Assert.Equal("BusinessDispositionReport", receipt.Classes.Single(c => c.ClassName == "Business.ImportJobMetadata").EvidenceSource);
         Assert.Contains("\"authority_hold_snapshot_digest_hex\":\"" + Case(caseId).LegalHoldSnapshotDigestHex + "\"", receipt.ReceiptJson, StringComparison.Ordinal);
         Assert.Contains("authority_verification_sha256", receipt.ReceiptJson, StringComparison.Ordinal);
@@ -652,7 +658,8 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal("StageCompleted", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition)).Outcome);
         var state = await retention.GetAsync(org, caseId, Ct);
         Assert.Equal((RetentionPurgeAuthorizationStates.Approved, RetentionDispositionBasisNames.OrganizationOffboarding, owner, blake.Id),
-            (state.AuthorizationStatus, state.DispositionBasis, state.ProposedByAuthorityUserId, state.DecidedByAuthorityUserId!.Value));
+            (state.AuthorizationStatus, state.DispositionBasis, state.ProposedByAuthorityUserId, state.DecidedByPlatformOperatorId!.Value));
+        Assert.Null(state.DecidedByAuthorityUserId); // C17 re-review m10: an operator id is never stored as an Authority user id
         Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(otherOrg, caseId, Ct)));
         Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(otherOrg, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct)));
         Assert.Equal((RetentionScopeKinds.Organization, RetentionAuthorizedCategories.All.Count), (state.ScopeKind, state.CategoryNames.Count)); // the whole organization, every category
@@ -699,6 +706,11 @@ public sealed class OrganizationOffboardingTests : IDisposable
             AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ParentResourceEntityId = form,
             ResourceLifecycleState = ResourceLifecycleStates.Active, ResourceRegisteredOn = clock.GetUtcNow(),
         });
+        store.Heads.Add(new Domain.Features.Content.RecordContentHead
+        {
+            RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, CommittedContentRevision = 2, CommittedOperationId = Guid.CreateVersion7(),
+            CommittedManifestRoot = new byte[32], ContentHeadModifiedOn = clock.GetUtcNow(),
+        });
         var rejected = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(recordsDeleted: 1)), Guid.CreateVersion7(), Ct);
         Assert.Equal((OffboardingStates.Failed, false), (rejected.State, rejected.Recorded));
         var failed = Case(caseId);
@@ -713,6 +725,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
         // After manual review an operator resumes it; a report missing a required category fails it again.
         await DecideAsync(alice, caseId, OffboardingDecisions.Resume);
         store.Resources.RemoveAll(r => r.ResourceEntityId == record);
+        store.Heads.RemoveAll(h => h.FormRecordId == record);
         var missing = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(omit: OffboardingDispositionCategories.FormDefinitions)), Guid.CreateVersion7(), Ct);
         Assert.Equal(OffboardingStates.Failed, missing.State);
         Assert.Contains("CATEGORY_MISSING:FormDefinitions", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
@@ -762,6 +775,84 @@ public sealed class OrganizationOffboardingTests : IDisposable
         await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
         Assert.Equal(OffboardingStates.Failed, (await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct)).State);
         Assert.Contains("DELETED_UNDER_ORGANIZATION_HOLD", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+    }
+
+    // ---- C17 re-review: R-2, R-3, R-4 ----
+
+    [Fact]
+    public async Task C17R2NothingButTheEvidenceClassesIsKeptUnderTheImmutablePolicyAndAnyKeptClassMakesTheCaseRetained()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+
+        // Records, attachment versions or histories reported under the immutable-evidence policy are a mismatch (the engine never does that).
+        var report = Report().Select(c => c.CategoryName == OffboardingDispositionCategories.SoftDeletedAttachmentVersions ? c with { RetainedByImmutableAuditPolicyCount = 3 } : c).ToList();
+        Assert.Equal(OffboardingStates.Failed, (await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, report), Guid.CreateVersion7(), Ct)).State);
+        Assert.Contains("IMMUTABLE_POLICY_NOT_APPLICABLE:SoftDeletedAttachmentVersions", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+
+        // Another class kept under that policy (outside the immutable evidence and the users' identifiers) keeps the case Retained.
+        await DecideAsync(alice, caseId, OffboardingDecisions.Resume);
+        var kept = Report().Select(c => c.CategoryName == OffboardingDispositionCategories.ExportJobMetadata ? c with { RetainedByImmutableAuditPolicyCount = 1 } : c).ToList();
+        Assert.Equal(OffboardingStates.Retained, (await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, kept), Guid.CreateVersion7(), Ct)).State);
+    }
+
+    [Fact]
+    public async Task C17R3ARegistrationWithoutContentIsListedByTheAuthorityInsteadOfFailingTheCase()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ParentResourceEntityId = Guid.CreateVersion7(),
+            ResourceLifecycleState = ResourceLifecycleStates.Registered, ResourceRegisteredOn = clock.GetUtcNow(),
+        });
+
+        // The interrupted creation left no business row: the report does not mention it, and it is accepted.
+        Assert.Equal(OffboardingStates.Disposed, (await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct)).State);
+        Assert.Contains("\"registrations_without_content_count\":1", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+        await StageAsync(caseId, OffboardingStages.Complete);
+        var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
+        var listed = receipt.Classes.Single(c => c.ClassName == "AuthorityRegistrationsWithoutContent");
+        Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 1), (listed.Status, listed.RetainedCount!.Value));
+    }
+
+    [Fact]
+    public async Task C17R4OperatorsReEvaluateChangedHoldsAndCanPlaceAHoldAfterRevocation()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.HoldsEvaluated);
+
+        // A hold placed after the evaluation stops the revocation until two operators re-evaluate the holds.
+        store.RetentionLegalHolds.Add(Hold(RetentionLegalHoldScopes.Form, form: Guid.CreateVersion7()));
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.Revoke)));
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.ReevaluateHolds))); // the determination must match
+        await StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent);
+        Assert.Equal((OffboardingStates.HoldsEvaluated, 1), (Case(caseId).OffboardingStateName, Case(caseId).LegalHoldSnapshotCount!.Value));
+        Assert.NotNull(Case(caseId).LegalHoldsReevaluatedOn);
+        await StageAsync(caseId, OffboardingStages.Revoke);
+
+        // After revocation no organization user can place a hold: two operators place one while re-evaluating (one operator alone does not).
+        var recordHold = Guid.CreateVersion7();
+        store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = recordHold, ResourceLifecycleState = ResourceLifecycleStates.Active,
+            ResourceRegisteredOn = clock.GetUtcNow(),
+        });
+        placeHold = (RetentionLegalHoldScopes.Record, null, recordHold);
+        Assert.Equal("ApprovalRecorded", (await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.ReevaluateHolds, hold: LegalHoldDeterminations.HoldsPresent)).Outcome);
+        Assert.Single(store.RetentionLegalHolds);
+        Assert.Equal("StageCompleted", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.ReevaluateHolds, hold: LegalHoldDeterminations.HoldsPresent)).Outcome);
+        var placed = store.RetentionLegalHolds.Single(h => h.FormRecordId == recordHold);
+        Assert.Null(placed.PlacedByAuthorityUserId);
+        Assert.Equal(blake.Id, placed.PlacedByPlatformOperatorId);
+        Assert.Equal((2, RetentionPurgeService.LegalHoldSnapshotDigest(store.RetentionLegalHolds)), (Case(caseId).LegalHoldSnapshotCount!.Value, Case(caseId).LegalHoldSnapshotDigestHex));
+        Assert.Contains(store.Journal, j => j.OrganizationId == org && j.JournalEventKind == RetentionPurgeService.LegalHoldPlacedKind && j.JournalEventBodyJson.Contains(blake.Id.ToString("D"), StringComparison.Ordinal));
+        Assert.Equal(OffboardingStates.Revoked, Case(caseId).OffboardingStateName);
+        placeHold = null;
+
+        // The disposition is authorized against the new snapshot; once reported, the holds can no longer be re-evaluated.
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        Assert.Equal(AuthorityErrorCodes.OffboardingStageNotAvailable, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent)));
     }
 
     // ---- C17 review: B1, M1, M2, M9 ----
@@ -854,8 +945,10 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Contains(store.Sessions, x => x.OrganizationId == org && x.SessionRevokedOn is null);
         Assert.Equal(DataGovernanceGrantStatuses.Approved, store.DataGovernanceGrants.Single().GrantStatusName);
 
+        var flushes = store.FlushCount;
         var replay = await Journal.ReplayAsync("test-operator", Guid.CreateVersion7(), Ct);
         Assert.True(replay.GateOpen);
+        Assert.Equal(replay.EventsReplayed, store.FlushCount - flushes); // C17 re-review R-1: one write per replayed event (the guards see single steps)
         Assert.Equal(OffboardingStates.Revoked, Case(caseId).OffboardingStateName);
         Assert.All(store.Sessions.Where(x => x.OrganizationId == org), x => Assert.NotNull(x.SessionRevokedOn));
         Assert.All(store.RecordUnlocks.Where(u => u.OrganizationId == org), u => Assert.NotNull(u.UnlockRevokedOn));

@@ -31,11 +31,11 @@ public static class RetentionPurgeGrants
         "legal_holds", "form_drafts", "form_versions", "form_definitions", "organization_setting_candidates", "organization_settings", "organization_brandings",
         "organization_security_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities", "option_list_items", "option_lists",
         "organization_catalog_changes", "field_concepts", "user_preferences", "user_ui_preferences", "user_presences", "user_notifications", "team_memberships",
-        "team_membership_projection_states", "teams", "retention_policies",
+        "team_membership_projection_states", "teams", "retention_policies", "import_duplicate_mac_keys", "record_registration_abandonment_checks", "authority_command_operations",
     ];
 
     /// <summary>C17-M4: the personal columns of <c>users</c> offboarding erases (ids, issuer and subject are never updated).</summary>
-    public const string UserErasableColumns = "display_name, email_address, identity_display_name, preferred_name, job_title, is_active";
+    public const string UserErasableColumns = "display_name, email_address, identity_display_name, preferred_name, job_title, is_active, is_display_name_overridden, last_signed_in_on";
 
     /// <summary>
     /// Grants the retention purge role (created by the cluster bootstrap with its own credential; never by a migration). Returns false, granting
@@ -63,6 +63,7 @@ public static class RetentionPurgeGrants
         };
         statements.AddRange(RetentionPurgeDeletableTables.Concat(OffboardingDeletableTables).Distinct(StringComparer.Ordinal).Select(t => $"GRANT SELECT, DELETE ON public.{t} TO {purgeRole}"));
         statements.Add($"GRANT SELECT, UPDATE ({UserErasableColumns}) ON public.users TO {purgeRole}"); // C17-M4
+        statements.Add($"GRANT SELECT, UPDATE (tenant_lifecycle_status) ON public.tenants TO {purgeRole}"); // C17 re-review R-5
         foreach (var statement in statements)
         {
 #pragma warning disable EF1002 // identifiers validated above; never request input

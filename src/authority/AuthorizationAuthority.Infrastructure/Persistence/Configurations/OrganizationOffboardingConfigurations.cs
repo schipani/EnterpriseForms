@@ -58,15 +58,16 @@ public sealed class OrganizationOffboardingApprovalConfiguration : IEntityTypeCo
         builder.Property(e => e.ApprovalEvidenceIdentifier).HasMaxLength(128);
         builder.Property(e => e.ApprovalStateName).HasMaxLength(20);
         builder.Property(e => e.ApprovalClosureReasonName).HasMaxLength(40);
-        // One live approval per operator per stage: no operator supplies both approvals of a two-person stage.
-        builder.HasIndex(e => new { e.OrganizationOffboardingCaseId, e.OffboardingStageName, e.PlatformOperatorId }).IsUnique().HasFilter("approval_state_name IN ('Valid','Consumed')").HasDatabaseName("uq_offboarding_approval_operator_stage");
+        // One live approval per operator per stage: no operator supplies both approvals of a two-person stage. C17 re-review R-4: a hold
+        // re-evaluation can recur, so only its open (Valid) approvals are unique.
+        builder.HasIndex(e => new { e.OrganizationOffboardingCaseId, e.OffboardingStageName, e.PlatformOperatorId }).IsUnique().HasFilter("approval_state_name = 'Valid' OR (approval_state_name = 'Consumed' AND offboarding_stage_name <> 'ReevaluateHolds')").HasDatabaseName("uq_offboarding_approval_operator_stage");
         builder.HasIndex(e => e.ApprovalEvidenceSha256).IsUnique().HasDatabaseName("uq_offboarding_approval_evidence");
         builder.HasIndex(e => e.ApprovalEvidenceIdentifier).IsUnique().HasDatabaseName("uq_offboarding_approval_evidence_id");
         builder.HasOne<OrganizationOffboardingCase>().WithMany().HasForeignKey(e => e.OrganizationOffboardingCaseId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_offboarding_approval_case");
         builder.HasOne<PlatformOperator>().WithMany().HasForeignKey(e => e.PlatformOperatorId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_offboarding_approval_operator");
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel')");
+            t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel','ReevaluateHolds')");
             t.HasCheckConstraint("ck_offboarding_approval_state", "approval_state_name IN ('Valid','Consumed','Withdrawn','Invalidated')");
             t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
             t.HasCheckConstraint("ck_offboarding_approval_closed", "(approval_state_name IN ('Withdrawn','Invalidated')) = (approval_closed_on IS NOT NULL AND approval_closure_reason_name IS NOT NULL)");

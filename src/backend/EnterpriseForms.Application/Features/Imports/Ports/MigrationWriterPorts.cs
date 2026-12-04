@@ -110,4 +110,5 @@ public sealed class MigrationRecordWriter(CreateFormRecordHandler create, Update
 }
 
 /// <summary>Review C17-M7: an ownership transfer of a migration import, naming the job and the mapped source claim.</summary>
-public sealed record MigratedOwnershipTransfer(Guid MigrationImportJobId, string SourcePrincipalKind, Guid SourcePrincipalId, Guid? NewOwnerUserId, Guid? NewOwnerTeamId);
+/// <remarks>C17 re-review R-7: <c>SourceFormRecordId</c> is the package record the imported record came from (the Authority checks its owner claim).</remarks>
+public sealed record MigratedOwnershipTransfer(Guid MigrationImportJobId, string SourcePrincipalKind, Guid SourcePrincipalId, Guid? NewOwnerUserId, Guid? NewOwnerTeamId, Guid? SourceFormRecordId = null);

@@ -257,6 +257,11 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         ArgumentNullException.ThrowIfNull(filter);
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var query = context.ExportJobs.AsNoTracking().Where(j => j.TenantId == filter.TenantId && TerminalExportStates.Contains(j.ExportJobState) && j.TerminalOn != null);
+        if (filter.ExcludedExportJobId is { } retained)
+        {
+            query = query.Where(j => j.ExportJobId != retained); // C17 re-review R-8: the offboarding case's bound export
+        }
+
         if (filter.Cutoff is { } cutoff)
         {
             query = query.Where(j => j.TerminalOn < cutoff);
@@ -453,14 +458,37 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
                     // Records whose content is still present (not purged) keep the form: holds covering them retain it.
                     var retained = await context.FormRecords.AsNoTracking().Where(r => r.TenantId == tenantId && r.FormDefinitionId == form && r.RecordStatus != PurgedRecordStatus)
                         .OrderBy(r => r.FormRecordId).Take(1000).Select(r => r.FormRecordId).ToListAsync(cancellationToken).ConfigureAwait(false);
-                    result.Add(new RetentionOffboardingCandidate(form, "FormDefinition", [form], retained, []));
+                    // C17 re-review R-6: staged upload objects of the form's fields go before their upload-session rows.
+                    var staged = await (from s in context.UploadSessions.AsNoTracking()
+                                        join f in context.FieldDefinitions.AsNoTracking() on s.FieldDefinitionId equals f.FieldDefinitionId
+                                        where s.TenantId == tenantId && f.FormDefinitionId == form && s.StagingObjectPurgedOn == null
+                                        select s.StagingObjectKey).ToListAsync(cancellationToken).ConfigureAwait(false);
+                    result.Add(new RetentionOffboardingCandidate(form, "FormDefinition", [form], retained, staged.Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList()));
                 }
 
                 return result;
             }
 
             case RetentionCategories.OrganizationSettings:
+            case RetentionCategories.OperationalRecords:
                 return await recorded.ContainsAsync(tenantId, cancellationToken).ConfigureAwait(false) ? [] : [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])];
+
+            case RetentionCategories.OrganizationRecord:
+                return await recorded.ContainsAsync(tenantId, cancellationToken).ConfigureAwait(false) || !await context.Tenants.AsNoTracking().AnyAsync(t => t.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
+                    ? [] : [new RetentionOffboardingCandidate(tenantId, "Tenant", [], [], [])];
+
+            case RetentionCategories.SecurityIncidents:
+                return (await context.SecurityIncidents.AsNoTracking().Where(i => i.TenantId == tenantId && !recorded.Contains(i.SecurityIncidentId)).OrderBy(i => i.SecurityIncidentId).Take(limit)
+                    .Select(i => i.SecurityIncidentId).ToListAsync(cancellationToken).ConfigureAwait(false)).Select(i => new RetentionOffboardingCandidate(i, "SecurityIncident", [], [], [])).ToList();
+
+            case RetentionCategories.RetentionAdministration:
+            {
+                var proposals = await context.RetentionPurgeProposals.AsNoTracking().Where(p => p.TenantId == tenantId && !recorded.Contains(p.RetentionPurgeProposalId)).OrderBy(p => p.RetentionPurgeProposalId).Take(limit)
+                    .Select(p => p.RetentionPurgeProposalId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var runs = await context.RetentionPurgeRuns.AsNoTracking().Where(r => r.TenantId == tenantId && !recorded.Contains(r.RetentionPurgeRunId)).OrderBy(r => r.RetentionPurgeRunId).Take(limit)
+                    .Select(r => r.RetentionPurgeRunId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                return [.. proposals.Select(p => new RetentionOffboardingCandidate(p, "RetentionPurgeProposal", [], [], [])), .. runs.Select(r => new RetentionOffboardingCandidate(r, "RetentionPurgeRun", [], [], []))];
+            }
 
             case RetentionCategories.DirectoryPersonalData:
             case RetentionCategories.DirectoryIdentifiers:
@@ -514,6 +542,13 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
             },
             RetentionCategories.FormDefinitions => context => DeleteFormDefinitionAsync(context, tenantId, id, cancellationToken),
             RetentionCategories.OrganizationSettings => context => DeleteOrganizationSettingsAsync(context, tenantId, cancellationToken),
+            RetentionCategories.OperationalRecords => async context =>
+            {
+                // C17 re-review R-6: duplicate-detection key material, registration abandonment checks and Authority command operations.
+                await context.Database.ExecuteSqlAsync($"DELETE FROM import_duplicate_mac_keys WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM record_registration_abandonment_checks WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM authority_command_operations WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+            },
             RetentionCategories.DirectoryPersonalData when candidate.EntityTypeName == "Team" => async context =>
             {
                 await context.Database.ExecuteSqlAsync($"DELETE FROM team_membership_projection_states WHERE tenant_id = {tenantId} AND team_id = {id}", cancellationToken).ConfigureAwait(false);
@@ -528,9 +563,11 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
                 await context.Database.ExecuteSqlAsync($"DELETE FROM user_notifications WHERE tenant_id = {tenantId} AND recipient_user_id = {id}", cancellationToken).ConfigureAwait(false);
                 await context.Database.ExecuteSqlAsync($"DELETE FROM team_membership_projection_states WHERE tenant_id = {tenantId} AND member_user_id = {id}", cancellationToken).ConfigureAwait(false);
                 await context.Database.ExecuteSqlAsync($"DELETE FROM team_memberships WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                // The organization is marked offboarded first, so a case owner's later sign-in never writes names, times or presence again (R-5).
+                await context.Database.ExecuteSqlAsync($"UPDATE tenants SET tenant_lifecycle_status = {Domain.Features.Identity.Tenant.OffboardedStatus} WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
                 // Personal fields erased; the id, issuer and subject stay (evidence references the id; case owners sign in for the receipt).
                 var placeholder = "erased-" + id.ToString("N") + "@offboarded.invalid";
-                await context.Database.ExecuteSqlAsync($"UPDATE users SET display_name = {ErasedDisplayName}, email_address = {placeholder}, identity_display_name = '', preferred_name = NULL, job_title = NULL, is_active = FALSE WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"UPDATE users SET display_name = {ErasedDisplayName}, email_address = {placeholder}, identity_display_name = '', preferred_name = NULL, job_title = NULL, is_active = FALSE, is_display_name_overridden = TRUE, last_signed_in_on = NULL WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
             },
             RetentionCategories.RetentionPoliciesAndReleasedHolds when candidate.EntityTypeName == "LegalHold" => async context =>
             {

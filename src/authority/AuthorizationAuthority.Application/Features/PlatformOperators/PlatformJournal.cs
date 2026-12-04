@@ -301,6 +301,12 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
             head.LatestPlatformJournalDigest = digest;
             head.HeadModifiedOn = now;
             replayed++;
+
+            // C17 re-review R-1: write each replayed event before the next one, inside the same transaction, so the database guards see
+            // the real single steps (Frozen -> Exported -> ... -> Revoked; Requested -> Approved -> Executed) rather than one collapsed
+            // update from the restored state to the final one, which the transition guards rightly refuse. Nothing commits until every
+            // archived event applied.
+            await scope.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -318,8 +324,8 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
     /// <summary>
     /// Upserts every row of a replayed delta (operators first, so evidence and approvals can reference them). Approvals of requests this
     /// database no longer has are skipped. <paramref name="rows"/> carries the rows earlier events of this replay already added or
-    /// loaded: the scope saves once at the end, so such a row is tracked but not yet visible to a database lookup, and adding it again
-    /// would attach a second instance with the same key (an EF Core identity conflict that failed every multi-event replay).
+    /// loaded: they stay tracked across the per-event flushes (C17 R-1), and adding one again would attach a second instance with the
+    /// same key (an EF Core identity conflict that failed every multi-event replay).
     /// </summary>
     private static async Task ApplyDeltaAsync(IAuthorityScope scope, ReplayedRows rows, PlatformStateDelta delta, CancellationToken cancellationToken)
     {

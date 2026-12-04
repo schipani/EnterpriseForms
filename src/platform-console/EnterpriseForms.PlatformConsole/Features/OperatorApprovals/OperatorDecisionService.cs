@@ -16,7 +16,7 @@ public sealed record OperatorDecisionInput(string ExpectedStatementSha256, strin
 
 /// <summary>C17: an offboarding decision as the browser may send it (the stage and its inputs are bound into the signed statement).</summary>
 public sealed record OffboardingDecisionInput(string ExpectedStatementSha256, string Justification, string? Stage = null, Guid? ExportJobId = null, string? ExportManifestSha256 = null,
-    string? LegalHoldDetermination = null, string? LegalHoldReference = null);
+    string? LegalHoldDetermination = null, string? LegalHoldReference = null, string? PlaceHoldScope = null, Guid? PlaceHoldFormDefinitionId = null, Guid? PlaceHoldFormRecordId = null);
 
 /// <summary>
 /// One operator decision (approve, withdraw, reject) for the signed-in operator only. The console does not decide anything: it
@@ -201,7 +201,8 @@ public sealed partial class OperatorDecisionService(
         var (expected, justification) = ValidateInput(new OperatorDecisionInput(input.ExpectedStatementSha256, input.Justification));
         var correlation = SessionEndpoints.Correlation(http);
         OffboardingDecisionRequest Request(string? sha, string? evidenceKind, string? evidence, bool dryRun) =>
-            new(decision, input.Stage, sha, justification, evidenceKind, evidence, dryRun, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference);
+            new(decision, input.Stage, sha, justification, evidenceKind, evidence, dryRun, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference,
+                input.PlaceHoldScope, input.PlaceHoldFormDefinitionId, input.PlaceHoldFormRecordId);
         return await OperatorSessionGuard.RunAsync(http, session, store, environment, async () =>
         {
             try

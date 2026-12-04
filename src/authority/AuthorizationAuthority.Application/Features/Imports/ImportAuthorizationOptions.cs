@@ -27,7 +27,8 @@ public sealed class ImportAuthorizationOptions
     public int RebindExtensionHours { get; set; } = 24;
 
     /// <summary>Phase C17 (review C17-M7): how long a migration import's identity mapping approval covers its ownership transfers (1..720 hours).</summary>
-    public int IdentityMappingApprovalLifetimeHours { get; set; } = 168;
+    /// <remarks>C17 re-review R-7: 24 hours by default (the import authorization's lifetime), not a week.</remarks>
+    public int IdentityMappingApprovalLifetimeHours { get; set; } = 24;
 
     /// <summary>Maximum parent nesting of an imported tree (the effective-ownership walk bound).</summary>
     public int MaximumTreeDepth { get; set; } = 8;

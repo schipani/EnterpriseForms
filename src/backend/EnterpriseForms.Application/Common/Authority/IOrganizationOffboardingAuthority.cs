@@ -70,7 +70,7 @@ public sealed record AuthorityOffboardingReceipt(
 
 public sealed record OffboardingDispositionPendingLookup(int? Limit);
 
-public sealed record AuthorityOffboardingDispositionItem(Guid CaseId, Guid OrganizationId, DateTimeOffset DispositionAuthorizedOn);
+public sealed record AuthorityOffboardingDispositionItem(Guid CaseId, Guid OrganizationId, DateTimeOffset DispositionAuthorizedOn, Guid? RetainedExportJobId = null);
 
 public sealed record AuthorityOffboardingDispositionPending(IReadOnlyList<AuthorityOffboardingDispositionItem> Items, Guid CorrelationId);
 

@@ -56,6 +56,7 @@ public sealed class TransferOwnershipHandler(IBusinessStore store, IAuthorizatio
             migration_import_job_id = migrated.MigrationImportJobId,
             source_principal_kind = migrated.SourcePrincipalKind,
             source_principal_id = migrated.SourcePrincipalId,
+            source_form_record_id = migrated.SourceFormRecordId,
         }), idempotencyKey, cancellationToken).ConfigureAwait(false);
     }
 

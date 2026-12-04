@@ -237,6 +237,14 @@ internal sealed class MemoryRetentionStore : IRetentionStore
 
     public HashSet<Guid> SettingsTenants { get; } = [];
 
+    /// <summary>C17 re-review R-6: tenants with operational rows (duplicate-key material, abandonment checks, command operations).</summary>
+    public HashSet<Guid> OperationalTenants { get; } = [];
+
+    /// <summary>C17 re-review R-6: tenant rows (kept and reported) and security incidents (kept and reported).</summary>
+    public HashSet<Guid> TenantRows { get; } = [];
+
+    public List<(Guid SecurityIncidentId, Guid TenantId)> Incidents { get; } = [];
+
     /// <summary>Users reduced to their identifiers (personal fields erased).</summary>
     public HashSet<Guid> ErasedUsers { get; } = [];
 
@@ -254,6 +262,11 @@ internal sealed class MemoryRetentionStore : IRetentionStore
             RetentionCategories.FormDefinitions => Forms.Where(f => f.TenantId == tenantId).Select(f => new RetentionOffboardingCandidate(f.FormDefinitionId, "FormDefinition", [f.FormDefinitionId],
                 Records.Where(r => r.FormDefinitionId == f.FormDefinitionId && r.RecordStatus != "Deleted").Select(r => r.FormRecordId).ToList(), [])),
             RetentionCategories.OrganizationSettings => SettingsTenants.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])] : [],
+            RetentionCategories.OperationalRecords => OperationalTenants.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])] : [],
+            RetentionCategories.OrganizationRecord => TenantRows.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Tenant", [], [], [])] : [],
+            RetentionCategories.SecurityIncidents => Incidents.Where(i => i.TenantId == tenantId).Select(i => new RetentionOffboardingCandidate(i.SecurityIncidentId, "SecurityIncident", [], [], [])),
+            RetentionCategories.RetentionAdministration => Proposals.Where(p => p.TenantId == tenantId).Select(p => new RetentionOffboardingCandidate(p.RetentionPurgeProposalId, "RetentionPurgeProposal", [], [], []))
+                .Concat(Runs.Where(r => r.TenantId == tenantId).Select(r => new RetentionOffboardingCandidate(r.RetentionPurgeRunId, "RetentionPurgeRun", [], [], []))),
             RetentionCategories.DirectoryPersonalData => Users.Where(u => u.TenantId == tenantId).Select(u => new RetentionOffboardingCandidate(u.UserId, "User", [], [], []))
                 .Concat(Teams.Where(t => t.TenantId == tenantId).Select(t => new RetentionOffboardingCandidate(t.TeamId, "Team", [], [], []))),
             RetentionCategories.DirectoryIdentifiers => Users.Where(u => u.TenantId == tenantId).Select(u => new RetentionOffboardingCandidate(u.UserId, "User", [], [], [])),
@@ -287,6 +300,9 @@ internal sealed class MemoryRetentionStore : IRetentionStore
                 break;
             case RetentionCategories.OrganizationSettings:
                 SettingsTenants.Remove(tenantId);
+                break;
+            case RetentionCategories.OperationalRecords:
+                OperationalTenants.Remove(tenantId);
                 break;
             case RetentionCategories.DirectoryPersonalData when candidate.EntityTypeName == "Team":
                 Teams.RemoveAll(t => t.TeamId == candidate.EntityId);

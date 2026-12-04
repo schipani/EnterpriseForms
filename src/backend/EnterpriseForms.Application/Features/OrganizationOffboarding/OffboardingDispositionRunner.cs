@@ -33,7 +33,7 @@ public sealed class OffboardingDispositionRunner(IOffboardingDispositionAuthorit
             try
             {
                 var result = await disposition.DisposeAsync(new RetentionDispositionRequest(item.OrganizationId, item.CaseId, RetentionDispositionBases.OrganizationOffboarding,
-                    RetentionDispositionScopes.Organization, null, null, null, null), cancellationToken).ConfigureAwait(false);
+                    RetentionDispositionScopes.Organization, null, null, null, null) { RetainedExportJobId = item.RetainedExportJobId }, cancellationToken).ConfigureAwait(false);
                 if (result.DispositionOperationId != item.CaseId)
                 {
                     throw new InvalidOperationException("the disposition answered for another operation");

@@ -1067,7 +1067,7 @@ public sealed class MigrationImportService(
                 // job's live identity mapping approval made (with step-up) by this importer. That approval-time step-up is the assurance; no
                 // stored step-up flag is replayed and no new step-up is asked for.
                 var result = await records.TransferMigratedOwnershipAsync(context, target, new MigratedOwnershipTransfer(job.MigrationImportJobId, claim.PrincipalKind, claim.SourcePrincipalId,
-                    claim.PrincipalKind == "User" ? owner : null, claim.PrincipalKind == "Team" ? owner : null), MigrationImportRules.Key(job.MigrationImportJobId, "owner", sourceId), cancellationToken).ConfigureAwait(false);
+                    claim.PrincipalKind == "User" ? owner : null, claim.PrincipalKind == "Team" ? owner : null, sourceId), MigrationImportRules.Key(job.MigrationImportJobId, "owner", sourceId), cancellationToken).ConfigureAwait(false);
                 if (result.Command.Effective)
                 {
                     progress.OwnersApplied.Add(sourceId);

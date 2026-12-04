@@ -289,7 +289,7 @@ public sealed partial class OrganizationOffboardingService(
         var limit = Math.Clamp(query.Limit ?? 10, 1, 50);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var cases = await scope.OrganizationOffboarding.GetCasesAwaitingDispositionAsync(limit, cancellationToken).ConfigureAwait(false);
-        return new OffboardingDispositionPending(cases.Select(c => new OffboardingDispositionPendingItem(c.OrganizationOffboardingCaseId, c.OrganizationId, c.DispositionAuthorizedOn!.Value)).ToList(), correlationId);
+        return new OffboardingDispositionPending(cases.Select(c => new OffboardingDispositionPendingItem(c.OrganizationOffboardingCaseId, c.OrganizationId, c.DispositionAuthorizedOn!.Value, c.ExportJobId)).ToList(), correlationId);
     }
 
     /// <summary>
@@ -361,7 +361,9 @@ public sealed partial class OrganizationOffboardingService(
             return new OffboardingDispositionReportResult(caseId, offboardingCase.OffboardingStateName, false, correlationId);
         }
 
-        var retained = categories.Any(c => c.RetainedByLegalHoldCount > 0 || c.ExceptionRequiresManualReviewCount > 0);
+        // C17 re-review R-2: anything not deleted outside the designated evidence classes keeps the case Retained (never Disposed).
+        var retained = categories.Any(c => !OffboardingDispositionCategories.DesignatedEvidence.Contains(c.CategoryName)
+                                           && (c.RetainedByLegalHoldCount > 0 || c.ExceptionRequiresManualReviewCount > 0 || c.RetainedByImmutableAuditPolicyCount > 0));
         offboardingCase.DispositionReportJson = reportJson;
         offboardingCase.DispositionReportedOn = now;
         offboardingCase.OffboardingStateName = retained ? OffboardingStates.Retained : OffboardingStates.Disposed;
@@ -435,7 +437,7 @@ public sealed partial class OrganizationOffboardingService(
     }
 
     private sealed record DecisionContext(IAuthorityScope Scope, PlatformJournalHead Head, OrganizationAuthorizationState State, PlatformOperator Me, OrganizationOffboardingCase Case,
-        List<OrganizationOffboardingApproval> Approvals, OffboardingDecisionRequest Input, string Decision, string? Stage, string Justification, DateTimeOffset Now, Guid CorrelationId);
+        List<OrganizationOffboardingApproval> Approvals, OffboardingDecisionRequest Input, string Decision, string? Stage, string Justification, DateTimeOffset Now, Guid CorrelationId, TimeProvider Clock);
 
     /// <summary>A validated decision: the statement it binds and the inputs it carries (nothing is changed yet).</summary>
     private sealed record Plan(string StatementJson, string StatementSha256, ExportAuthorization? Export, string? ReceiptJson);
@@ -469,7 +471,7 @@ public sealed partial class OrganizationOffboardingService(
             var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(caseId, cancellationToken).ConfigureAwait(false) ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
             var approvals = await scope.OrganizationOffboarding.GetApprovalsAsync(caseId, cancellationToken).ConfigureAwait(false);
             var stage = string.IsNullOrWhiteSpace(input.Stage) ? null : input.Stage.Trim();
-            var c = new DecisionContext(scope, head, state, me, offboardingCase, approvals, input, decision, stage, justification, Now(), correlationId);
+            var c = new DecisionContext(scope, head, state, me, offboardingCase, approvals, input, decision, stage, justification, Now(), correlationId, clock);
             Plan plan;
             try
             {
@@ -575,7 +577,17 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingDecisions.Approve:
             {
                 var next = NextStage(c.Case);
-                if (next is null || c.Stage != next)
+                if (c.Stage == OffboardingStages.ReevaluateHolds)
+                {
+                    // C17 re-review R-4: an out-of-line, two-operator re-evaluation (it never moves the case's state).
+                    if (!OffboardingStages.CanReevaluateHolds(c.Case))
+                    {
+                        throw new AuthorityException(AuthorityErrorCodes.OffboardingStageNotAvailable, 409, false, "the holds can be re-evaluated only at HoldsEvaluated or Revoked, before the disposition is reported");
+                    }
+
+                    next = OffboardingStages.ReevaluateHolds;
+                }
+                else if (next is null || c.Stage != next)
                 {
                     throw new AuthorityException(AuthorityErrorCodes.OffboardingStageNotAvailable, 409, false, next is null ? "the case awaits no operator stage now" : $"the case awaits {next}");
                 }
@@ -589,7 +601,7 @@ public sealed partial class OrganizationOffboardingService(
                 {
                     export = await VerifyExportAsync(c, cancellationToken).ConfigureAwait(false);
                 }
-                else if (next == OffboardingStages.EvaluateHolds)
+                else if (next is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds)
                 {
                     if (c.Input.LegalHoldDetermination is not { } determination || !LegalHoldDeterminations.All.Contains(determination))
                     {
@@ -601,14 +613,25 @@ public sealed partial class OrganizationOffboardingService(
                         throw AuthorityException.Invalid("legal_hold_reference must be 3 to 100 characters (letters, digits, space and . _ : / # -)");
                     }
 
+                    var placing = next == OffboardingStages.ReevaluateHolds && await ValidateHoldPlacementAsync(c, cancellationToken).ConfigureAwait(false);
+                    if (next == OffboardingStages.EvaluateHolds && c.Input.PlaceHoldScope is not null)
+                    {
+                        throw AuthorityException.Invalid("a hold is placed by operators only when they re-evaluate the holds");
+                    }
+
                     // C17-M5: the determination is bound to the Authority-held holds (the only holds a disposition observes): Active holds
                     // mean HoldsPresent, none means NoHoldsKnown (a hold known only outside the Authority must be placed there first).
                     var activeHolds = await c.Scope.Retention.GetLegalHoldsAsync(c.Case.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
-                    if ((activeHolds.Count > 0) != (determination == LegalHoldDeterminations.HoldsPresent))
+                    if ((activeHolds.Count > 0 || placing) != (determination == LegalHoldDeterminations.HoldsPresent))
                     {
                         throw new AuthorityException(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, 409, false,
-                            activeHolds.Count > 0 ? "the organization has Active legal holds: the determination is HoldsPresent" : "the organization has no Active legal hold: place it first, or determine NoHoldsKnown");
+                            activeHolds.Count > 0 || placing ? "the organization has Active legal holds: the determination is HoldsPresent" : "the organization has no Active legal hold: place it first, or determine NoHoldsKnown");
                     }
+                }
+                else if (next == OffboardingStages.Revoke)
+                {
+                    // C17 re-review R-4: the holds must still be the evaluated ones when access is revoked (re-evaluate them first otherwise).
+                    await RequireHoldSnapshotAsync(c.Scope, c.Case, cancellationToken).ConfigureAwait(false);
                 }
                 else if (next == OffboardingStages.AuthorizeDisposition)
                 {
@@ -683,8 +706,12 @@ public sealed partial class OrganizationOffboardingService(
             interrupted_state = c.Case.InterruptedStateName,
             export_job_id = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.Export ? c.Input.ExportJobId : null,
             export_manifest_sha256 = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.Export ? c.Input.ExportManifestSha256?.Trim().ToLowerInvariant() : null,
-            legal_hold_determination = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.EvaluateHolds ? c.Input.LegalHoldDetermination : null,
-            legal_hold_reference = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.EvaluateHolds ? c.Input.LegalHoldReference?.Trim() : null,
+            legal_hold_determination = c.Decision == OffboardingDecisions.Approve && c.Stage is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds ? c.Input.LegalHoldDetermination : null,
+            legal_hold_reference = c.Decision == OffboardingDecisions.Approve && c.Stage is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds ? c.Input.LegalHoldReference?.Trim() : null,
+            place_hold_scope = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Input.PlaceHoldScope : null,
+            place_hold_form_definition_id = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Input.PlaceHoldFormDefinitionId : null,
+            place_hold_form_record_id = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Input.PlaceHoldFormRecordId : null,
+            current_legal_hold_snapshot_digest_hex = c.Decision == OffboardingDecisions.Approve && c.Stage == OffboardingStages.ReevaluateHolds ? c.Case.LegalHoldSnapshotDigestHex : null,
             receipt_sha256 = receiptJson is null ? null : Convert.ToHexStringLower(CanonicalJson.Digest(receiptJson)),
         };
         var json = CanonicalJson.Serialize(statement);
@@ -917,6 +944,28 @@ public sealed partial class OrganizationOffboardingService(
                 offboardingCase.LegalHoldSnapshotDigestHex = RetentionPurgeService.LegalHoldSnapshotDigest(holds);
                 offboardingCase.LegalHoldSnapshotCount = holds.Count;
                 return new { legal_hold_determination = offboardingCase.LegalHoldDeterminationName, legal_hold_snapshot_digest_hex = offboardingCase.LegalHoldSnapshotDigestHex, legal_hold_snapshot_count = holds.Count };
+            case OffboardingStages.ReevaluateHolds:
+            {
+                // C17 re-review R-4: optionally the hold the operators place, then the new determination and Authority hold snapshot.
+                var placed = c.Input.PlaceHoldScope is { } scopeName
+                    ? RetentionPurgeService.PlaceOperatorHold(c.Scope, c.State, Guid.CreateVersion7(), scopeName, c.Input.PlaceHoldFormDefinitionId, c.Input.PlaceHoldFormRecordId, c.Me.PlatformOperatorId,
+                        [.. approvals.Select(a => a.PlatformOperatorId).Distinct()], c.CorrelationId, c.Clock)
+                    : null;
+                var current = await c.Scope.Retention.GetLegalHoldsAsync(offboardingCase.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
+                offboardingCase.LegalHoldDeterminationName = c.Input.LegalHoldDetermination;
+                offboardingCase.LegalHoldReferenceText = c.Input.LegalHoldReference!.Trim();
+                offboardingCase.LegalHoldSnapshotDigestHex = RetentionPurgeService.LegalHoldSnapshotDigest(current);
+                offboardingCase.LegalHoldSnapshotCount = current.Count;
+                offboardingCase.LegalHoldsReevaluatedOn = now;
+                return new
+                {
+                    legal_hold_determination = offboardingCase.LegalHoldDeterminationName,
+                    legal_hold_snapshot_digest_hex = offboardingCase.LegalHoldSnapshotDigestHex,
+                    legal_hold_snapshot_count = current.Count,
+                    placed_retention_legal_hold_id = placed?.RetentionLegalHoldId,
+                };
+            }
+
             case OffboardingStages.Revoke:
                 return await RevokeAccessAsync(c, approvals, cancellationToken).ConfigureAwait(false);
             case OffboardingStages.AuthorizeDisposition:
@@ -1091,9 +1140,10 @@ public sealed partial class OrganizationOffboardingService(
                 : category.RetainedByLegalHoldCount > 0 ? OffboardingReceiptStatuses.RetainedByLegalHold
                 : category.RetainedByImmutableAuditPolicyCount > 0 ? OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy
                 : OffboardingReceiptStatuses.Deleted;
-            // C17-M3: record, attachment-version and history counts were verified against the Authority's own dispositions; the other
-            // classes exist only in the business database, so their counts are the retention engine's report.
-            var source = AuthorityVerifiedCategories.Contains(category.CategoryName) ? "AuthorityVerifiedDispositionReport" : "BusinessDispositionReport";
+            // C17-M3 / re-review R-2: record, attachment-version and history deletions are the purges the Authority accepted (it verified the
+            // content first); they confirm the Authority's acceptance, not the physical removal of business bytes. The other classes exist only
+            // in the business database, so their counts are the retention engine's report.
+            var source = AuthorityVerifiedCategories.Contains(category.CategoryName) ? "AuthorityAcceptedPurge" : "BusinessDispositionReport";
             classes.Add(new ReceiptClass("Business." + category.CategoryName, status, null, source, category.DeletedCount,
                 category.RetainedByLegalHoldCount + category.RetainedByImmutableAuditPolicyCount + category.ExceptionRequiresManualReviewCount, NoteFor(category.CategoryName)));
         }
@@ -1112,6 +1162,13 @@ public sealed partial class OrganizationOffboardingService(
 
         // C17 (receipt access): the owners named on the case keep their identity bindings so they can read this receipt and retrieve the bound
         // export until it expires; nothing deletes them automatically afterwards, so they are listed for manual deletion after that date.
+        // C17 re-review R-3: registrations that never received accepted content are listed by the Authority itself (the business may have no row).
+        if (VerificationCount(c.DispositionVerificationJson, "registrations_without_content_count") is > 0 and var withoutContent)
+        {
+            classes.Add(new ReceiptClass("AuthorityRegistrationsWithoutContent", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "AuthorityRegistry", null, withoutContent,
+                "REGISTERED_WITHOUT_ACCEPTED_CONTENT"));
+        }
+
         classes.Add(new ReceiptClass("AuthorityIdentityBindings", OffboardingReceiptStatuses.ExceptionRequiresManualReview, c.ExportArtifactExpiresOn, "AuthorityPolicy", null,
             OffboardingRevocation.Recipients(c).Count, "KEPT_FOR_CASE_OWNERS_RECEIPT_ACCESS_UNTIL_EXPIRY"));
 
@@ -1119,6 +1176,9 @@ public sealed partial class OrganizationOffboardingService(
         classes.Add(new ReceiptClass("RevokedAccessGrants", OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, null, "AuthorityPolicy", null,
             c.RevokedGovernanceGrantCount + c.RevokedImportAuthorizationCount + c.WithdrawnPurgeProposalCount + c.RevokedExportAuthorizationCount, "GRANTS_REVOKED_AND_KEPT_AS_HISTORY"));
         // C17 review m9: the bound export stays retrievable by the owners named on the case until it expires.
+        // C17 re-review R-8: the bound export's job metadata is kept with its package for the case owners' access; nothing removes it afterwards.
+        classes.Add(new ReceiptClass("Business.BoundExportJobMetadata", OffboardingReceiptStatuses.ExceptionRequiresManualReview, c.ExportArtifactExpiresOn, "ExportAuthorization", null, 1,
+            "KEPT_WITH_THE_PACKAGE_UNTIL_EXPIRY_THEN_MANUAL_DELETION"));
         classes.Add(new ReceiptClass("PortableExportPackage", OffboardingReceiptStatuses.ScheduledForDeletion, c.ExportArtifactExpiresOn, "ExportAuthorization", null, null,
             c.ExportArtifactExpiresOn is null ? "EXPORT_EXPIRY_UNKNOWN" : "AVAILABLE_TO_CASE_OWNERS_UNTIL_EXPIRY"));
         var backupExpiry = options.ProviderBackupRetentionDays is { } days && c.DispositionReportedOn is { } reported ? reported.AddDays(days) : (DateTimeOffset?)null;
@@ -1140,6 +1200,10 @@ public sealed partial class OrganizationOffboardingService(
         OffboardingDispositionCategories.DirectoryIdentifiers => "USER_IDS_AND_SIGN_IN_SUBJECTS_KEPT_FOR_EVIDENCE_AND_RECEIPT_ACCESS",
         OffboardingDispositionCategories.FormDefinitions => "DEFINITIONS_VERSIONS_DRAFTS_FIELDS_AND_RECORD_SHELLS",
         OffboardingDispositionCategories.MigrationImportJobs => "JOBS_PARTS_AND_STAGED_PACKAGE_OBJECTS",
+        OffboardingDispositionCategories.OperationalRecords => "DUPLICATE_KEY_MATERIAL_ABANDONMENT_CHECKS_AND_COMMAND_OPERATIONS",
+        OffboardingDispositionCategories.OrganizationRecord => "TENANT_ROW_ANCHORS_RETAINED_ROWS",
+        OffboardingDispositionCategories.SecurityIncidents => "SECURITY_INCIDENTS_AND_NOTES_NOT_DISPOSED",
+        OffboardingDispositionCategories.RetentionAdministration => "DISPOSITION_EVIDENCE_KEPT",
         _ => null,
     };
 
@@ -1181,6 +1245,17 @@ public sealed partial class OrganizationOffboardingService(
 
     private sealed record DispositionVerification(string Json, List<string> Mismatches);
 
+    private static int? VerificationCount(string? json, string property)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : null;
+    }
+
     /// <summary>
     /// C17-M3: verifies a disposition report against what the Authority itself knows. Records: the registered form records (abandoned
     /// registrations excluded) minus those purged before the case must all be reported, as deleted exactly when the Authority accepted their
@@ -1219,11 +1294,17 @@ public sealed partial class OrganizationOffboardingService(
         var purges = await scope.Retention.GetOrganizationDispositionsAsync(organizationId, Domain.Features.Retention.RecordContentDispositionKinds.RecordPurged, cancellationToken).ConfigureAwait(false);
         var purgedByCase = purges.Where(d => d.RetentionPurgeAuthorizationId == c.OrganizationOffboardingCaseId).Select(d => d.FormRecordId).ToHashSet();
         var purgedBefore = purges.Where(d => d.RetentionPurgeAuthorizationId != c.OrganizationOffboardingCaseId && !purgedByCase.Contains(d.FormRecordId)).Select(d => d.FormRecordId).ToHashSet();
-        var remaining = records.Where(r => !purgedByCase.Contains(r.ResourceEntityId) && !purgedBefore.Contains(r.ResourceEntityId)).ToList();
+        var remainingAll = records.Where(r => !purgedByCase.Contains(r.ResourceEntityId) && !purgedBefore.Contains(r.ResourceEntityId)).ToList();
+        // C17 re-review R-3: a registration without accepted content (an interrupted creation) may have no business row at all; the Authority
+        // lists it itself for manual review instead of expecting the engine to report it.
+        var heads = await scope.GetContentHeadsAsync(organizationId, remainingAll.Select(r => r.ResourceEntityId).ToList(), cancellationToken).ConfigureAwait(false);
+        var withContent = heads.Where(h => h.CommittedOperationId is not null && h.CommittedContentRevision > 0).Select(h => h.FormRecordId).ToHashSet();
+        var remaining = remainingAll.Where(r => withContent.Contains(r.ResourceEntityId)).ToList();
+        var withoutContent = remainingAll.Count - remaining.Count;
         bool Held(AuthorityResource r) => holds.Any(h => h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Organization
             || (h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Form && h.FormDefinitionId == r.ParentResourceEntityId)
             || (h.HoldScopeName == Domain.Features.Retention.RetentionLegalHoldScopes.Record && h.FormRecordId == r.ResourceEntityId));
-        var coveredRemaining = remaining.Count(Held);
+        var coveredRemaining = remainingAll.Count(Held);
         var heldDisposed = records.Count(r => purgedByCase.Contains(r.ResourceEntityId) && Held(r));
 
         OffboardingDispositionCategory Category(string name) => byName.TryGetValue(name, out var found) ? found : new OffboardingDispositionCategory(name, 0, 0, 0, 0);
@@ -1238,9 +1319,19 @@ public sealed partial class OrganizationOffboardingService(
             mismatches.Add("RECORDS_DELETED_COUNT_MISMATCH");
         }
 
-        if (recordsOpen != remaining.Count)
+        if (recordsOpen < remaining.Count || recordsOpen > remaining.Count + withoutContent)
         {
             mismatches.Add("RECORDS_REMAINING_COUNT_MISMATCH");
+        }
+
+        // C17 re-review R-2: the engine never keeps a record, an attachment version or a history under the immutable-evidence policy.
+        foreach (var name in new[] { OffboardingDispositionCategories.ArchivedRecords, OffboardingDispositionCategories.DeletedRecords, OffboardingDispositionCategories.SoftDeletedAttachmentVersions,
+                     OffboardingDispositionCategories.PreEncryptionPlaintextHistory })
+        {
+            if (Category(name).RetainedByImmutableAuditPolicyCount != 0)
+            {
+                mismatches.Add("IMMUTABLE_POLICY_NOT_APPLICABLE:" + name);
+            }
         }
 
         if (recordsHeld > coveredRemaining)
@@ -1274,6 +1365,7 @@ public sealed partial class OrganizationOffboardingService(
             records_purged_by_case_count = purgedByCase.Count,
             records_purged_before_case_count = purgedBefore.Count,
             records_remaining_count = remaining.Count,
+            registrations_without_content_count = withoutContent,
             records_remaining_under_hold_count = coveredRemaining,
             attachment_versions_disposed_by_case_count = attachmentDisposals,
             field_histories_disposed_by_case_count = historyDisposals,
@@ -1285,13 +1377,53 @@ public sealed partial class OrganizationOffboardingService(
         return new DispositionVerification(json, mismatches);
     }
 
+    /// <summary>
+    /// C17 re-review R-4: validates the hold the operators place while re-evaluating (Organization; Form or Record registered in this
+    /// organization). Returns whether a hold is placed.
+    /// </summary>
+    private static async Task<bool> ValidateHoldPlacementAsync(DecisionContext c, CancellationToken cancellationToken)
+    {
+        var input = c.Input;
+        if (input.PlaceHoldScope is null)
+        {
+            if (input.PlaceHoldFormDefinitionId is not null || input.PlaceHoldFormRecordId is not null)
+            {
+                throw AuthorityException.Invalid("place_hold_scope is required with a form or record");
+            }
+
+            return false;
+        }
+
+        var valid = input.PlaceHoldScope switch
+        {
+            Domain.Features.Retention.RetentionLegalHoldScopes.Organization => input.PlaceHoldFormDefinitionId is null && input.PlaceHoldFormRecordId is null,
+            Domain.Features.Retention.RetentionLegalHoldScopes.Form => input.PlaceHoldFormDefinitionId is not null && input.PlaceHoldFormRecordId is null,
+            Domain.Features.Retention.RetentionLegalHoldScopes.Record => input.PlaceHoldFormDefinitionId is null && input.PlaceHoldFormRecordId is not null,
+            _ => false,
+        };
+        if (!valid)
+        {
+            throw AuthorityException.Invalid("place_hold_scope must be Organization, Form with place_hold_form_definition_id, or Record with place_hold_form_record_id");
+        }
+
+        var target = input.PlaceHoldFormDefinitionId is { } form
+            ? await c.Scope.FindResourceAsync(c.Case.OrganizationId, ResourceTypeNames.FormDefinition, form, cancellationToken).ConfigureAwait(false)
+            : input.PlaceHoldFormRecordId is { } record ? await c.Scope.FindResourceAsync(c.Case.OrganizationId, ResourceTypeNames.FormRecord, record, cancellationToken).ConfigureAwait(false) : null;
+        if (input.PlaceHoldScope != Domain.Features.Retention.RetentionLegalHoldScopes.Organization && target is null)
+        {
+            throw AuthorityException.Invalid("the form or record is not registered in this organization");
+        }
+
+        return true;
+    }
+
     /// <summary>C17-M5: the Active Authority-held holds still match the snapshot the case bound at EvaluateHolds.</summary>
     private static async Task RequireHoldSnapshotAsync(IAuthorityScope scope, OrganizationOffboardingCase c, CancellationToken cancellationToken)
     {
         var holds = await scope.Retention.GetLegalHoldsAsync(c.OrganizationId, activeOnly: true, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(RetentionPurgeService.LegalHoldSnapshotDigest(holds), c.LegalHoldSnapshotDigestHex, StringComparison.Ordinal))
         {
-            throw new AuthorityException(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, 409, false, "the organization's legal holds changed since they were evaluated; fail the case for manual review");
+            throw new AuthorityException(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, 409, false, "the organization's legal holds changed since they were evaluated; two operators re-evaluate them (ReevaluateHolds) first");
         }
     }
 

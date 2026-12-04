@@ -157,8 +157,13 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
     /// the named source claim with exactly this new owner, the actor is the approver (whose approval was stepped up) and the approver still
     /// holds <c>organization_owner</c>. Returns normally when covered; refuses with <c>IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED</c> otherwise.
     /// </summary>
+    /// <remarks>
+    /// C17 re-review R-7: the transfer is also bound to the job's own imported record and the package's claim for it: the record was
+    /// registered by the approver's own binding after the approval, and the named source record is one of the published package's records
+    /// whose owner in the source organization's graph is the named claim. Without that binding an approver could move any record they own.
+    /// </remarks>
     public static async Task RequireOwnerMappingAsync(IAuthorityScope scope, Guid organizationId, Guid actorUserId, DesiredStateGraph graph, Guid migrationImportJobId, string? sourcePrincipalKind,
-        Guid? sourcePrincipalId, Guid? newOwnerUserId, Guid? newOwnerTeamId, DateTimeOffset now, CancellationToken cancellationToken)
+        Guid? sourcePrincipalId, Guid? newOwnerUserId, Guid? newOwnerTeamId, DateTimeOffset now, CancellationToken cancellationToken, Guid? formRecordId = null, Guid? sourceFormRecordId = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(graph);
@@ -171,6 +176,29 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
         if (!covered)
         {
             throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the transfer is not covered by an owner-type entry of the migration import's live identity mapping approval");
+        }
+
+        // R-7: the job's own imported record, registered by the approver after the approval.
+        var resource = formRecordId is { } recordId ? await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormRecord, recordId, cancellationToken).ConfigureAwait(false) : null;
+        var registering = resource?.RegisteredBySecurityCommandId is { } commandId ? await scope.FindCommandAsync(commandId, cancellationToken).ConfigureAwait(false) : null;
+        if (registering is null || registering.ActorIdentityBindingId != approval!.ApprovedByIdentityBindingId || registering.CommandCreatedOn < approval.ApprovedOn)
+        {
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the record was not imported by this migration import's approver after the approval");
+        }
+
+        // R-7: the package's claim for that record: a record of the published package whose source owner is the named claim.
+        var export = await scope.Exports.FindAsync(approval.SourceExportAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var packageRecords = export is null ? [] : (System.Text.Json.JsonSerializer.Deserialize<List<ExportResolvedRecord>>(export.ResolvedRecordsJson, CanonicalJson.Options) ?? []).Select(r => r.FormRecordId).ToHashSet();
+        if (export is null || sourceFormRecordId is not { } sourceRecord || !packageRecords.Contains(sourceRecord))
+        {
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the source record is not a record of the migration package");
+        }
+
+        var sourceGraph = export.OrganizationId == organizationId ? graph : new DesiredStateGraph(await scope.GetActiveEdgesAsync(export.OrganizationId, cancellationToken).ConfigureAwait(false));
+        var claimType = sourcePrincipalKind == ImportIdentityPrincipalKinds.User ? ResourceTypeNames.User : ResourceTypeNames.Team;
+        if (!sourceGraph.EdgesOf(ResourceTypeNames.FormRecord, sourceRecord, "owner").Any(e => e.SubjectTypeName == claimType && e.SubjectEntityId == sourcePrincipalId))
+        {
+            throw new AuthorityException(OwnerMappingNotApproved, 403, false, "the named claim is not the source record's owner in the migration package's organization");
         }
     }
 
