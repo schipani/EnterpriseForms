@@ -1,6 +1,9 @@
+import type { EnterpriseFormsV1Components } from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
+
+type S = EnterpriseFormsV1Components["schemas"];
 
 /**
  * Phase C16 (CLAUDE.md §2.2 FieldConcepts): the organization's field concepts and the mapping of a field to one, through the app-shell
@@ -14,28 +17,11 @@ export const FIELD_CONCEPT_ENDPOINTS = {
   setFieldConcept: "fieldConcepts.setFieldConcept",
 } as const;
 
-export interface FieldConcept {
-  fieldConceptId: string;
-  conceptKey: string;
-  conceptDisplayName: string;
-  conceptDescription: string;
-  conceptDataType: string;
-  conceptLifecycleStatus: string;
-  fieldConceptRevision: number;
-  mappedFieldCount: number | null;
-}
+export type FieldConcept = S["FieldConceptResponse"];
 
-export interface FieldConceptMapping {
-  fieldDefinitionId: string;
-  fieldConceptId: string | null;
-  fieldDefinitionRevision: number;
-}
+export type FieldConceptMapping = S["FieldConceptMappingResponse"];
 
-export interface FieldConceptCatalogue {
-  concepts: FieldConcept[];
-  canManage: boolean;
-  mappings: FieldConceptMapping[] | null;
-}
+export type FieldConceptCatalogue = S["FieldConceptCatalogueResponse"];
 
 export interface CreateFieldConceptRequest {
   conceptKey: string;
