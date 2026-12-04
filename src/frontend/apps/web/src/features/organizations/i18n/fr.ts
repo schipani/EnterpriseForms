@@ -22,6 +22,7 @@ export const fr = {
   "organizations.layout.item.dataProtection": "Protection des données",
   "organizations.layout.item.securityAdministrators": "Administrateurs de la sécurité",
   "organizations.layout.item.searchApprovals": "Approbations de recherche",
+  "organizations.layout.item.offboarding": "Départ de l'organisation",
   "organizations.layout.noPermission.heading": "Organisation",
   "organizations.layout.noPermission.title": "Aucune autorisation",
   "organizations.layout.noPermission.body": "L'administration de l'organisation est réservée aux propriétaires de l'organisation et aux administrateurs de la sécurité. L'accès est décidé par l'Autorité d'autorisation indépendante.",

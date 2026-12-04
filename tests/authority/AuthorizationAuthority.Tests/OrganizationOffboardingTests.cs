@@ -294,12 +294,19 @@ public sealed class OrganizationOffboardingTests : IDisposable
         await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Freeze);
         Assert.False(State(org).OrganizationWriteFenceEnabled);
 
+        // Evidence is single use: a withdrawal replayed with the same evidence is refused.
+        var withdrawPreview = await Service.DecideAsync(alice.Actor, caseId, Input(OffboardingDecisions.Withdraw, OffboardingStages.Freeze, dryRun: true), Guid.CreateVersion7(), Ct);
+        var withdrawal = Evidence(alice, OffboardingDecisions.Withdraw, caseId, org, withdrawPreview.StatementSha256);
+        Assert.Equal("ApprovalWithdrawn", (await Service.DecideAsync(alice.Actor, caseId, Input(OffboardingDecisions.Withdraw, OffboardingStages.Freeze, withdrawPreview.StatementSha256, withdrawal), Guid.CreateVersion7(), Ct)).Outcome);
+        await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Freeze);
+        Assert.Equal(AuthorityErrorCodes.OperatorEvidenceReplayed, await RefusedAsync(() => Service.DecideAsync(alice.Actor, caseId, Input(OffboardingDecisions.Withdraw, OffboardingStages.Freeze, withdrawPreview.StatementSha256, withdrawal), Guid.CreateVersion7(), Ct)));
+
         // An operator who belongs to the organization is never a second approver.
         var insider = Seed("Insider Operator", subject: "insider");
         store.Bindings.Add(new IdentityBinding { IdentityBindingId = Guid.CreateVersion7(), OrganizationId = org, AuthorityUserId = Guid.CreateVersion7(), IdentityIssuerUri = OperatorIssuer, IdentitySubjectIdentifier = "insider", IdentityBindingEnabled = true });
         Assert.Equal(AuthorityErrorCodes.OperatorConflictOfInterest, await RefusedAsync(() => DecideAsync(insider, caseId, OffboardingDecisions.Approve, OffboardingStages.Freeze)));
 
-        // A replayed evidence (single use) and a statement other than the reviewed one are refused.
+        // A statement other than the reviewed one is refused.
         var preview = await Service.DecideAsync(blake.Actor, caseId, Input(OffboardingDecisions.Approve, OffboardingStages.Freeze, dryRun: true), Guid.CreateVersion7(), Ct);
         var evidence = Evidence(blake, OffboardingDecisions.Approve, caseId, org, preview.StatementSha256);
         Assert.Equal(AuthorityErrorCodes.ApprovalStatementChanged, await RefusedAsync(() => Service.DecideAsync(blake.Actor, caseId, Input(OffboardingDecisions.Approve, OffboardingStages.Freeze, new string('0', 64), evidence), Guid.CreateVersion7(), Ct)));
@@ -310,7 +317,6 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal("StageCompleted", (await Service.DecideAsync(blake.Actor, caseId, Input(OffboardingDecisions.Approve, OffboardingStages.Freeze, preview.StatementSha256, evidence), Guid.CreateVersion7(), Ct)).Outcome);
         Assert.True(State(org).OrganizationWriteFenceEnabled);
         Assert.Equal(caseId, State(org).OrganizationOffboardingCaseId);
-        Assert.Equal(AuthorityErrorCodes.OperatorEvidenceReplayed, await RefusedAsync(() => Service.DecideAsync(blake.Actor, caseId, Input(OffboardingDecisions.Approve, OffboardingStages.Export, preview.StatementSha256, evidence), Guid.CreateVersion7(), Ct)));
         Assert.Equal(2, store.OffboardingApprovals.Count(a => a.OffboardingStageName == OffboardingStages.Freeze && a.ApprovalStateName == OnboardingApprovalStates.Consumed));
         Assert.Contains(store.PlatformJournal, j => j.JournalEventKind == "PlatformOperatorDecisionRefused");
     }

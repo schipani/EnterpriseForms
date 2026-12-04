@@ -21,7 +21,8 @@ public sealed partial class OffboardingDispositionWorker(OffboardingDispositionR
                 var pass = await runner.RunOnceAsync(stoppingToken).ConfigureAwait(false);
                 if (pass.Pending > 0 || pass.FailureKinds.Count > 0)
                 {
-                    LogPass(logger, pass.Pending, pass.Reported, pass.Resumable, string.Join(",", pass.FailureKinds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
+                    var failures = string.Join(",", pass.FailureKinds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                    LogPass(logger, pass.Pending, pass.Reported, pass.Resumable, failures);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

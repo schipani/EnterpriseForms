@@ -54,6 +54,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
       { to: "/app/organization/data-protection", labelKey: "organizations.layout.item.dataProtection", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
       { to: "/app/organization/security-administrators", labelKey: "organizations.layout.item.securityAdministrators", icon: NavigationIcons.shieldUser, visible: (c) => c.administrator },
       { to: "/app/organization/search-approvals", labelKey: "organizations.layout.item.searchApprovals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
+      // C17 (PB-13): organization offboarding (owners request it; the Authority decides who sees the case).
+      { to: "/app/organization/offboarding", labelKey: "organizations.layout.item.offboarding", icon: NavigationIcons.lockKeyhole, visible: (c) => c.manage },
     ],
   },
 ];
