@@ -993,6 +993,87 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.Property<Guid>("FieldConceptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
+
+                    b.Property<string>("ConceptDataType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_data_type");
+
+                    b.Property<string>("ConceptDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("concept_description");
+
+                    b.Property<string>("ConceptDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("concept_display_name");
+
+                    b.Property<string>("ConceptKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("concept_key");
+
+                    b.Property<string>("ConceptLifecycleStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_lifecycle_status");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<long>("FieldConceptRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("field_concept_revision");
+
+                    b.Property<Guid>("ModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("FieldConceptId");
+
+                    b.HasIndex("TenantId", "ConceptKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_concepts_tenant_key");
+
+                    b.ToTable("field_concepts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_field_concepts_data_type", "concept_data_type IN ('String','Integer','Decimal','Date','DateTime','Boolean')");
+
+                            t.HasCheckConstraint("ck_field_concepts_key", "concept_key ~ '^[a-z][a-z0-9_]{0,63}$'");
+
+                            t.HasCheckConstraint("ck_field_concepts_lifecycle", "concept_lifecycle_status IN ('Active','Retired')");
+
+                            t.HasCheckConstraint("ck_field_concepts_revision_positive", "field_concept_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
                     b.Property<Guid>("FieldDefinitionId")
@@ -1013,6 +1094,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("field_classification");
+
+                    b.Property<Guid?>("FieldConceptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
 
                     b.Property<string>("FieldDataType")
                         .IsRequired()
@@ -1109,6 +1194,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnName("protection_policy_revision");
 
                     b.HasKey("FieldDefinitionId");
+
+                    b.HasIndex("FieldConceptId")
+                        .HasDatabaseName("ix_field_definitions_field_concept")
+                        .HasFilter("field_concept_id IS NOT NULL");
 
                     b.HasIndex("GroupDefinitionId");
 
@@ -21664,8 +21753,24 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_export_job_records_tenant");
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_concepts_tenant");
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", null)
+                        .WithMany()
+                        .HasForeignKey("FieldConceptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_definitions_field_concept");
+
                     b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
                         .WithMany()
                         .HasForeignKey("FormDefinitionId")
