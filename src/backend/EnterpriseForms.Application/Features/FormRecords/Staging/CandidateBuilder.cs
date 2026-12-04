@@ -133,8 +133,11 @@ public static class CandidateBuilder
     /// <summary>The complete new occurrence list of one repeating section, in display order.</summary>
     public sealed record GroupWrite(string GroupKey, IReadOnlyList<OccurrenceWrite> Occurrences);
 
-    /// <summary>One occurrence: an existing stable id (its omitted field keys stay unchanged) or null for a new entry.</summary>
-    public sealed record OccurrenceWrite(Guid? FormRecordGroupId, IReadOnlyDictionary<string, string> Values);
+    /// <summary>
+    /// One occurrence: an existing stable id (its omitted field keys stay unchanged) or null for a new entry. <c>Groups</c> (Phase C16):
+    /// the complete entry lists of the sections nested in this entry (null = keep them as they are).
+    /// </summary>
+    public sealed record OccurrenceWrite(Guid? FormRecordGroupId, IReadOnlyDictionary<string, string> Values, IReadOnlyList<GroupWrite>? Groups = null);
 
     /// <summary>Repeating-group state of the record: the form's group definitions, the committed occurrences, and the requested writes (null = keep every section as is).</summary>
     public sealed record GroupInput(IReadOnlyList<GroupDefinition> Definitions, IReadOnlyList<FormRecordGroupRevision> CurrentOccurrences, IReadOnlyList<GroupWrite>? Writes);
@@ -250,34 +253,83 @@ public static class CandidateBuilder
         var groupChanges = new List<GroupChange>();
         var definitionById = definitions.ToDictionary(d => d.GroupDefinitionId);
 
-        // Occurrences of groups that are no longer placed in the current layout are carried unchanged (their values are kept, CLAUDE.md §3).
-        foreach (var orphan in currentOccurrences.Where(o => !repeatByGroup.ContainsKey(o.GroupDefinitionId)).OrderBy(o => o.GroupDefinitionId).ThenBy(o => o.GroupSortOrder))
+        // Phase C16 nested repeating sections: sections are processed parents first; a nested section has one entry list ("slot") per
+        // surviving entry of its parent section, written only inside that entry ('groups' of the occurrence). Bounds, add/remove/reorder
+        // settings and sort order apply per slot. Removing an entry removes the entries nested in it (they leave the next accepted
+        // revision with their values; earlier revisions are untouched). Forged, foreign or re-parented ids are refused.
+        var parentOfGroup = repeatByGroup.ToDictionary(p => p.Key, p => p.Value.Repeat!.ParentGroupDefinitionId);
+        var sectionOrder = layout.Sections.ToList();
+        var orderedGroups = repeatByGroup.OrderBy(p => GroupNesting.Depth(p.Key, parentOfGroup)).ThenBy(p => sectionOrder.IndexOf(p.Value)).ToList();
+        foreach (var (nestedGroupId, write) in writeByGroup)
         {
-            var occurrence = CloneOccurrence(orphan);
-            occurrenceRows.Add(occurrence);
-            var carried = ApplyScope(context with { Origin = RecordWriteOrigin.System }, currentValues.Where(v => v.FormRecordGroupId == orphan.FormRecordGroupId).ToList(), new Dictionary<string, string>(), orphan.FormRecordGroupId, orphan.GroupDefinitionId, false, "");
-            top.Rows.AddRange(carried.Rows);
+            if (parentOfGroup[nestedGroupId] is not null)
+            {
+                throw new BusinessException("INVALID_REQUEST", 422, $"'{write.GroupKey}' repeats inside the entries of another section; send its entries inside each parent entry") { Reason = ErrorReason.Of("NESTED_SECTION_OUTSIDE_ENTRY").Key("groupKey", write.GroupKey) };
+            }
         }
 
-        foreach (var (groupId, section) in repeatByGroup.OrderBy(p => layout.Sections.ToList().IndexOf(p.Value)))
+        // Child writes by (nested group, parent entry id), collected while the parent's entries are planned.
+        var childWrites = new Dictionary<(Guid Group, Guid Parent), GroupWrite>();
+        // Surviving entries of each placed group, in display order, with whether each is new (its nested slots then start like a new record's).
+        var survivors = new Dictionary<Guid, List<(Guid Id, bool IsNew, string Path)>>();
+
+        foreach (var (groupId, section) in orderedGroups)
+        {
+            var parentGroupId = parentOfGroup[groupId];
+            List<(Guid Id, bool IsNew, string Path)> slots = parentGroupId is { } pg ? survivors.GetValueOrDefault(pg) ?? [] : [(Guid.Empty, false, string.Empty)];
+            var groupSurvivors = new List<(Guid Id, bool IsNew, string Path)>();
+            survivors[groupId] = groupSurvivors;
+            foreach (var (parentEntryId, parentIsNew, parentPath) in slots)
+            {
+                Guid? parentId = parentGroupId is null ? null : parentEntryId;
+                GroupWrite? write;
+                if (parentId is { } pid)
+                {
+                    childWrites.TryGetValue((groupId, pid), out write);
+                }
+                else
+                {
+                    writeByGroup.TryGetValue(groupId, out write);
+                }
+
+                PlanSlot(groupId, section, parentId, creating || parentIsNew, parentPath, write);
+            }
+        }
+
+        // Occurrences of groups that are no longer placed in the current layout are carried unchanged (their values are kept, CLAUDE.md §3),
+        // as long as the entry they are nested in (if any) is still part of the record.
+        var keptOccurrenceIds = occurrenceRows.Select(o => o.FormRecordGroupId).ToHashSet();
+        var orphans = currentOccurrences.Where(o => !repeatByGroup.ContainsKey(o.GroupDefinitionId)).OrderBy(o => o.GroupDefinitionId).ThenBy(o => o.ParentFormRecordGroupId).ThenBy(o => o.GroupSortOrder).ToList();
+        for (var progressed = true; progressed;)
+        {
+            progressed = false;
+            foreach (var orphan in orphans.Where(o => !keptOccurrenceIds.Contains(o.FormRecordGroupId) && (o.ParentFormRecordGroupId is null || keptOccurrenceIds.Contains(o.ParentFormRecordGroupId.Value))).ToList())
+            {
+                occurrenceRows.Add(CloneOccurrence(orphan));
+                keptOccurrenceIds.Add(orphan.FormRecordGroupId);
+                var carried = ApplyScope(context with { Origin = RecordWriteOrigin.System }, currentValues.Where(v => v.FormRecordGroupId == orphan.FormRecordGroupId).ToList(), new Dictionary<string, string>(), orphan.FormRecordGroupId, orphan.GroupDefinitionId, false, "");
+                top.Rows.AddRange(carried.Rows);
+                progressed = true;
+            }
+        }
+
+        void PlanSlot(Guid groupId, LayoutSection section, Guid? parentId, bool slotCreating, string parentPath, GroupWrite? write)
         {
             var repeat = section.Repeat!;
             var groupKey = definitionById.TryGetValue(groupId, out var groupDefinition) ? groupDefinition.GroupKey : groupId.ToString("D");
-            var existing = currentOccurrences.Where(o => o.GroupDefinitionId == groupId).OrderBy(o => o.GroupSortOrder).ThenBy(o => o.FormRecordGroupId).ToList();
+            var existing = currentOccurrences.Where(o => o.GroupDefinitionId == groupId && o.ParentFormRecordGroupId == parentId).OrderBy(o => o.GroupSortOrder).ThenBy(o => o.FormRecordGroupId).ToList();
             var existingIds = existing.Select(o => o.FormRecordGroupId).ToHashSet();
-            writeByGroup.TryGetValue(groupId, out var write);
-
             // Resulting occurrence list: (stable id, is new, supplied values).
-            var planned = new List<(Guid Id, bool IsNew, IReadOnlyDictionary<string, string> Values)>();
+            var planned = new List<(Guid Id, bool IsNew, IReadOnlyDictionary<string, string> Values, IReadOnlyList<GroupWrite>? Groups)>();
             if (write is null)
             {
-                planned.AddRange(existing.Select(o => (o.FormRecordGroupId, false, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>())));
-                if (creating && existing.Count == 0)
+                planned.AddRange(existing.Select(o => (o.FormRecordGroupId, false, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(), (IReadOnlyList<GroupWrite>?)null)));
+                if (slotCreating && existing.Count == 0)
                 {
                     // A new record starts with the section's minimum number of (empty) entries.
                     for (var i = 0; i < repeat.MinOccurrences; i++)
                     {
-                        planned.Add((Guid.CreateVersion7(), true, new Dictionary<string, string>()));
+                        planned.Add((Guid.CreateVersion7(), true, new Dictionary<string, string>(), null));
                     }
                 }
             }
@@ -309,11 +361,11 @@ public static class CandidateBuilder
                             throw new BusinessException("INVALID_REQUEST", 422, $"an entry of '{section.Title}' is listed more than once") { Reason = ErrorReason.Of("ENTRY_LISTED_TWICE").Key("groupKey", write.GroupKey) };
                         }
 
-                        planned.Add((id, false, occurrence.Values));
+                        planned.Add((id, false, occurrence.Values, occurrence.Groups));
                     }
                     else
                     {
-                        planned.Add((Guid.CreateVersion7(), true, occurrence.Values));
+                        planned.Add((Guid.CreateVersion7(), true, occurrence.Values, occurrence.Groups));
                     }
                 }
             }
@@ -324,7 +376,7 @@ public static class CandidateBuilder
             var reordered = !existing.Select(o => o.FormRecordGroupId).Where(keptIds.Contains).SequenceEqual(keptIds);
             var structureChanged = added.Count > 0 || removed.Count > 0 || reordered;
 
-            if (origin == RecordWriteOrigin.User && !creating)
+            if (origin == RecordWriteOrigin.User && !slotCreating)
             {
                 if (added.Count > 0 && !repeat.AllowAdd)
                 {
@@ -342,20 +394,20 @@ public static class CandidateBuilder
                 }
             }
 
-            if (creating && !repeat.AllowAdd && origin == RecordWriteOrigin.User && planned.Count != repeat.MinOccurrences)
+            if (slotCreating && !repeat.AllowAdd && origin == RecordWriteOrigin.User && planned.Count != repeat.MinOccurrences)
             {
                 throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' has exactly {repeat.MinOccurrences} entries") { Reason = ErrorReason.Of("FIXED_ENTRY_COUNT").Key("groupKey", write?.GroupKey).Number("entries", repeat.MinOccurrences) };
             }
 
             // Bounds are checked whenever the entry list is created or changed (a bound tightened by a later version is enforced when the entries are next changed).
-            if ((creating || structureChanged) && (planned.Count < repeat.MinOccurrences || planned.Count > repeat.MaxOccurrences))
+            if ((slotCreating || structureChanged) && (planned.Count < repeat.MinOccurrences || planned.Count > repeat.MaxOccurrences))
             {
                 throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' needs between {repeat.MinOccurrences} and {repeat.MaxOccurrences} entries; {planned.Count} were given") { Reason = ErrorReason.Of("ENTRY_COUNT_OUT_OF_RANGE").Key("groupKey", write?.GroupKey).Number("minEntries", repeat.MinOccurrences).Number("maxEntries", repeat.MaxOccurrences).Number("givenEntries", planned.Count) };
             }
 
             for (var index = 0; index < planned.Count; index++)
             {
-                var (id, isNew, occurrenceValues) = planned[index];
+                var (id, isNew, occurrenceValues, nestedWrites) = planned[index];
                 foreach (var key in occurrenceValues.Keys)
                 {
                     if (!fieldByKey.TryGetValue(key, out var field) || field.GroupDefinitionId != groupId)
@@ -371,14 +423,14 @@ public static class CandidateBuilder
 
                 var source = existing.FirstOrDefault(o => o.FormRecordGroupId == id);
                 var occurrence = source is null
-                    ? new FormRecordGroupRevision { FormRecordGroupRevisionId = Guid.CreateVersion7(), TenantId = tenantId, FormRecordId = formRecordId, FormRecordGroupId = id, GroupDefinitionId = groupId, GroupSortOrder = index, CreatedOn = now, CreatedByUserId = actorUserId }
+                    ? new FormRecordGroupRevision { FormRecordGroupRevisionId = Guid.CreateVersion7(), TenantId = tenantId, FormRecordId = formRecordId, FormRecordGroupId = id, GroupDefinitionId = groupId, ParentFormRecordGroupId = parentId, GroupSortOrder = index, CreatedOn = now, CreatedByUserId = actorUserId }
                     : CloneOccurrence(source, write is null ? source.GroupSortOrder : index);
                 occurrenceRows.Add(occurrence);
-                var path = $"{groupKey}[{index + 1}].";
+                var path = $"{parentPath}{groupKey}[{index + 1}].";
                 ScopeResult applied;
                 try
                 {
-                    applied = ApplyScope(context, isNew ? [] : currentValues.Where(v => v.FormRecordGroupId == id).ToList(), occurrenceValues, id, groupId, creating || isNew, path);
+                    applied = ApplyScope(context, isNew ? [] : currentValues.Where(v => v.FormRecordGroupId == id).ToList(), occurrenceValues, id, groupId, slotCreating || isNew, path);
                 }
                 catch (OptionUnavailableException ex)
                 {
@@ -391,6 +443,19 @@ public static class CandidateBuilder
                 }
 
                 scopes.Add((applied, occurrence, path));
+                survivors[groupId].Add((id, isNew, path));
+                foreach (var nested in nestedWrites ?? [])
+                {
+                    if (nested is null || nested.Occurrences is null || !definitionByKey.TryGetValue(nested.GroupKey ?? string.Empty, out var nestedDefinition) || !parentOfGroup.TryGetValue(nestedDefinition.GroupDefinitionId, out var nestedParent) || nestedParent != groupId)
+                    {
+                        throw new BusinessException("INVALID_REQUEST", 422, $"'{nested?.GroupKey}' is not a section that repeats inside '{section.Title}'") { Reason = ErrorReason.Of("NOT_A_NESTED_SECTION").Key("groupKey", nested?.GroupKey).Key("parentGroupKey", groupKey) };
+                    }
+
+                    if (!childWrites.TryAdd((nestedDefinition.GroupDefinitionId, id), nested))
+                    {
+                        throw new BusinessException("INVALID_REQUEST", 422, $"repeating section '{nested.GroupKey}' is listed more than once in one entry") { Reason = ErrorReason.Of("REPEATING_SECTION_LISTED_TWICE").Key("groupKey", nested.GroupKey) };
+                    }
+                }
             }
 
             if (structureChanged)

@@ -73,6 +73,22 @@ export const defaultTheme: ThemeTokens = {
   focus: "#1d4ed8",
 };
 
+/** The approved dark theme (C16); the same values as `:root[data-theme="dark"]` in tokens.css (a test keeps them in step). */
+export const darkTheme: ThemeTokens = {
+  primaryBackground: "#f8fafc",
+  primaryForeground: "#111111",
+  secondaryBackground: "#111827",
+  secondaryForeground: "#f3f4f6",
+  secondaryBorder: "#94a3b8",
+  page: "#0b1220",
+  surface: "#111827",
+  bodyText: "#f3f4f6",
+  mutedText: "#cbd5e1",
+  border: "#334155",
+  inputBorder: "#94a3b8",
+  focus: "#93c5fd",
+};
+
 export interface ContrastFailure {
   /** Stable code of the pair (C14); the client labels it from its catalog. */
   pairKey: ContrastPairKey;

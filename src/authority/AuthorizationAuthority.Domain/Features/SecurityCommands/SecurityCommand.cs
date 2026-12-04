@@ -74,4 +74,10 @@ public static class SecurityCommandKinds
     /// external caller can submit it; only ShareExpiryConvergenceService (driven by ShareExpiryLoop) records it.
     /// </summary>
     public const string ExpireShare = "ExpireShare";
+
+    /// <summary>
+    /// Phase C16 (OD-AI-10): the Authority-internal abandonment of a record registration without accepted content. Not a contract kind:
+    /// only RecordRegistrationAbandonmentService records it (business workload route; the Authority decides eligibility from its own facts).
+    /// </summary>
+    public const string AbandonRecordRegistration = "AbandonRecordRegistration";
 }

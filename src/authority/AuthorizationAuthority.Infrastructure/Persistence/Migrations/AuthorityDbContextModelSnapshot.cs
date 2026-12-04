@@ -548,6 +548,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_idempotency_key");
 
+                    b.Property<string>("OperationIntentName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("operation_intent_name");
+
                     b.Property<string>("OperationQuarantineReasonCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -576,6 +581,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reprotection_command_id");
 
+                    b.Property<Guid?>("RestoredFromOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restored_from_operation_id");
+
                     b.HasKey("ContentChangeOperationId");
 
                     b.HasIndex("ActorIdentityBindingId");
@@ -590,6 +599,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("content_change_operations", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_content_operation_commit_rule_version", "(operation_state_name = 'Committed'\n                AND ((prepare_acceptance_rule_version IS NULL AND commit_acceptance_rule_version IS NULL)\n                  OR (prepare_acceptance_rule_version IS NOT NULL AND commit_acceptance_rule_version IS NOT NULL\n                      AND commit_acceptance_rule_version = prepare_acceptance_rule_version)))\n            OR (operation_state_name <> 'Committed' AND commit_acceptance_rule_version IS NULL)");
+
+                            t.HasCheckConstraint("ck_content_operation_intent", "operation_intent_name IS NULL OR operation_intent_name IN ('Edit','Submit','Reopen','Archive','Unarchive','Restore')");
+
+                            t.HasCheckConstraint("ck_content_operation_restore_source", "(operation_intent_name IS NOT DISTINCT FROM 'Restore') = (restored_from_operation_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_content_operation_rule_versions_positive", "(prepare_acceptance_rule_version IS NULL OR prepare_acceptance_rule_version >= 1)\n           AND (commit_acceptance_rule_version IS NULL OR commit_acceptance_rule_version >= 1)");
 
@@ -2021,6 +2034,99 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>
+                {
+                    b.Property<Guid>("ImportOperatorApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_operator_approval_id");
+
+                    b.Property<DateTimeOffset?>("ApprovalCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_completed_on");
+
+                    b.Property<DateTimeOffset?>("ApprovalDecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_decided_on");
+
+                    b.Property<DateTimeOffset>("ApprovalExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_expires_on");
+
+                    b.Property<string>("ApprovalRequestReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("approval_request_reason");
+
+                    b.Property<DateTimeOffset>("ApprovalRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_requested_on");
+
+                    b.Property<string>("ApprovalStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("approval_status_name");
+
+                    b.Property<int?>("CompletedMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("completed_mac_key_version");
+
+                    b.Property<Guid?>("DecidedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_authority_user_id");
+
+                    b.Property<int?>("ExpectedMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("expected_mac_key_version");
+
+                    b.Property<Guid?>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<string>("OperatorActionName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("operator_action_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int?>("ReleasedLedgerEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("released_ledger_entry_count");
+
+                    b.Property<Guid>("RequestedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_authority_user_id");
+
+                    b.HasKey("ImportOperatorApprovalId");
+
+                    b.HasIndex("OrganizationId", "ApprovalRequestedOn")
+                        .HasDatabaseName("ix_import_operator_approval_org");
+
+                    b.HasIndex("OrganizationId", "OperatorActionName", "ImportJobId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_operator_approval_open")
+                        .HasFilter("approval_status_name IN ('Requested','Approved')");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "OperatorActionName", "ImportJobId"), false);
+
+                    b.ToTable("import_operator_approvals", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_operator_approval_action", "(operator_action_name = 'ReleaseImportSourceKeys' AND import_job_id IS NOT NULL AND expected_mac_key_version IS NULL AND completed_mac_key_version IS NULL) OR (operator_action_name = 'RotateImportDuplicateMacKey' AND import_job_id IS NULL AND expected_mac_key_version >= 0 AND released_ledger_entry_count IS NULL)");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_decision", "decided_by_authority_user_id IS DISTINCT FROM requested_by_authority_user_id AND (approval_status_name NOT IN ('Approved','Rejected','Completed') OR (decided_by_authority_user_id IS NOT NULL AND approval_decided_on IS NOT NULL)) AND (approval_completed_on IS NULL) = (approval_status_name <> 'Completed')");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_reason", "char_length(approval_request_reason) BETWEEN 10 AND 500 AND approval_expires_on > approval_requested_on");
+
+                            t.HasCheckConstraint("ck_import_operator_approval_status", "approval_status_name IN ('Requested','Approved','Rejected','Withdrawn','Completed','Expired')");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>
                 {
                     b.Property<Guid>("SecurityJournalEntryId")
@@ -2498,7 +2604,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("authority_resources", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated'))");
+                            t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated')) OR (resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived') OR (resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')");
                         });
                 });
 
@@ -3118,6 +3224,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("disposition_reported_on");
 
+                    b.Property<string>("DispositionVerificationJson")
+                        .HasColumnType("text")
+                        .HasColumnName("disposition_verification_json");
+
                     b.Property<DateTimeOffset?>("ExportArtifactExpiresOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("export_artifact_expires_on");
@@ -3161,6 +3271,15 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("legal_hold_reference_text");
+
+                    b.Property<int?>("LegalHoldSnapshotCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("legal_hold_snapshot_count");
+
+                    b.Property<string>("LegalHoldSnapshotDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("legal_hold_snapshot_digest_hex");
 
                     b.Property<DateTimeOffset?>("OffboardingApprovedOn")
                         .HasColumnType("timestamp with time zone")
@@ -3295,6 +3414,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0 AND revoked_governance_grant_count >= 0 AND revoked_import_authorization_count >= 0 AND withdrawn_purge_proposal_count >= 0");
 
                             t.HasCheckConstraint("ck_offboarding_digests", "octet_length(request_digest_sha256) = 32 AND (export_manifest_sha256 IS NULL OR octet_length(export_manifest_sha256) = 32) AND (receipt_sha256 IS NULL OR octet_length(receipt_sha256) = 32)");
+
+                            t.HasCheckConstraint("ck_offboarding_hold_snapshot", "(legal_hold_snapshot_digest_hex IS NULL OR legal_hold_snapshot_digest_hex ~ '^[0-9a-f]{64}$') AND (legal_hold_snapshot_count IS NULL OR legal_hold_snapshot_count >= 0)");
 
                             t.HasCheckConstraint("ck_offboarding_interrupted", "(offboarding_state_name IN ('Paused','Failed')) = (interrupted_state_name IS NOT NULL)");
 
@@ -4934,6 +5055,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("content_disposed_on");
 
+                    b.Property<int?>("DisposedAttachmentVersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("disposed_attachment_version_number");
+
                     b.Property<long>("DisposedBeforeContentRevision")
                         .HasColumnType("bigint")
                         .HasColumnName("disposed_before_content_revision");
@@ -4941,6 +5066,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("DisposedFieldDefinitionId")
                         .HasColumnType("uuid")
                         .HasColumnName("disposed_field_definition_id");
+
+                    b.Property<Guid?>("DisposedFileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposed_file_attachment_id");
 
                     b.Property<string>("DispositionKindName")
                         .IsRequired()
@@ -4965,17 +5094,77 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "FormRecordId")
                         .HasDatabaseName("ix_record_content_disposition_record");
 
-                    b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId")
+                    b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId", "DisposedFileAttachmentId", "DisposedAttachmentVersionNumber")
                         .IsUnique()
                         .HasDatabaseName("uq_record_content_disposition_item");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("RetentionPurgeAuthorizationId", "FormRecordId", "DispositionKindName", "DisposedFieldDefinitionId", "DisposedFileAttachmentId", "DisposedAttachmentVersionNumber"), false);
 
                     b.ToTable("record_content_dispositions", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_record_content_disposition_kind", "(disposition_kind_name = 'RecordPurged' AND disposed_field_definition_id IS NULL) OR (disposition_kind_name = 'FieldHistoryDisposed' AND disposed_field_definition_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_record_content_disposition_kind", "(disposition_kind_name = 'RecordPurged' AND disposed_field_definition_id IS NULL AND disposed_file_attachment_id IS NULL) OR (disposition_kind_name = 'FieldHistoryDisposed' AND disposed_field_definition_id IS NOT NULL AND disposed_file_attachment_id IS NULL) OR (disposition_kind_name = 'AttachmentVersionDisposed' AND disposed_field_definition_id IS NULL AND disposed_file_attachment_id IS NOT NULL AND disposed_attachment_version_number >= 1)");
 
                             t.HasCheckConstraint("ck_record_content_disposition_revision", "disposed_before_content_revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold", b =>
+                {
+                    b.Property<Guid>("RetentionLegalHoldId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_legal_hold_id");
+
+                    b.Property<Guid?>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid?>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<DateTimeOffset>("HoldPlacedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hold_placed_on");
+
+                    b.Property<DateTimeOffset?>("HoldReleasedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hold_released_on");
+
+                    b.Property<string>("HoldScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("hold_scope_name");
+
+                    b.Property<string>("HoldStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("hold_status_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("PlacedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("placed_by_authority_user_id");
+
+                    b.Property<Guid?>("ReleasedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_authority_user_id");
+
+                    b.HasKey("RetentionLegalHoldId");
+
+                    b.HasIndex("OrganizationId", "HoldStatusName")
+                        .HasDatabaseName("ix_retention_legal_hold_org_status");
+
+                    b.ToTable("retention_legal_holds", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_legal_hold_scope", "(hold_scope_name = 'Organization' AND form_definition_id IS NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Form' AND form_definition_id IS NOT NULL AND form_record_id IS NULL) OR (hold_scope_name = 'Record' AND form_definition_id IS NULL AND form_record_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_retention_legal_hold_status", "(hold_status_name = 'Active' AND hold_released_on IS NULL AND released_by_authority_user_id IS NULL) OR (hold_status_name = 'Released' AND hold_released_on IS NOT NULL AND released_by_authority_user_id IS NOT NULL)");
                         });
                 });
 
@@ -5014,6 +5203,33 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("authorization_status_name");
 
+                    b.Property<string>("AuthorizedCategoryNames")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasDefaultValue("")
+                        .HasColumnName("authorized_category_names");
+
+                    b.Property<string>("AuthorizedCutoffsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("authorized_cutoffs_json");
+
+                    b.Property<Guid?>("AuthorizedFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authorized_form_definition_id");
+
+                    b.Property<string>("AuthorizedScopeKindName")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Organization")
+                        .HasColumnName("authorized_scope_kind_name");
+
                     b.Property<Guid?>("DecidedByAuthorityUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("decided_by_authority_user_id");
@@ -5044,6 +5260,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_retention_purge_authorization_decision", "(authorization_status_name = 'Proposed' AND decided_by_authority_user_id IS NULL AND authorization_decided_on IS NULL) OR (authorization_status_name = 'Withdrawn' AND authorization_decided_on IS NOT NULL) OR (authorization_status_name IN ('Approved','Rejected') AND decided_by_authority_user_id IS NOT NULL AND authorization_decided_on IS NOT NULL AND decided_by_authority_user_id <> proposed_by_authority_user_id)");
 
                             t.HasCheckConstraint("ck_retention_purge_authorization_digest", "authorization_scope_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_retention_purge_authorization_scope", "(authorized_scope_kind_name = 'Organization' AND authorized_form_definition_id IS NULL) OR (authorized_scope_kind_name = 'Form' AND authorized_form_definition_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_retention_purge_authorization_status", "authorization_status_name IN ('Proposed','Approved','Rejected','Withdrawn')");
                         });
@@ -7499,6 +7717,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_import_authorization_item_registered_command");
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_operator_approval_org");
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>
                 {
                     b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
@@ -7974,6 +8203,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_record_content_disposition_authorization");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RetentionLegalHold", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_legal_hold_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Retention.RetentionPurgeAuthorization", b =>

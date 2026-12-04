@@ -29,10 +29,10 @@ export function PageHeader({ title, lead, actions }: { title: ReactNode; lead?: 
 
 export type StatusTone = "info" | "success" | "warning" | "danger";
 const tones: Record<StatusTone, string> = {
-  info: "border-[#1d4ed8] bg-[#eff6ff] text-[#1e3a8a]",
-  success: "border-[#166534] bg-[#f0fdf4] text-[#14532d]",
-  warning: "border-[#92400e] bg-[#fffbeb] text-[#78350f]",
-  danger: "border-[#991b1b] bg-[#fef2f2] text-[#7f1d1d]",
+  info: "border-[var(--ui-info-border)] bg-[var(--ui-info-bg)] text-[var(--ui-info-text)]",
+  success: "border-[var(--ui-success-border)] bg-[var(--ui-success-bg)] text-[var(--ui-success-text)]",
+  warning: "border-[var(--ui-warning-border)] bg-[var(--ui-warning-bg)] text-[var(--ui-warning-text)]",
+  danger: "border-[var(--ui-danger-border)] bg-[var(--ui-danger-bg)] text-[var(--ui-danger-surface-text)]",
 };
 const toneLabelKey = { info: "ui.status.info", success: "ui.status.success", warning: "ui.status.warning", danger: "ui.status.danger" } as const satisfies Record<StatusTone, string>;
 

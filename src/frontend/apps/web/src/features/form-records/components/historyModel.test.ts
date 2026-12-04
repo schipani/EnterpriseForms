@@ -9,6 +9,8 @@ describe("record history presentation (Phase C6 M2)", () => {
     expect(changeText({ changeKind: "Created", actionSource: "Authority" })).toEqual({ text: "Created" });
     expect(changeText({ changeKind: "Submitted", actionSource: "ActivityLog" })).toEqual({ text: "Submitted", note: "from the activity log" });
     expect(changeText({ changeKind: "Restored", restoredFromVersion: 3, actionSource: "ActivityLog" }).text).toBe("Restored version 3");
+    // Phase C16 AC-3: an Authority-recorded intent is labelled as the application's statement, never as the unverified activity log.
+    expect(changeText({ changeKind: "Restored", restoredFromVersion: 2, actionSource: "RecordedIntent" })).toEqual({ text: "Restored version 2", note: "recorded by the application" });
     expect(changeText({ changeKind: null, actionSource: "None" })).toEqual({ text: "Not recorded", notRecorded: true });
     expect(changeText({ changeKind: "Edited", actionSource: "None" })).toEqual({ text: "Not recorded", notRecorded: true });
     // An unknown code is shown as itself; English display text is never an input.

@@ -20,6 +20,24 @@ public static class RetentionPurgeGrants
     ];
 
     /// <summary>
+    /// C17-M4: the tables organization offboarding additionally deletes from (offboarding-only classes, organization scope, only under an
+    /// offboarding case's authorization). Kept as a separate list so the retention-policy deletions stay reviewable on their own.
+    /// </summary>
+    public static readonly string[] OffboardingDeletableTables =
+    [
+        "imported_record_revisions", "migration_import_job_parts", "migration_import_jobs", "record_share_fields", "record_shares", "form_record_relationships",
+        "form_record_creation_attempts", "field_protection_migration_items", "field_protection_reconciliations", "field_protection_migrations", "form_records",
+        "organization_catalog_option_policies", "field_options", "field_definitions", "group_definitions", "form_relationship_definitions", "form_definition_translations",
+        "legal_holds", "form_drafts", "form_versions", "form_definitions", "organization_setting_candidates", "organization_settings", "organization_brandings",
+        "organization_security_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities", "option_list_items", "option_lists",
+        "organization_catalog_changes", "field_concepts", "user_preferences", "user_ui_preferences", "user_presences", "user_notifications", "team_memberships",
+        "team_membership_projection_states", "teams", "retention_policies",
+    ];
+
+    /// <summary>C17-M4: the personal columns of <c>users</c> offboarding erases (ids, issuer and subject are never updated).</summary>
+    public const string UserErasableColumns = "display_name, email_address, identity_display_name, preferred_name, job_title, is_active";
+
+    /// <summary>
     /// Grants the retention purge role (created by the cluster bootstrap with its own credential; never by a migration). Returns false, granting
     /// nothing, when the role does not exist (a cluster initialized before Phase C16): purges then fail closed until an administrator creates it.
     /// </summary>
@@ -43,7 +61,8 @@ public static class RetentionPurgeGrants
             $"GRANT SELECT, INSERT ON public.retention_disposition_items TO {purgeRole}",
             $"GRANT SELECT, UPDATE (record_status) ON public.form_records TO {purgeRole}",
         };
-        statements.AddRange(RetentionPurgeDeletableTables.Select(t => $"GRANT SELECT, DELETE ON public.{t} TO {purgeRole}"));
+        statements.AddRange(RetentionPurgeDeletableTables.Concat(OffboardingDeletableTables).Distinct(StringComparer.Ordinal).Select(t => $"GRANT SELECT, DELETE ON public.{t} TO {purgeRole}"));
+        statements.Add($"GRANT SELECT, UPDATE ({UserErasableColumns}) ON public.users TO {purgeRole}"); // C17-M4
         foreach (var statement in statements)
         {
 #pragma warning disable EF1002 // identifiers validated above; never request input

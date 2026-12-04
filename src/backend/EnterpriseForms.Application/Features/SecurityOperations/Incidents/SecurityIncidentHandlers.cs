@@ -16,13 +16,15 @@ namespace EnterpriseForms.Application.Features.SecurityOperations.Incidents;
 public sealed record SecurityIncidentListQuery(string? Search, string? IncidentTypeName, string? IncidentSeverityName, string? IncidentStatusName, DateTimeOffset? DetectedFrom, DateTimeOffset? DetectedBefore, int PageSize, bool AssignedToMe = false);
 
 /// <summary>
-/// Security monitoring (PG-056). Every operation requires the Authority's <c>administer_security</c> on the organization
-/// (the Security Administrator role, organization relation <c>system_administrator</c>) — the existing permission, unchanged.
-/// Organization owners, designers and members get 403 and no counts. Record identifiers are disclosed only for records
+/// Security monitoring (PG-056). Reading (list, summary, detail, journal incidents) requires the Authority's
+/// <c>view_security_incidents</c> (Phase C16 SD-3: Security Administrators and Security Auditors); changing an incident (status,
+/// investigator, notes) requires <c>administer_security</c> (Security Administrators) and every change is also journaled by the
+/// Authority (SD-1, <c>RecordIncidentDisposition</c>) before the business change commits. Organization owners see only the
+/// counts-only summary (<see cref="OrganizationSummaryAsync"/>, <c>view_security_summary</c>); designers and members get 403. Record identifiers are disclosed only for records
 /// the viewer may discover; nothing here reads, verifies or releases record content, and no status change affects record
 /// visibility (the Authority's quarantine is untouched). The store is business PostgreSQL (untrusted projection class).
 /// </summary>
-public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, ISecurityAdministratorAuthority roster, IOpaqueCursorProtector cursors, TimeProvider clock)
+public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, ISecurityAdministratorAuthority roster, IOpaqueCursorProtector cursors, TimeProvider clock, IIntegrityIncidentAuthority journal)
 {
     public const string TargetEntityType = "security_incident";
 
@@ -67,7 +69,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
-        await RequireSecurityAdministratorAsync(context, cancellationToken).ConfigureAwait(false);
+        await RequireIncidentReaderAsync(context, cancellationToken).ConfigureAwait(false);
         var digest = OffsetPageCursor.Digest("security-incidents", query.Search, query.IncidentTypeName, query.IncidentSeverityName, query.IncidentStatusName, query.DetectedFrom, query.DetectedBefore, query.PageSize, query.AssignedToMe);
         var offset = OffsetPageCursor.DecodeOffset(cursors, continuationToken, context, digest);
 
@@ -115,7 +117,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     public async Task<SecurityIncidentSummaryResponse> SummaryAsync(RequestContext context, int? periodDays, string? timeZoneId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        await RequireSecurityAdministratorAsync(context, cancellationToken).ConfigureAwait(false);
+        await RequireIncidentReaderAsync(context, cancellationToken).ConfigureAwait(false);
         var plan = TimeBucketPlan.Create(clock.GetUtcNow(), periodDays, timeZoneId);
         List<SecurityIncidentStatistic> statistics;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -164,7 +166,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     public async Task<SecurityIncidentDetailResponse> GetAsync(RequestContext context, Guid securityIncidentId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        await RequireSecurityAdministratorAsync(context, cancellationToken).ConfigureAwait(false);
+        await RequireIncidentReaderAsync(context, cancellationToken).ConfigureAwait(false);
+        var canManage = await IsSecurityAdministratorAsync(context, cancellationToken).ConfigureAwait(false);
         SecurityIncident incident;
         List<SecurityIncidentOccurrence> occurrences;
         List<SecurityIncidentNote> notes;
@@ -184,9 +187,11 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         }
 
         var described = (await DescribeAsync(context, [incident], cancellationToken).ConfigureAwait(false))[0];
-        var investigators = await InvestigatorsAsync(context, names, cancellationToken).ConfigureAwait(false);
+        // SD-3: Security Auditors read only, so they get no assignable investigators (the roster is a Security Administrator read).
+        var investigators = canManage ? await InvestigatorsAsync(context, names, cancellationToken).ConfigureAwait(false) : [];
         string? Name(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? "Former member" : null;
-        return new SecurityIncidentDetailResponse(
+        var (dispositions, dispositionsAvailable) = await DispositionsAsync(context, incident, Name, cancellationToken).ConfigureAwait(false);
+        var response = new SecurityIncidentDetailResponse(
             described,
             incident.DetectionSourceName,
             incident.VerificationErrorCode,
@@ -201,7 +206,37 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             investigators,
             EvidenceStatement,
             EvidenceStatementCode);
+        return response with { CanManageIncident = canManage, JournaledDispositions = dispositions, DispositionHistoryAvailable = dispositionsAvailable };
     }
+
+    /// <summary>
+    /// SD-1: the Authority-journaled dispositions of the incident, newest first. Each is compared with the triage copy's current
+    /// resolution text by SHA-256 only. An Authority refusal or outage leaves the history unavailable (the triage copy is still shown).
+    /// </summary>
+    private async Task<(List<SecurityIncidentDispositionResponse> Items, bool Available)> DispositionsAsync(RequestContext context, SecurityIncident incident, Func<Guid?, string?> name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var history = await journal.QueryIncidentDispositionsAsync(context.ToDelegatedUser(), new IncidentDispositionQuery(context.OrganizationId, incident.SecurityIncidentId, context.CorrelationId), cancellationToken).ConfigureAwait(false);
+            if (history.OrganizationId != context.OrganizationId || history.SecurityIncidentId != incident.SecurityIncidentId)
+            {
+                return ([], false); // fail closed: never show another organization's or incident's history
+            }
+
+            var current = incident.ResolutionExplanationText is { } text ? ResolutionDigest(text) : null;
+            return ([.. history.Items.Select(d => new SecurityIncidentDispositionResponse(d.JournalStreamRevision, d.RecordedOn, d.IncidentStatusName, d.AssignedToUserId, name(d.AssignedToUserId),
+                d.ResolutionExplanationDigestPresent, current is not null && string.Equals(d.ResolutionExplanationDigestHex, current, StringComparison.Ordinal), d.IncidentRevision,
+                name(d.ActorUserId) ?? "Former member", d.JournalEntryDigestHex, d.ArchiveDeliveryState))], true);
+        }
+        catch (AuthorityClientException)
+        {
+            return ([], false);
+        }
+    }
+
+    /// <summary>SD-1: the resolution text reaches the Authority only as this digest (SHA-256 of its UTF-8 bytes, lower-case hex).</summary>
+    public static string ResolutionDigest(string resolutionText) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(resolutionText)));
 
     public async Task<SecurityIncidentDetailResponse> UpdateAsync(RequestContext context, Guid securityIncidentId, UpdateSecurityIncidentRequest request, CancellationToken cancellationToken)
     {
@@ -309,6 +344,11 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             incident.IncidentRevision++;
             incident.IncidentModifiedOn = now;
             incident.IncidentModifiedByUserId = context.LocalUserId;
+
+            // SD-1: the Authority journals the disposition first (hash-chained, archived); without that entry nothing changes. If the
+            // business commit then fails, the journal holds a disposition for a revision the triage copy never reached: the history
+            // marks it by its incident revision, and it never affects record visibility.
+            await JournalDispositionAsync(context, incident, cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -348,6 +388,121 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
         return await GetAsync(context, securityIncidentId, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task JournalDispositionAsync(RequestContext context, SecurityIncident incident, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var digest = SecurityIncidentStatuses.IsClosed(incident.IncidentStatusName) && incident.ResolutionExplanationText is { } text ? ResolutionDigest(text) : null;
+            var recorded = await journal.RecordIncidentDispositionAsync(context.ToDelegatedUser(), new IncidentDispositionCommand(context.OrganizationId, incident.SecurityIncidentId,
+                incident.IncidentStatusName, incident.AssignedToUserId, digest, incident.IncidentRevision, context.CorrelationId), cancellationToken).ConfigureAwait(false);
+            if (recorded.OrganizationId != context.OrganizationId || recorded.SecurityIncidentId != incident.SecurityIncidentId)
+            {
+                throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority returned an unexpected answer; the incident was not changed");
+            }
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw ex.HttpStatusCode is 403 or 404
+                ? new BusinessException("FORBIDDEN", 403, "security incidents are changed by Security Administrators")
+                : new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the investigation change could not be journaled by the authorization authority; the incident was not changed");
+        }
+    }
+
+    /// <summary>
+    /// SD-2: counts only, for Organization Owners and Security Administrators (Authority <c>view_security_summary</c>); no list, no record
+    /// identifier, no investigator. Everyone else gets 403 and no counts.
+    /// </summary>
+    public async Task<SecuritySummaryResponse> OrganizationSummaryAsync(RequestContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ViewSecuritySummary), cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+        {
+            throw new BusinessException("FORBIDDEN", 403, "the security summary is available to organization owners and Security Administrators");
+        }
+
+        List<SecurityIncidentStatistic> statistics;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            statistics = await scope.GetSecurityIncidentStatisticsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        }
+
+        int Count(Func<SecurityIncidentStatistic, bool> predicate) => statistics.Count(predicate);
+        bool Active(SecurityIncidentStatistic s) => SecurityIncidentStatuses.IsActive(s.IncidentStatusName);
+        return new SecuritySummaryResponse(
+            Count(s => s.IncidentStatusName == SecurityIncidentStatuses.Open),
+            Count(s => s.IncidentStatusName == SecurityIncidentStatuses.Investigating),
+            Count(s => Active(s) && s.IncidentSeverityName == SecurityIncidentSeverities.Critical),
+            Count(s => Active(s) && s.IncidentSeverityName == SecurityIncidentSeverities.High),
+            Count(s => s.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch),
+            Count(s => SecurityIncidentStatuses.IsClosed(s.IncidentStatusName)),
+            clock.GetUtcNow(),
+            CoverageStatementCode);
+    }
+
+    /// <summary>
+    /// SD-1: one page of the Authority's journaled integrity failures (<c>view_security_incidents</c>), cross-checked with the triage
+    /// store by request correlation id. Record identifiers only for records the viewer may discover.
+    /// </summary>
+    public async Task<JournalIntegrityIncidentPageResponse> JournalIncidentsAsync(RequestContext context, long? before, int? pageSize, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (before is <= 0)
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "before must be a positive journal revision") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "before") };
+        }
+
+        await RequireIncidentReaderAsync(context, cancellationToken).ConfigureAwait(false);
+        var size = OffsetPageCursor.ClampPageSize(pageSize);
+        AuthorityIntegrityIncidentPage page;
+        try
+        {
+            page = await journal.QueryIntegrityIncidentsAsync(context.ToDelegatedUser(), new IntegrityIncidentQuery(context.OrganizationId, size, before, context.CorrelationId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw ex.HttpStatusCode is 403 or 404
+                ? new BusinessException("FORBIDDEN", 403, "security incidents are available to Security Administrators and Security Auditors")
+                : new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; journaled incidents cannot be shown");
+        }
+
+        if (page.OrganizationId != context.OrganizationId)
+        {
+            throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority returned an unexpected answer; journaled incidents cannot be shown");
+        }
+
+        var visible = (await DiscoverableAsync(context, page.Items.Select(i => i.FormRecordId).Distinct().ToList(), cancellationToken).ConfigureAwait(false)).ToHashSet();
+        List<(Guid CorrelationIdentifier, Guid SecurityIncidentId)> links;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            links = await scope.FindSecurityIncidentsByCorrelationAsync(context.OrganizationId, page.Items.Where(i => i.CorrelationId is not null).Select(i => i.CorrelationId!.Value).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
+        }
+
+        var triage = links.GroupBy(l => l.CorrelationIdentifier).ToDictionary(g => g.Key, g => g.Min(l => l.SecurityIncidentId));
+        var items = page.Items.Select(i =>
+        {
+            var shown = visible.Contains(i.FormRecordId);
+            Guid? linked = i.CorrelationId is { } correlation && triage.TryGetValue(correlation, out var id) ? id : null;
+            return new JournalIntegrityIncidentResponse(i.JournalStreamRevision, i.JournalCreatedOn, SecurityIncidentClassifier.SanitizeCode(i.FailureReasonCode), i.ObserverKind,
+                i.ObserverKind == "workload" ? i.ObservedByWorkloadName : null, i.CommittedContentRevision, !shown, shown ? i.FormRecordId : null,
+                shown ? "REC-" + i.FormRecordId.ToString("N")[^8..].ToUpperInvariant() : null, i.JournalEntryDigestHex, i.ArchiveDeliveryState, linked, linked is { } l ? ReferenceFor(l) : null);
+        }).ToList();
+        return new JournalIntegrityIncidentPageResponse(items, page.TotalIncidentCount, page.NextBeforeStreamRevision, page.ContentIntegrityRevision);
+    }
+
+    /// <summary>SD-3: reading incidents needs the Authority's view_security_incidents (Security Administrators and Security Auditors), or 403 with no detail.</summary>
+    public async Task RequireIncidentReaderAsync(RequestContext context, CancellationToken cancellationToken)
+    {
+        var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ViewSecurityIncidents), cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+        {
+            throw new BusinessException("FORBIDDEN", 403, "security incidents are available to Security Administrators and Security Auditors");
+        }
+    }
+
+    private async Task<bool> IsSecurityAdministratorAsync(RequestContext context, CancellationToken cancellationToken) =>
+        (await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.AdministerSecurity), cancellationToken).ConfigureAwait(false)).Allowed;
 
     /// <summary>Same rule as the other Security Administrator pages: the Authority's administer_security, or 403 with no detail.</summary>
     public async Task RequireSecurityAdministratorAsync(RequestContext context, CancellationToken cancellationToken)

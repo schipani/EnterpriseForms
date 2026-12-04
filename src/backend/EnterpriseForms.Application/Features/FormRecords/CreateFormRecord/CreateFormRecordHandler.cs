@@ -160,6 +160,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         {
             definition = await scope.FindFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false)
                          ?? throw new BusinessException("NOT_FOUND", 404, "form definition not found");
+            FormArchival.ThrowIfArchived(definition);
             if (definition.CurrentFormVersionId is null || definition.LifecycleStatus != "Active")
             {
                 throw new BusinessException("FORM_NOT_PUBLISHED", 422, "the form has no published version");
@@ -213,6 +214,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
             var createDecision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormDefinition, formDefinitionId), ProtectedAction.CreateRecord), cancellationToken).ConfigureAwait(false);
             if (!createDecision.Allowed)
             {
+                FormArchival.ThrowIfArchived(createDecision); // C16: the Authority's registry says archived (a business row may lag)
                 throw new BusinessException("FORBIDDEN", 403, "not permitted to create records for this form");
             }
         }

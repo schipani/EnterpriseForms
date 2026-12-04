@@ -101,10 +101,12 @@ public sealed class Program
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Identity.Profile.UserProfileHandlers>();
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Identity.Presence.PresenceHandlers>();
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.SecurityOperations.Incidents.SecurityIncidentHandlers>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.SecurityOperations.Operations.SecurityJobQueueHandlers>(); // Phase C16 (PG-059)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Explorer.AuditExplorerHandlers>(); // C8 M4-2 PG-054/055
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Explorer.SecurityCommandTimelineHandler>(); // C8 M4-3 (AC-8.2)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Overview.SecurityOverviewHandler>(); // C8 M4-4 (AC-8.4/8.5)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RecordHistoryHandler>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RestoredDocumentWriter>(); // Phase C16 FR-C6-05
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RecordRestoreHandler>();
         // Phase C7 D4: provisional field-search limits (configuration FieldSearch); a bad value fails at startup.
         var fieldSearchLimits = builder.Configuration.GetSection(EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits.SectionName).Get<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits>() ?? new EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits();
@@ -121,6 +123,7 @@ public sealed class Program
             sp.GetRequiredService<EnterpriseForms.Application.Features.Search.FieldSearch.IFieldSearchEngineObserver>()));
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchIndexedEngine>(); // IX-4 (inactive unless Engine=Indexed)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchHandler>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.CrossFormSearch.CrossFormSearchHandler>(); // Phase C16 (§11 #13)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.Verification.TrustedScopeVerifier>();
         builder.Services.Configure<DocumentProcessingHostOptions>(builder.Configuration.GetSection(DocumentProcessingHostOptions.SectionName));
         builder.Services.AddHostedService<DocumentProviderStartupGuard>();

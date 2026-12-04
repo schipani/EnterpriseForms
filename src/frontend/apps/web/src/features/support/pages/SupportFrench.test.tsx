@@ -27,6 +27,7 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
+  useRouter: () => ({}),
   Link: ({ children, className, to }: { children: ReactNode; className?: string; to?: string }) => (
     <a className={className} href={to}>
       {children}

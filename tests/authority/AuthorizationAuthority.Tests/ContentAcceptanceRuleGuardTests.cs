@@ -242,6 +242,30 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // C17 fix round 2 (C17-M3/M5): the hold snapshot and verification columns, the case guard writing them once and the fence guard that
+        // refuses a legal-hold release while the organization is frozen (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204171332_AuthorityC17OffboardingDispositionVerification", ids[^1]);
+        var verification = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204171332_AuthorityC17OffboardingDispositionVerification.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, verification, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", verification, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_retention_legal_hold_release_fence() FROM PUBLIC;", verification, StringComparison.Ordinal);
+        Assert.Contains("(OLD.legal_hold_snapshot_digest_hex IS NOT NULL AND NEW.legal_hold_snapshot_digest_hex IS DISTINCT FROM OLD.legal_hold_snapshot_digest_hex)", verification, StringComparison.Ordinal);
+        Assert.Contains("s.organization_write_fence_enabled", verification, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // Phase C16 (C16-AIR-01/02): the purge authorization's immutable scope, Authority-held legal holds and attachment-version dispositions,
+        // with their update guards (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204155833_AuthorityC16RetentionScopeAndHolds", ids[^1]);
+        var scopeAndHolds = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204155833_AuthorityC16RetentionScopeAndHolds.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, scopeAndHolds, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", scopeAndHolds, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_retention_purge_authorization_update", "guard_retention_legal_hold_update" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", scopeAndHolds, StringComparison.Ordinal);
+        }
+
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // C17 review fixes: offboarding counts and Cancel approvals, the case guard with its transition table and the data-governance grant
         // update/delete guard (C17-M8, not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204155629_AuthorityC17OffboardingReviewFixes", ids[^1]);
@@ -262,6 +286,7 @@ public sealed class ContentAcceptanceRuleGuardTests
 
         Assert.Contains("NEW.grant_revision <= OLD.grant_revision", reviewFixes, StringComparison.Ordinal);
         Assert.Contains("('HoldsEvaluated','Revoked')", reviewFixes, StringComparison.Ordinal); // the case transition table
+
         ids = ids.Take(ids.Count - 1).ToList();
 
         // Phase C15 outstanding: the record security policy and recovery request tables with their update guards (not SECURITY DEFINER);
@@ -285,6 +310,25 @@ public sealed class ContentAcceptanceRuleGuardTests
 
         ids = ids.Take(ids.Count - 1).ToList();
 
+        // Phase C16 (OD-AI-7): the registry check constraint admits Archived for form definitions only; no content acceptance floor.
+        Assert.Equal("20261204033919_AuthorityC16FormArchive", ids[^1]);
+        var archive = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033919_AuthorityC16FormArchive.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, archive, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", archive, StringComparison.Ordinal);
+        Assert.Contains("(resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived')", archive, StringComparison.Ordinal);
+        // C16 integration: the later migration keeps the earlier import migration's Abandoned state (union constraint).
+        Assert.Contains("(resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')", archive, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // Phase C16 AC-3: the operation intent and restore source columns, their CHECKs and the immutability guard (not SECURITY DEFINER);
+        // no content acceptance floor.
+        Assert.Equal("20261204033830_AuthorityC16OperationIntent", ids[^1]);
+        var intents = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033830_AuthorityC16OperationIntent.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, intents, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", intents, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_content_operation_intent() FROM PUBLIC;", intents, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C16: the retention purge authorizations, content dispositions and the purged-head column with their update guards (not
         // SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204033737_AuthorityC16RetentionPurge", ids[^1]);
@@ -295,7 +339,6 @@ public sealed class ContentAcceptanceRuleGuardTests
         {
             Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", retention, StringComparison.Ordinal);
         }
-
         ids = ids.Take(ids.Count - 1).ToList();
 
         // C17: organization offboarding cases and stage approvals with their update guards (not SECURITY DEFINER), the organization write
@@ -308,7 +351,18 @@ public sealed class ContentAcceptanceRuleGuardTests
         {
             Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", offboarding, StringComparison.Ordinal);
         }
+        ids = ids.Take(ids.Count - 1).ToList();
 
+        // Phase C16: the import operator approvals with their update guard and the abandoned-registration guard (not SECURITY DEFINER); no
+        // content acceptance floor.
+        Assert.Equal("20261204033442_AuthorityC16ImportOperatorApprovals", ids[^1]);
+        var operatorApprovals = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033442_AuthorityC16ImportOperatorApprovals.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, operatorApprovals, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", operatorApprovals, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_import_operator_approval_update", "guard_abandoned_record_registration" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", operatorApprovals, StringComparison.Ordinal);
+        }
         ids = ids.Take(ids.Count - 1).ToList();
 
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content

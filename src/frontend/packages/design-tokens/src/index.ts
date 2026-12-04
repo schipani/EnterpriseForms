@@ -1,6 +1,7 @@
 export {
   CONTRAST_PAIR_KEYS,
   contrastRatio,
+  darkTheme,
   defaultTheme,
   luminance,
   meetsContrast,

@@ -106,25 +106,27 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_PERMISSION_REQUIRED` | — | — | You are not allowed to change these options | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_RECOVERY_BLOCKED` | — | — | This catalogue is held for recovery; nothing that depends on it can change until it is reconciled | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CONTENT_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy | L-RET (C16 Retention) |
 | `DATA_GOVERNANCE_GRANT_CONFLICT` | — | — | The data-governance grant cannot change in its current state | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DATA_GOVERNANCE_GRANT_NOT_AVAILABLE` | — | — | The data-governance grant is not available | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DATA_GOVERNANCE_GRANT_REQUIRED` | — | — | This export needs an approved data-governance grant | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DATA_GOVERNANCE_GRANT_SELF_APPROVAL` | — | — | You cannot decide your own data-governance request | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
-| `OFFBOARDING_CASE_EXISTS` | — | — | The organization already has an offboarding case | Authority pass-through (C17 offboarding) |
-| `OFFBOARDING_DISPOSITION_REPORT_INVALID` | — | — | The disposition report is not valid | Authority pass-through (C17 offboarding) |
-| `OFFBOARDING_EXPORT_NOT_VERIFIED` | — | — | The export could not be confirmed for the offboarding | Authority pass-through (C17 offboarding) |
-| `OFFBOARDING_IRREVERSIBLE` | — | — | The offboarding can no longer be withdrawn or cancelled | Authority pass-through (C17 offboarding) |
-| `OFFBOARDING_STAGE_NOT_AVAILABLE` | — | — | The offboarding case does not await this step now; reload it | Authority pass-through (C17 offboarding) |
-| `ORGANIZATION_OFFBOARDED` | — | — | The organization was offboarded; access has been revoked | Authority pass-through (C17 offboarding review) |
-| `ORGANIZATION_WRITE_FROZEN` | — | — | The organization is being offboarded; no changes are accepted | L-BIZ (C17 BusinessProblemHandler); Authority pass-through (C17 offboarding) |
 | `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
 | `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |
 | `GOVERNANCE_PROJECTION_PARTIAL` | — | — | A governance export record was not a complete projection | L-MIGX (Exports, C17) |
-| `INVALID_REQUEST` | `GRANT_REASON_INVALID` | minLength:number, maxLength:number | The reason must be {minLength} to {maxLength} characters | L-MIGX (Exports, C17) |
 | `IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED` | — | — | Owner mappings of a migration import must be approved by an Organization Owner | Authority pass-through (C17 ImportIdentityMappingService) |
 | `IMPORT_IDENTITY_TARGET_UNAVAILABLE` | — | — | A mapped person or team is not an active user or team of this organization | L-MIGI (C17 Imports); Authority pass-through (C17 ImportIdentityMappingService) |
+| `IMPORT_MAC_KEY_VERSION_CHANGED` | — | — | The duplicate-detection key changed since the rotation was requested. Request a new rotation. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_CONFLICT` | — | — | The operator approval is no longer open, or another one is already open. Reload and try again. | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_INVALID` | — | — | Give a reason of 10 to 500 characters | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED` | — | — | Only a Security Administrator or an Organization Owner can do this, and a different person must decide the request | Authority pass-through (C16) |
+| `IMPORT_OPERATOR_APPROVAL_NOT_FOUND` | — | — | The operator approval was not found | Authority pass-through (C16) |
+| `IMPORT_RELEASE_EVIDENCE_UNAVAILABLE` | — | — | The Authorization Authority has not yet confirmed that the import ended, or its evidence is incomplete. Try again later. | L-IMPREC (C16 Imports) |
+| `IMPORT_RELEASE_TENANT_MISMATCH` | — | — | The import's rows belong to another organization. Its source keys stay held. | L-IMPREC (C16 Imports) |
+| `INVALID_REQUEST` | `GRANT_REASON_INVALID` | minLength:number, maxLength:number | The reason must be {minLength} to {maxLength} characters | L-MIGX (Exports, C17) |
+| `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Retention) |
 | `MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED` | — | — | A migration import creates forms: the designer role is required | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING` | — | — | A document version of the package has no file content in the package and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_REFUSED` | — | — | A document version of the package was refused by the upload steps and was not imported | L-MIGI (C17 Imports) |
@@ -142,20 +144,32 @@ meanings are the web app's current English titles where it has one, else the ser
 | `MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED` | — | — | The cross-organization migration was not approved by this organization | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_INTENT_NOT_SUPPORTED` | — | — | The file is not a migration package or a full organization archive | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_TARGET_MISMATCH` | — | — | The package was exported from another organization and is not destined for this one | L-MIGI (C17 Imports) |
-| `CONTENT_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy | L-RET (C16 Documents) |
-| `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Organizations) |
-| `RECORD_PURGED` | — | — | This record's content was deleted under the organization's retention policy | L-RET (C16 FormRecords); Authority pass-through (C16 retention) |
-| `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Organizations) |
-| `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Organizations) |
-| `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Organizations) |
-| `RETENTION_PURGE_AUTHORIZATION_CONFLICT` | — | — | The purge authorization does not allow this now | Authority pass-through (C16 retention) |
-| `RETENTION_PURGE_PERMISSION_REQUIRED` | — | — | Retention purges require an Organization Owner or a Security Administrator | Authority pass-through (C16 retention) |
-| `RETENTION_PURGE_PROPOSAL_CONFLICT` | — | — | This purge proposal is no longer awaiting a decision | L-RET (C16 Organizations) |
-| `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Organizations); Authority pass-through (C16 retention) |
-| `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Organizations) |
-| `RETENTION_RECORD_QUARANTINED` | — | — | A quarantined record is never disposed automatically | Authority pass-through (C16 retention) |
-| `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Organizations) |
+| `OFFBOARDING_CASE_EXISTS` | — | — | The organization already has an offboarding case | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_DISPOSITION_REPORT_INVALID` | — | — | The disposition report is not valid | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_EXPORT_NOT_VERIFIED` | — | — | The export could not be confirmed for the offboarding | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_IRREVERSIBLE` | — | — | The offboarding can no longer be withdrawn or cancelled | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_LEGAL_HOLDS_MISMATCH` | — | — | The legal-hold determination does not match the organization's active legal holds | Authority pass-through (C17 offboarding fix: hold snapshot) |
+| `OFFBOARDING_STAGE_NOT_AVAILABLE` | — | — | The offboarding case does not await this step now; reload it | Authority pass-through (C17 offboarding) |
+| `ORGANIZATION_OFFBOARDED` | — | — | The organization was offboarded; access has been revoked | Authority pass-through (C17 offboarding review) |
+| `ORGANIZATION_WRITE_FROZEN` | — | — | The organization is being offboarded; no changes are accepted | L-BIZ (C17 BusinessProblemHandler); Authority pass-through (C17 offboarding) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
+| `RECORD_PURGED` | — | — | This record's content was deleted under the organization's retention policy | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RECORD_REGISTRATION_ABANDONED` | — | — | This record never received accepted content and its creation was abandoned. Create a new record. | Authority pass-through (C16) |
+| `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Retention) |
+| `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Retention) |
+| `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Retention) |
+| `RETENTION_PURGE_AUTHORIZATION_CONFLICT` | — | — | This purge authorization is no longer open; reload and try again | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_PURGE_PERMISSION_REQUIRED` | — | — | You do not have permission to propose or decide retention purges | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_PURGE_PROPOSAL_CONFLICT` | — | — | This purge proposal is no longer awaiting a decision | L-RET (C16 Retention) |
+| `RETENTION_PURGE_SELF_APPROVAL_REFUSED` | — | — | A different administrator must decide this purge | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_REASON_INVALID` | — | — | Enter a reason of 10 to 500 characters | L-RET (C16 Retention) |
+| `RETENTION_RECORD_QUARANTINED` | — | — | This record is quarantined and cannot be purged until it is reconciled | L-RET (C16 Retention); Authority pass-through (C16) |
+| `RETENTION_WORKER_NOT_CONFIGURED` | — | — | Retention purges are not available: the retention worker credential is not configured | L-RET (C16-AIR-01) |
+| `RETENTION_LEGAL_HOLD_ACTIVE` | — | — | A legal hold applies to this item, so it is retained | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_OUT_OF_SCOPE` | — | — | This item is outside the approved purge scope | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_NOT_ELIGIBLE` | — | — | This item is not eligible for disposal under the approved purge | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_HEAD_CHANGED` | — | — | This record changed while it was being purged; it will be tried again | L-RET (C16-AIR-01); Authority pass-through (C16) |
+| `RETENTION_REVISION_CONFLICT` | — | — | This was changed by someone else; reload and try again | L-RET (C16 Retention) |
 | `RECORD_CHALLENGE_RECOVERY_CONFLICT` | — | — | The record already has an open passphrase recovery request, or this request is no longer open | Authority pass-through (C15 outstanding) |
 | `RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED` | — | — | You cannot do this with this passphrase recovery request (for example, approve your own request) | Authority pass-through (C15 outstanding) |
 | `RECORD_CHALLENGE_SETUP_REQUIRED` | — | — | This record must be protected by a passphrase that its owner has not set up yet | L-BIZ (C15 outstanding Sharing); Authority pass-through (C15 outstanding) |
@@ -262,6 +276,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `FORBIDDEN` | — | — | You do not have permission for this action | L-BE-TEXT (framework); L-BE-TEXT (Common, Documents, FormDefinitions, FormDesigner, FormRecords, Identity, Imports, Organizations, Search, SecurityOperations); Authority pass-through (AuthorityErrorCodes) |
 | `FORM_NOT_IMPORTABLE` | — | — | Form not importable | L-BE-TEXT (Imports) |
 | `FORM_NOT_PUBLISHED` | — | — | The form has no published version | L-BE-TEXT (FormRecords, Imports) |
+| `FORM_ARCHIVED` | — | — | The form is archived; no new records can be created from it until it is unarchived | L-BE-TEXT (Phase C16 Common/Authority, FormRecords, Imports); Authority pass-through (C16) |
+| `FORM_LIFECYCLE_UNCHANGED` | — | — | The form is already archived, or already in use | Authority pass-through (C16) |
 | `FORM_PUBLICATION_ABANDONMENT_UNVERIFIED` | — | — | Form publication abandonment unverified | Authority pass-through (AuthorityErrorCodes) |
 | `FORM_PUBLICATION_NOT_PENDING` | — | — | This publication is not the form's pending publication | Authority pass-through (AuthorityErrorCodes) |
 | `FORM_PUBLICATION_PENDING` | — | — | Form publication pending | Authority pass-through (AuthorityErrorCodes) |
@@ -320,6 +336,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_MAPPING_REQUIRED` | — | — | Map the source before the dry run | L-BE-TEXT (Imports) |
 | `IMPORT_NOTHING_TO_IMPORT` | — | — | The dry run found no item that can be imported | L-BE-TEXT (Imports) |
 | `IMPORT_NOT_CANCELLABLE` | — | — | The import has already ended | L-BE-TEXT (Imports) |
+| `IMPORT_NESTED_SECTION_UNSUPPORTED` | — | — | Entries of repeating sections nested in other entries cannot be imported | L-BE-TEXT (Imports) |
 | `IMPORT_NOT_FOUND` | — | — | Import not found | L-BE-TEXT (Imports) |
 | `IMPORT_OWNER_CLAIM_IGNORED` | — | — | Import owner claim ignored | L-BE-TEXT (Imports) |
 | `IMPORT_OWNER_CLAIM_MAPPING_REFUSED` | — | — | An owner, team, share, role or identifier column can only be marked Do not import | L-BE-TEXT (Imports) |
@@ -395,6 +412,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `NOTHING_TO_CHANGE` | — | There is nothing to change | L-BE-TEXT (SecurityOperations) |
 | `INVALID_REQUEST` | `NOT_A_FIELD_OF_SECTION` | fieldKey:key, groupKey:key | The field {fieldKey} is not part of the repeating section {groupKey} | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `NOT_A_REPEATING_SECTION` | groupKey:key | {groupKey} is not a repeating section of this form version | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NESTED_SECTION_OUTSIDE_ENTRY` | groupKey:key | The repeating section {groupKey} repeats inside the entries of another section; send its entries inside each parent entry | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NOT_A_NESTED_SECTION` | groupKey:key, parentGroupKey:key | {groupKey} is not a section that repeats inside {parentGroupKey} | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `NO_CHANGES_SUBMITTED` | — | Change at least one value or repeating section | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `ORGANIZATION_NAME_INVALID` | maxLength:number | An organization name of at most {maxLength} characters is required | L-BE-TEXT (Organizations) |
 | `INVALID_REQUEST` | `OWNER_CHANGE_KIND_INVALID` | — | This owner change is not supported | L-BE-TEXT (Identity) |
@@ -438,6 +457,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `VALUE_TOO_LONG` | fieldKey:key, maxLength:number | The value of {fieldKey} can have at most {maxLength} characters | L-BE-TEXT (FormRecords) |
 | `INVALID_TIME_ZONE` | — | — | The default time zone is not a supported IANA zone | L-BE-TEXT (Organizations, UserPreferences) |
 | `ITEM_IDENTITY_CHANGED` | — | — | Item identity changed | Authority pass-through (AuthorityErrorCodes) |
+| `GROUP_STRUCTURE_INVALID` | — | — | Group entries do not form a valid nesting | Authority pass-through (AuthorityErrorCodes) |
 | `ITEM_IDENTITY_REUSED` | — | — | Item identity reused | Authority pass-through (AuthorityErrorCodes) |
 | `KEY_UNAVAILABLE` | — | — | Organization integrity key unavailable | Authority pass-through (AuthorityErrorCodes) |
 | `KIND_NOT_RECONCILABLE` | — | — | The command kind is not reconcilable | Authority pass-through (AuthorityErrorCodes) |
@@ -579,9 +599,12 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `FORM_NOT_READABLE` | — | A required field of a form you cannot read would be left without any available option | WP-A1 (C14b Organizations) |
 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `REQUIRED_FIELD_NAMED` | formDefinitionId:id, fieldKey:key | The required field {fieldKey} would be left without any available option | WP-A1 (C14b Organizations) |
 | `RESOURCE_NOT_REGISTERED` | — | — | Resource not registered | Authority pass-through (AuthorityErrorCodes) |
+| `RESTORE_DOCUMENT_NOT_RESTORABLE` | — | — | A selected document of this version cannot be restored (not scanned clean, no longer accepted by the form, or too many documents) | C16 L-REC (FormRecords) |
 | `RESTORE_NO_CHANGES` | — | — | This version has the same values as the current record | L-BE-TEXT (FormRecords) |
+| `RESTORE_SELECTION_INVALID` | — | — | The selection names fields, sections, entries or documents that are not part of this form and version | C16 L-REC (FormRecords) |
 | `RESTORE_UNSUPPORTED` | — | — | This version cannot be restored exactly | L-BE-TEXT (FormRecords) |
 | `RESTORE_UNSUPPORTED` | `SECTION_REMOVED_AND_CHANGED` | groupKey:key | The repeating section {groupKey} is no longer in the form and differs from this version, so the version cannot be restored exactly | L-BE-TEXT (FormRecords) |
+| `RESTORE_UNSUPPORTED` | `NESTED_SECTION_RESTORE_UNSUPPORTED` | groupKey:key | The repeating section {groupKey} has entries nested in other entries; such versions cannot be restored yet | L-BE-TEXT (FormRecords) |
 | `RESTORE_VALIDATION_FAILED` | — | — | The restored values would not pass the current form's rules (the rule's own reason is carried along) | L-BE-TEXT (FormRecords) |
 | `RETAINED_FIELD_APPROVALS_DISABLED` | — | — | Approvals of fields that are no longer in the form are disabled in this environment | Authority pass-through (AuthorityErrorCodes) |
 | `ROLE_ALREADY_HELD` | — | — | The person already has this role | Authority pass-through (AuthorityErrorCodes) |
@@ -611,10 +634,13 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_TYPE_UNKNOWN` | conditionNumber:number | Condition {conditionNumber}: the kind of value is not known | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `CURSOR_REQUIRED` | — | The next page cannot be loaded; run the search again | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter code: recordStatus) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FIELD_CONCEPT_NOT_AVAILABLE` | — | This concept is not available for search (it may have been retired) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FIELD_CONCEPT_REQUIRED` | — | Choose a concept | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `FORM_REQUIRED` | — | Select a form: advanced search runs over one form | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `PAGE_SIZE_NOT_OFFERED` | — | Show 10, 25, 50 or 100 results per page | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `REQUEST_BODY_REQUIRED` | — | The search request is empty | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `RESULT_PAGE_INVALID` | — | This page of results is no longer valid; run the search again | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `SEARCH_MODE_INVALID` | — | Choose how to search across forms: all text fields or a concept | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `SORT_DIRECTION_INVALID` | — | Sort ascending or descending | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `SORT_FIELD_INVALID` | — | The list cannot be sorted by this column | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `TOO_MANY_CONDITIONS` | maxConditions:number | At most {maxConditions} conditions are allowed | L-BE-TEXT (Search) |
@@ -623,7 +649,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_SNAPSHOT_CHANGED` | — | — | Search snapshot changed | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_SNAPSHOT_NOT_FOUND` | — | — | No such search result | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_VERIFICATION_LIMIT` | — | — | Search verification limit | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
-| `SEARCH_VERIFICATION_LIMIT` | `VERIFICATION_LIMIT_REACHED` | limitKind:code | The search covers too many records to verify completely ({limitKind}: records, bytes, time, discoverable, items or results); narrow it | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_LIMIT` | `VERIFICATION_LIMIT_REACHED` | limitKind:code | The search covers too many records to verify completely ({limitKind}: records, bytes, time, discoverable, items, results, forms or fields); narrow it | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | — | — | Search verification unavailable | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_GATE_CLOSED` | — | Access is being updated; search again shortly | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_UNAVAILABLE` | — | The authorization authority is unavailable; search again shortly | L-BE-TEXT (Search) |
@@ -732,6 +758,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `DATA_GOVERNANCE_GRANT_WITHDRAWN` | Data-governance grant withdrawn | The requester withdrew a data-governance grant. | L-MIGX (Audit, C17) |
 | `DECRYPTION_FAILED` | Decryption failed | A protected value or document could not be decrypted; nothing was released. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOADED` | Document downloaded | An authorized document download was released. | L-BE-TEXT (Audit) |
+| `DOCUMENT_DOWNLOAD_COMPLETED` | Document download sent | The server finished sending the document to the client. This does not show that the client saved or opened it. | L-BE-TEXT (Audit) |
 | `DOCUMENT_DOWNLOAD_FAILED` | Document download stopped | A streaming download was stopped because the Authority re-check no longer released the document (CONS-23). | L-BE-TEXT (Audit) |
 | `DOCUMENT_PROCESSED` | Document processed | A document was scanned clean and encrypted and awaits its manifest commit. | L-BE-TEXT (Audit) |
 | `DOCUMENT_READY` | Document added | A document version was committed into the record manifest. | L-BE-TEXT (Audit) |
@@ -751,6 +778,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `EXPORT_REQUESTED` | Export requested | An export of the caller's authorized projection was authorized by the Authority and queued. | L-BE-TEXT (Audit) |
 | `FIELD_CONFIGURATION_CHANGED` | Field settings changed | A field's catalog settings changed; its identity, key and type are unchanged. | L-BE-TEXT (Audit) |
 | `FIELD_DECLASSIFIED` | Field declassified | A field was declassified by an organization administrator; it stays encrypted until a distinct administrator releases it. | L-BE-TEXT (Audit) |
+| `FIELD_DEPRECATED` | Field deprecated | A field was marked deprecated: it can still be placed but designers are warned; stored values are unchanged. | L-LIFE (C16 Audit) |
 | `FIELD_OPTIONS_CHANGED` | Field options changed | A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_DOWNGRADED` | Field encryption released | A field was released from application encryption; a decryption migration was queued. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_DOWNGRADE_CANCELLED` | Encryption release cancelled | An encryption release was cancelled; values already decrypted are re-encrypted by a rollback migration. | L-BE-TEXT (Audit) |
@@ -762,6 +790,8 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `FIELD_PROTECTION_RECONCILIATION_ATTESTED` | Protection reconciliation finished | The Authority's reconciliation of a field finished; see the state for whether completion was attested (current versions only). | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_RECONCILIATION_REQUESTED` | Protection reconciliation requested | A reconciliation of the field against the Authority's complete record population was queued. | L-BE-TEXT (Audit) |
 | `FIELD_PROTECTION_STRENGTHENED` | Field protection strengthened | A field's classification or protection was strengthened (audited migration). | L-BE-TEXT (Audit) |
+| `FIELD_REINSTATED` | Field reinstated | A deprecated or retired field was made available again. | L-LIFE (C16 Audit) |
+| `FIELD_RETIRED` | Field retired | A field was retired: new versions cannot place it; stored values, attachments and history are kept and its key is never reused. | L-LIFE (C16 Audit) |
 | `FIELD_SEARCHERS_CHANGED` | Field search access changed | Who may search the form's fields changed. | L-BE-TEXT (Audit) |
 | `FIELD_SEARCH_APPROVED` | Field search approved | Plaintext value search was approved for a field. | L-BE-TEXT (Audit) |
 | `FIELD_SEARCH_WITHDRAWN` | Field search withdrawn | A plaintext value search approval was withdrawn for a field. | L-BE-TEXT (Audit) |
@@ -769,11 +799,13 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `FIELD_VALUES_REPROTECTED` | Field values encrypted | Plaintext values of a field were re-sealed as ciphertext in a new accepted content revision. | L-BE-TEXT (Audit) |
 | `FORM_ACCESS_GRANTED` | Form access granted | A user or team may now create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
 | `FORM_ACCESS_REVOKED` | Form access revoked | A user or team may no longer create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
+| `FORM_ARCHIVED` | Form archived | The form was archived through the Authorization Authority: it takes no new records; existing records, versions and permissions are unchanged. | L-LIFE (C16 Audit) |
 | `FORM_CREATED` | Form created | A form definition was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `FORM_DEFINITION_TRANSLATIONS_UPDATED` | Form name translations changed | The translations of the form's name and description changed; no translated text is recorded. | L-BE-TEXT (Audit) |
 | `FORM_DRAFT_UPDATED` | Form draft changed | The form's draft changed (layout saved, restored from a version, a field, repeating group or related list defined). | L-BE-TEXT (Audit) |
 | `FORM_RENAMED` | Form renamed | The form's display name changed; identity, versions, records and permissions are unchanged. | L-BE-TEXT (Audit) |
 | `FORM_TRANSLATIONS_PUBLISHED` | Form translations published | A published form version's translations or source language changed; no translated text is recorded. | L-BE-TEXT (Audit) |
+| `FORM_UNARCHIVED` | Form unarchived | The form was returned to use through the Authorization Authority; records can be created again. | L-LIFE (C16 Audit) |
 | `FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED` | Unpublished version withdrawn from the Authority | A version staged with the Authorization Authority was never published, so it was withdrawn; nothing was registered. | L-BE-TEXT (Audit) |
 | `FORM_VERSION_AUTHORITY_REGISTERED` | Form version registered | A published form version was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `FORM_VERSION_AUTHORITY_REGISTRATION_FAILED` | Form version registration failed | A published form version could not be registered with the Authorization Authority; field search on the form stays unavailable until it is. | L-BE-TEXT (Audit) |
@@ -788,6 +820,11 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `IMPORT_DUPLICATES_RESOLVED` | Import duplicates resolved | The importer chose explicitly how each duplicate collision group is handled. | L-BE-TEXT (Audit) |
 | `IMPORT_EXPIRED` | Import expired | The sweeper revoked an expired or abandoned import authorization. | L-BE-TEXT (Audit) |
 | `IMPORT_FAILED` | Import failed | The import stopped on a security, integrity, permission or Authority failure. | L-BE-TEXT (Audit) |
+| `IMPORT_MAC_KEY_ROTATED` | Import MAC key rotated | An approved rotation created the organization's next duplicate-ledger MAC key version and made it current; earlier versions are kept while ledger entries use them. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_APPROVED` | Import operator approval approved | A second Security Administrator or Organization Owner approved an import operator action. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_REJECTED` | Import operator approval rejected | A second Security Administrator or Organization Owner rejected an import operator action. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_REQUESTED` | Import operator approval requested | A Security Administrator or Organization Owner requested a two-person approval to release an ended import's source keys or to rotate the duplicate-ledger MAC key. | L-IMPREC (C16 Imports) |
+| `IMPORT_OPERATOR_APPROVAL_WITHDRAWN` | Import operator approval withdrawn | The requester withdrew an import operator approval. | L-IMPREC (C16 Imports) |
 | `IMPORT_OUTCOMES_RECONCILED` | Import outcomes reconciled | An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards. | L-BE-TEXT (Audit) |
 | `IMPORT_PARTIALLY_COMPLETED` | Import partially completed | The import ended with per-item data errors or rejected documents (Authority evidence). | L-BE-TEXT (Audit) |
 | `IMPORT_PAUSED` | Import paused | Processing of an import paused (retryable). | L-BE-TEXT (Audit) |
@@ -797,6 +834,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `IMPORT_RESUMED` | Import resumed | Processing of an import resumed from its last committed item. | L-BE-TEXT (Audit) |
 | `IMPORT_RETRIED` | Import retried | A refused registration batch was retried under the next attempt number. | L-BE-TEXT (Audit) |
 | `IMPORT_SESSION_REBOUND` | Import session rebound | The import authorization was rebound to the importer's new session with step-up. | L-BE-TEXT (Audit) |
+| `IMPORT_SOURCE_KEYS_RELEASED` | Import source keys released | An approved operator release of an ended import was executed from the Authority's evidence only: ledger entries were written for the records the Authority shows imported, and the import no longer holds its source keys. | L-IMPREC (C16 Imports) |
 | `IMPORT_SOURCE_REJECTED` | Import source rejected | The import source was refused (scan, format or limit). | L-BE-TEXT (Audit) |
 | `IMPORT_SOURCE_UPLOADED` | Import source uploaded | The import source was uploaded, encrypted at rest and identified. | L-BE-TEXT (Audit) |
 | `IMPORT_STALE` | Import stale | The target form version or layout changed; the import needs a new dry run and approval. | L-BE-TEXT (Audit) |
@@ -815,6 +853,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `MIGRATION_IMPORT_SUBMITTED` | Migration import created | A migration import of a signed package was created. | L-MIGI (C17 Audit) |
 | `MIGRATION_IMPORT_VERIFIED` | Migration package verified | The package's signature, manifest, entries and organization binding were verified; the signature confers no permission. | L-MIGI (C17 Audit) |
 | `OPTION_LIST_CHANGED` | Shared option list changed | A shared option list was created or changed; fields keep their own copies until they sync. | L-BE-TEXT (Audit) |
+| `FIELD_CONCEPT_CHANGED` | Field concept changed | An organization field concept was created or changed, or a field was mapped to or unmapped from a concept; concepts confer no search or read permission. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_DISABLED` | Catalogue option disabled | The organization disabled a catalogue option for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_ENABLED` | Catalogue option enabled | The organization enabled a catalogue option again for new selections. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_LIST_DEFAULT_CHANGED` | List default changed | The organization's default option of a list changed; stored values are unchanged. | L-BE-TEXT (Audit) |
@@ -846,6 +885,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_LIFECYCLE_DENIED` | Record status change refused | A record status change was refused. | L-BE-TEXT (Audit) |
 | `RECORD_OWNERSHIP_HISTORY_VIEWED` | Ownership history viewed | A record's ownership history was viewed. | L-BE-TEXT (Audit) |
 | `RECORD_OWNERSHIP_TRANSFERRED` | Record ownership transferred | The record's owner changed. | L-BE-TEXT (Audit) |
+| `RECORD_REGISTRATION_ABANDONED` | Record registration abandoned | The Authority abandoned a record registration that never received accepted content; its list slot was freed and a later resumption is refused. | L-IMPREC (C16 Imports) |
 | `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_SECURITY_POLICY_UPDATED` | Form record security policy changed | A designer changed the form's record security policy at the Authority (passphrase requirement and discovery mode). | L-BIZ (C15 outstanding Audit) |
 | `RECORD_REVISION_IMPORTED` | Record revisions imported | Content revisions were committed by the importer from a migration package; the original actor and time are kept as provenance only. | L-MIGI (C17 Audit) |
@@ -931,6 +971,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `changedTranslationCount` | — | Count | Changed translations | L-BE-TEXT (Audit) |
 | `changes` | — | Count | Changes | L-BE-TEXT (Audit) |
 | `childFormDefinitionId` | — | Identifier | Child form | L-BE-TEXT (Audit) |
+| `childLinkRemoved` | — | Status | Child list slot freed | L-IMPREC (C16 Imports) |
 | `childOptionListId` | — | Identifier | Child list | L-BE-TEXT (Audit) |
 | `chunkCount` | — | Count | Chunks | L-BE-TEXT (Audit) |
 | `classification` | — | Code | Classification | L-BE-TEXT (Audit) |
@@ -939,9 +980,12 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `commandId` | — | Identifier | Authority command | L-BE-TEXT (Audit) |
 | `commandKind` | — | Code | Command kind | L-BE-TEXT (Audit) |
 | `committedItemCount` | — | Count | Committed items | L-BE-TEXT (Audit) |
+| `committedWithoutStoredKeyCount` | — | Count | Committed items without a stored key | L-IMPREC (C16 Imports) |
 | `complete` | — | Status | Complete projection | L-BE-TEXT (Audit) |
 | `completedRecordCount` | — | Count | Records completed | L-BE-TEXT (Audit) |
 | `compliantRecordCount` | — | Count | Compliant records | L-BE-TEXT (Audit) |
+| `conceptChange` | — | Code | Change | L-BE-TEXT (Audit) |
+| `conceptDataType` | — | Code | Concept data type | L-BE-TEXT (Audit) |
 | `conditionCode` | — | Code | Condition | L-BE-TEXT (Audit) |
 | `contentRevision` | — | Count | Content revision | L-BE-TEXT (Audit) |
 | `convertedValueCount` | — | Count | Values converted | L-BE-TEXT (Audit) |
@@ -986,6 +1030,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `errorItemCount` | — | Count | Items with errors | L-BE-TEXT (Audit) |
 | `excludedGroupCount` | — | Count | Groups excluded | L-BE-TEXT (Audit) |
 | `excludedItemCount` | — | Count | Excluded items | L-BE-TEXT (Audit) |
+| `expectedMacKeyVersion` | — | Count | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expectedRecordCount` | — | Count | Expected records | L-BE-TEXT (Audit) |
 | `explanationProvided` | — | Status | Explanation provided | L-BE-TEXT (Audit) |
 | `exportFormat` | — | Code | Format | L-BE-TEXT (Audit) |
@@ -996,11 +1041,14 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `failedCount` | — | Count | Not imported | L-MIGI (C17 Audit) |
 | `failedRecordCount` | — | Count | Records failed | L-BE-TEXT (Audit) |
 | `failureCode` | — | Code | Failure code | L-BE-TEXT (Audit) |
+| `fieldConceptId` | — | Identifier | Concept | L-BE-TEXT (Audit) |
+| `fieldConceptRevision` | — | Count | Concept revision | L-BE-TEXT (Audit) |
 | `fieldDefinitionRevision` | — | Count | Field revision | L-BE-TEXT (Audit) |
 | `fieldKey` | — | Withheld DESIGN_LABEL | Field key | L-BE-TEXT (Audit) |
 | `fieldKeys` | — | Withheld RECORD_SCOPE | Shared fields | L-BE-TEXT (Audit) |
 | `fieldValueItemId` | — | Identifier | Field value item | L-BE-TEXT (Audit) |
 | `fields` | — | Count | Fields | L-BE-TEXT (Audit) |
+| `excludedFieldKeys` | — | Withheld DESIGN_LABEL | Fields left out | C16 L-REC (Audit) |
 | `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
 | `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
 | `formDefinitionId` | — | Identifier | Form | L-BIZ (C15 outstanding Audit); L-MIGX (Audit, C17) |
@@ -1021,6 +1069,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `ignoredClaimCount` | — | Count | Ignored claims | L-MIGI (C17 Audit) |
 | `importAuthorizationId` | — | Identifier | Import authorization | L-BE-TEXT (Audit) |
 | `importJobId` | — | Identifier | Import job | L-BE-TEXT (Audit) |
+| `importOperatorApprovalId` | — | Identifier | Operator approval | L-IMPREC (C16 Imports) |
 | `importedGroupCount` | — | Count | Groups imported as new | L-BE-TEXT (Audit) |
 | `incidentStatus` | — | Status | Status | L-BE-TEXT (Audit) |
 | `incidentType` | — | Code | Incident type | L-BE-TEXT (Audit) |
@@ -1037,6 +1086,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `languagesRemoved` | — | Code | Languages removed | L-BE-TEXT (Audit) |
 | `lastErrorCode` | — | Code | Last error code | L-BE-TEXT (Audit) |
 | `lateCommitDetected` | — | Status | Late commit detected | L-BE-TEXT (Audit) |
+| `ledgerEntryCount` | — | Count | Ledger entries | L-IMPREC (C16 Imports) |
+| `lifecycleStatus` | — | Code | New lifecycle | L-LIFE (C16 Audit) |
 | `logoSha256` | — | Identifier | Logo SHA-256 | L-BE-TEXT (Audit) |
 | `logoSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
 | `loosened` | — | Status | Loosened | L-BE-TEXT (Audit) |
@@ -1050,12 +1101,14 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `nameSourceLanguage` | — | Code | Name source language | L-BE-TEXT (Audit) |
 | `nameTranslationsRevision` | — | Count | Name translations revision | L-BE-TEXT (Audit) |
 | `newDisplayName` | — | Withheld DESIGN_LABEL | New field label | L-BE-TEXT (Audit) |
+| `newMacKeyVersion` | — | Count | New key version | L-IMPREC (C16 Imports) |
 | `notStartedItemCount` | — | Count | Not started | L-BE-TEXT (Audit) |
 | `noteLength` | — | Withheld FREE_TEXT | Note length | L-BE-TEXT (Audit) |
 | `numberFormat` | — | Status | Number format mode | L-BE-TEXT (Audit) |
 | `oldFormRemainingRecordCount` | — | Count | Records in the old form | L-BE-TEXT (Audit) |
 | `operationId` | — | Identifier | Content operation | L-BE-TEXT (Audit) |
 | `operationState` | — | Status | State | L-BE-TEXT (Audit) |
+| `operatorAction` | — | Code | Operator action | L-IMPREC (C16 Imports) |
 | `operators` | — | Code | Operators | L-BE-TEXT (Audit) |
 | `optionListId` | — | Identifier | Option list | L-BE-TEXT (Audit) |
 | `optionListRevision` | — | Count | Option list revision | L-BE-TEXT (Audit) |
@@ -1065,16 +1118,18 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `ownerCount` | — | Count | Owners applied | L-MIGI (C17 Audit) |
 | `ownerMappingCount` | — | Count | Owner mappings | L-MIGI (C17 Audit) |
 | `packageIntent` | — | Code | Package intent | L-MIGI (C17 Audit) |
+| `parentGroupDefinitionId` | — | Identifier | Parent repeating group | L-BE-TEXT (Audit) |
 | `parentOptionListId` | — | Identifier | Parent list | L-BE-TEXT (Audit) |
 | `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
 | `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
 | `pendingCreationRecordCount` | — | Count | Records pending creation | L-BE-TEXT (Audit) |
+| `partialRestore` | — | Status | Part of the version restored | C16 L-REC (Audit) |
 | `plaintextAcknowledged` | — | Status | Plaintext acknowledged | L-BE-TEXT (Audit) |
 | `plaintextDowngradePermitted` | — | Status | Encryption release | L-BE-TEXT (Audit) |
 | `plaintextInternalFieldsPermitted` | — | Status | Plaintext Internal fields | L-BE-TEXT (Audit) |
 | `plaintextSearchPermitted` | — | Status | Plaintext search | L-BE-TEXT (Audit) |
 | `plaintextSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
-| `policyRevision` | — | Count | Policy revision | L-BIZ (C15 outstanding Audit) |
+| `policyRevision` | — | Count | Policy revision | L-BIZ (C15 outstanding Audit); L-RET (Audit) |
 | `presentationChanges` | — | Count | Presentation changes | L-BE-TEXT (Audit) |
 | `previous.defaultCountryCode` | — | Code | Previous country | L-BE-TEXT (Audit) |
 | `previous.defaultDateFormatPresetKey` | — | Code | Previous date format | L-BE-TEXT (Audit) |
@@ -1094,7 +1149,11 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previousDefaultOptionListItemId` | — | Identifier | Previous default option | L-BE-TEXT (Audit) |
 | `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
+| `previousFieldConceptId` | — | Identifier | Previous concept | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousGroupDefinitionId` | — | Identifier | Previous repeating group | L-BE-TEXT (Audit) |
+| `previousLifecycleStatus` | — | Code | Previous lifecycle | L-LIFE (C16 Audit) |
+| `previousMacKeyVersion` | — | Count | Previous key version | L-IMPREC (C16 Imports) |
 | `previousNameSourceLanguage` | — | Code | Previous name source language | L-BE-TEXT (Audit) |
 | `previousOperationState` | — | Status | Previous state | L-BE-TEXT (Audit) |
 | `previousSourceLanguage` | — | Code | Previous source language | L-BE-TEXT (Audit) |
@@ -1108,11 +1167,13 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `quarantinedRecordCount` | — | Count | Quarantined records | L-BE-TEXT (Audit) |
 | `reactivated` | — | Count | Options reactivated | L-BE-TEXT (Audit) |
 | `reason` | — | Withheld FREE_TEXT | Reason | L-BE-TEXT (Audit) |
+| `restoredDocumentCount` | — | Count | Documents restored | C16 L-REC (Audit) |
 | `reasonCode` | — | Code | Reason code | L-BE-TEXT (Audit) |
 | `receivedBytes` | — | Count | Bytes received | L-BE-TEXT (Audit) |
 | `recipientTeamId` | — | Identifier | Recipient team | L-BE-TEXT (Audit) |
 | `recipientUserId` | — | Identifier | Recipient user | L-BE-TEXT (Audit) |
 | `reconciliationId` | — | Identifier | Reconciliation | L-BE-TEXT (Audit) |
+| `reconciliationStopped` | — | Status | Reconciliation had stopped | L-IMPREC (C16 Imports) |
 | `recordCount` | — | Count | Records | L-BE-TEXT (Audit) |
 | `recordSetDigest` | — | Identifier | Record-set digest | L-BE-TEXT (Audit) |
 | `recordShareId` | — | Identifier | Share | L-BE-TEXT (Audit) |
@@ -1212,7 +1273,6 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `isPolicyEnabled` | — | Status | Policy enabled | L-RET (Audit) |
 | `legalHoldId` | — | Identifier | Legal hold | L-RET (Audit) |
 | `manualReviewCount` | — | Count | Needs manual review | L-RET (Audit) |
-| `policyRevision` | — | Count | Policy revision | L-RET (Audit) |
 | `proposalScopeName` | — | Code | Purge scope | L-RET (Audit) |
 | `retainedByLegalHoldCount` | — | Count | Retained by legal hold | L-RET (Audit) |
 | `retentionCategoryName` | — | Code | Retention category | L-RET (Audit) |
@@ -1273,6 +1333,7 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `FIELD_SEARCH_SCOPE_VERIFIED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were verified at one Authority snapshot ({pendingCreationCount} pending creations without accepted content cannot match). Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched. | L-BE-TEXT |
 | `FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK` | searchScope | As FIELD_SEARCH_SCOPE_VERIFIED; the search index could not answer this search, so every record in scope was verified instead. | L-BE-TEXT |
 | `FIELD_SEARCH_SCOPE_INDEXED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were searched at one Authority snapshot ({pendingCreationCount} pending creations cannot match); results reflect the content the Authority last accepted for each record. | L-BE-TEXT |
+| `FIELD_SEARCH_SCOPE_CROSS_FORM_VERIFIED` | searchScope | Complete: all {scopeRecordCount} records that you can find in the {searchedFormCount} forms you can search this way were verified at one Authority snapshot ({pendingCreationCount} pending creations without accepted content cannot match). Only approved fields you can read are searched; repeating sections, related records, documents and encrypted fields are not searched. | L-BE-TEXT |
 | `FORM_ACCESS_AUTHORITY_STATE` | formAccess | Authorization Authority (independent desired state, projection applied) | L-BE-TEXT |
 
 Phase C14b (lane WP-A1): availability statuses (`availabilityStatus`, `OptionAvailabilityStatuses`), catalogue type names
@@ -1406,6 +1467,17 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 
 | Value | Kind | English meaning | Owner lane |
 |---|---|---|---|
+| `ArchiveFormDefinition` | timelineKind | Archive Form Definition | L-BE-TEXT |
+| `ImportOperatorApprovalApproved` | timelineKind | Import operator approval approved | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalCompleted` | timelineKind | Import operator approval executed | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalRejected` | timelineKind | Import operator approval rejected | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalRequested` | timelineKind | Import operator approval requested | L-IMPREC (C16 Imports) |
+| `ImportOperatorApprovalWithdrawn` | timelineKind | Import operator approval withdrawn | L-IMPREC (C16 Imports) |
+| `RecordRegistrationAbandoned` | timelineKind | Record registration abandoned | L-IMPREC (C16 Imports) |
+| `RetentionLegalHoldPlaced` | timelineKind | Retention legal hold placed | L-RET (C16-AIR-01) |
+| `RetentionLegalHoldReleased` | timelineKind | Retention legal hold released | L-RET (C16-AIR-01) |
+| `UnarchiveFormDefinition` | timelineKind | Unarchive Form Definition | L-BE-TEXT |
+| `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
 | `actor_authority_user_id` | timelineDetailKey | Actor authority user id | L-BE-TEXT |
 | `added_exporters` | timelineDetailKey | Added exporters | L-BE-TEXT |
@@ -1415,6 +1487,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `alert_kind` | timelineDetailKey | Alert kind | L-BE-TEXT |
 | `alert_raised` | timelineDetailKey | Alert raised | L-BE-TEXT |
 | `approval_assurance` | timelineDetailKey | Approval assurance | L-BE-TEXT |
+| `approval_status` | timelineDetailKey | Approval status | L-IMPREC (C16 Imports) |
 | `approved_by_platform_operator_ids` | timelineDetailKey | Approved by platform operator ids | L-BE-TEXT |
 | `approved_item_count` | timelineDetailKey | Approved item count | L-BE-TEXT |
 | `approved_item_set_digest` | timelineDetailKey | Approved item set digest | L-BE-TEXT |
@@ -1433,11 +1506,13 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `command_kind` | timelineDetailKey | Command kind | L-BE-TEXT |
 | `command_state_at_commit` | timelineDetailKey | Command state at commit | L-BE-TEXT |
 | `committed_content_revision` | timelineDetailKey | Committed content revision | L-BE-TEXT |
+| `completed_mac_key_version` | timelineDetailKey | New MAC key version | L-IMPREC (C16 Imports) |
 | `condition_count` | timelineDetailKey | Condition count | L-BE-TEXT |
 | `content_change_operation_id` | timelineDetailKey | Content change operation id | L-BE-TEXT |
 | `content_integrity_revision` | timelineDetailKey | Content integrity revision | L-BE-TEXT |
 | `content_sha256` | timelineDetailKey | Content sha256 | L-BE-TEXT |
 | `correlation_id` | timelineDetailKey | Correlation id | L-BE-TEXT |
+| `decided_by_authority_user_id` | timelineDetailKey | Decided by authority user ID | L-IMPREC (C16 Imports) |
 | `declared_unavailable_user_ids` | timelineDetailKey | Declared unavailable user ids | L-BE-TEXT |
 | `delivery` | timelineDetailKey | Delivery | L-BE-TEXT |
 | `disclosed` | timelineDetailKey | Disclosed | L-BE-TEXT |
@@ -1451,6 +1526,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `evaluated_on` | timelineDetailKey | Evaluated on | L-BE-TEXT |
 | `evidence_database_time_utc` | timelineDetailKey | Evidence database time utc | L-BE-TEXT |
 | `executed_by_platform_operator_id` | timelineDetailKey | Executed by platform operator id | L-BE-TEXT |
+| `expected_mac_key_version` | timelineDetailKey | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expires_on` | timelineDetailKey | Expires on | L-BE-TEXT |
 | `expiry_changed` | timelineDetailKey | Expiry changed | L-BE-TEXT |
 | `expiry_extended` | timelineDetailKey | Expiry extended | L-BE-TEXT |
@@ -1476,9 +1552,12 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `form_record_id` | timelineDetailKey | Form record id | L-BE-TEXT |
 | `generation_deadline_on` | timelineDetailKey | Generation deadline on | L-BE-TEXT |
 | `has_expiry` | timelineDetailKey | Has expiry | L-BE-TEXT |
+| `hold_scope_name` | timelineDetailKey | Hold scope | L-RET (C16-AIR-01) |
+| `hold_status_name` | timelineDetailKey | Hold status | L-RET (C16-AIR-01) |
 | `import_authorization_id` | timelineDetailKey | Import authorization id | L-BE-TEXT |
 | `import_job_id` | timelineDetailKey | Import job id | L-BE-TEXT |
 | `import_operation` | timelineDetailKey | Import operation | L-BE-TEXT |
+| `import_operator_approval_id` | timelineDetailKey | Import operator approval ID | L-IMPREC (C16 Imports) |
 | `initial_owner_user_ids` | timelineDetailKey | Initial owner user ids | L-BE-TEXT |
 | `initial_role_name` | timelineDetailKey | Initial role name | L-BE-TEXT |
 | `initialized_by_platform_operator_id` | timelineDetailKey | Initialized by platform operator id | L-BE-TEXT |
@@ -1503,6 +1582,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `objected_by_authority_user_id` | timelineDetailKey | Objected by authority user id | L-BE-TEXT |
 | `operation_id` | timelineDetailKey | Operation id | L-BE-TEXT |
 | `operation_kind` | timelineDetailKey | Operation kind | L-BE-TEXT |
+| `operator_action` | timelineDetailKey | Operator action | L-IMPREC (C16 Imports) |
 | `operator_workload` | timelineDetailKey | Operator workload | L-BE-TEXT |
 | `operators` | timelineDetailKey | Operators | L-BE-TEXT |
 | `organization_onboarding_request_id` | timelineDetailKey | Organization onboarding request id | L-BE-TEXT |
@@ -1543,8 +1623,10 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `refusal_code` | timelineDetailKey | Refusal code | L-BE-TEXT |
 | `refusal_reason` | timelineDetailKey | Refusal reason | L-BE-TEXT |
 | `registered_item_count` | timelineDetailKey | Registered item count | L-BE-TEXT |
+| `registered_on` | timelineDetailKey | Registered on | L-IMPREC (C16 Imports) |
 | `rejection_reason` | timelineDetailKey | Rejection reason | L-BE-TEXT |
 | `related_records_included` | timelineDetailKey | Related records included | L-BE-TEXT |
+| `released_ledger_entry_count` | timelineDetailKey | Ledger entries written | L-IMPREC (C16 Imports) |
 | `removed_exporters` | timelineDetailKey | Removed exporters | L-BE-TEXT |
 | `removed_importers` | timelineDetailKey | Removed importers | L-BE-TEXT |
 | `removed_principals` | timelineDetailKey | Removed principals | L-BE-TEXT |
@@ -1555,6 +1637,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `requested_initial_role` | timelineDetailKey | Requested initial role | L-BE-TEXT |
 | `requested_record_count` | timelineDetailKey | Requested record count | L-BE-TEXT |
 | `required_protection_mode` | timelineDetailKey | Required protection mode | L-BE-TEXT |
+| `retention_legal_hold_id` | timelineDetailKey | Legal hold id | L-RET (C16-AIR-01) |
 | `returned_count` | timelineDetailKey | Returned count | L-BE-TEXT |
 | `revocation_reason` | timelineDetailKey | Revocation reason | L-BE-TEXT |
 | `revoked_by` | timelineDetailKey | Revoked by | L-BE-TEXT |

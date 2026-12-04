@@ -113,14 +113,19 @@ public sealed class ContentHistoryTests
 
         public static VerifiedActor Actor(Guid user) => new(Issuer, user.ToString("D"), "test");
 
-        public List<Row> Rows(string value) => [Header(Org, Record), Text(Org, Record, Field, Item, value)];
+        /// <summary>Phase C16: the signed header status of the next writes (retention purges need an archived record).</summary>
+        public string HeaderStatus { get; set; } = "Draft";
 
-        public async Task<Guid> WriteAsync(string value, bool commit = true)
+        public List<Row> Rows(string value) => [Header(Org, Record, HeaderStatus), Text(Org, Record, Field, Item, value)];
+
+        /// <param name="intent">Phase C16 AC-3: the stated operation intent (and restore source) sent with Prepare; null = none stated.</param>
+        public async Task<Guid> WriteAsync(string value, bool commit = true, string? intent = null, Guid? restoredFrom = null)
         {
             var operation = Guid.CreateVersion7();
             var candidate = Rows(value).Select(r => Encode(r, Org, operation, Head.CommittedContentRevision + 1)).ToList();
             var request = new PrepareContentChangeRequest(Org, Record, operation, State.AuthorizationRevision, Head.CommittedContentRevision, Convert.ToBase64String(Head.CommittedManifestRoot),
-                candidate.Select(c => new CandidateContentItem(c.Kind, c.ItemId, c.Base64)).ToList(), CurrentItems: Snapshots.GetValueOrDefault(Head.CommittedContentRevision));
+                candidate.Select(c => new CandidateContentItem(c.Kind, c.ItemId, c.Base64)).ToList(), CurrentItems: Snapshots.GetValueOrDefault(Head.CommittedContentRevision),
+                OperationIntent: intent, RestoredFromOperationId: restoredFrom);
             var prepared = await Service.PrepareAsync(Actor(Owner), request, "key-" + operation.ToString("N"), Guid.CreateVersion7(), CancellationToken.None);
             if (!commit)
             {

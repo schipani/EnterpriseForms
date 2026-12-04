@@ -292,7 +292,7 @@ public static partial class AuditEventCatalog
         // Form design
         Add(AuditActions.FormCreated, "Form created", "A form definition was registered with the Authorization Authority.", [CommandId]);
         Add(AuditActions.FormDraftUpdated, "Form draft changed", "The form's draft changed (layout saved, restored from a version, a field, repeating group or related list defined).",
-            [Count("draftRevision", "Draft revision"), Count("elements", "Layout elements"), Count("fromVersionNumber", "Restored from version"), Id("childFormDefinitionId", "Child form"), Id("groupDefinitionId", "Repeating group"),
+            [Count("draftRevision", "Draft revision"), Count("elements", "Layout elements"), Count("fromVersionNumber", "Restored from version"), Id("childFormDefinitionId", "Child form"), Id("groupDefinitionId", "Repeating group"), Id("parentGroupDefinitionId", "Parent repeating group"),
                 Code("dataType", "Data type"), Code("classification", "Classification"), Code("protectionMode", "Protection"), AuthorityCommandId, Code("optionSelectionMode", "Option selection"), Id("optionListId", "Option list")],
             [FieldKey, DesignLabel("groupKey", "Group key"), DesignLabel("key", "Related list key")]);
         Add(AuditActions.FormVersionPublished, "Form version published", "An immutable form version was published.", [Count("versionNumber", "Version"), Count("elements", "Layout elements"), Count("addedElements", "Elements added"), Count("removedElements", "Elements removed"), Count("behaviourChanges", "Behaviour changes"), Count("presentationChanges", "Presentation changes")], [ChangeReason]);
@@ -308,14 +308,27 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FormVersionBehaviorChanged, "Form version behaviour changed", "Which published layout the form's records are viewed and edited with changed; no record, value or version changed.",
             [Code("previousVersionBehavior", "Previous behaviour"), Code("versionBehavior", "New behaviour"), Count("formDefinitionRevision", "Form revision"), Id("currentFormVersionId", "Current version")], [ChangeReason]);
         Add(AuditActions.FieldConfigurationChanged, "Field settings changed", "A field's catalog settings changed; its identity, key and type are unchanged.",
-            [Code("dataType", "Data type"), Status("descriptionChanged", "Description changed"), Count("fieldDefinitionRevision", "Field revision")],
+            [Code("dataType", "Data type"), Status("descriptionChanged", "Description changed"), Count("fieldDefinitionRevision", "Field revision"), Id("previousGroupDefinitionId", "Previous repeating group"), Id("groupDefinitionId", "Repeating group")],
             [FieldKey, DesignLabel("previousDisplayName", "Previous field label"), DesignLabel("newDisplayName", "New field label")]);
+        // C16 (OD-AI-7, OD-AI-8): form archive and field lifecycle; no record, value, version or permission changes.
+        Add(AuditActions.FormArchived, "Form archived", "The form was archived through the Authorization Authority: it takes no new records; existing records, versions and permissions are unchanged.",
+            [Count("formDefinitionRevision", "Form revision"), AuthorityCommandId], [ChangeReason]);
+        Add(AuditActions.FormUnarchived, "Form unarchived", "The form was returned to use through the Authorization Authority; records can be created again.",
+            [Count("formDefinitionRevision", "Form revision"), AuthorityCommandId], [ChangeReason]);
+        Add(AuditActions.FieldDeprecated, "Field deprecated", "A field was marked deprecated: it can still be placed but designers are warned; stored values are unchanged.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
+        Add(AuditActions.FieldRetired, "Field retired", "A field was retired: new versions cannot place it; stored values, attachments and history are kept and its key is never reused.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
+        Add(AuditActions.FieldReinstated, "Field reinstated", "A deprecated or retired field was made available again.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
         Add(AuditActions.FieldOptionsChanged, "Field options changed", "A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged.",
             [Count("changes", "Changes"), Count("added", "Options added"), Count("relabeled", "Options relabeled"), Count("deactivated", "Options deactivated"), Count("reactivated", "Options reactivated"),
                 Id("optionListId", "Option list"), Count("optionListRevision", "Option list revision")],
             [FieldKey]);
         Add(AuditActions.OptionListChanged, "Shared option list changed", "A shared option list was created or changed; fields keep their own copies until they sync.",
             [Count("revision", "List revision"), Count("changes", "Changes"), Count("added", "Options added"), Count("deactivated", "Options deactivated"), Count("items", "Options")]);
+        Add(AuditActions.FieldConceptChanged, "Field concept changed", "An organization field concept was created or changed, or a field was mapped to or unmapped from a concept; concepts confer no search or read permission.",
+            [Code("conceptChange", "Change"), Code("conceptDataType", "Concept data type"), Id("fieldConceptId", "Concept"), Id("previousFieldConceptId", "Previous concept"), Count("fieldConceptRevision", "Concept revision"), Count("fieldDefinitionRevision", "Field revision")]);
         Add(AuditActions.FormVersionAuthorityRegistered, "Form version registered", "A published form version was registered with the Authorization Authority.", [Count("versionNumber", "Version"), Count("fields", "Fields"), Code("registrationSource", "Registered by")]);
         Add(AuditActions.FormVersionAuthorityRegistrationFailed, "Form version registration failed", "A published form version could not be registered with the Authorization Authority; field search on the form stays unavailable until it is.", [Count("versionNumber", "Version"), Count("fields", "Fields"), Code("registrationSource", "Registered by")], [Reason]);
         Add(AuditActions.FormVersionAuthorityPublicationAbandoned, "Unpublished version withdrawn from the Authority", "A version staged with the Authorization Authority was never published, so it was withdrawn; nothing was registered.", [Count("versionNumber", "Version"), Code("registrationSource", "Withdrawn by")], [Reason]);
@@ -426,6 +439,22 @@ public static partial class AuditEventCatalog
         // stay unreconciled keeps holding its source keys for other imports; this event names the job and the condition, never values.
         Add(AuditActions.ImportReconciliationUnresolved, "Import reconciliation unresolved", "An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16).",
             [Id("importJobId", "Import job"), Code("conditionCode", "Condition"), Count("attemptCount", "Attempts")]);
+        // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals decided by the Authority; ids, codes and counts only.
+        Add(AuditActions.ImportOperatorApprovalRequested, "Import operator approval requested", "A Security Administrator or Organization Owner requested a two-person approval to release an ended import's source keys or to rotate the duplicate-ledger MAC key.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job"), Count("expectedMacKeyVersion", "Current MAC key version")], [ChangeReason]);
+        Add(AuditActions.ImportOperatorApprovalApproved, "Import operator approval approved", "A second Security Administrator or Organization Owner approved an import operator action.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportOperatorApprovalRejected, "Import operator approval rejected", "A second Security Administrator or Organization Owner rejected an import operator action.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportOperatorApprovalWithdrawn, "Import operator approval withdrawn", "The requester withdrew an import operator approval.",
+            [Id("importOperatorApprovalId", "Operator approval"), Code("operatorAction", "Operator action"), Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportSourceKeysReleased, "Import source keys released", "An approved operator release of an ended import was executed from the Authority's evidence only: ledger entries were written for the records the Authority shows imported, and the import no longer holds its source keys.",
+            [Id("importJobId", "Import job"), Id("importOperatorApprovalId", "Operator approval"), Count("committedItemCount", "Committed items"), Count("ledgerEntryCount", "Ledger entries"),
+                Count("committedWithoutStoredKeyCount", "Committed items without a stored key"), Status("reconciliationStopped", "Reconciliation had stopped")]);
+        Add(AuditActions.ImportMacKeyRotated, "Import MAC key rotated", "An approved rotation created the organization's next duplicate-ledger MAC key version and made it current; earlier versions are kept while ledger entries use them.",
+            [Id("importOperatorApprovalId", "Operator approval"), Count("previousMacKeyVersion", "Previous key version"), Count("newMacKeyVersion", "New key version")], [ChangeReason]);
+        Add(AuditActions.RecordRegistrationAbandoned, "Record registration abandoned", "The Authority abandoned a record registration that never received accepted content; its list slot was freed and a later resumption is refused.",
+            [CommandId, Code("reasonCode", "Reason code"), Status("childLinkRemoved", "Child list slot freed")]);
         Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
 
         // Phase C17 (OD-AI-15/16): migration imports (identifiers, counts, codes and digests only).
@@ -461,8 +490,9 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordVersionViewed, "Earlier record version viewed", "An earlier verified version of the record was opened read-only.",
             [Count("viewedContentRevision", "Viewed revision"), OperationId, Count("currentContentRevision", "Current revision")]);
         Add(AuditActions.RecordVersionRestored, "Earlier record version restored", "An earlier version of the record was restored as a new revision.",
-            [ContentRevision, OperationId, Count("sourceContentRevision", "Restored from revision"), Id("sourceOperationId", "Restored from operation"), Status("plaintextAcknowledged", "Plaintext acknowledged")],
-            [DesignLabel("changedFieldKeys", "Changed fields"), DesignLabel("clearedFieldKeys", "Cleared fields"), DesignDiff("groupChanges", "Repeating group changes"), Reason], RestoreDescription());
+            [ContentRevision, OperationId, Count("sourceContentRevision", "Restored from revision"), Id("sourceOperationId", "Restored from operation"), Status("plaintextAcknowledged", "Plaintext acknowledged"),
+                Status("partialRestore", "Part of the version restored"), Count("restoredDocumentCount", "Documents restored")],
+            [DesignLabel("changedFieldKeys", "Changed fields"), DesignLabel("clearedFieldKeys", "Cleared fields"), DesignLabel("excludedFieldKeys", "Fields left out"), DesignDiff("groupChanges", "Repeating group changes"), Reason], RestoreDescription());
         Add(AuditActions.ChildRecordLinked, "Child record linked", "A child record was created and linked to a parent record.", [CommandId, Id("importJobId", "Import job")], [DesignLabel("relationship", "Related list key")]);
         Add(AuditActions.ChildRecordUnlinked, "Child record unlinked", "A child record was unlinked from its parent; its data is retained.", [CommandId], [Reason]);
         Add(AuditActions.RecordAccessGranted, "Record shared", "A field-scoped share was committed by the Authority.", [Code("role", "Access role"), Id("recipientUserId", "Recipient user"), Id("recipientTeamId", "Recipient team"), CommandId], [Scope("fieldKeys", "Shared fields")]);
@@ -507,8 +537,9 @@ public static partial class AuditEventCatalog
             [Code("verdict", "Verdict"), Code("scanner", "Scanner"), Code("signature", "Detection"), Count("receivedBytes", "Bytes received")], [Reason]);
         Add(AuditActions.DocumentReady, "Document added", "A document version was committed into the record manifest.", [Count("versionNumber", "Version"), ContentRevision]);
         Add(AuditActions.DocumentDownloaded, "Document downloaded", "An authorized document download was released.", [Id("fileAttachmentId", "Document"), Count("versionNumber", "Version")]);
-        Add(AuditActions.DocumentDownloadFailed, "Document download stopped", "A streaming download was stopped because the Authority re-check no longer released the document (CONS-23).",
+        Add(AuditActions.DocumentDownloadFailed, "Document download stopped", "A streaming download stopped before the server finished sending: the Authority re-check no longer released the document (CONS-23), or the client disconnected.",
             [Id("fileAttachmentId", "Document"), Count("versionNumber", "Version"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.DocumentDownloadCompleted, "Document download sent", "The server finished sending the document to the client. This does not show that the client saved or opened it.", [Id("fileAttachmentId", "Document"), Count("versionNumber", "Version")]);
         Add(AuditActions.DocumentRemoved, "Document removed", "A document was removed from the accepted content; its bytes are retained.", [ContentRevision], [Reason]);
 
         // Governance and membership

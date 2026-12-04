@@ -134,3 +134,60 @@ public sealed record ImportJobPageResponse(IReadOnlyList<ImportJobResponse> Jobs
 public sealed record RecordImportersResponse(Guid FormDefinitionId, IReadOnlyList<FormAccessSubjectResponse> Importers);
 
 public sealed record UpdateRecordImportersRequest(IReadOnlyList<Guid>? GrantUserIds, IReadOnlyList<Guid>? RevokeUserIds, bool UseDevelopmentStepUp = false);
+
+// Phase C16 (C13 WP-0 §18 R4, R14; OD-AI-10): the import operator workflow for Security Administrators and Organization Owners. Every
+// decision (who may act, step-up, the two-person rule, expiry) is the Authority's; a release is executed from the Authority's evidence only.
+
+/// <summary>The import operator page: ended imports that may still hold source keys, open and recent approvals, and the MAC key versions.</summary>
+public sealed record ImportOperationsResponse(
+    IReadOnlyList<UnresolvedImportJobResponse> UnresolvedJobs,
+    IReadOnlyList<ImportOperatorApprovalResponse> Approvals,
+    int CurrentMacKeyVersion,
+    IReadOnlyList<ImportMacKeyVersionResponse> MacKeyVersions);
+
+/// <summary>
+/// An ended, approved import whose outcomes are provisional or whose duplicate ledger is not reconciled: it may hold up to
+/// <c>ApprovedKeyedItemCount</c> source keys. <c>ReconciliationStopped</c>: its automatic reconciliation stopped on an integrity failure.
+/// </summary>
+public sealed record UnresolvedImportJobResponse(
+    Guid ImportJobId,
+    Guid TargetFormDefinitionId,
+    string ImportJobState,
+    DateTimeOffset? TerminalOn,
+    bool DuplicateDetectionEnabled,
+    bool OutcomesProvisional,
+    bool LedgerUnreconciled,
+    bool ReconciliationStopped,
+    int EvidenceReconciliationAttemptCount,
+    int? ApprovedKeyedItemCount);
+
+public sealed record ImportOperatorApprovalResponse(
+    Guid ImportOperatorApprovalId,
+    string OperatorActionName,
+    Guid? ImportJobId,
+    int? ExpectedMacKeyVersion,
+    Guid RequestedByUserId,
+    string? RequestedByDisplayName,
+    string ApprovalRequestReason,
+    DateTimeOffset ApprovalRequestedOn,
+    DateTimeOffset ApprovalExpiresOn,
+    string ApprovalStatusName,
+    Guid? DecidedByUserId,
+    string? DecidedByDisplayName,
+    DateTimeOffset? ApprovalDecidedOn,
+    DateTimeOffset? ApprovalCompletedOn,
+    int? CompletedMacKeyVersion,
+    int? ReleasedLedgerEntryCount,
+    bool IsCallerRequester);
+
+/// <summary>A duplicate-ledger MAC key version (never key material); every version is kept while ledger entries use it.</summary>
+public sealed record ImportMacKeyVersionResponse(int MacKeyVersion, DateTimeOffset MacKeyCreatedOn, bool IsCurrent);
+
+/// <summary>Request a two-person release of an ended import's held source keys (step-up; reason 10..500 characters).</summary>
+public sealed record RequestImportKeyReleaseRequest(string ApprovalRequestReason, bool UseDevelopmentStepUp = false);
+
+/// <summary>Request a two-person rotation of the organization's duplicate-ledger MAC key (step-up; reason 10..500 characters).</summary>
+public sealed record RequestImportMacKeyRotationRequest(string ApprovalRequestReason, bool UseDevelopmentStepUp = false);
+
+/// <summary>Approve or reject (step-up, a different person than the requester), withdraw (the requester) or execute an approved action again.</summary>
+public sealed record DecideImportOperatorApprovalRequest(bool UseDevelopmentStepUp = false);

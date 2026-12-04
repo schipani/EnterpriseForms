@@ -22,7 +22,7 @@ public sealed class RetentionPurgeConnection(string? connectionString)
 /// same transaction, so an item is either disposed and recorded, or neither. A record purge keeps the <c>form_records</c> row (identity,
 /// status <c>Deleted</c>; no content) so references stay valid; the Authority already answers RECORD_PURGED for it.
 /// </summary>
-public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore, IRetentionDispositionLookup
+public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore
 {
     /// <summary>The record status a purged record keeps (an existing reserved state; the Authority head is authoritative).</summary>
     public const string PurgedRecordStatus = "Deleted";
@@ -120,13 +120,6 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         return await context.FormRecords.AsNoTracking().AnyAsync(r => r.TenantId == tenantId && r.FormRecordId == formRecordId, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await context.RetentionDispositionItems.AsNoTracking().AnyAsync(i => i.TenantId == tenantId && i.DisposedEntityTypeName == "FileAttachmentVersion"
-            && i.DisposedEntityId == fileAttachmentVersionId && i.DispositionOutcomeName == "Deleted", cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task<int> CountAuditEventsAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -197,9 +190,9 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         var rows = await query
             .Where(r => !context.RetentionDispositionItems.Any(i => i.RetentionPurgeRunId == runId && i.RetentionCategoryName == category && i.DisposedEntityId == r.FormRecordId))
             .OrderBy(r => r.FormRecordId).Take(limit)
-            .Select(r => new { r.FormRecordId, r.FormDefinitionId, r.RecordStatus, Children = context.FormRecords.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != PurgedRecordStatus) })
+            .Select(r => new { r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.AcceptedContentChangeOperationId, Children = context.FormRecords.Any(c => c.ParentFormRecordId == r.FormRecordId && c.RecordStatus != PurgedRecordStatus) })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.Children)).ToList();
+        return rows.Select(r => new RetentionRecordCandidate(r.FormRecordId, r.FormDefinitionId, r.RecordStatus, r.Children, r.AcceptedContentChangeOperationId)).ToList();
     }
 
     public async Task<List<RetentionAttachmentVersionCandidate>> GetAttachmentVersionCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken)
@@ -233,8 +226,8 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         }
 
         var rows = await query.OrderBy(x => x.v.FileAttachmentVersionId).Take(limit)
-            .Select(x => new { x.v.FileAttachmentVersionId, x.v.FormRecordId, x.FormDefinitionId, x.v.StorageObjectKey }).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.Select(x => new RetentionAttachmentVersionCandidate(x.FileAttachmentVersionId, x.FormRecordId, x.FormDefinitionId, x.StorageObjectKey)).ToList();
+            .Select(x => new { x.v.FileAttachmentVersionId, x.v.FormRecordId, x.FormDefinitionId, x.v.StorageObjectKey, x.v.FileAttachmentId, x.v.VersionNumber }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(x => new RetentionAttachmentVersionCandidate(x.FileAttachmentVersionId, x.FormRecordId, x.FormDefinitionId, x.StorageObjectKey, x.FileAttachmentId, x.VersionNumber)).ToList();
     }
 
     public async Task<List<RetentionJobCandidate>> GetImportJobCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken)
@@ -419,6 +412,245 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         PurgeAsync(item, async context =>
             await context.RecordAccessRequests.Where(r => r.TenantId == tenantId && r.RecordAccessRequestId == recordAccessRequestId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken);
+
+    // ---- C17-M4: offboarding-only classes ----
+
+    public async Task<List<RetentionOffboardingCandidate>> GetOffboardingCandidatesAsync(Guid tenantId, string category, Guid runId, int limit, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var recorded = context.RetentionDispositionItems.AsNoTracking().Where(i => i.RetentionPurgeRunId == runId && i.RetentionCategoryName == category).Select(i => i.DisposedEntityId);
+        switch (category)
+        {
+            case RetentionCategories.ImportedRecordProvenance:
+            case RetentionCategories.MigrationImportJobs:
+            {
+                var provenance = category == RetentionCategories.ImportedRecordProvenance;
+                var jobs = await context.MigrationImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && !recorded.Contains(j.MigrationImportJobId))
+                    .Where(j => !provenance || context.ImportedRecordRevisions.Any(r => r.MigrationImportJobId == j.MigrationImportJobId))
+                    .OrderBy(j => j.MigrationImportJobId).Take(limit).Select(j => j.MigrationImportJobId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var result = new List<RetentionOffboardingCandidate>();
+                foreach (var job in jobs)
+                {
+                    var rows = await (from r in context.ImportedRecordRevisions.AsNoTracking()
+                                      join f in context.FormRecords.AsNoTracking() on r.FormRecordId equals f.FormRecordId
+                                      where r.TenantId == tenantId && r.MigrationImportJobId == job
+                                      select new { r.FormRecordId, f.FormDefinitionId }).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+                    var keys = provenance ? [] : await context.MigrationImportJobParts.AsNoTracking().Where(p => p.TenantId == tenantId && p.MigrationImportJobId == job && p.StorageObjectKey != null)
+                        .Select(p => p.StorageObjectKey!).ToListAsync(cancellationToken).ConfigureAwait(false);
+                    result.Add(new RetentionOffboardingCandidate(job, "MigrationImportJob", rows.Select(r => r.FormDefinitionId).Distinct().ToList(), rows.Select(r => r.FormRecordId).Distinct().ToList(), keys));
+                }
+
+                return result;
+            }
+
+            case RetentionCategories.FormDefinitions:
+            {
+                var forms = await context.FormDefinitions.AsNoTracking().Where(f => f.TenantId == tenantId && !recorded.Contains(f.FormDefinitionId))
+                    .OrderBy(f => f.FormDefinitionId).Take(limit).Select(f => f.FormDefinitionId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var result = new List<RetentionOffboardingCandidate>();
+                foreach (var form in forms)
+                {
+                    // Records whose content is still present (not purged) keep the form: holds covering them retain it.
+                    var retained = await context.FormRecords.AsNoTracking().Where(r => r.TenantId == tenantId && r.FormDefinitionId == form && r.RecordStatus != PurgedRecordStatus)
+                        .OrderBy(r => r.FormRecordId).Take(1000).Select(r => r.FormRecordId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                    result.Add(new RetentionOffboardingCandidate(form, "FormDefinition", [form], retained, []));
+                }
+
+                return result;
+            }
+
+            case RetentionCategories.OrganizationSettings:
+                return await recorded.ContainsAsync(tenantId, cancellationToken).ConfigureAwait(false) ? [] : [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])];
+
+            case RetentionCategories.DirectoryPersonalData:
+            case RetentionCategories.DirectoryIdentifiers:
+            {
+                var users = await context.Users.AsNoTracking().Where(u => u.TenantId == tenantId && !recorded.Contains(u.UserId)).OrderBy(u => u.UserId).Take(limit)
+                    .Select(u => u.UserId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var result = users.Select(u => new RetentionOffboardingCandidate(u, "User", [], [], [])).ToList();
+                if (category == RetentionCategories.DirectoryPersonalData && result.Count < limit)
+                {
+                    var teams = await context.Teams.AsNoTracking().Where(t => t.TenantId == tenantId && !recorded.Contains(t.TeamId)).OrderBy(t => t.TeamId).Take(limit - result.Count)
+                        .Select(t => t.TeamId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                    result.AddRange(teams.Select(t => new RetentionOffboardingCandidate(t, "Team", [], [], [])));
+                }
+
+                return result;
+            }
+
+            case RetentionCategories.RetentionPoliciesAndReleasedHolds:
+            {
+                var policies = await context.RetentionPolicies.AsNoTracking().Where(p => p.TenantId == tenantId && !recorded.Contains(p.RetentionPolicyId)).OrderBy(p => p.RetentionPolicyId).Take(limit)
+                    .Select(p => p.RetentionPolicyId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var result = policies.Select(p => new RetentionOffboardingCandidate(p, "RetentionPolicy", [], [], [])).ToList();
+                if (result.Count < limit)
+                {
+                    var holds = await context.LegalHolds.AsNoTracking().Where(h => h.TenantId == tenantId && !recorded.Contains(h.LegalHoldId)).OrderBy(h => h.LegalHoldId).Take(limit - result.Count)
+                        .Select(h => new { h.LegalHoldId, h.HoldStatusName, h.FormDefinitionId, h.FormRecordId }).ToListAsync(cancellationToken).ConfigureAwait(false);
+                    result.AddRange(holds.Select(h => new RetentionOffboardingCandidate(h.LegalHoldId, "LegalHold", h.FormDefinitionId is { } f ? [f] : [], h.FormRecordId is { } r ? [r] : [], [],
+                        h.HoldStatusName == LegalHoldStates.Active)));
+                }
+
+                return result;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(category), category, "not an offboarding-only class");
+        }
+    }
+
+    public Task DisposeOffboardingEntityAsync(Guid tenantId, string category, RetentionOffboardingCandidate candidate, RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        var id = candidate.EntityId;
+        return PurgeOffboardingAsync(item, category switch
+        {
+            RetentionCategories.ImportedRecordProvenance => async context =>
+                await context.Database.ExecuteSqlAsync($"DELETE FROM imported_record_revisions WHERE tenant_id = {tenantId} AND migration_import_job_id = {id}", cancellationToken).ConfigureAwait(false),
+            RetentionCategories.MigrationImportJobs => async context =>
+            {
+                await context.Database.ExecuteSqlAsync($"DELETE FROM migration_import_job_parts WHERE tenant_id = {tenantId} AND migration_import_job_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM migration_import_jobs WHERE tenant_id = {tenantId} AND migration_import_job_id = {id}", cancellationToken).ConfigureAwait(false);
+            },
+            RetentionCategories.FormDefinitions => context => DeleteFormDefinitionAsync(context, tenantId, id, cancellationToken),
+            RetentionCategories.OrganizationSettings => context => DeleteOrganizationSettingsAsync(context, tenantId, cancellationToken),
+            RetentionCategories.DirectoryPersonalData when candidate.EntityTypeName == "Team" => async context =>
+            {
+                await context.Database.ExecuteSqlAsync($"DELETE FROM team_membership_projection_states WHERE tenant_id = {tenantId} AND team_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM team_memberships WHERE tenant_id = {tenantId} AND team_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM teams WHERE tenant_id = {tenantId} AND team_id = {id}", cancellationToken).ConfigureAwait(false);
+            },
+            RetentionCategories.DirectoryPersonalData => async context =>
+            {
+                await context.Database.ExecuteSqlAsync($"DELETE FROM user_preferences WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM user_ui_preferences WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM user_presences WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM user_notifications WHERE tenant_id = {tenantId} AND recipient_user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM team_membership_projection_states WHERE tenant_id = {tenantId} AND member_user_id = {id}", cancellationToken).ConfigureAwait(false);
+                await context.Database.ExecuteSqlAsync($"DELETE FROM team_memberships WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+                // Personal fields erased; the id, issuer and subject stay (evidence references the id; case owners sign in for the receipt).
+                var placeholder = "erased-" + id.ToString("N") + "@offboarded.invalid";
+                await context.Database.ExecuteSqlAsync($"UPDATE users SET display_name = {ErasedDisplayName}, email_address = {placeholder}, identity_display_name = '', preferred_name = NULL, job_title = NULL, is_active = FALSE WHERE tenant_id = {tenantId} AND user_id = {id}", cancellationToken).ConfigureAwait(false);
+            },
+            RetentionCategories.RetentionPoliciesAndReleasedHolds when candidate.EntityTypeName == "LegalHold" => async context =>
+            {
+                var deleted = await context.Database.ExecuteSqlAsync($"DELETE FROM legal_holds WHERE tenant_id = {tenantId} AND legal_hold_id = {id} AND hold_status_name = 'Released'", cancellationToken).ConfigureAwait(false);
+                if (deleted == 0)
+                {
+                    throw new RetentionDisposalBlockedException("LEGAL_HOLD_NOT_RELEASED");
+                }
+            },
+            RetentionCategories.RetentionPoliciesAndReleasedHolds => async context =>
+                await context.Database.ExecuteSqlAsync($"DELETE FROM retention_policies WHERE tenant_id = {tenantId} AND retention_policy_id = {id}", cancellationToken).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(category), category, "not a disposable offboarding-only class"),
+        }, cancellationToken);
+    }
+
+    /// <summary>The display name an offboarded user keeps (no personal data).</summary>
+    public const string ErasedDisplayName = "Former member";
+
+    /// <summary>
+    /// C17-M4: one form definition with everything that belongs to it: the shells of its purged records (and their shares, links, requests and
+    /// provenance), fields, options, groups, drafts, versions, translations, relationship definitions, import keys, protection migrations and
+    /// released holds. Any row still referenced by retained data makes the transaction fail and roll back (reported for manual review).
+    /// </summary>
+    private static async Task DeleteFormDefinitionAsync(BusinessDbContext context, Guid tenantId, Guid formId, CancellationToken cancellationToken)
+    {
+        var db = context.Database;
+        await db.ExecuteSqlAsync($"""
+            DELETE FROM record_share_fields WHERE tenant_id = {tenantId} AND record_share_id IN (
+                SELECT s.record_share_id FROM record_shares s JOIN form_records r ON r.form_record_id = s.form_record_id WHERE r.tenant_id = {tenantId} AND r.form_definition_id = {formId})
+            """, cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM record_shares WHERE tenant_id = {tenantId} AND form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"""
+            DELETE FROM form_record_relationships WHERE tenant_id = {tenantId} AND (
+                parent_form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})
+                OR child_form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId}))
+            """, cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM record_access_requests WHERE tenant_id = {tenantId} AND form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM imported_record_revisions WHERE tenant_id = {tenantId} AND form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM form_record_creation_attempts WHERE tenant_id = {tenantId} AND form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"""
+            DELETE FROM field_protection_migration_items WHERE tenant_id = {tenantId} AND (
+                form_record_id IN (SELECT form_record_id FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId})
+                OR field_protection_migration_id IN (SELECT field_protection_migration_id FROM field_protection_migrations WHERE tenant_id = {tenantId} AND form_definition_id = {formId}))
+            """, cancellationToken).ConfigureAwait(false);
+        // Only purged shells remain (the engine refuses a form with records whose content is still present).
+        await db.ExecuteSqlAsync($"DELETE FROM form_records WHERE tenant_id = {tenantId} AND form_definition_id = {formId} AND record_status = {PurgedRecordStatus}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM field_protection_reconciliations WHERE tenant_id = {tenantId} AND form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM field_protection_migrations WHERE tenant_id = {tenantId} AND form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"""
+            DELETE FROM document_processing_jobs WHERE upload_session_id IN (
+                SELECT s.upload_session_id FROM upload_sessions s JOIN field_definitions f ON f.field_definition_id = s.field_definition_id WHERE s.tenant_id = {tenantId} AND f.form_definition_id = {formId})
+            """, cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM upload_sessions WHERE tenant_id = {tenantId} AND field_definition_id IN (SELECT field_definition_id FROM field_definitions WHERE form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM record_share_fields WHERE tenant_id = {tenantId} AND field_definition_id IN (SELECT field_definition_id FROM field_definitions WHERE form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"""
+            DELETE FROM organization_catalog_option_policies WHERE tenant_id = {tenantId} AND field_option_id IN (
+                SELECT o.field_option_id FROM field_options o JOIN field_definitions f ON f.field_definition_id = o.field_definition_id WHERE f.form_definition_id = {formId})
+            """, cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM field_options WHERE field_definition_id IN (SELECT field_definition_id FROM field_definitions WHERE form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM field_definitions WHERE form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM group_definitions WHERE form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM form_relationship_definitions WHERE tenant_id = {tenantId} AND (parent_form_definition_id = {formId} OR child_form_definition_id = {formId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM form_definition_translations WHERE tenant_id = {tenantId} AND form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM import_duplicate_keys WHERE tenant_id = {tenantId} AND target_form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM legal_holds WHERE tenant_id = {tenantId} AND form_definition_id = {formId} AND hold_status_name = 'Released'", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM form_drafts WHERE form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM form_versions WHERE form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        var deleted = await db.ExecuteSqlAsync($"DELETE FROM form_definitions WHERE tenant_id = {tenantId} AND form_definition_id = {formId}", cancellationToken).ConfigureAwait(false);
+        if (deleted != 1)
+        {
+            throw new RetentionDisposalBlockedException("FORM_DEFINITION_NOT_FOUND");
+        }
+    }
+
+    /// <summary>C17-M4: the organization's settings, branding, security policy, catalogue configuration, option lists and field concepts.</summary>
+    private static async Task DeleteOrganizationSettingsAsync(BusinessDbContext context, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var db = context.Database;
+        await db.ExecuteSqlAsync($"DELETE FROM organization_setting_candidates WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_settings WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_brandings WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_security_policies WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_catalog_option_policies WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_list_configurations WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM list_option_dependencies WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM option_geographic_affinities WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM option_list_items WHERE option_list_id IN (SELECT option_list_id FROM option_lists WHERE tenant_id = {tenantId})", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM option_lists WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM organization_catalog_changes WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+        await db.ExecuteSqlAsync($"DELETE FROM field_concepts WHERE tenant_id = {tenantId}", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <see cref="PurgeAsync"/> for the offboarding-only classes: a refusal by retained rows (foreign key, guard trigger or check) rolls the
+    /// transaction back and becomes <see cref="RetentionDisposalBlockedException"/>.
+    /// </summary>
+    private async Task PurgeOffboardingAsync(RetentionDispositionItem item, Func<BusinessDbContext, Task> delete, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PurgeAsync(item, delete, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (FindPostgres(ex) is { SqlState: "23503" or "23514" or "23001" or "P0001" } blocked)
+        {
+            throw new RetentionDisposalBlockedException(blocked.SqlState == "23503" ? "REFERENCED_BY_RETAINED_ROWS" : "REFUSED_BY_DATABASE_GUARD", ex);
+        }
+    }
+
+    private static Npgsql.PostgresException? FindPostgres(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is Npgsql.PostgresException postgres)
+            {
+                return postgres;
+            }
+        }
+
+        return null;
+    }
 
     public async Task RecordItemAsync(RetentionDispositionItem item, CancellationToken cancellationToken)
     {

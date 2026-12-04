@@ -64,6 +64,7 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             var checks = new List<SpiceDbCheck>(requests.Count);
             var checkIndex = new int[requests.Count];
             var registryDenied = new bool[requests.Count];
+            var archivedForm = new bool[requests.Count];
             for (var i = 0; i < requests.Count; i++)
             {
                 if (IsMembershipDecision(requests[i]))
@@ -80,7 +81,9 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
                 if (requiresRegistry)
                 {
                     var resource = await scope.FindResourceAsync(organizationId, registryType!, requests[i].Resource.ResourceId, cancellationToken).ConfigureAwait(false);
-                    registryDenied[i] = resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active;
+                    // C16: an Archived form stays live for design, search and every read; only CreateRecord is refused (below).
+                    registryDenied[i] = !ResourceLifecycleStates.IsLive(resource);
+                    archivedForm[i] = ResourceLifecycleStates.IsArchivedForm(resource) && requests[i].RequestedAction == RequestedAction.CreateRecord;
                 }
             }
 
@@ -102,10 +105,12 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
                 }
 
                 var outcome = checkIndex[i] < 0 ? SpiceDbCheckOutcome.Allowed : outcomes[checkIndex[i]];
-                var allowed = !registryDenied[i] && outcome == SpiceDbCheckOutcome.Allowed;
+                var permitted = !registryDenied[i] && outcome == SpiceDbCheckOutcome.Allowed;
+                var allowed = permitted && !archivedForm[i];
                 decisions.Add(new PermissionDecision(
                     allowed,
-                    allowed ? null : registryDenied[i] ? AuthorityErrorCodes.ResourceNotRegistered : outcome == SpiceDbCheckOutcome.Unknown ? "CONDITIONAL_TREATED_AS_DENY" : AuthorityErrorCodes.Forbidden,
+                    // C16: FORM_ARCHIVED only to a caller who could otherwise create records for the form.
+                    allowed ? null : permitted ? AuthorityErrorCodes.FormArchived : registryDenied[i] ? AuthorityErrorCodes.ResourceNotRegistered : outcome == SpiceDbCheckOutcome.Unknown ? "CONDITIONAL_TREATED_AS_DENY" : AuthorityErrorCodes.Forbidden,
                     state.AuthorizationRevision,
                     state.ProjectionAppliedRevision,
                     contentRevision,
@@ -334,6 +339,9 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             (ResourceKind.Organization, RequestedAction.ManageOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_settings", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationCatalog) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_catalog", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationLocalization) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_localization", ResourceTypeNames.User, subject), false, null),
+            // Phase C16 (SD-2, SD-3): security summary counts and read-only incident access.
+            (ResourceKind.Organization, RequestedAction.ViewSecuritySummary) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_security_summary", ResourceTypeNames.User, subject), false, null),
+            (ResourceKind.Organization, RequestedAction.ViewSecurityIncidents) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_security_incidents", ResourceTypeNames.User, subject), false, null),
             _ => throw AuthorityException.Invalid($"action {request.RequestedAction} is not defined for {request.Resource.ResourceKind}"),
         };
     }

@@ -101,7 +101,10 @@ public sealed record VerifiedRecord(
     }
 }
 
-/// <summary>Occurrence lists of a record for the wire: every repeating section placed in the layout (empty lists included, so a client knows the group key) plus any section no longer placed that still holds entries.</summary>
+/// <summary>
+/// Occurrence lists of a record for the wire: every repeating section placed in the layout (empty lists included, so a client knows the group key) plus any section no longer placed that still holds entries.
+/// Phase C16: entries of a nested section carry their parent entry id and are ordered by parent, then position within it.
+/// </summary>
 public static class RecordGroupProjection
 {
     public static List<RecordGroupResponse> Build(IReadOnlyList<GroupDefinition> groups, FormLayout layout, IReadOnlyList<FormRecordGroupRevision> occurrences)
@@ -113,7 +116,7 @@ public static class RecordGroupProjection
         var ids = placed.Concat(occurrences.Select(o => o.GroupDefinitionId).Distinct().OrderBy(id => id)).Distinct().ToList();
         var byId = groups.ToDictionary(g => g.GroupDefinitionId);
         return ids.Where(byId.ContainsKey)
-            .Select(id => new RecordGroupResponse(id, byId[id].GroupKey, occurrences.Where(o => o.GroupDefinitionId == id).OrderBy(o => o.GroupSortOrder).ThenBy(o => o.FormRecordGroupId).Select(o => new RecordOccurrenceResponse(o.FormRecordGroupId, o.GroupSortOrder)).ToList()))
+            .Select(id => new RecordGroupResponse(id, byId[id].GroupKey, occurrences.Where(o => o.GroupDefinitionId == id).OrderBy(o => o.ParentFormRecordGroupId).ThenBy(o => o.GroupSortOrder).ThenBy(o => o.FormRecordGroupId).Select(o => new RecordOccurrenceResponse(o.FormRecordGroupId, o.GroupSortOrder, o.ParentFormRecordGroupId)).ToList()))
             .ToList();
     }
 }

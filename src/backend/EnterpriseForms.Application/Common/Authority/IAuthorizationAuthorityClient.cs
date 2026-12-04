@@ -48,6 +48,12 @@ public enum ProtectedAction
 
     /// <summary>Phase C14b (§4F <c>organization.localization.manage</c>): Authority <c>manage_organization_localization</c> (organization owners).</summary>
     ManageOrganizationLocalization,
+
+    /// <summary>Phase C16 (SD-2): Authority <c>view_security_summary</c> (organization owners and Security Administrators). Counts only.</summary>
+    ViewSecuritySummary,
+
+    /// <summary>Phase C16 (SD-3): Authority <c>view_security_incidents</c> (Security Administrators and Security Auditors). Read-only.</summary>
+    ViewSecurityIncidents,
 }
 
 public enum SecurityCommandKind
@@ -99,6 +105,12 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C13 WP1 (OD-C13-4 B): registers up to 25 approved items of one live import authorization in one command.</summary>
     RegisterImportedRecords,
+
+    /// <summary>Phase C16 (OD-AI-7): archive a form (no new records; design on the form plus organization owner, step-up).</summary>
+    ArchiveFormDefinition,
+
+    /// <summary>Phase C16 (OD-AI-7): unarchive a form (design on the form plus organization owner, step-up).</summary>
+    UnarchiveFormDefinition,
 }
 
 public enum SecurityCommandStatus
@@ -142,7 +154,24 @@ public sealed record CandidateContentItem(ManifestItemKind ItemKind, Guid ItemId
 /// Omitted from the wire when null, so existing request digests are unchanged.
 /// </remarks>
 public sealed record PrepareContentChangeRequest(Guid OrganizationId, Guid FormRecordId, Guid OperationId, long ExpectedAuthorizationRevision, long ExpectedContentRevision, string ExpectedManifestRootBase64, IReadOnlyList<CandidateContentItem> CandidateItems, Guid? ReprotectionCommandId = null, IReadOnlyList<StagedContentItem>? CurrentItems = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? OperationIntent = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? RestoredFromOperationId = null);
+
+/// <summary>
+/// Phase C16 AC-3: what a user content operation does, stated to the Authority at Prepare and recorded in its journal (an application
+/// statement; the restore source is Authority-validated). Mirrors the Authority's <c>ContentOperationIntents</c>.
+/// </summary>
+public sealed record ContentOperationIntent(string Intent, Guid? RestoredFromOperationId = null)
+{
+    public static readonly ContentOperationIntent Edit = new("Edit");
+    public static readonly ContentOperationIntent Submit = new("Submit");
+    public static readonly ContentOperationIntent Reopen = new("Reopen");
+    public static readonly ContentOperationIntent Archive = new("Archive");
+    public static readonly ContentOperationIntent Unarchive = new("Unarchive");
+
+    public static ContentOperationIntent Restore(Guid sourceOperationId) => new("Restore", sourceOperationId);
+}
 
 public sealed record SignedCandidateItem(ManifestItemKind ItemKind, Guid ItemId, string RowSignatureBase64, string CanonicalPayloadDigestBase64, string MutationKind);
 
@@ -155,7 +184,8 @@ public sealed record CommitContentChangeRequest(Guid OrganizationId, Guid FormRe
 public sealed record AcceptedContentRevision(Guid FormRecordId, long CommittedContentRevision, Guid? CommittedOperationId, string CommittedManifestRootBase64, long AuthorizationRevision, int IntegrityKeyVersion, int CurrentSigningKeyVersion, string ArchiveState, Guid CorrelationId);
 
 /// <summary>AC-1 (Phase C6): one accepted revision as the Authority records it (see the Authority contract of the same name).</summary>
-public sealed record ContentHistoryEntry(long ContentRevision, Guid CommittedOperationId, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorAuthorityUserId, Guid? ReprotectionCommandId, long ManifestLeafCount, int RowSignatureKeyVersion, bool VerifiableNow, bool IsCurrent);
+public sealed record ContentHistoryEntry(long ContentRevision, Guid CommittedOperationId, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorAuthorityUserId, Guid? ReprotectionCommandId, long ManifestLeafCount, int RowSignatureKeyVersion, bool VerifiableNow, bool IsCurrent,
+    string? OperationIntent = null, Guid? RestoredFromOperationId = null, long? RestoredFromContentRevision = null);
 
 public sealed record ContentHistoryPage(Guid OrganizationId, Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<ContentHistoryEntry> Entries, long? NextAfterRevision, long AuthorizationRevision, Guid CorrelationId);
 
@@ -168,7 +198,11 @@ public sealed record VerifiedProjectionItem(ManifestItemKind ItemKind, Guid Item
 public sealed record VerifyRecordProjectionResult(bool Verified, string? FailureReasonCode, long CommittedContentRevision, Guid? CommittedOperationId, long AuthorizationRevision, IReadOnlyList<VerifiedProjectionItem> AuthorizedItems, bool IsCompleteProjection, Guid CorrelationId,
     IReadOnlyList<VerifiedProjectionItem>? ReadableItems = null, IReadOnlyList<VerifiedProjectionItem>? EditableItems = null, bool ContributorWritesEnabled = false,
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null, IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
-    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null);
+    IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null, IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null,
+    IReadOnlyList<Guid>? RetentionDisposedFieldDefinitionIds = null);
+
+/// <summary>Phase C16 (C16-AIR-02): an attachment version whose ciphertext an approved retention purge disposed (Authority-recorded).</summary>
+public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);
 
 public sealed record FormAccessSubjectState(string SubjectKind, Guid SubjectId);
 
@@ -467,7 +501,11 @@ public interface ISecurityCommandTimelineAuthority
 public sealed record SecurityOverviewQuery(Guid OrganizationId, Guid CorrelationId);
 
 public sealed record AuthoritySecurityOverview(Guid OrganizationId, string Section, string AuthorizationBasis, DateTimeOffset ComputedOn,
-    AuthorityOverviewGate? Gate, AuthorityOverviewCommands? Commands, AuthorityOverviewArchive? Archive, Guid CorrelationId);
+    AuthorityOverviewGate? Gate, AuthorityOverviewCommands? Commands, AuthorityOverviewArchive? Archive, Guid CorrelationId, AuthorityOverviewTrust? Trust = null);
+
+/// <summary>Phase C16 (PG-057): signing provider, key versions and integrity-failure counts. No key material, key name or record id.</summary>
+public sealed record AuthorityOverviewTrust(string? SigningProviderName, int? CurrentSigningKeyVersion, int? MinimumVerificationKeyVersion, bool? KeyUsagePaused,
+    int QuarantinedRecordCount, int IntegrityIncidentCount, DateTimeOffset? LatestIntegrityIncidentOn, string TrustStatement);
 
 public sealed record AuthorityOverviewGate(long AuthorizationRevision, long ProjectionAppliedRevision, long ContentIntegrityRevision, string GateState, bool IntegrityQuarantined);
 
@@ -503,6 +541,40 @@ public interface ISecurityOverviewAuthority
     Task<AuthoritySecurityOverview> ReadSecurityOverviewAsync(DelegatedUserContext user, string section, SecurityOverviewQuery query, CancellationToken cancellationToken);
 
     Task<AuthoritySecurityCoverage> ReadProtectionCoverageAsync(DelegatedUserContext user, SecurityOverviewQuery query, CancellationToken cancellationToken);
+}
+
+// ---- Phase C16 (SD-1): journal-sourced integrity incidents and journaled incident dispositions (mirrors IntegrityIncidentContracts) ----
+
+public sealed record IntegrityIncidentQuery(Guid OrganizationId, int PageSize, long? BeforeStreamRevision, Guid CorrelationId);
+
+public sealed record AuthorityIntegrityIncident(Guid FormRecordId, long CommittedContentRevision, string FailureReasonCode, string ObserverKind, Guid? ObservedByUserId, string? ObservedByWorkloadName,
+    Guid? CorrelationId, string JournalStreamName, long JournalStreamRevision, string JournalEntryDigestHex, string ArchiveDeliveryState, DateTimeOffset JournalCreatedOn);
+
+public sealed record AuthorityIntegrityIncidentPage(Guid OrganizationId, List<AuthorityIntegrityIncident> Items, long? NextBeforeStreamRevision, int TotalIncidentCount, long ContentIntegrityRevision, Guid CorrelationId);
+
+public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId);
+
+public sealed record AuthorityIncidentDispositionRecorded(Guid OrganizationId, Guid SecurityIncidentId, long JournalStreamRevision, string JournalEntryDigestHex, Guid CorrelationId);
+
+public sealed record IncidentDispositionQuery(Guid OrganizationId, Guid SecurityIncidentId, Guid CorrelationId);
+
+public sealed record AuthorityIncidentDisposition(long JournalStreamRevision, DateTimeOffset RecordedOn, string IncidentStatusName, Guid? AssignedToUserId, bool ResolutionExplanationDigestPresent,
+    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState);
+
+public sealed record AuthorityIncidentDispositionHistory(Guid OrganizationId, Guid SecurityIncidentId, List<AuthorityIncidentDisposition> Items, Guid CorrelationId);
+
+/// <summary>
+/// Phase C16 (SD-1): the Authority's integrity-incident journal (read: view_security_incidents) and the journaled investigation
+/// dispositions (record: administer_security). Narrow port used only by SecurityOperations. Any refusal or failure is an
+/// AuthorityClientException.
+/// </summary>
+public interface IIntegrityIncidentAuthority
+{
+    Task<AuthorityIntegrityIncidentPage> QueryIntegrityIncidentsAsync(DelegatedUserContext user, IntegrityIncidentQuery query, CancellationToken cancellationToken);
+
+    Task<AuthorityIncidentDispositionRecorded> RecordIncidentDispositionAsync(DelegatedUserContext user, IncidentDispositionCommand command, CancellationToken cancellationToken);
+
+    Task<AuthorityIncidentDispositionHistory> QueryIncidentDispositionsAsync(DelegatedUserContext user, IncidentDispositionQuery query, CancellationToken cancellationToken);
 }
 
 /// <summary>Owner message 7: the Authority's Security Administrator roster (narrow port; used by Organizations, and read-only by SecurityOperations to list and validate incident investigators).</summary>

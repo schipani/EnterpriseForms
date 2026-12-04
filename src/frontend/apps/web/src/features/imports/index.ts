@@ -3,6 +3,7 @@
  * the import copy shared with PG-026 (owned by `jobs`). The app shell mounts the runner through `./runner`; everything else imports from here.
  */
 export { ImportCenterPage } from "./pages/ImportCenterPage";
+export { ImportOperationsPage } from "./pages/ImportOperationsPage";
 export { RecordImportersCard, recordImportersKey } from "./components/RecordImportersCard";
 export { ACTIVE_IMPORT_PHASES, ExecutionCounts, ImportRunStep } from "./components/ImportRunStep";
 export { DryRunSummary, ImportReportLinks } from "./components/ImportReviewStep";

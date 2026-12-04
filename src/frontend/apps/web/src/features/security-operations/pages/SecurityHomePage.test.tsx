@@ -14,7 +14,10 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useApi: () => ({ security, organization }),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c) }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a>,
+  useRouter: () => null, // the ErrorPanel degraded-failure link (C16 PG-062) is omitted without a router
+}));
 
 const { SecurityHomePage } = await import("./SecurityHomePage");
 

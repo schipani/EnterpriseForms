@@ -815,4 +815,6 @@ export const fr = {
   "console.error.organizationWriteFrozen.message": "Le départ de l'organisation est en cours ; aucune modification n'est acceptée.",
   "console.error.organizationOffboarded.title": "L'organisation a quitté la plateforme",
   "console.error.organizationOffboarded.message": "L'accès à cette organisation a été révoqué lors de son départ. Rien n'a été modifié.",
+  "console.error.offboardingLegalHoldsMismatch.title": "Les suspensions pour litige ne correspondent pas",
+  "console.error.offboardingLegalHoldsMismatch.message": "La détermination doit correspondre aux suspensions pour litige actives de l'organisation, et ces suspensions ne doivent pas changer après leur évaluation. Si elles ont changé, faites échouer le dossier pour un examen manuel. Rien n'a été enregistré.",
 } as const satisfies Translation<typeof en>;

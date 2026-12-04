@@ -125,6 +125,8 @@ export type VersionBehavior = "Historical" | "Latest" | "Hybrid";
 export type RecordLayoutPurpose = "view" | "edit";
 export type GroupDefinitionResponse = S["GroupDefinitionResponse"];
 export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"];
+/** Phase C16: moves a field into or out of a repeating section's group. */
+export type ChangeFieldGroupRequest = S["ChangeFieldGroupRequest"];
 export type UpdateFieldDefinitionRequest = S["UpdateFieldDefinitionRequest"];
 export type FieldProtectionResponse = S["FieldProtectionResponse"];
 export type FieldSearchConfigurationResponse = S["FieldSearchConfigurationResponse"];
@@ -246,6 +248,10 @@ export type RestoreFieldChangeResponse = S["RestoreFieldChangeResponse"];
 export type RestoreSectionChangeResponse = S["RestoreSectionChangeResponse"];
 export type RestoreValidationResponse = S["RestoreValidationResponse"];
 export type RecordRestoreRequest = S["RecordRestoreRequest"];
+export type RestoreSelectionRequest = S["RestoreSelectionRequest"];
+export type RestorePreviewRequest = S["RestorePreviewRequest"];
+export type RestoreDocumentChangeResponse = S["RestoreDocumentChangeResponse"];
+export type RestoreEntryChangeResponse = S["RestoreEntryChangeResponse"];
 export type RecordRestoreResponse = S["RecordRestoreResponse"];
 export type RecordProjectionResponse = S["RecordProjectionResponse"];
 export type FormRecordResponse = S["FormRecordResponse"];
@@ -471,6 +477,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       versionBehaviorImpact: (formDefinitionId: string, target: VersionBehavior, signal?: AbortSignal) => read<VersionBehaviorImpactResponse>("forms.versionBehaviorImpact", { formDefinitionId }, { target }, "interactive-read", signal),
       addField: (formDefinitionId: string, request: AddFieldDefinitionRequest) => write<FieldDefinitionResponse>("POST", "forms.addField", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       createGroup: (formDefinitionId: string, request: CreateGroupDefinitionRequest) => write<GroupDefinitionResponse>("POST", "forms.createGroup", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
+      /** Phase C16: refused while the field holds any value or is in a published version (FIELD_SCOPE_CHANGE_REFUSED). */
+      changeFieldGroup: (formDefinitionId: string, fieldDefinitionId: string, request: ChangeFieldGroupRequest) => write<FieldDefinitionResponse>("PUT", "forms.changeFieldGroup", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       updateField: (formDefinitionId: string, fieldDefinitionId: string, request: UpdateFieldDefinitionRequest) => write<FieldDefinitionResponse>("PATCH", "forms.updateField", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       protection: (formDefinitionId: string, fieldDefinitionId: string, signal?: AbortSignal) => read<FieldProtectionResponse>("forms.protection", { formDefinitionId, fieldDefinitionId }, undefined, "interactive-read", signal),
       strengthenProtection: (formDefinitionId: string, fieldDefinitionId: string, request: StrengthenFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.strengthenProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
@@ -524,6 +532,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       version: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RecordVersionViewResponse>("records.version", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
       /** Phase C6 M3: what restoring a version would change (owner only, nothing written). */
       restorePreview: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RestorePreviewResponse>("records.restorePreview", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
+      /** Phase C16: the restore preview of a selection (a POST so the selection stays out of URLs; changes nothing, not idempotency-keyed). */
+      restorePreviewSelection: (formRecordId: string, contentRevision: number, request: RestorePreviewRequest) => write<RestorePreviewResponse>("POST", "records.restorePreviewSelection", { formRecordId, contentRevision: String(contentRevision) }, request, { lane: "interactive-read" }),
       /** Phase C6 M3: restores a version as a new revision; If-Match carries the reviewed head, retries reuse the idempotency key. */
       restore: (formRecordId: string, contentRevision: number, request: RecordRestoreRequest) => write<RecordRestoreResponse>("POST", "records.restore", { formRecordId, contentRevision: String(contentRevision) }, request, { idempotent: true, resourceKey: `record:${formRecordId}`, expectedRevision: String(request.expectedCurrentContentRevision) }),
       create: (formDefinitionId: string, request: CreateFormRecordRequest) => write<FormRecordResponse>("POST", "records.create", { formDefinitionId }, request, { idempotent: true }),

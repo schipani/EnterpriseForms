@@ -1005,6 +1005,87 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.Property<Guid>("FieldConceptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
+
+                    b.Property<string>("ConceptDataType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_data_type");
+
+                    b.Property<string>("ConceptDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("concept_description");
+
+                    b.Property<string>("ConceptDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("concept_display_name");
+
+                    b.Property<string>("ConceptKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("concept_key");
+
+                    b.Property<string>("ConceptLifecycleStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("concept_lifecycle_status");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<long>("FieldConceptRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("field_concept_revision");
+
+                    b.Property<Guid>("ModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("FieldConceptId");
+
+                    b.HasIndex("TenantId", "ConceptKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_concepts_tenant_key");
+
+                    b.ToTable("field_concepts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_field_concepts_data_type", "concept_data_type IN ('String','Integer','Decimal','Date','DateTime','Boolean')");
+
+                            t.HasCheckConstraint("ck_field_concepts_key", "concept_key ~ '^[a-z][a-z0-9_]{0,63}$'");
+
+                            t.HasCheckConstraint("ck_field_concepts_lifecycle", "concept_lifecycle_status IN ('Active','Retired')");
+
+                            t.HasCheckConstraint("ck_field_concepts_revision_positive", "field_concept_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
                     b.Property<Guid>("FieldDefinitionId")
@@ -1025,6 +1106,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("field_classification");
+
+                    b.Property<Guid?>("FieldConceptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_concept_id");
 
                     b.Property<string>("FieldDataType")
                         .IsRequired()
@@ -1121,6 +1206,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnName("protection_policy_revision");
 
                     b.HasKey("FieldDefinitionId");
+
+                    b.HasIndex("FieldConceptId")
+                        .HasDatabaseName("ix_field_definitions_field_concept")
+                        .HasFilter("field_concept_id IS NOT NULL");
 
                     b.HasIndex("GroupDefinitionId");
 
@@ -2012,7 +2101,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("lifecycle_status");
 
+                    b.Property<Guid?>("ParentGroupDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_group_definition_id");
+
                     b.HasKey("GroupDefinitionId");
+
+                    b.HasIndex("ParentGroupDefinitionId")
+                        .HasDatabaseName("ix_group_definitions_parent");
 
                     b.HasIndex("FormDefinitionId", "GroupKey")
                         .IsUnique()
@@ -2021,6 +2117,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("group_definitions", null, t =>
                         {
                             t.HasCheckConstraint("ck_group_definitions_lifecycle", "lifecycle_status IN ('Available','Deprecated','Retired')");
+
+                            t.HasCheckConstraint("ck_group_definitions_parent_not_self", "parent_group_definition_id IS NULL OR parent_group_definition_id <> group_definition_id");
                         });
                 });
 
@@ -5029,13 +5127,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_occurrence");
 
-                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "GroupSortOrder")
+                    b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder")
                         .IsUnique()
                         .HasDatabaseName("uq_form_record_group_revisions_position");
 
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ContentChangeOperationId", "FormRecordId", "GroupDefinitionId", "ParentFormRecordGroupId", "GroupSortOrder"), false);
+
                     b.ToTable("form_record_group_revisions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_form_record_group_revisions_no_nesting", "parent_form_record_group_id IS NULL");
+                            t.HasCheckConstraint("ck_form_record_group_revisions_parent_not_self", "parent_form_record_group_id IS NULL OR parent_form_record_group_id <> form_record_group_id");
 
                             t.HasCheckConstraint("ck_form_record_group_revisions_signature_length", "octet_length(row_signature) = 32");
 
@@ -6324,6 +6424,66 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_migration_import_job_parts_committed", "part_committed_on IS NULL OR (wrapped_data_key_bytes IS NOT NULL AND encryption_key_reference IS NOT NULL AND ciphertext_sha256_hex ~ '^[0-9a-f]{64}$')");
 
                             t.HasCheckConstraint("ck_migration_import_job_parts_sizes", "part_sequence_number >= 1 AND ciphertext_byte_length >= 0 AND plaintext_byte_length >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.Property<Guid>("RecordRegistrationAbandonmentCheckId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_registration_abandonment_check_id");
+
+                    b.Property<int>("AbandonmentCheckCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("abandonment_check_count");
+
+                    b.Property<DateTimeOffset>("AbandonmentCheckedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("abandonment_checked_on");
+
+                    b.Property<string>("AbandonmentOutcomeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("abandonment_outcome_name");
+
+                    b.Property<string>("AbandonmentReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("abandonment_reason_code");
+
+                    b.Property<Guid?>("AbandonmentSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("abandonment_security_command_id");
+
+                    b.Property<DateTimeOffset?>("BusinessCleanupCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("business_cleanup_completed_on");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RecordRegistrationAbandonmentCheckId");
+
+                    b.HasIndex("AbandonmentOutcomeName", "AbandonmentCheckedOn")
+                        .HasDatabaseName("ix_record_registration_abandonment_checks_outcome");
+
+                    b.HasIndex("TenantId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_registration_abandonment_checks_record");
+
+                    b.ToTable("record_registration_abandonment_checks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_cleanup", "business_cleanup_completed_on IS NULL OR abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned')");
+
+                            t.HasCheckConstraint("ck_record_registration_abandonment_checks_outcome", "abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned','NotEligible') AND abandonment_check_count >= 1");
                         });
                 });
 
@@ -22487,8 +22647,24 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_export_job_records_tenant");
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_concepts_tenant");
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FieldDefinition", b =>
                 {
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FieldConcept", null)
+                        .WithMany()
+                        .HasForeignKey("FieldConceptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_definitions_field_concept");
+
                     b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
                         .WithMany()
                         .HasForeignKey("FormDefinitionId")
@@ -22658,6 +22834,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_group_definitions_definition");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.GroupDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("ParentGroupDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_group_definitions_parent");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.OptionList", b =>
@@ -23186,6 +23368,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_migration_import_job_parts_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.RecordRegistrationAbandonmentCheck", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_registration_abandonment_checks_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>

@@ -27,7 +27,7 @@ public sealed class C17OffboardingDispositionTests
         var second = w.AddArchivedRecord(ageDays: 1);
         var held = w.AddArchivedRecord(ageDays: 1);
         var foreign = w.AddArchivedRecord(ageDays: 1, organization: C16RetentionWorld.OtherOrganization);
-        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding"), Ct);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding", true), Ct);
         var authority = new FakeAuthority { Pending = [new(Case, org, DateTimeOffset.UtcNow)] };
         var runner = new OffboardingDispositionRunner(authority, w.Engine);
 
@@ -42,7 +42,7 @@ public sealed class C17OffboardingDispositionTests
         // owner, decided by the platform operator who completed the two-operator stage.
         var now = DateTimeOffset.UtcNow;
         w.Authority.Authorizations[Case] = new AuthorityRetentionPurgeAuthorization(Case, org, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('b', 64),
-            C16RetentionWorld.Owner, now, Guid.CreateVersion7(), now, now.AddDays(30));
+            C16RetentionWorld.Owner, now, Guid.CreateVersion7(), now, now.AddDays(30), "Organization", null, RetentionCategories.Configurable, []);
 
         // A partial run (one item per call) resumes by operation id and reports nothing until it is complete.
         w.Options.ItemsPerCall = 1;
@@ -63,6 +63,102 @@ public sealed class C17OffboardingDispositionTests
         Assert.Equal((2, 1), (records.DeletedCount, records.RetainedByLegalHoldCount));
         Assert.True(report.Command.Categories.Single(c => c.CategoryName == RetentionCategories.ImmutableSecurityEvidence).RetainedByImmutableAuditPolicyCount > 0);
     }
+
+    private static void Approve(C16RetentionWorld w)
+    {
+        var now = DateTimeOffset.UtcNow;
+        w.Authority.Authorizations[Case] = new AuthorityRetentionPurgeAuthorization(Case, C16RetentionWorld.Organization, RetentionDispositionBases.OrganizationOffboarding, "Approved", new string('b', 64),
+            C16RetentionWorld.Owner, now, Guid.CreateVersion7(), now, now.AddDays(30), "Organization", null, RetentionCategories.Configurable, []);
+    }
+
+    private static RetentionCategoryDisposition Class(RetentionDispositionResult result, string category) => result.Categories.Single(c => c.CategoryName == category);
+
+    [Fact]
+    public async Task C17M4OffboardingDisposesEveryOrganizationClassAndReportsWhatItKeeps()
+    {
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var plainForm = Guid.CreateVersion7();
+        var heldForm = Guid.CreateVersion7();
+        var referencedForm = Guid.CreateVersion7();
+        var purged = w.AddArchivedRecord(ageDays: 1, form: plainForm);
+        var held = w.AddArchivedRecord(ageDays: 1, form: heldForm);
+        w.Store.Forms.AddRange([(plainForm, org), (heldForm, org), (referencedForm, org), (Guid.CreateVersion7(), C16RetentionWorld.OtherOrganization)]);
+        w.Store.BlockedEntities.Add(referencedForm); // still referenced by retained rows: reported for manual review, never as deleted
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Record", null, held.FormRecordId, "Matter retained past offboarding", true), Ct);
+        var staged = "staging/" + Guid.CreateVersion7().ToString("N");
+        w.Storage.Objects.Add(staged);
+        w.Store.MigrationJobs.Add(new MemoryRetentionStore.MigrationJobRow(Guid.CreateVersion7(), org, [staged]) { ProvenanceRecordIds = [purged.FormRecordId] });
+        var (alice, bob) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        w.Store.Users.AddRange([(alice, org), (bob, org), (Guid.CreateVersion7(), C16RetentionWorld.OtherOrganization)]);
+        w.Store.Teams.Add((Guid.CreateVersion7(), org));
+        w.Store.SettingsTenants.UnionWith([org, C16RetentionWorld.OtherOrganization]);
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        Approve(w);
+
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.All(RetentionCategories.OffboardingClasses, c => Assert.Contains(result.Categories, r => r.CategoryName == c));
+        Assert.Equal((1, 1, 0, 1), Counts(Class(result, RetentionCategories.FormDefinitions))); // plain deleted, held retained, referenced for review
+        Assert.Equal(new[] { heldForm, referencedForm }.Order(), w.Store.Forms.Where(f => f.TenantId == org).Select(f => f.FormDefinitionId).Order());
+        Assert.Equal((1, 0, 0, 0), Counts(Class(result, RetentionCategories.ImportedRecordProvenance)));
+        Assert.Equal((1, 0, 0, 0), Counts(Class(result, RetentionCategories.MigrationImportJobs)));
+        Assert.DoesNotContain(staged, w.Storage.Objects); // the staged package object went before its rows
+        Assert.Equal((1, 0, 0, 0), Counts(Class(result, RetentionCategories.OrganizationSettings)));
+        Assert.Equal([C16RetentionWorld.OtherOrganization], w.Store.SettingsTenants.ToArray());
+        Assert.Equal((3, 0, 0, 0), Counts(Class(result, RetentionCategories.DirectoryPersonalData))); // two users erased, one team deleted
+        Assert.Equal((0, 0, 2, 0), Counts(Class(result, RetentionCategories.DirectoryIdentifiers))); // ids and sign-in subjects kept
+        Assert.Equal(new[] { alice, bob }.Order(), w.Store.ErasedUsers.Order());
+        Assert.Equal(3, w.Store.Users.Count); // rows kept (identifiers), personal data erased
+        Assert.DoesNotContain(w.Store.Teams, t => t.TenantId == org);
+        var policies = Class(result, RetentionCategories.RetentionPoliciesAndReleasedHolds);
+        Assert.Equal((1, 1), (policies.DeletedCount, policies.RetainedByLegalHoldCount)); // the policy after use; the Active hold row stays
+        Assert.Contains(w.Store.Items, i => i.RetentionCategoryName == RetentionCategories.FormDefinitions && i.DisposedEntityId == referencedForm && i.DispositionReasonCode == "REFERENCED_BY_RETAINED_ROWS");
+
+        // Idempotent: a second call disposes and counts nothing twice.
+        var again = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+        Assert.Equal(result.Categories, again.Categories);
+    }
+
+    [Fact]
+    public async Task C17M4AnOrganizationHoldRetainsEveryOffboardingClass()
+    {
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        w.Store.Forms.Add((Guid.CreateVersion7(), org));
+        w.Store.Users.Add((Guid.CreateVersion7(), org));
+        w.Store.SettingsTenants.Add(org);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new Contracts.Features.PlaceLegalHoldRequest("Organization", null, null, "Litigation hold on the whole organization", true), Ct);
+        Approve(w);
+
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.All(result.Categories, c => Assert.Equal(0, c.DeletedCount));
+        Assert.Equal(1, Class(result, RetentionCategories.FormDefinitions).RetainedByLegalHoldCount);
+        Assert.Equal(1, Class(result, RetentionCategories.OrganizationSettings).RetainedByLegalHoldCount);
+        Assert.Equal(1, Class(result, RetentionCategories.DirectoryPersonalData).RetainedByLegalHoldCount);
+        Assert.Empty(w.Store.ErasedUsers);
+        Assert.Contains(org, w.Store.SettingsTenants);
+    }
+
+    [Fact]
+    public async Task ARetentionPolicyAuthorizationNeverRunsTheOffboardingClasses()
+    {
+        // The basis check (C16-AIR-07): an offboarding request against a retention-policy authorization is refused before anything is disposed.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        w.Store.Forms.Add((Guid.CreateVersion7(), org));
+        var now = DateTimeOffset.UtcNow;
+        w.Authority.Authorizations[Case] = new AuthorityRetentionPurgeAuthorization(Case, org, RetentionDispositionBases.RetentionPolicy, "Approved", new string('b', 64),
+            C16RetentionWorld.Owner, now, Guid.CreateVersion7(), now, now.AddDays(30), "Organization", null, RetentionCategories.Configurable, []);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
+        Assert.Single(w.Store.Forms);
+        Assert.Empty(w.Store.Items);
+    }
+
+    private static (int Deleted, int Held, int Immutable, int Review) Counts(RetentionCategoryDisposition c) => (c.DeletedCount, c.RetainedByLegalHoldCount, c.RetainedByImmutableAuditPolicyCount, c.ExceptionRequiresManualReviewCount);
 
     [Fact]
     public async Task WithoutTheRetentionEngineNothingIsDisposedOrReported()
@@ -100,7 +196,7 @@ public sealed class C17OffboardingDispositionTests
         }
     }
 
-    private sealed class FakeAuthority : IOrganizationOffboardingAuthority
+    private sealed class FakeAuthority : IOffboardingDispositionAuthority
     {
         public List<AuthorityOffboardingDispositionItem> Pending { get; init; } = [];
 
@@ -126,13 +222,5 @@ public sealed class C17OffboardingDispositionTests
             Reports.Add((caseId, command));
             return Task.FromResult(new AuthorityOffboardingDispositionReportResult(caseId, "Retained", true, Guid.Empty));
         }
-
-        public Task<AuthorityOffboardingStatus> RequestOffboardingAsync(DelegatedUserContext user, OffboardingRequestCommand command, string idempotencyKey, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<AuthorityOffboardingStatus> WithdrawOffboardingAsync(DelegatedUserContext user, OffboardingWithdrawCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<AuthorityOffboardingStatus> GetOffboardingStatusAsync(DelegatedUserContext user, OffboardingStatusLookup lookup, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<AuthorityOffboardingReceipt> GetOffboardingReceiptAsync(DelegatedUserContext user, OffboardingReceiptLookup lookup, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

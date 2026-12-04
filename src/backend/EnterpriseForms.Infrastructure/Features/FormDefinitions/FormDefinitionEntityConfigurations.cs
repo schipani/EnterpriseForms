@@ -103,6 +103,9 @@ public sealed class FieldDefinitionConfiguration : IEntityTypeConfiguration<Fiel
         builder.Property(f => f.OptionSelectionMode).HasMaxLength(10).HasDefaultValue("Single");
         builder.HasOne<OptionList>().WithMany().HasForeignKey(f => f.OptionListId).HasConstraintName("fk_field_definitions_option_list");
         builder.HasOne<GroupDefinition>().WithMany().HasForeignKey(f => f.GroupDefinitionId).HasConstraintName("fk_field_definitions_group");
+        // Phase C16: optional concept mapping (search metadata only; confers nothing).
+        builder.HasOne<FieldConcept>().WithMany().HasForeignKey(f => f.FieldConceptId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_field_definitions_field_concept");
+        builder.HasIndex(f => f.FieldConceptId).HasFilter("field_concept_id IS NOT NULL").HasDatabaseName("ix_field_definitions_field_concept");
         builder.HasIndex(f => new { f.FormDefinitionId, f.FieldKey }).IsUnique().HasDatabaseName("uq_field_definitions_form_key");
         builder.HasOne<FormDefinition>().WithMany().HasForeignKey(f => f.FormDefinitionId).HasConstraintName("fk_field_definitions_definition");
         builder.ToTable(t =>
@@ -130,6 +133,12 @@ public sealed class GroupDefinitionConfiguration : IEntityTypeConfiguration<Grou
         builder.Property(g => g.LifecycleStatus).HasMaxLength(20);
         builder.HasIndex(g => new { g.FormDefinitionId, g.GroupKey }).IsUnique().HasDatabaseName("uq_group_definitions_form_key");
         builder.HasOne<FormDefinition>().WithMany().HasForeignKey(g => g.FormDefinitionId).HasConstraintName("fk_group_definitions_definition");
-        builder.ToTable(t => t.HasCheckConstraint("ck_group_definitions_lifecycle", "lifecycle_status IN ('Available','Deprecated','Retired')"));
+        builder.HasIndex(g => g.ParentGroupDefinitionId).HasDatabaseName("ix_group_definitions_parent");
+        builder.HasOne<GroupDefinition>().WithMany().HasForeignKey(g => g.ParentGroupDefinitionId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_group_definitions_parent");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_group_definitions_lifecycle", "lifecycle_status IN ('Available','Deprecated','Retired')");
+            t.HasCheckConstraint("ck_group_definitions_parent_not_self", "parent_group_definition_id IS NULL OR parent_group_definition_id <> group_definition_id");
+        });
     }
 }

@@ -268,6 +268,10 @@ services:
       Identity__Reconciler__Issuer: ${RECONCILER_ISSUER:-}
       Identity__Reconciler__Audience: ${RECONCILER_AUDIENCE:-}
       Identity__Reconciler__SharedKeyBase64: ${RECONCILER_SHARED_KEY_BASE64:-}
+      # C16-AIR-01: the retention worker's own credential (the only caller of the Authority disposition routes).
+      Identity__RetentionWorker__Issuer: ${RETENTION_WORKER_ISSUER:-}
+      Identity__RetentionWorker__Audience: ${RETENTION_WORKER_AUDIENCE:-}
+      Identity__RetentionWorker__SharedKeyBase64: ${RETENTION_WORKER_SHARED_KEY_BASE64:-}
       Identity__UserAssertion__ProviderKind: TestIdentityProvider
       Identity__UserAssertion__Issuer: ${TEST_IDP_ISSUER}
       Identity__UserAssertion__Audience: ${TEST_IDP_AUDIENCE}
@@ -406,6 +410,9 @@ services:
       TeamMembershipReconciler__Issuer: ${RECONCILER_ISSUER:-}
       TeamMembershipReconciler__Audience: ${RECONCILER_AUDIENCE:-}
       TeamMembershipReconciler__SharedKeyBase64: ${RECONCILER_SHARED_KEY_BASE64:-}
+      RetentionWorker__Issuer: ${RETENTION_WORKER_ISSUER:-}
+      RetentionWorker__Audience: ${RETENTION_WORKER_AUDIENCE:-}
+      RetentionWorker__SharedKeyBase64: ${RETENTION_WORKER_SHARED_KEY_BASE64:-}
       Storage__Provider: AzureBlob
       Storage__BlobServiceUri: http://azurite:10000/devstoreaccount1
       Storage__AccountName: ${DOCUMENTS_ACCOUNT_NAME}

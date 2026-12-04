@@ -53,6 +53,11 @@ public static class AuthorityRuntimeGrants
         "organization_offboarding_cases", "organization_offboarding_approvals",
         // Phase C17 (OD-AI-15): data-governance grants (decision, execution and revocation are updates); never deleted by the runtime.
         "data_governance_grants",
+        // Phase C16: import operator approvals (decision, withdrawal, completion and the lazy expiry are updates, guarded by a trigger;
+        // never deleted by the runtime).
+        "import_operator_approvals",
+        // Phase C16 (C16-AIR-01): legal holds (release is an update guarded by a trigger; never deleted by the runtime).
+        "retention_legal_holds",
     ];
 
     /// <summary>

@@ -90,7 +90,7 @@ public static class SearchAccessJournalVerifier
     /// <summary>IX-5b: the content stream's event kinds (ContentService); any other kind on the stream fails closed.</summary>
     public static readonly IReadOnlySet<string> ContentEventKinds = new HashSet<string>(StringComparer.Ordinal) { "ContentHeadCommitted", "IntegrityVerificationFailed", "CurrentSnapshotMismatch",
         // Phase C16 (OD-AI-9): retention dispositions; the record's value postings are re-derived (a purged record has no index entry left).
-        "RecordContentPurged", "RecordFieldHistoryDisposed" };
+        "RecordContentPurged", "RecordFieldHistoryDisposed", "RecordAttachmentVersionDisposed" };
 
     /// <summary>
     /// IX-5b: accepts content-stream event n only if it is the content checkpoint's successor: the same byte, envelope and chain
@@ -139,7 +139,14 @@ public static class SearchAccessJournalVerifier
                 throw new SearchAccessIntegrityException(SearchAccessReasonCodes.JournalChainBreak, "the content envelope does not chain to the checkpoint");
             }
 
-            var record = root.GetProperty("body").GetProperty("form_record_id").GetGuid();
+            var body = root.GetProperty("body");
+            var record = body.GetProperty("form_record_id").GetGuid();
+            if (entry.JournalEventKind == Content.ContentCheckpointReceipts.CheckpointEventKind && Content.ContentCheckpointBodies.VersionOf(body) is null)
+            {
+                // Phase C16 AC-3: a checkpoint body replays only as a well-formed version 1 or version 2 body.
+                throw new SearchAccessIntegrityException(SearchAccessReasonCodes.JournalEnvelopeInvalid, "the content checkpoint body has an unknown version");
+            }
+
             return new VerifiedContentEvent(expectedRevision, entry.JournalEventDigest, entry.JournalEventKind, record);
         }
         catch (SearchAccessIntegrityException)

@@ -7,3 +7,4 @@ export { RetentionPage } from "./pages/RetentionPage";
 export { OrganizationLayout } from "./components/OrganizationLayout";
 export { LanguageSettingsPage, RegionalSettingsPage, TextSizeSettingsPage } from "./pages/RegionalSettingsPage";
 export { CatalogueDependenciesPage, CataloguesPage } from "./pages/CataloguesPage";
+export { SetupPage, setupSteps } from "./pages/SetupPage";

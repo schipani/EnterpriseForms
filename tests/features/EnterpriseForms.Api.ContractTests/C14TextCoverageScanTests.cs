@@ -28,6 +28,7 @@ public sealed partial class C14TextCoverageScanTests
         "src/backend/EnterpriseForms.Application/Features/Exports/ExportJobHandlers.cs :: refused",
         "src/backend/EnterpriseForms.Application/Features/Exports/Generation/ExportGenerationService.cs :: failed ? ExportErrorCodes.NotRetryable : code",
         "src/backend/EnterpriseForms.Application/Features/FormRecords/History/RestorePlanner.cs :: fromSource ? \"HISTORIC_KEY_UNAVAILABLE\" : \"ENCRYPTION_UNAVAILABLE\"",
+        "src/backend/EnterpriseForms.Application/Features/FormRecords/History/RestoredDocumentWriter.cs :: Documents.Documents.DocumentHandlers.MissingContentCode", // C16: DOCUMENT_CONTENT_MISSING, the DOC-MO1 constant
         "src/backend/EnterpriseForms.Application/Features/Imports/Execution/ImportExecutionService.cs :: code",
         "src/backend/EnterpriseForms.Application/Features/Imports/Execution/ImportExecutionService.cs :: command.RejectionReasonCode ?? AuthorityImportErrorCodes.BatchInvalid",
         "src/backend/EnterpriseForms.Application/Features/Imports/Planning/ImportPlanner.cs :: ImportCsvShape(field)",
@@ -35,6 +36,7 @@ public sealed partial class C14TextCoverageScanTests
         "src/backend/EnterpriseForms.Application/Features/UserPreferences/PreferenceHandlers.cs :: code",
         "src/backend/EnterpriseForms.Infrastructure/Authority/AuthorityHttpClient.cs :: code",
         "src/backend/EnterpriseForms.Infrastructure/Authority/ProtectionVerifierHttpClient.cs :: code",
+        "src/backend/EnterpriseForms.Infrastructure/Authority/RetentionWorkerHttpClient.cs :: code", // C16-AIR-01: Authority retention codes (listed) passed through
         "src/backend/EnterpriseForms.Infrastructure/Authority/SearchIndexBuilderHttpClient.cs :: code",
     ];
 

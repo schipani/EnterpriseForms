@@ -56,9 +56,15 @@ export function presentSearchFailure(error: unknown): SearchFailure {
       return selected(presented.code, UNAVAILABLE[problem?.unavailable_reason ?? ""] ?? UNVERIFIED);
     case "SEARCH_VERIFICATION_LIMIT":
       // IX-4: `results` = more authorized matches than one search result may hold (depends only on the caller's own matches).
+      // Phase C16 (search across forms): `forms` = more candidate or searchable forms than one search may cover; `fields` = a form has
+      // more candidate fields than one search may combine.
       return problem?.limit_kind === "results"
         ? selected(presented.code, { title: "search.failure.tooManyMatchesTitle", message: "search.failure.tooManyMatchesBody", canRetry: false })
-        : selected(presented.code, { title: "search.failure.tooLargeTitle", message: "search.failure.tooLargeBody", canRetry: false });
+        : problem?.limit_kind === "forms"
+          ? selected(presented.code, { title: "search.failure.tooManyFormsTitle", message: "search.failure.tooManyFormsBody", canRetry: false })
+          : problem?.limit_kind === "fields"
+            ? selected(presented.code, { title: "search.failure.tooManyFieldsTitle", message: "search.failure.tooManyFieldsBody", canRetry: false })
+            : selected(presented.code, { title: "search.failure.tooLargeTitle", message: "search.failure.tooLargeBody", canRetry: false });
     default: {
       const known = BY_CODE[presented.code];
       if (known) {

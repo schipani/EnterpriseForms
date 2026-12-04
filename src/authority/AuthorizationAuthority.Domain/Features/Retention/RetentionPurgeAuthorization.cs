@@ -24,6 +24,73 @@ public static class RecordContentDispositionKinds
 
     /// <summary>The field's value items of every accepted revision before <c>DisposedBeforeContentRevision</c> may be absent (DR-C7-4).</summary>
     public const string FieldHistoryDisposed = "FieldHistoryDisposed";
+
+    /// <summary>C16-AIR-02: the ciphertext of one attachment version that is not in the current head was deleted.</summary>
+    public const string AttachmentVersionDisposed = "AttachmentVersionDisposed";
+}
+
+/// <summary>Phase C16 (C16-AIR-01): the categories an authorization may name (mirrors the business retention categories).</summary>
+public static class RetentionAuthorizedCategories
+{
+    public const string DeletedRecords = "DeletedRecords";
+    public const string ArchivedRecords = "ArchivedRecords";
+    public const string SoftDeletedAttachmentVersions = "SoftDeletedAttachmentVersions";
+    public const string ImportJobMetadata = "ImportJobMetadata";
+    public const string ExportJobMetadata = "ExportJobMetadata";
+    public const string ResolvedAccessRequests = "ResolvedAccessRequests";
+    public const string PreEncryptionPlaintextHistory = "PreEncryptionPlaintextHistory";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        DeletedRecords, ArchivedRecords, SoftDeletedAttachmentVersions, ImportJobMetadata, ExportJobMetadata, ResolvedAccessRequests, PreEncryptionPlaintextHistory,
+    };
+}
+
+public static class RetentionScopeKinds
+{
+    public const string Organization = "Organization";
+    public const string Form = "Form";
+}
+
+public static class RetentionLegalHoldScopes
+{
+    public const string Organization = "Organization";
+    public const string Form = "Form";
+    public const string Record = "Record";
+}
+
+public static class RetentionLegalHoldStates
+{
+    public const string Active = "Active";
+    public const string Released = "Released";
+}
+
+/// <summary>
+/// Phase C16 (C16-AIR-01): an Authority-held legal hold. While Active, the Authority refuses every disposition in its scope (the whole
+/// organization, one form's records, or one record), whatever the business database says. Placed and released with step-up by an
+/// Organization Owner or Security Administrator; both transitions are journaled on the audit stream.
+/// </summary>
+public sealed class RetentionLegalHold
+{
+    public Guid RetentionLegalHoldId { get; set; }
+
+    public Guid OrganizationId { get; set; }
+
+    public string HoldScopeName { get; set; } = RetentionLegalHoldScopes.Organization;
+
+    public Guid? FormDefinitionId { get; set; }
+
+    public Guid? FormRecordId { get; set; }
+
+    public string HoldStatusName { get; set; } = RetentionLegalHoldStates.Active;
+
+    public Guid PlacedByAuthorityUserId { get; set; }
+
+    public DateTimeOffset HoldPlacedOn { get; set; }
+
+    public Guid? ReleasedByAuthorityUserId { get; set; }
+
+    public DateTimeOffset? HoldReleasedOn { get; set; }
 }
 
 /// <summary>
@@ -57,6 +124,17 @@ public sealed class RetentionPurgeAuthorization
     public DateTimeOffset AuthorizationExpiresOn { get; set; }
 
     public DateTimeOffset AuthorizationModifiedOn { get; set; }
+
+    /// <summary>C16-AIR-01: Organization or Form (immutable; the Authority checks every disposition against it).</summary>
+    public string AuthorizedScopeKindName { get; set; } = RetentionScopeKinds.Organization;
+
+    public Guid? AuthorizedFormDefinitionId { get; set; }
+
+    /// <summary>C16-AIR-01: the authorized categories, sorted, comma-separated (immutable).</summary>
+    public string AuthorizedCategoryNames { get; set; } = string.Empty;
+
+    /// <summary>C16-AIR-01: canonical JSON object category → eligibility cut-off (UTC ISO 8601); empty object for offboarding (immutable).</summary>
+    public string AuthorizedCutoffsJson { get; set; } = "{}";
 }
 
 /// <summary>
@@ -82,4 +160,9 @@ public sealed class RecordContentDisposition
     public Guid RetentionPurgeAuthorizationId { get; set; }
 
     public DateTimeOffset ContentDisposedOn { get; set; }
+
+    /// <summary>C16-AIR-02: the attachment whose version was disposed (AttachmentVersionDisposed only).</summary>
+    public Guid? DisposedFileAttachmentId { get; set; }
+
+    public int? DisposedAttachmentVersionNumber { get; set; }
 }

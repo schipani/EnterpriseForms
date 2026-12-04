@@ -130,6 +130,7 @@ vi.mock("../../organizations", () => ({
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+  useRouter: () => null, // the ErrorPanel degraded-failure link (C16 PG-062) is omitted without a router
 }));
 
 const { PeopleDirectoryPage } = await import("./PeopleDirectoryPage");

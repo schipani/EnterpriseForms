@@ -128,6 +128,12 @@ describe("RetentionPage legal hold form", () => {
     expect(place).toBeDisabled();
     await user.clear(recordField);
     await user.type(recordField, "0193a2b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b");
+    // C16-AIR-01: the Authority holds the hold and requires step-up.
+    expect(place).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /development-only step-up/ }));
     expect(place).toBeEnabled();
+    organization.placeLegalHold.mockResolvedValue({ result: {} });
+    await user.click(place);
+    expect(organization.placeLegalHold).toHaveBeenCalledWith(expect.objectContaining({ holdScopeName: "Record", formRecordId: "0193a2b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b", useDevelopmentStepUp: true }));
   });
 });

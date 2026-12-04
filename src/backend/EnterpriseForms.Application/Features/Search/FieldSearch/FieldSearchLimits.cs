@@ -28,6 +28,24 @@ public sealed class FieldSearchLimits
 
     public int MaximumExecutionSeconds { get; set; } = ApprovedMaximumExecutionSeconds;
 
+    /// <summary>
+    /// Phase C16 (search across forms, OD-AI-11): forms whose Authority capabilities are checked for one search (bounded Authority calls).
+    /// More candidate forms than this is a typed limit failure (<c>forms</c>), never a partial search. Never raised above the approved value.
+    /// </summary>
+    public const int ApprovedMaximumCrossFormCandidateForms = 500;
+
+    /// <summary>Phase C16: forms with searchable fields that one search across forms verifies (each a complete verified scope).</summary>
+    public const int ApprovedMaximumCrossFormSearchedForms = 50;
+
+    /// <summary>Phase C16: candidate fields of one form in one search across forms (OR-combined).</summary>
+    public const int ApprovedMaximumCrossFormFieldsPerForm = 25;
+
+    public int MaximumCrossFormCandidateForms { get; set; } = 200;
+
+    public int MaximumCrossFormSearchedForms { get; set; } = 25;
+
+    public int MaximumCrossFormFieldsPerForm { get; set; } = ApprovedMaximumCrossFormFieldsPerForm;
+
     public int MaximumTextValueLength { get; set; } = 200;
 
     public int MinimumPartialTextLength { get; set; } = 3;
@@ -95,6 +113,12 @@ public sealed class FieldSearchLimits
         if (MaximumEligibleRecords is < 1 or > ApprovedMaximumEligibleRecords || MaximumVerifiedBytes is < 1 or > ApprovedMaximumVerifiedBytes || MaximumExecutionSeconds is < 1 or > ApprovedMaximumExecutionSeconds)
         {
             throw new InvalidOperationException($"FieldSearch record, byte and time limits must be positive and at most {ApprovedMaximumEligibleRecords} records, {ApprovedMaximumVerifiedBytes} bytes and {ApprovedMaximumExecutionSeconds} seconds");
+        }
+
+        if (MaximumCrossFormCandidateForms is < 1 or > ApprovedMaximumCrossFormCandidateForms || MaximumCrossFormSearchedForms is < 1 or > ApprovedMaximumCrossFormSearchedForms
+            || MaximumCrossFormFieldsPerForm is < 1 or > ApprovedMaximumCrossFormFieldsPerForm)
+        {
+            throw new InvalidOperationException($"FieldSearch cross-form limits: 1..{ApprovedMaximumCrossFormCandidateForms} candidate forms, 1..{ApprovedMaximumCrossFormSearchedForms} searched forms, 1..{ApprovedMaximumCrossFormFieldsPerForm} fields per form (Phase C16)");
         }
 
         if (MaximumTextValueLength < 1 || MinimumPartialTextLength < 1 || MinimumPartialTextLength > MaximumTextValueLength)

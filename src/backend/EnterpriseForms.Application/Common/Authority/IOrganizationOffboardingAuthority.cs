@@ -90,10 +90,17 @@ public interface IOrganizationOffboardingAuthority
     Task<AuthorityOffboardingStatus> GetOffboardingStatusAsync(DelegatedUserContext user, OffboardingStatusLookup lookup, CancellationToken cancellationToken);
 
     Task<AuthorityOffboardingReceipt> GetOffboardingReceiptAsync(DelegatedUserContext user, OffboardingReceiptLookup lookup, CancellationToken cancellationToken);
+}
 
-    /// <summary>Business workload only (no user assertion): cases whose disposition two operators authorized.</summary>
+/// <summary>
+/// C17 fix (C16-AIR-01 reconciliation): the offboarding disposition queue and report are the retention worker's own credential (the only
+/// credential that may dispose); implemented by the retention worker client, never by the business API's workload client.
+/// </summary>
+public interface IOffboardingDispositionAuthority
+{
+    /// <summary>Cases whose disposition two operators authorized and no complete report was recorded.</summary>
     Task<AuthorityOffboardingDispositionPending> GetPendingOffboardingDispositionsAsync(OffboardingDispositionPendingLookup lookup, CancellationToken cancellationToken);
 
-    /// <summary>Business workload only: the count-only disposition report of one case.</summary>
+    /// <summary>The count-only disposition report of one case (the Authority verifies it against its own facts).</summary>
     Task<AuthorityOffboardingDispositionReportResult> ReportOffboardingDispositionAsync(Guid caseId, OffboardingDispositionReportCommand command, CancellationToken cancellationToken);
 }

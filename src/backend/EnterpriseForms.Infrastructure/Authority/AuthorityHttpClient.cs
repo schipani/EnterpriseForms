@@ -34,7 +34,7 @@ public sealed class AuthorityClientOptions
 /// independently. Every non-2xx response maps to <see cref="AuthorityClientException"/>; transport failures map to
 /// AUTHORITY_UNAVAILABLE (fail closed). There is no method that can request an arbitrary signature.
 /// </summary>
-public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFactory, IOptions<AuthorityClientOptions> options, TimeProvider clock) : IAuthorizationAuthorityClient, IBrowserSessionStateAuthority, IFieldSearchPolicyAuthority, ISecurityAdministratorAuthority, IOrganizationRosterAuthority, IOwnerRecoveryNoticeAuthority, ITestStackIdentityAuthority, IAuditAccessAuthority, ISecurityCommandTimelineAuthority, ISecurityOverviewAuthority, ISearchIndexAdministrationAuthority, IIndexedSearchAuthority, IIndexedRecordListAuthority, IShareDetailsAuthority, IRecordExportersAuthority, IRecordChallengeAuthority
+public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFactory, IOptions<AuthorityClientOptions> options, TimeProvider clock) : IAuthorizationAuthorityClient, IBrowserSessionStateAuthority, IFieldSearchPolicyAuthority, ISecurityAdministratorAuthority, IOrganizationRosterAuthority, IOwnerRecoveryNoticeAuthority, ITestStackIdentityAuthority, IAuditAccessAuthority, ISecurityCommandTimelineAuthority, ISecurityOverviewAuthority, IIntegrityIncidentAuthority, ISearchIndexAdministrationAuthority, IIndexedSearchAuthority, IIndexedRecordListAuthority, IShareDetailsAuthority, IRecordExportersAuthority, IRecordChallengeAuthority
 {
     public const string HttpClientName = "trust-authority";
 
@@ -146,6 +146,16 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
 
     public Task<AuthoritySecurityCoverage> ReadProtectionCoverageAsync(DelegatedUserContext user, SecurityOverviewQuery query, CancellationToken cancellationToken) =>
         SendAsync<AuthoritySecurityCoverage>(HttpMethod.Post, "internal/v1/field-protection/coverage", user, query, null, cancellationToken);
+
+    // Phase C16 (SD-1)
+    public Task<AuthorityIntegrityIncidentPage> QueryIntegrityIncidentsAsync(DelegatedUserContext user, IntegrityIncidentQuery query, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityIntegrityIncidentPage>(HttpMethod.Post, "internal/v1/integrity-incidents/query", user, query, null, cancellationToken);
+
+    public Task<AuthorityIncidentDispositionRecorded> RecordIncidentDispositionAsync(DelegatedUserContext user, IncidentDispositionCommand command, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityIncidentDispositionRecorded>(HttpMethod.Post, "internal/v1/integrity-incidents/dispositions", user, command, null, cancellationToken);
+
+    public Task<AuthorityIncidentDispositionHistory> QueryIncidentDispositionsAsync(DelegatedUserContext user, IncidentDispositionQuery query, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityIncidentDispositionHistory>(HttpMethod.Post, "internal/v1/integrity-incidents/dispositions/query", user, query, null, cancellationToken);
 
     public Task<AuthoritySecurityAdministratorRoster> GetSecurityAdministratorsAsync(DelegatedUserContext user, SecurityAdministratorRosterQuery query, CancellationToken cancellationToken) =>
         SendAsync<AuthoritySecurityAdministratorRoster>(HttpMethod.Post, "internal/v1/security-administrators", user, query, null, cancellationToken);

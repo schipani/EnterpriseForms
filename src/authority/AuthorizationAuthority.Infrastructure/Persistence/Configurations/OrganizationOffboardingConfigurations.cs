@@ -20,6 +20,7 @@ public sealed class OrganizationOffboardingCaseConfiguration : IEntityTypeConfig
         builder.Property(e => e.RequestIdempotencyKey).HasMaxLength(128);
         builder.Property(e => e.LegalHoldDeterminationName).HasMaxLength(20);
         builder.Property(e => e.LegalHoldReferenceText).HasMaxLength(100);
+        builder.Property(e => e.LegalHoldSnapshotDigestHex).HasMaxLength(64);
         builder.Property(e => e.CaseClosureReasonName).HasMaxLength(40);
         builder.Property(e => e.ClosureJustificationText).HasMaxLength(500);
         builder.Property(e => e.LastFailureCode).HasMaxLength(80);
@@ -40,6 +41,7 @@ public sealed class OrganizationOffboardingCaseConfiguration : IEntityTypeConfig
             t.HasCheckConstraint("ck_offboarding_legal_hold", "legal_hold_determination_name IS NULL OR legal_hold_determination_name IN ('NoHoldsKnown','HoldsPresent')");
             t.HasCheckConstraint("ck_offboarding_counts", "revoked_session_count >= 0 AND revoked_unlock_count >= 0 AND revoked_export_authorization_count >= 0 AND removed_relationship_count >= 0 AND revoked_governance_grant_count >= 0 AND revoked_import_authorization_count >= 0 AND withdrawn_purge_proposal_count >= 0");
             t.HasCheckConstraint("ck_offboarding_revision", "case_row_revision > 0");
+            t.HasCheckConstraint("ck_offboarding_hold_snapshot", "(legal_hold_snapshot_digest_hex IS NULL OR legal_hold_snapshot_digest_hex ~ '^[0-9a-f]{64}$') AND (legal_hold_snapshot_count IS NULL OR legal_hold_snapshot_count >= 0)");
         });
     }
 }

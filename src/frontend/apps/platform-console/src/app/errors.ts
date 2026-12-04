@@ -74,6 +74,7 @@ export const ERROR_GROUPS = {
   offboardingExportNotVerified: { tone: "danger", reload: false, retryable: false },
   organizationWriteFrozen: { tone: "warning", reload: false, retryable: false },
   organizationOffboarded: { tone: "danger", reload: false, retryable: false },
+  offboardingLegalHoldsMismatch: { tone: "danger", reload: true, retryable: false },
   invalidRequest: { tone: "danger", reload: false, retryable: false },
   operatorsUnavailable: { tone: "danger", reload: false, retryable: false },
   serviceUnavailable: { tone: "warning", reload: false, retryable: true },
@@ -185,6 +186,7 @@ export const CONSOLE_ERROR_CODES = {
   OFFBOARDING_DISPOSITION_REPORT_INVALID: "invalidRequest",
   ORGANIZATION_WRITE_FROZEN: "organizationWriteFrozen",
   ORGANIZATION_OFFBOARDED: "organizationOffboarded",
+  OFFBOARDING_LEGAL_HOLDS_MISMATCH: "offboardingLegalHoldsMismatch",
   // Authority platform plane: the operator registry and shared refusals.
   PLATFORM_OPERATORS_UNAVAILABLE: "operatorsUnavailable",
   PLATFORM_OPERATOR_NOT_ACTIVE: "operatorAccessEnded",

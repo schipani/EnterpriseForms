@@ -234,8 +234,22 @@ public sealed class OrganizationOffboardingTests : IDisposable
         return caseId;
     }
 
-    private static List<OffboardingDispositionCategory> Report(int held = 0) =>
-        [new("DeletedRecords", 12, held, 0, 0), new("SoftDeletedAttachmentVersions", 3, 0, 0, 0), new("ImmutableSecurityEvidence", 0, 0, 4, 0)];
+    /// <summary>
+    /// A complete report consistent with this world (no registered form record, no Authority disposition): every required category; the
+    /// counts the Authority cannot verify (metadata, directory, settings) are the engine's. <paramref name="held"/> retains access requests.
+    /// </summary>
+    private static List<OffboardingDispositionCategory> Report(int held = 0, int recordsDeleted = 0, string? omit = null) =>
+        OffboardingDispositionCategories.Required.Where(c => c != omit).Select(c => c switch
+        {
+            OffboardingDispositionCategories.DeletedRecords => new OffboardingDispositionCategory(c, recordsDeleted, 0, 0, 0),
+            OffboardingDispositionCategories.ImportJobMetadata => new OffboardingDispositionCategory(c, 2, 0, 0, 0),
+            OffboardingDispositionCategories.ResolvedAccessRequests => new OffboardingDispositionCategory(c, 1, held, 0, 0),
+            OffboardingDispositionCategories.ImmutableSecurityEvidence => new OffboardingDispositionCategory(c, 0, 0, 4, 0),
+            OffboardingDispositionCategories.FormDefinitions => new OffboardingDispositionCategory(c, 2, 0, 0, 0),
+            OffboardingDispositionCategories.DirectoryPersonalData => new OffboardingDispositionCategory(c, 3, 0, 0, 0),
+            OffboardingDispositionCategories.DirectoryIdentifiers => new OffboardingDispositionCategory(c, 0, 0, 3, 0),
+            _ => new OffboardingDispositionCategory(c, 0, 0, 0, 0),
+        }).ToList();
 
     private SecurityCommandService Commands => new(store, new NoOpFaultInjector(), clock, StepUp);
 
@@ -509,7 +523,14 @@ public sealed class OrganizationOffboardingTests : IDisposable
     [Fact]
     public async Task Pb13Row21LegalHoldsRetainDataAndTheReceiptKeepsImmutableEvidence()
     {
+        // C17-M5: HoldsPresent is bound to an Authority-held hold (a form hold here), whose snapshot the case records at EvaluateHolds.
+        store.RetentionLegalHolds.Add(new RetentionLegalHold
+        {
+            RetentionLegalHoldId = Guid.CreateVersion7(), OrganizationId = org, HoldScopeName = RetentionLegalHoldScopes.Form, FormDefinitionId = Guid.CreateVersion7(),
+            HoldStatusName = RetentionLegalHoldStates.Active, PlacedByAuthorityUserId = owner, HoldPlacedOn = clock.GetUtcNow(),
+        });
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked, LegalHoldDeterminations.HoldsPresent);
+        Assert.Equal((1, RetentionPurgeService.LegalHoldSnapshotDigest(store.RetentionLegalHolds)), (Case(caseId).LegalHoldSnapshotCount!.Value, Case(caseId).LegalHoldSnapshotDigestHex));
         var journal = store.Journal.Count(j => j.OrganizationId == org);
         await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
         await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(held: 5)), Guid.CreateVersion7(), Ct);
@@ -517,23 +538,32 @@ public sealed class OrganizationOffboardingTests : IDisposable
         await StageAsync(caseId, OffboardingStages.Complete);
 
         var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
-        Assert.Equal(OffboardingReceiptStatuses.RetainedByLegalHold, receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").Status);
-        Assert.Equal(5, receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").RetainedCount);
-        Assert.Equal(OffboardingReceiptStatuses.Deleted, receipt.Classes.Single(c => c.ClassName == "Business.SoftDeletedAttachmentVersions").Status);
+        Assert.Equal(OffboardingReceiptStatuses.RetainedByLegalHold, receipt.Classes.Single(c => c.ClassName == "Business.ResolvedAccessRequests").Status);
+        Assert.Equal(5, receipt.Classes.Single(c => c.ClassName == "Business.ResolvedAccessRequests").RetainedCount);
+        Assert.Equal(OffboardingReceiptStatuses.Deleted, receipt.Classes.Single(c => c.ClassName == "Business.ImportJobMetadata").Status);
+        Assert.Equal("AuthorityVerifiedDispositionReport", receipt.Classes.Single(c => c.ClassName == "Business.DeletedRecords").EvidenceSource);
+        Assert.Equal("BusinessDispositionReport", receipt.Classes.Single(c => c.ClassName == "Business.ImportJobMetadata").EvidenceSource);
+        Assert.Contains("\"authority_hold_snapshot_digest_hex\":\"" + Case(caseId).LegalHoldSnapshotDigestHex + "\"", receipt.ReceiptJson, StringComparison.Ordinal);
+        Assert.Contains("authority_verification_sha256", receipt.ReceiptJson, StringComparison.Ordinal);
         foreach (var immutable in new[] { "AuthoritySecurityJournal", "IndependentSecurityArchive", "LedgerCheckpointReceipts", "IntegrityAndEncryptionKeyVersions", "AuthorityContentManifestsAndLeafDigests" })
         {
             Assert.Equal(OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, receipt.Classes.Single(c => c.ClassName == immutable).Status);
         }
 
-        // C17-M4: the business audit projection is not immutable evidence, and what offboarding V1 leaves in place is listed honestly.
+        // C17-M4: the business audit projection is not immutable evidence; every offboarding-only class is reported from the engine with
+        // what it leaves behind; the case owners' identity bindings stay for receipt access until the export expires.
         Assert.Equal(OffboardingReceiptStatuses.ExceptionRequiresManualReview, receipt.Classes.Single(c => c.ClassName == "Business.AuditEventsProjection").Status);
-        foreach (var leftover in new[] { "Business.FormDefinitionsVersionsAndDrafts", "Business.OrganizationDirectory", "Business.OrganizationSettings", "Business.RetentionPoliciesAndLegalHolds", "Business.MigrationImportJobsAndStagedPackages" })
+        foreach (var disposed in new[] { "FormDefinitions", "OrganizationSettings", "RetentionPoliciesAndReleasedHolds", "MigrationImportJobs", "ImportedRecordProvenance", "DirectoryPersonalData" })
         {
-            var item = receipt.Classes.Single(c => c.ClassName == leftover);
-            Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, "NotDisposedByOffboardingV1"), (item.Status, item.EvidenceSource));
+            Assert.Equal(OffboardingReceiptStatuses.Deleted, receipt.Classes.Single(c => c.ClassName == "Business." + disposed).Status);
         }
 
-        Assert.Equal("DIRECTORY_INCLUDING_EMAIL_ADDRESSES_NOT_DISPOSED", receipt.Classes.Single(c => c.ClassName == "Business.OrganizationDirectory").NoteCode);
+        var identifiers = receipt.Classes.Single(c => c.ClassName == "Business.DirectoryIdentifiers");
+        Assert.Equal((OffboardingReceiptStatuses.RetainedByImmutableAuditPolicy, 3, "USER_IDS_AND_SIGN_IN_SUBJECTS_KEPT_FOR_EVIDENCE_AND_RECEIPT_ACCESS"), (identifiers.Status, identifiers.RetainedCount!.Value, identifiers.NoteCode));
+        Assert.Equal("NAMES_EMAIL_ADDRESSES_PREFERENCES_MEMBERSHIPS_AND_TEAMS", receipt.Classes.Single(c => c.ClassName == "Business.DirectoryPersonalData").NoteCode);
+        var bindings = receipt.Classes.Single(c => c.ClassName == "AuthorityIdentityBindings");
+        Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, Case(caseId).ExportArtifactExpiresOn, "KEPT_FOR_CASE_OWNERS_RECEIPT_ACCESS_UNTIL_EXPIRY"), (bindings.Status, bindings.ScheduledDeletionOn, bindings.NoteCode));
+        Assert.DoesNotContain(receipt.Classes, c => c.ClassName is "Business.SavedSearches" or "Business.OrganizationDirectory");
         var backups = receipt.Classes.Single(c => c.ClassName == "ProviderBackups");
         Assert.Equal(OffboardingReceiptStatuses.ProviderBackupPendingExpiry, backups.Status);
         Assert.Equal(Case(caseId).DispositionReportedOn!.Value.AddDays(35), backups.ScheduledDeletionOn);
@@ -588,14 +618,15 @@ public sealed class OrganizationOffboardingTests : IDisposable
     {
         // C17 integration: the offboarding case id is the engine's disposition operation; the Authority accepts it as the Approved
         // OrganizationOffboarding authorization only in the disposition-authorized stage of the same organization.
-        var retention = new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, clock);
+        // (The accepted purge itself, which verifies the record's content, is in OffboardingRetentionReconciliationTests.)
+        var retention = new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock);
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
         store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ResourceRegisteredOn = clock.GetUtcNow() });
         store.Heads.Add(new Domain.Features.Content.RecordContentHead { RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, CommittedContentRevision = 3, CommittedOperationId = Guid.CreateVersion7(), CommittedManifestRoot = new byte[32], ContentHeadModifiedOn = clock.GetUtcNow() });
         State(org).ProjectionAppliedRevision = State(org).AuthorizationRevision;
         State(org).ProjectionZedToken = "zed-offboarding";
         State(otherOrg).ProjectionZedToken = "zed-other";
-        Task Purge(Guid id) => retention.PurgeRecordContentAsync(id, new PurgeRecordContentRequest(org, record), Guid.CreateVersion7(), Ct);
+        Task Purge(Guid id) => retention.PurgeRecordContentAsync(id, new PurgeRecordContentRequest(org, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct);
 
         // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed.
         Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
@@ -623,17 +654,12 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal((RetentionPurgeAuthorizationStates.Approved, RetentionDispositionBasisNames.OrganizationOffboarding, owner, blake.Id),
             (state.AuthorizationStatus, state.DispositionBasis, state.ProposedByAuthorityUserId, state.DecidedByAuthorityUserId!.Value));
         Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(otherOrg, caseId, Ct)));
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(otherOrg, record), Guid.CreateVersion7(), Ct)));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(otherOrg, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct)));
+        Assert.Equal((RetentionScopeKinds.Organization, RetentionAuthorizedCategories.All.Count), (state.ScopeKind, state.CategoryNames.Count)); // the whole organization, every category
+        Assert.Empty(await retention.GetActiveLegalHoldsAsync(org, caseId, Ct)); // the worker reads the Authority-held holds under the case
 
-        // The disposition is accepted (materialized once, idempotent) and journals the offboarding basis.
-        await Purge(caseId);
-        await Purge(caseId);
-        Assert.NotNull(store.Heads.Single(h => h.FormRecordId == record).ContentHeadPurgedOn);
-        var materialized = Assert.Single(store.RetentionAuthorizations);
-        Assert.Equal((caseId, RetentionDispositionBasisNames.OrganizationOffboarding), (materialized.RetentionPurgeAuthorizationId, materialized.DispositionBasisName));
-        Assert.Contains(store.Journal, j => j.OrganizationId == org && j.JournalEventKind == RetentionPurgeService.RecordContentPurgedKind && j.JournalEventBodyJson.Contains(RetentionDispositionBasisNames.OrganizationOffboarding, StringComparison.Ordinal));
-
-        // Once the disposition is reported the case no longer authorizes anything, even with its materialized row.
+        // Once the disposition is reported the case no longer authorizes anything.
+        store.Resources.RemoveAll(r => r.ResourceEntityId == record); // no registered record left to account for in the report
         await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.DisposeFieldHistoryAsync(caseId, new DisposeFieldHistoryRequest(org, record, Guid.CreateVersion7()), Guid.CreateVersion7(), Ct)));
     }
@@ -650,6 +676,92 @@ public sealed class OrganizationOffboardingTests : IDisposable
         var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
         var excluded = receipt.Classes.Single(c => c.ClassName == "GovernanceExportExcludedChallengedRecords");
         Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 2, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"), (excluded.Status, excluded.RetainedCount!.Value, excluded.NoteCode));
+    }
+
+    // ---- C17 fix round 2: M3, M5 ----
+
+    private RetentionLegalHold Hold(string scope, Guid? form = null, Guid? recordId = null) => new()
+    {
+        RetentionLegalHoldId = Guid.CreateVersion7(), OrganizationId = org, HoldScopeName = scope, FormDefinitionId = form, FormRecordId = recordId,
+        HoldStatusName = RetentionLegalHoldStates.Active, PlacedByAuthorityUserId = owner, HoldPlacedOn = clock.GetUtcNow(),
+    };
+
+    [Fact]
+    public async Task C17M3AReportTheAuthorityCannotVerifyFailsTheCaseForManualReviewAndIsNeverDisposed()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+
+        // A registered record the report does not account for, and a deletion the Authority never accepted.
+        var form = Guid.CreateVersion7();
+        store.Resources.Add(new AuthorityResource
+        {
+            AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ParentResourceEntityId = form,
+            ResourceLifecycleState = ResourceLifecycleStates.Active, ResourceRegisteredOn = clock.GetUtcNow(),
+        });
+        var rejected = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(recordsDeleted: 1)), Guid.CreateVersion7(), Ct);
+        Assert.Equal((OffboardingStates.Failed, false), (rejected.State, rejected.Recorded));
+        var failed = Case(caseId);
+        Assert.Equal((null, "DISPOSITION_REPORT_MISMATCH", OffboardingStates.Revoked), (failed.DispositionReportJson, failed.LastFailureCode, failed.InterruptedStateName));
+        Assert.Contains("RECORDS_DELETED_COUNT_MISMATCH", failed.DispositionVerificationJson, StringComparison.Ordinal);
+        Assert.Contains("RECORDS_REMAINING_COUNT_MISMATCH", failed.DispositionVerificationJson, StringComparison.Ordinal);
+        Assert.Contains(alerts.Raised, a => a.AlertKind == "OffboardingDispositionReportRejected");
+        Assert.Contains(store.PlatformJournal, j => j.JournalEventKind == "OffboardingDispositionReportRejected");
+        Assert.Empty((await Service.GetPendingDispositionsAsync(new OffboardingDispositionPendingQuery(null), Guid.CreateVersion7(), Ct)).Items);
+        Assert.True(State(org).OrganizationWriteFenceEnabled); // failing never reopens anything
+
+        // After manual review an operator resumes it; a report missing a required category fails it again.
+        await DecideAsync(alice, caseId, OffboardingDecisions.Resume);
+        store.Resources.RemoveAll(r => r.ResourceEntityId == record);
+        var missing = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(omit: OffboardingDispositionCategories.FormDefinitions)), Guid.CreateVersion7(), Ct);
+        Assert.Equal(OffboardingStates.Failed, missing.State);
+        Assert.Contains("CATEGORY_MISSING:FormDefinitions", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+
+        // A complete report that matches the Authority's facts is accepted.
+        await DecideAsync(blake, caseId, OffboardingDecisions.Resume);
+        var accepted = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        Assert.Equal((OffboardingStates.Disposed, true), (accepted.State, accepted.Recorded));
+        Assert.Contains("\"mismatches\":[]", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task C17M5TheHoldDeterminationIsBoundToTheAuthorityHoldsAndAChangedSnapshotStopsTheDisposition()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Exported);
+        store.RetentionLegalHolds.Add(Hold(RetentionLegalHoldScopes.Record, recordId: record));
+
+        // An Active Authority hold cannot be evaluated as NoHoldsKnown (and HoldsPresent needs one): the determination matches the holds.
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.EvaluateHolds)));
+        await StageAsync(caseId, OffboardingStages.EvaluateHolds, LegalHoldDeterminations.HoldsPresent);
+        Assert.Equal((1, RetentionPurgeService.LegalHoldSnapshotDigest(store.RetentionLegalHolds)), (Case(caseId).LegalHoldSnapshotCount!.Value, Case(caseId).LegalHoldSnapshotDigestHex));
+        await StageAsync(caseId, OffboardingStages.Revoke);
+
+        // A hold placed after the evaluation changes the snapshot: the disposition is not authorized against holds nobody evaluated.
+        var later = Hold(RetentionLegalHoldScopes.Organization);
+        store.RetentionLegalHolds.Add(later);
+        Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.AuthorizeDisposition)));
+        State(org).ProjectionAppliedRevision = State(org).AuthorizationRevision;
+        State(org).ProjectionZedToken = "zed-offboarding";
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock)
+            .PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(org, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct)));
+        store.RetentionLegalHolds.Remove(later);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+
+        // A hold that disappears before the report (released outside the case procedure) fails the case for manual review.
+        store.RetentionLegalHolds.Single().HoldStatusName = RetentionLegalHoldStates.Released;
+        var report = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        Assert.Equal(OffboardingStates.Failed, report.State);
+        Assert.Contains("LEGAL_HOLDS_CHANGED_SINCE_EVALUATION", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task C17M3NothingIsReportedDeletedUnderAnOrganizationHold()
+    {
+        store.RetentionLegalHolds.Add(Hold(RetentionLegalHoldScopes.Organization));
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked, LegalHoldDeterminations.HoldsPresent);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        Assert.Equal(OffboardingStates.Failed, (await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct)).State);
+        Assert.Contains("DELETED_UNDER_ORGANIZATION_HOLD", Case(caseId).DispositionVerificationJson, StringComparison.Ordinal);
     }
 
     // ---- C17 review: B1, M1, M2, M9 ----

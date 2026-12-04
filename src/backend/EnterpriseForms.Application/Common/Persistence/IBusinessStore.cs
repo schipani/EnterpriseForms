@@ -72,6 +72,18 @@ public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? App
 public sealed record UploadSessionStatistic(string SessionState, DateTimeOffset SessionCreatedOn);
 
 /// <summary>Incident status, severity, type and detection times (statistics only; no identifiers).</summary>
+/// <summary>Phase C16 (PG-059): one state of a durable job queue. <c>RetriedJobCount</c> is null for queues without an attempt counter.</summary>
+public sealed record JobQueueTally(string JobStateName, int JobCount, DateTimeOffset OldestCreatedOn, int? RetriedJobCount);
+
+public static class JobQueueNames
+{
+    public const string Documents = "documents";
+    public const string Exports = "exports";
+    public const string Imports = "imports";
+
+    public static readonly IReadOnlyList<string> All = [Documents, Exports, Imports];
+}
+
 public sealed record SecurityIncidentStatistic(string IncidentStatusName, string IncidentSeverityName, string IncidentTypeName, DateTimeOffset FirstDetectedOn, DateTimeOffset LastDetectedOn);
 
 public interface IBusinessStore
@@ -159,6 +171,17 @@ public interface IBusinessScope : IAsyncDisposable
     void AddOptionList(OptionList optionList);
 
     void AddOptionListItem(OptionListItem item);
+
+    // Phase C16 (CLAUDE.md §2.2): organization field concepts and the fields mapped to them (search metadata; never record data).
+    Task<List<FieldConcept>> GetFieldConceptsAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Tracked lookup (the concept is edited through it).</summary>
+    Task<FieldConcept?> FindFieldConceptAsync(Guid tenantId, Guid fieldConceptId, CancellationToken cancellationToken);
+
+    /// <summary>The fields mapped to any of the given concepts, of forms of the organization only (untracked).</summary>
+    Task<List<FieldDefinition>> GetFieldsMappedToConceptsAsync(Guid tenantId, IReadOnlyCollection<Guid> fieldConceptIds, CancellationToken cancellationToken);
+
+    void AddFieldConcept(FieldConcept concept);
 
     Task<FormVersion?> FindFormVersionAsync(Guid formVersionId, CancellationToken cancellationToken);
 
@@ -475,6 +498,12 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>The incident's notes, oldest first.</summary>
     Task<List<SecurityIncidentNote>> GetSecurityIncidentNotesAsync(Guid securityIncidentId, CancellationToken cancellationToken);
 
+    /// <summary>Phase C16 (SD-1): (request correlation id, incident id) of the tenant's detections with one of the correlation ids.</summary>
+    Task<List<(Guid CorrelationIdentifier, Guid SecurityIncidentId)>> FindSecurityIncidentsByCorrelationAsync(Guid tenantId, IReadOnlyCollection<Guid> correlationIdentifiers, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16 (PG-059): per-state job counts of one durable queue of the tenant (documents, exports or imports); counts and times only.</summary>
+    Task<List<JobQueueTally>> GetJobQueueTalliesAsync(Guid tenantId, string queueName, CancellationToken cancellationToken);
+
     // C11 WP1 (WP-0 Section 3.1): access requests. Untrusted business state; every caller-visible use is Authority-filtered.
     Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken);
 
@@ -668,6 +697,31 @@ public interface IBusinessScope : IAsyncDisposable
     /// being released (a step that crashed), by lease expiry (not tracked: the sweeper writes only ledger entries and releases that lease).
     /// </summary>
     Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16: one import job of the organization, whoever requested it (tracked; the operator workflow), or null.</summary>
+    Task<Domain.Features.Imports.ImportJob?> FindImportJobOfTenantAsync(Guid tenantId, Guid importJobId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (R4): the organization's approved, terminal import jobs whose outcomes are still provisional or whose duplicate ledger is not
+    /// reconciled (they may hold source keys), including those whose reconciliation stopped on an integrity failure; most recent end first.
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetUnresolvedImportJobsAsync(Guid tenantId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (OD-AI-10): record ids to nominate to the Authority's AbandonRecordRegistration (untrusted hints; the Authority decides): a
+    /// creation attempt older than <paramref name="registeredBefore"/> whose record has no projected accepted content, and an import row of a
+    /// terminal job that ended before it with the evidence-derived outcome RegisteredNotCommitted; excluding ids with a terminal check or a
+    /// check after <paramref name="recheckAfter"/>. Oldest first, across organizations (the Worker).
+    /// </summary>
+    Task<List<(Guid TenantId, Guid FormRecordId)>> GetRegistrationAbandonmentCandidatesAsync(DateTimeOffset registeredBefore, DateTimeOffset recheckAfter, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Phase C16: the abandonment bookkeeping row of one record (tracked), or null.</summary>
+    Task<Domain.Features.Imports.RecordRegistrationAbandonmentCheck?> FindRegistrationAbandonmentCheckAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken);
+
+    void AddRegistrationAbandonmentCheck(Domain.Features.Imports.RecordRegistrationAbandonmentCheck check);
+
+    /// <summary>Phase C16: abandoned records whose business cleanup (child-list slot, audit event) is not done yet (tracked).</summary>
+    Task<List<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>> GetPendingAbandonmentCleanupsAsync(int limit, CancellationToken cancellationToken);
 
     /// <summary>
     /// Duplicate-ledger review M2 (a), third AI review M-C: the rows of other import jobs of the organization than

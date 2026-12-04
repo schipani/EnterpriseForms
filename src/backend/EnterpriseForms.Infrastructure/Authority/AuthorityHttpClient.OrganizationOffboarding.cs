@@ -35,10 +35,4 @@ public sealed partial class AuthorityHttpClient : IOrganizationOffboardingAuthor
         ArgumentNullException.ThrowIfNull(user);
         return SendAsync<AuthorityOffboardingReceipt>(HttpMethod.Post, OffboardingPath + "/receipt", user, lookup, null, cancellationToken);
     }
-
-    public Task<AuthorityOffboardingDispositionPending> GetPendingOffboardingDispositionsAsync(OffboardingDispositionPendingLookup lookup, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityOffboardingDispositionPending>(HttpMethod.Post, OffboardingPath + "/dispositions/pending", null, lookup, null, cancellationToken);
-
-    public Task<AuthorityOffboardingDispositionReportResult> ReportOffboardingDispositionAsync(Guid caseId, OffboardingDispositionReportCommand command, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityOffboardingDispositionReportResult>(HttpMethod.Post, $"{OffboardingPath}/dispositions/{caseId:D}/report", null, command, null, cancellationToken);
 }

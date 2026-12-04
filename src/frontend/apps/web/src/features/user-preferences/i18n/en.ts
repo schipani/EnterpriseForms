@@ -94,4 +94,16 @@ export const en = {
   "userPreferences.availability.storedValue": "Saved choice",
   "userPreferences.availability.otherPage": "Your organization has disabled the {setting} you chose on another page. Every save includes it, so nothing can be saved here until you replace it there.",
   "userPreferences.availability.otherPageLink": "Open {page}",
+
+  // Colour theme (C16)
+  "userPreferences.theme.title": "Colour theme",
+  "userPreferences.theme.intro": "Choose a light or dark appearance, or follow your device. This choice applies to you only and is remembered on this device.",
+  "userPreferences.theme.legend": "Colour theme",
+  "userPreferences.theme.light": "Light",
+  "userPreferences.theme.dark": "Dark",
+  "userPreferences.theme.system": "Use my device setting",
+  "userPreferences.theme.current": "Currently showing the {theme} theme.",
+  "userPreferences.theme.currentLight": "light",
+  "userPreferences.theme.currentDark": "dark",
+  "userPreferences.theme.brandingNote": "Your organization's button colours are used in the dark theme only when they stay readable there.",
 } as const satisfies Catalog;
