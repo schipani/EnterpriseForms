@@ -84,3 +84,15 @@ public sealed class RetentionLegalHoldConfiguration : IEntityTypeConfiguration<R
         });
     }
 }
+
+/// <summary>C16-AIR-R02: the write-once first encryption upgrade of a field (insert-only; an update trigger refuses any change).</summary>
+public sealed class FieldProtectionFirstUpgradeConfiguration : IEntityTypeConfiguration<FieldProtectionFirstUpgrade>
+{
+    public void Configure(EntityTypeBuilder<FieldProtectionFirstUpgrade> builder)
+    {
+        builder.MapSnakeCase("field_protection_first_upgrades");
+        builder.HasKey(e => e.FieldProtectionFirstUpgradeId);
+        builder.HasIndex(e => new { e.OrganizationId, e.FieldDefinitionId }).IsUnique().HasDatabaseName("uq_field_protection_first_upgrade_field");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_field_protection_first_upgrade_org");
+    }
+}

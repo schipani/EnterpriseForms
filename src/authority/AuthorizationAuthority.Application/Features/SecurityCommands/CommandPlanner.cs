@@ -25,6 +25,9 @@ public sealed class CommandPlan
     /// <summary>Previously revoked registry rows that become Active again under this command (the registry key is unique per entity).</summary>
     public List<AuthorityResource> ReactivateResources { get; } = [];
 
+    /// <summary>C16-AIR-R02: the field's first encryption upgrade, set only when none is recorded yet (write-once fact).</summary>
+    public (Guid FieldDefinitionId, Guid FormDefinitionId)? FirstProtectionUpgrade { get; set; }
+
     /// <summary>Organization protection policy written by this command (UpdateMandatoryPolicy), new or tracked.</summary>
     public OrganizationProtectionPolicy? ProtectionPolicy { get; set; }
 
@@ -711,6 +714,11 @@ public static partial class CommandPlanner
             else
             {
                 plan.ReactivateResources.Add(requirement); // (re)activation also records the classification of this publication
+            }
+
+            if (await scope.Retention.FindFirstProtectionUpgradeAsync(organizationId, payload.FieldDefinitionId, cancellationToken).ConfigureAwait(false) is null)
+            {
+                plan.FirstProtectionUpgrade = (payload.FieldDefinitionId, payload.FormDefinitionId);
             }
 
             if (release is not null && release.ResourceLifecycleState == ResourceLifecycleStates.Active)

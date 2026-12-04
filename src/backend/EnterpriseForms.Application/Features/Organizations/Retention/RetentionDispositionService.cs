@@ -231,16 +231,27 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 
         // The Authority verifies the record's current rows and decides eligibility, scope and holds from its own facts (C16-AIR-01).
         var observed = await records.ReadObservedItemsAsync(candidate.FormRecordId, operation, cancellationToken).ConfigureAwait(false);
-        var refused = await AuthorityAsync(run, category, "FormRecord", candidate.FormRecordId, skipped,
-            () => authority.PurgeRecordContentAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, category, operation, observed, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var versionRows = (await store.GetAttachmentVersionRowsAsync(run.TenantId, candidate.FormRecordId, null, cancellationToken).ConfigureAwait(false)).Select(r => r.CanonicalBytesBase64).ToList();
+        AuthorityPurgeRecordResult? purged = null;
+        var refused = await AuthorityAsync(run, category, "FormRecord", candidate.FormRecordId, skipped, async () =>
+        {
+            purged = await authority.PurgeRecordContentAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, category, operation, observed, versionRows, cancellationToken).ConfigureAwait(false);
+            return purged;
+        }, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return refused.Value;
         }
 
-        // The Authority now answers RECORD_PURGED; bytes are deleted next (a missing object is fine), then the rows with the item record.
-        foreach (var key in await store.GetRecordObjectKeysAsync(run.TenantId, candidate.FormRecordId, cancellationToken).ConfigureAwait(false))
+        // The Authority now answers RECORD_PURGED. C16-AIR-R01: only the object keys it verified against its accepted attachment-version rows are
+        // deleted (and only inside this record's key space); a business row pointing anywhere else is never followed. Then the rows go.
+        foreach (var key in purged!.VerifiedStorageObjectKeys ?? [])
         {
+            if (!RetentionObjectKeys.IsRecordKey(key, run.TenantId, candidate.FormRecordId))
+            {
+                continue; // signed, accepted, yet outside the record's key space: kept (never deleted on the strength of a row alone)
+            }
+
             if (!await TryDeleteObjectAsync(key, cancellationToken).ConfigureAwait(false))
             {
                 skipped.Add(candidate.FormRecordId); // retried by the next call; the rows stay until every object is gone
@@ -259,14 +270,33 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 
         // C16-AIR-02: the Authority records the disposal first (never a version of the current head; journaled); only then is the ciphertext
         // deleted. Downloads take "disposed by retention" only from the Authority's record.
-        var refused = await AuthorityAsync(run, Category, Entity, candidate.FileAttachmentVersionId, skipped,
-            () => authority.DisposeAttachmentVersionAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, candidate.FileAttachmentId, candidate.VersionNumber, cancellationToken), cancellationToken).ConfigureAwait(false);
+        // C16-AIR-R01: the version row is submitted; the Authority verifies it against its accepted leaf and returns the only key that may be deleted.
+        var row = (await store.GetAttachmentVersionRowsAsync(run.TenantId, candidate.FormRecordId, candidate.FileAttachmentVersionId, cancellationToken).ConfigureAwait(false)).SingleOrDefault();
+        if (row is null)
+        {
+            await store.RecordItemAsync(Item(run, Category, Entity, candidate.FileAttachmentVersionId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "ATTACHMENT_VERSION_ROW_MISSING"), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        AuthorityDisposeAttachmentVersionResult? disposed = null;
+        var refused = await AuthorityAsync(run, Category, Entity, candidate.FileAttachmentVersionId, skipped, async () =>
+        {
+            disposed = await authority.DisposeAttachmentVersionAsync(run.TenantId, run.DispositionOperationId, candidate.FormRecordId, candidate.FileAttachmentId, candidate.VersionNumber, row.CanonicalBytesBase64, cancellationToken).ConfigureAwait(false);
+            return disposed;
+        }, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return refused.Value;
         }
 
-        if (!await TryDeleteObjectAsync(candidate.StorageObjectKey, cancellationToken).ConfigureAwait(false))
+        var key = disposed!.VerifiedStorageObjectKey;
+        if (key is null || !RetentionObjectKeys.IsVersionKey(key, run.TenantId, candidate.FormRecordId, candidate.FileAttachmentId, candidate.VersionNumber))
+        {
+            await store.RecordItemAsync(Item(run, Category, Entity, candidate.FileAttachmentVersionId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "OBJECT_KEY_OUT_OF_SCOPE"), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        if (!await TryDeleteObjectAsync(key, cancellationToken).ConfigureAwait(false))
         {
             skipped.Add(candidate.FileAttachmentVersionId);
             return false;
@@ -340,7 +370,9 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RetentionPurgeCredentialUnavailableException)
         {
-            if (run.RunAttemptCount >= options.MaximumItemAttempts)
+            // C16-AIR-R08: counted per item (not per run lease).
+            var failures = await store.RecordItemFailureAsync(run.TenantId, run.RetentionPurgeRunId, category, entityId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            if (failures >= options.MaximumItemAttempts)
             {
                 await store.RecordItemAsync(Item(run, category, entity, entityId, RetentionDispositionOutcomes.ExceptionRequiresManualReview, "BUSINESS_DISPOSAL_FAILED"), cancellationToken).ConfigureAwait(false);
                 return true;

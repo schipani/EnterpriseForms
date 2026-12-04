@@ -41,6 +41,14 @@ public static class RetentionEndpoints
             .WithName("WithdrawRetentionPurge")
             .WithSummary("Phase C16: the proposer withdraws a proposed purge.");
 
+        group.MapGet("/{retentionPurgeAuthorizationId:guid}/approved-scope", static async Task<Ok<RetentionPurgeAuthorizationState>> (Guid retentionPurgeAuthorizationId, [FromQuery(Name = "organization_id")] Guid organizationId, HttpContext context, RetentionPurgeService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.GetForActorAsync(InternalAuthentication.RequireActor(context, validator), organizationId, retentionPurgeAuthorizationId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRetentionPurgeApprovedScope")
+            .WithSummary("Phase C16 (C16-AIR-R04): the authorization and its Authority-held structured scope, for the approval screen (Organization Owner or Security Administrator).");
+
         // C16-AIR-01: the disposition routes (and the authorization read the worker uses) are the retention worker's own workload identity only.
         var worker = endpoints.MapGroup(InternalApi.Prefix + "/retention-purge-authorizations").WithTags("Retention").RequireAuthorization(InternalAuthentication.RetentionWorkerPolicy);
 

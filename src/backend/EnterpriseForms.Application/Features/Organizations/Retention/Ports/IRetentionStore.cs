@@ -4,6 +4,9 @@ namespace EnterpriseForms.Application.Features.Organizations.Retention.Ports;
 
 /// <summary>A record candidate of the record categories (untrusted business hint; the Authority purge is authoritative).</summary>
 /// <remarks>C16-AIR-01: <c>AcceptedOperationId</c> is the business hint of the accepted head; the Authority verifies the rows read for it.</remarks>
+/// <summary>C16-AIR-R01: one attachment-version row as stored (canonical signed bytes; the Authority decides whether its object key may be deleted).</summary>
+public sealed record RetentionAttachmentVersionRow(Guid FileAttachmentVersionId, string CanonicalBytesBase64);
+
 public sealed record RetentionRecordCandidate(Guid FormRecordId, Guid FormDefinitionId, string RecordStatus, bool HasLiveChildren, Guid? AcceptedOperationId = null);
 
 /// <summary>A disposable attachment version: its ciphertext object is deleted; the signed metadata row stays (history verification needs it).</summary>
@@ -76,8 +79,14 @@ public interface IRetentionStore
 
     Task<List<RetentionPlaintextHistoryCandidate>> GetPlaintextHistoryCandidatesAsync(RetentionCandidateFilter filter, Guid runId, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Storage object keys of every attachment version of the record (deleted from storage before the rows).</summary>
-    Task<List<string>> GetRecordObjectKeysAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken);
+    /// <summary>
+    /// C16-AIR-R01: the signed canonical rows of the record's attachment versions (all of them, or the one version). The worker never deletes
+    /// a business-held object key: it submits these rows and deletes only the keys the Authority verified against its accepted leaves.
+    /// </summary>
+    /// <summary>C16-AIR-R08: counts one failed business disposal of the item (per run, category and entity); returns the item's failures so far.</summary>
+    Task<int> RecordItemFailureAsync(Guid tenantId, Guid retentionPurgeRunId, string categoryName, Guid entityId, DateTimeOffset failedOn, CancellationToken cancellationToken);
+
+    Task<List<RetentionAttachmentVersionRow>> GetAttachmentVersionRowsAsync(Guid tenantId, Guid formRecordId, Guid? fileAttachmentVersionId, CancellationToken cancellationToken);
 
     // ---- dispositions (purge credential; each also records the item outcome in the same transaction) ----
 

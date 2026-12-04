@@ -251,6 +251,21 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             resource.ResourceRegisteredOn = now;
         }
 
+        // C16-AIR-R02: the first accepted encryption requirement of a field is recorded once (the planner proposes it only when none exists; a
+        // re-publication, classification raise or re-encryption reactivates the requirement and moves its registration time, never this fact).
+        if (plan.FirstProtectionUpgrade is { } first)
+        {
+            scope.Retention.AddFirstProtectionUpgrade(new Domain.Features.Retention.FieldProtectionFirstUpgrade
+            {
+                FieldProtectionFirstUpgradeId = Guid.CreateVersion7(),
+                OrganizationId = state.OrganizationId,
+                FieldDefinitionId = first.FieldDefinitionId,
+                FormDefinitionId = first.FormDefinitionId,
+                FirstUpgradedOn = now,
+                FirstUpgradeSecurityCommandId = command.SecurityCommandId,
+            });
+        }
+
         if (plan.ShareMetadata is { } shareMetadata)
         {
             if (shareMetadata.ShareExpiresOn is not null)

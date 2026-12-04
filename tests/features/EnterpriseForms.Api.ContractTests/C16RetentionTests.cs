@@ -310,9 +310,17 @@ public sealed class C16RetentionTests
         Assert.Empty(w.Store.Items);
         Assert.Contains(record.FormRecordId, w.Authority.PurgedRecords);
 
-        w.Store.Runs.Single().RunAttemptCount = w.Options.MaximumItemAttempts;
+        // C16-AIR-R08: counted per item. A run's many leases do not count; the item's own failures do.
+        w.Store.Runs.Single().RunAttemptCount = 100;
+        for (var attempt = 2; attempt < w.Options.MaximumItemAttempts; attempt++)
+        {
+            Assert.False((await w.Engine.DisposeAsync(request, Ct)).IsComplete);
+            Assert.Empty(w.Store.Items);
+        }
+
         var last = await w.Engine.DisposeAsync(request, Ct);
         Assert.True(last.IsComplete);
+        Assert.Equal(w.Options.MaximumItemAttempts, w.Store.ItemFailures.Values.Single());
         var item = Assert.Single(w.Store.Items);
         Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, "BUSINESS_DISPOSAL_FAILED"), (item.DispositionOutcomeName, item.DispositionReasonCode));
     }
@@ -347,5 +355,78 @@ public sealed class C16RetentionTests
         await w2.Worker.StepAsync("test", Ct);
         Assert.Contains((old.FileAttachmentId, 1), w2.Authority.DisposedVersions);
         Assert.DoesNotContain(old.StorageObjectKey, w2.Storage.Objects);
+    }
+
+    [Fact]
+    public async Task OnlyObjectKeysTheAuthorityVerifiedAreDeletedAndARepointedKeyIsNever()
+    {
+        // C16-AIR-R01: a business writer repoints a superseded version's key at another record's current document; the worker deletes only
+        // keys the Authority verified against the rows it accepted (and only inside the record's key space).
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.SoftDeletedAttachmentVersions, 30);
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        var victim = w.AddArchivedRecord(ageDays: 1); // not eligible itself
+        var victimKey = w.Store.Versions.Single(v => v.FormRecordId == victim.FormRecordId).StorageObjectKey;
+        var record = w.AddArchivedRecord(ageDays: 40);
+        var old = w.Store.Versions.Single(v => v.FormRecordId == record.FormRecordId);
+        w.Authority.CurrentVersions.Remove((old.FileAttachmentId, 1)); // it really left the record
+        w.Store.Versions[w.Store.Versions.IndexOf(old)] = old with { Current = false, StorageObjectKey = victimKey }; // the tampered business row
+        // A planted extra version row on the record pointing at the victim's object (never accepted by the Authority).
+        w.Store.Versions.Add(new MemoryRetentionStore.VersionRow(Guid.CreateVersion7(), record.FormRecordId, record.TenantId, victimKey, Current: true, record.ModifiedOn)
+        {
+            FileAttachmentId = Guid.CreateVersion7(), VersionNumber = 1,
+        });
+        await w.ProposeAndApproveAsync(RetentionCategories.SoftDeletedAttachmentVersions, RetentionCategories.ArchivedRecords);
+
+        await w.Worker.StepAsync("test", Ct);
+
+        Assert.Contains(victimKey, w.Storage.Objects); // the victim's ciphertext is untouched
+        Assert.Empty(w.Authority.DisposedVersions);    // the repointed row is not the accepted row: refused
+        Assert.Equal("Deleted", record.RecordStatus);  // the record itself was purged
+        Assert.Contains(old.StorageObjectKey, w.Storage.Objects); // its real object is never deleted on the strength of a forged row (an orphan, kept)
+        var refusedVersion = w.Store.Items.Single(i => i.DisposedEntityId == old.FileAttachmentVersionId);
+        Assert.Equal((RetentionDispositionOutcomes.ExceptionRequiresManualReview, AuthorityRetentionErrorCodes.NotEligible), (refusedVersion.DispositionOutcomeName, refusedVersion.DispositionReasonCode));
+        Assert.Equal(("Archived", 5), (victim.RecordStatus, victim.ContentRowCount));
+        Assert.True(RetentionObjectKeys.IsVersionKey(victimKey, victim.TenantId, victim.FormRecordId, w.Store.Versions.Single(v => v.FormRecordId == victim.FormRecordId).FileAttachmentId, 1));
+        Assert.False(RetentionObjectKeys.IsRecordKey(victimKey, record.TenantId, record.FormRecordId));
+    }
+
+    [Fact]
+    public async Task AnApproverDecidesTheScopeTheAuthorityHoldsAndAMismatchIsRefused()
+    {
+        // C16-AIR-R04: the approval screen reads the Authority-held scope; when it differs from the proposal, approval is refused.
+        var w = new C16RetentionWorld();
+        await w.SetPolicyAsync(RetentionCategories.ArchivedRecords, 30);
+        w.AddArchivedRecord(ageDays: 40);
+        var proposal = await w.Handlers.ProposeAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner),
+            new ProposeRetentionPurgeRequest("Form", C16RetentionWorld.Form, [RetentionCategories.ArchivedRecords], "Retention review of archived records"), Ct);
+        var scope = await w.Handlers.GetAuthorityScopeAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), proposal.RetentionPurgeProposalId, Ct);
+        Assert.Equal(("Form", C16RetentionWorld.Form, true), (scope.ScopeKind, scope.FormDefinitionId, scope.MatchesProposal));
+        Assert.Equal([RetentionCategories.ArchivedRecords], scope.Cutoffs.Select(c => c.CategoryName));
+
+        w.Authority.HeldScopeDiffers = true; // a compromised proposer sent the Authority a wider scope than the proposal row shows
+        Assert.False((await w.Handlers.GetAuthorityScopeAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), proposal.RetentionPurgeProposalId, Ct)).MatchesProposal);
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => w.Handlers.DecideAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), proposal.RetentionPurgeProposalId,
+            new DecideRetentionPurgeRequest(true, null, true), Ct));
+        Assert.Equal((RetentionProblemCodes.ScopeMismatch, 409), (refused.ErrorCode, refused.HttpStatusCode));
+        Assert.Equal("Proposed", w.Authority.Authorizations[proposal.RetentionPurgeProposalId].AuthorizationStatus);
+        Assert.Empty(w.Store.Runs);
+    }
+
+    [Fact]
+    public async Task HoldsAreListedFromTheAuthorityEvenWithoutTheirBusinessCopyAndCanBeReleased()
+    {
+        // C16-AIR-R07: the business row is only a display copy; a hold whose copy is missing is still shown (and still blocks) and can be released.
+        var w = new C16RetentionWorld();
+        var record = w.AddArchivedRecord(ageDays: 40);
+        await w.Handlers.PlaceHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), new PlaceLegalHoldRequest("Record", null, record.FormRecordId, "Litigation matter 2026-117", true), Ct);
+        w.Store.Holds.Clear();
+
+        var hold = Assert.Single((await w.Handlers.GetOverviewAsync(C16RetentionWorld.Context(C16RetentionWorld.Owner), Ct)).Holds);
+        Assert.Equal(("Active", true, record.FormRecordId), (hold.HoldStatusName, hold.BusinessDetailsMissing, hold.FormRecordId));
+
+        var released = await w.Handlers.ReleaseHoldAsync(C16RetentionWorld.Context(C16RetentionWorld.SecurityAdministrator), hold.LegalHoldId, new ReleaseLegalHoldRequest("Matter closed by counsel", hold.HoldRevision, true), Ct);
+        Assert.Equal("Released", released.HoldStatusName);
+        Assert.Equal("Released", Assert.Single(w.Authority.Holds).HoldStatusName);
     }
 }

@@ -75,7 +75,7 @@ public sealed class RetentionWorkerHttpClient(IHttpClientFactory httpClientFacto
         SendAsync<IReadOnlyList<AuthorityRetentionLegalHold>>(HttpMethod.Get, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/active-legal-holds?organization_id={organizationId:D}", null, cancellationToken);
 
     public Task<AuthorityPurgeRecordResult> PurgeRecordContentAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, string categoryName, Guid expectedCommittedOperationId,
-        IReadOnlyList<StagedContentItem> observedItems, CancellationToken cancellationToken) =>
+        IReadOnlyList<StagedContentItem> observedItems, IReadOnlyList<string> attachmentVersionRowsBase64, CancellationToken cancellationToken) =>
         SendAsync<AuthorityPurgeRecordResult>(HttpMethod.Post, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/purge-record", new
         {
             organization_id = organizationId,
@@ -83,6 +83,7 @@ public sealed class RetentionWorkerHttpClient(IHttpClientFactory httpClientFacto
             category_name = categoryName,
             expected_committed_operation_id = expectedCommittedOperationId,
             observed_items = observedItems,
+            attachment_version_rows_base64 = attachmentVersionRowsBase64,
         }, cancellationToken);
 
     public Task<AuthorityDisposeFieldHistoryResult> DisposeFieldHistoryAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
@@ -90,9 +91,13 @@ public sealed class RetentionWorkerHttpClient(IHttpClientFactory httpClientFacto
             new { organization_id = organizationId, form_record_id = formRecordId, field_definition_id = fieldDefinitionId }, cancellationToken);
 
     public Task<AuthorityDisposeAttachmentVersionResult> DisposeAttachmentVersionAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, Guid fileAttachmentId, int attachmentVersionNumber,
-        CancellationToken cancellationToken) =>
+        string attachmentVersionRowBase64, CancellationToken cancellationToken) =>
         SendAsync<AuthorityDisposeAttachmentVersionResult>(HttpMethod.Post, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/dispose-attachment-version",
-            new { organization_id = organizationId, form_record_id = formRecordId, file_attachment_id = fileAttachmentId, attachment_version_number = attachmentVersionNumber }, cancellationToken);
+            new
+            {
+                organization_id = organizationId, form_record_id = formRecordId, file_attachment_id = fileAttachmentId, attachment_version_number = attachmentVersionNumber,
+                attachment_version_canonical_bytes_base64 = attachmentVersionRowBase64,
+            }, cancellationToken);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {

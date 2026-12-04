@@ -155,6 +155,8 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<Domain.Features.Organizations.Retention.RetentionDispositionItem> RetentionDispositionItems => Set<Domain.Features.Organizations.Retention.RetentionDispositionItem>();
 
+    public DbSet<Domain.Features.Organizations.Retention.RetentionItemAttempt> RetentionItemAttempts => Set<Domain.Features.Organizations.Retention.RetentionItemAttempt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

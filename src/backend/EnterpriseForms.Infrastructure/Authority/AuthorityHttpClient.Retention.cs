@@ -30,11 +30,35 @@ public sealed partial class AuthorityHttpClient : IRetentionAuthority
         }, null, cancellationToken);
     }
 
-    public Task<AuthorityRetentionPurgeAuthorization> DecideRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, bool approve, string? stepUpEvidence, CancellationToken cancellationToken)
+    public Task<AuthorityRetentionPurgeAuthorization> DecideRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, bool approve, string? stepUpEvidence,
+        AuthorityRetentionScope? expectedScope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return SendAsync<AuthorityRetentionPurgeAuthorization>(HttpMethod.Post, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/decide", user,
-            new { organization_id = organizationId, decision = approve ? "Approve" : "Reject", step_up_evidence = stepUpEvidence }, null, cancellationToken);
+        return SendAsync<AuthorityRetentionPurgeAuthorization>(HttpMethod.Post, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/decide", user, new
+        {
+            organization_id = organizationId,
+            decision = approve ? "Approve" : "Reject",
+            step_up_evidence = stepUpEvidence,
+            expected_scope = expectedScope is null ? null : new
+            {
+                scope_kind = expectedScope.ScopeKind,
+                form_definition_id = expectedScope.FormDefinitionId,
+                category_names = expectedScope.CategoryNames,
+                cutoffs = expectedScope.Cutoffs,
+            },
+        }, null, cancellationToken);
+    }
+
+    public Task<AuthorityRetentionPurgeAuthorization> GetRetentionPurgeApprovedScopeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return SendAsync<AuthorityRetentionPurgeAuthorization>(HttpMethod.Get, $"{RetentionPath}/{retentionPurgeAuthorizationId:D}/approved-scope?organization_id={organizationId:D}", user, null, null, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetRetentionLegalHoldsAsync(DelegatedUserContext user, Guid organizationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return await SendAsync<List<AuthorityRetentionLegalHold>>(HttpMethod.Get, $"{LegalHoldPath}?organization_id={organizationId:D}", user, null, null, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<AuthorityRetentionPurgeAuthorization> WithdrawRetentionPurgeAsync(DelegatedUserContext user, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -186,6 +186,31 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("DROP TRIGGER IF EXISTS trg_retention_legal_hold_update ON authority.retention_legal_holds; DROP FUNCTION IF EXISTS authority.guard_retention_legal_hold_update();");
+
+            // C16-AIR-R06: restore the previous guard body (from AuthorityC16RetentionPurge) before its new columns are dropped; the trigger stays attached.
+            migrationBuilder.Sql("""
+                CREATE OR REPLACE FUNCTION authority.guard_retention_purge_authorization_update() RETURNS trigger
+                LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+                AS $$
+                BEGIN
+                    IF NEW.retention_purge_authorization_id IS DISTINCT FROM OLD.retention_purge_authorization_id
+                       OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+                       OR NEW.disposition_basis_name IS DISTINCT FROM OLD.disposition_basis_name
+                       OR NEW.authorization_scope_digest_hex IS DISTINCT FROM OLD.authorization_scope_digest_hex
+                       OR NEW.proposed_by_authority_user_id IS DISTINCT FROM OLD.proposed_by_authority_user_id
+                       OR NEW.authorization_proposed_on IS DISTINCT FROM OLD.authorization_proposed_on
+                       OR NEW.authorization_expires_on IS DISTINCT FROM OLD.authorization_expires_on THEN
+                        RAISE EXCEPTION 'C16: a purge authorization keeps its identity and scope' USING ERRCODE = 'check_violation';
+                    END IF;
+                    IF OLD.authorization_status_name <> 'Proposed' AND (NEW.authorization_status_name IS DISTINCT FROM OLD.authorization_status_name
+                       OR NEW.decided_by_authority_user_id IS DISTINCT FROM OLD.decided_by_authority_user_id
+                       OR NEW.authorization_decided_on IS DISTINCT FROM OLD.authorization_decided_on) THEN
+                        RAISE EXCEPTION 'C16: a decided purge authorization is final' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END
+                $$;
+                """);
 
             migrationBuilder.DropTable(
                 name: "retention_legal_holds",

@@ -205,6 +205,8 @@ public sealed class CommandPlannerTests
     public async Task PublishFormSecurityRevisionIsDesignerOnlyRegistersARequirementAndNeverGrantsOrWeakens()
     {
         var scope = new FakeScope(Org);
+        var retention = new InMemoryAuthorityStore();
+        scope.Retention = retention.RetentionStore;
         scope.Resources.Add(Resource(ResourceTypeNames.FormDefinition, Form));
         var designer = Guid.CreateVersion7();
         var field = Guid.CreateVersion7();
@@ -218,6 +220,7 @@ public sealed class CommandPlannerTests
         Assert.Equal(ResourceTypeNames.FieldProtectionRequirement, resource.ResourceTypeName);
         Assert.Equal(field, resource.ResourceEntityId);
         Assert.Equal(Form, resource.ParentResourceEntityId);
+        Assert.Equal((field, Form), plan.FirstProtectionUpgrade); // C16-AIR-R02: the first upgrade is recorded with this command
 
         // A form user (clerk) or an unrelated user cannot publish a requirement.
         Assert.Equal(AuthorityErrorCodes.Forbidden, (await Assert.ThrowsAsync<AuthorityException>(() => CommandPlanner.PlanAsync(scope, Org, Actor(OwnerUser), request, graph, CancellationToken.None))).ErrorCode);
@@ -236,6 +239,14 @@ public sealed class CommandPlannerTests
         var republished = await CommandPlanner.PlanAsync(scope, Org, Actor(designer), request, graph, CancellationToken.None);
         Assert.Empty(republished.RegisterResources);
         Assert.Same(existing, Assert.Single(republished.ReactivateResources));
+        Assert.Equal((field, Form), republished.FirstProtectionUpgrade); // nothing recorded yet in this scope
+        // Once the first upgrade is recorded, a re-publication (classification raise, re-encryption) never records another (write-once).
+        retention.FieldProtectionFirstUpgrades.Add(new AuthorizationAuthority.Domain.Features.Retention.FieldProtectionFirstUpgrade
+        {
+            FieldProtectionFirstUpgradeId = Guid.CreateVersion7(), OrganizationId = Org, FieldDefinitionId = field, FormDefinitionId = Form, FirstUpgradedOn = DateTimeOffset.UtcNow.AddDays(-30),
+            FirstUpgradeSecurityCommandId = Guid.CreateVersion7(),
+        });
+        Assert.Null((await CommandPlanner.PlanAsync(scope, Org, Actor(designer), request, graph, CancellationToken.None)).FirstProtectionUpgrade);
         var missingClassification = Command(SecurityCommandKind.PublishFormSecurityRevision, ResourceKind.FormDefinition, Form, new { form_definition_id = Form, field_definition_id = Guid.CreateVersion7(), required_protection_mode = "ApplicationEncrypted", protection_policy_revision = 2 });
         Assert.Equal(AuthorityErrorCodes.InvalidCommand, (await Assert.ThrowsAsync<AuthorityException>(() => CommandPlanner.PlanAsync(scope, Org, Actor(designer), missingClassification, graph, CancellationToken.None))).ErrorCode);
     }
@@ -640,6 +651,9 @@ public sealed class CommandPlannerTests
     /// <summary>In-memory scope: only the lookups the planner needs. Cross-organization lookups return nothing (tenant binding).</summary>
     private sealed class FakeScope(Guid organizationId) : IAuthorityScope
     {
+        /// <summary>C16-AIR-R02: the retention state the planner reads (none unless a test sets one).</summary>
+        public IRetentionAuthorityStore Retention { get; set; } = NoRetentionState.Instance;
+
         // E3-M2e ports (not used by these tests).
         public Task<List<ContentDataKeyBinding>> FindDataKeyBindingsAsync(IReadOnlyCollection<Guid> dataKeyIdentifiers, CancellationToken cancellationToken) => throw new NotSupportedException();
 

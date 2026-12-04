@@ -8978,6 +8978,38 @@
         }
       }
     },
+    "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/authority-scope": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Phase C16 (C16-AIR-R04): the scope the Authority holds for the proposal (kind, form, categories and cut-offs) and whether it matches the proposal; shown to the approver before deciding.",
+        "operationId": "GetRetentionPurgeAuthorityScope",
+        "parameters": [
+          {
+            "name": "retentionPurgeProposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionAuthorityScopeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/current/retention/proposals/{retentionPurgeProposalId}/withdraw": {
       "post": {
         "tags": [
@@ -20425,6 +20457,10 @@
               "string"
             ],
             "format": "int64"
+          },
+          "businessDetailsMissing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -25172,6 +25208,52 @@
           }
         }
       },
+      "RetentionAuthorityScopeResponse": {
+        "required": [
+          "retentionPurgeProposalId",
+          "scopeKind",
+          "formDefinitionId",
+          "formDefinitionName",
+          "cutoffs",
+          "authorizationStatus",
+          "matchesProposal"
+        ],
+        "type": "object",
+        "properties": {
+          "retentionPurgeProposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionScopeCutoffResponse"
+            }
+          },
+          "authorizationStatus": {
+            "type": "string"
+          },
+          "matchesProposal": {
+            "type": "boolean"
+          }
+        }
+      },
       "RetentionCategoryCountsResponse": {
         "required": [
           "retentionCategoryName",
@@ -25628,6 +25710,22 @@
           },
           "itemsTruncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "RetentionScopeCutoffResponse": {
+        "required": [
+          "categoryName",
+          "cutoffOn"
+        ],
+        "type": "object",
+        "properties": {
+          "categoryName": {
+            "type": "string"
+          },
+          "cutoffOn": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

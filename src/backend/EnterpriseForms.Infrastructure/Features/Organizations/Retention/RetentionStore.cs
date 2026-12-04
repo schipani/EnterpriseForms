@@ -346,10 +346,18 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
             .Where(c => !recordedSet.Contains(Application.Features.Organizations.Retention.RetentionDispositionService.HistoryEntityId(c))).Take(limit).ToList();
     }
 
-    public async Task<List<string>> GetRecordObjectKeysAsync(Guid tenantId, Guid formRecordId, CancellationToken cancellationToken)
+    public async Task<List<RetentionAttachmentVersionRow>> GetAttachmentVersionRowsAsync(Guid tenantId, Guid formRecordId, Guid? fileAttachmentVersionId, CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await context.FileAttachmentVersions.AsNoTracking().Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId).Select(v => v.StorageObjectKey).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+        var query = context.FileAttachmentVersions.AsNoTracking().Where(v => v.TenantId == tenantId && v.FormRecordId == formRecordId);
+        if (fileAttachmentVersionId is { } versionId)
+        {
+            query = query.Where(v => v.FileAttachmentVersionId == versionId);
+        }
+
+        var rows = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(v => new RetentionAttachmentVersionRow(v.FileAttachmentVersionId,
+            Convert.ToBase64String(Application.Features.FormRecords.Integrity.BusinessSignedSchemas.Encode(v, (uint)v.RowSignatureKeyVersion)))).ToList();
     }
 
     // ---- dispositions (purge credential) ----
@@ -412,6 +420,30 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
         PurgeAsync(item, async context =>
             await context.RecordAccessRequests.Where(r => r.TenantId == tenantId && r.RecordAccessRequestId == recordAccessRequestId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken);
+
+    public async Task<int> RecordItemFailureAsync(Guid tenantId, Guid retentionPurgeRunId, string categoryName, Guid entityId, DateTimeOffset failedOn, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var attempt = await context.RetentionItemAttempts.FirstOrDefaultAsync(a => a.TenantId == tenantId && a.RetentionPurgeRunId == retentionPurgeRunId
+            && a.RetentionCategoryName == categoryName && a.DisposedEntityId == entityId, cancellationToken).ConfigureAwait(false);
+        if (attempt is null)
+        {
+            attempt = new RetentionItemAttempt
+            {
+                RetentionItemAttemptId = Guid.CreateVersion7(), TenantId = tenantId, RetentionPurgeRunId = retentionPurgeRunId, RetentionCategoryName = categoryName,
+                DisposedEntityId = entityId, FailedAttemptCount = 1, LastFailedOn = failedOn,
+            };
+            context.RetentionItemAttempts.Add(attempt);
+        }
+        else
+        {
+            attempt.FailedAttemptCount++;
+            attempt.LastFailedOn = failedOn;
+        }
+
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return attempt.FailedAttemptCount;
+    }
 
     public async Task RecordItemAsync(RetentionDispositionItem item, CancellationToken cancellationToken)
     {

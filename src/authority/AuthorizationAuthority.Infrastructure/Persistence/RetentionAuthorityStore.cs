@@ -35,4 +35,11 @@ internal sealed class RetentionAuthorityStore(AuthorityDbContext context) : IRet
     }
 
     public void AddLegalHold(RetentionLegalHold hold) => context.RetentionLegalHolds.Add(hold);
+
+    public async Task<FieldProtectionFirstUpgrade?> FindFirstProtectionUpgradeAsync(Guid organizationId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
+        context.FieldProtectionFirstUpgrades.Local.FirstOrDefault(u => u.OrganizationId == organizationId && u.FieldDefinitionId == fieldDefinitionId)
+        ?? await context.FieldProtectionFirstUpgrades.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.OrganizationId == organizationId && u.FieldDefinitionId == fieldDefinitionId, cancellationToken).ConfigureAwait(false);
+
+    public void AddFirstProtectionUpgrade(FieldProtectionFirstUpgrade upgrade) => context.FieldProtectionFirstUpgrades.Add(upgrade);
 }

@@ -882,6 +882,7 @@ export const en = {
   "errors.code.RETENTION_PURGE_PERMISSION_REQUIRED": "You do not have permission to propose or decide retention purges",
   "errors.code.RETENTION_RECORD_QUARANTINED": "This record is quarantined and cannot be purged until it is reconciled",
   "errors.code.RETENTION_WORKER_NOT_CONFIGURED": "Retention purges are not available: the retention worker credential is not configured",
+  "errors.code.RETENTION_SCOPE_MISMATCH": "The scope the Authority holds is not the scope of this proposal; nothing was approved",
   "errors.code.RETENTION_LEGAL_HOLD_ACTIVE": "A legal hold applies to this item, so it is retained",
   "errors.code.RETENTION_OUT_OF_SCOPE": "This item is outside the approved purge scope",
   "errors.code.RETENTION_NOT_ELIGIBLE": "This item is not eligible for disposal under the approved purge",

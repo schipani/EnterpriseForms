@@ -20683,6 +20683,51 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionItemAttempt", b =>
+                {
+                    b.Property<Guid>("RetentionItemAttemptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_item_attempt_id");
+
+                    b.Property<Guid>("DisposedEntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disposed_entity_id");
+
+                    b.Property<int>("FailedAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_attempt_count");
+
+                    b.Property<DateTimeOffset>("LastFailedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failed_on");
+
+                    b.Property<string>("RetentionCategoryName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("retention_category_name");
+
+                    b.Property<Guid>("RetentionPurgeRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retention_purge_run_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RetentionItemAttemptId");
+
+                    b.HasIndex("RetentionPurgeRunId", "RetentionCategoryName", "DisposedEntityId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_retention_item_attempts_item");
+
+                    b.ToTable("retention_item_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_retention_item_attempts_count", "failed_attempt_count >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPolicy", b =>
                 {
                     b.Property<Guid>("RetentionPolicyId")
@@ -23454,6 +23499,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_retention_disposition_items_run");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionItemAttempt", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPurgeRun", null)
+                        .WithMany()
+                        .HasForeignKey("RetentionPurgeRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_retention_item_attempts_run");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.Retention.RetentionPolicy", b =>

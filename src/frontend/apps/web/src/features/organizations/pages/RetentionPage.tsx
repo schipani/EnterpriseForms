@@ -152,7 +152,8 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
               header: t("organizations.retention.holds.reason"),
               render: (hold) => (
                 <div>
-                  <p>{hold.holdReasonText}</p>
+                  {/* C16-AIR-R07: the hold is the Authority's; its reason and placer come from a display copy that may be missing. */}
+                  <p>{hold.businessDetailsMissing ? t("organizations.retention.holds.detailsMissing") : hold.holdReasonText}</p>
                   <p className="text-sm text-muted">{t("organizations.retention.holds.placedBy", { name: hold.placedByDisplayName ?? "—", date: formatter.date(hold.placedOn) })}</p>
                 </div>
               ),
@@ -164,7 +165,7 @@ function HoldsCard({ holds }: { holds: LegalHoldResponse[] }) {
               isActions: true,
               render: (hold) =>
                 hold.holdStatusName === "Active" ? (
-                  <Button variant="secondary" aria-label={t("organizations.retention.holds.releaseNamed", { reason: hold.holdReasonText })} onClick={() => setReleasing(hold)}>
+                  <Button variant="secondary" aria-label={t("organizations.retention.holds.releaseNamed", { reason: hold.businessDetailsMissing ? t("organizations.retention.holds.detailsMissing") : hold.holdReasonText })} onClick={() => setReleasing(hold)}>
                     {t("organizations.retention.holds.release")}
                   </Button>
                 ) : null,
@@ -392,6 +393,14 @@ function DecideDialog({ proposal, onClose }: { proposal: RetentionPurgeProposalR
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [stepUp, setStepUp] = useState(false);
+  const formatter = useFormatter();
+  const categoryText = useCategoryText();
+  // C16-AIR-R04: the approver sees the scope the Authority holds; approval is possible only when it is the proposal's scope.
+  const held = useQuery({
+    queryKey: [...QUERY_KEY, "authority-scope", proposal.retentionPurgeProposalId],
+    queryFn: ({ signal }) => api.organization.retentionAuthorityScope(proposal.retentionPurgeProposalId, signal).then((r) => r.result),
+  });
+  const scopeMatches = held.data?.matchesProposal === true;
   const decide = useMutation({
     mutationFn: (approve: boolean) =>
       api.organization.decideRetentionPurge(proposal.retentionPurgeProposalId, { approve, decisionReasonText: reason.trim() || null, useDevelopmentStepUp: approve ? stepUp : null }).then((r) => r.result),
@@ -412,13 +421,33 @@ function DecideDialog({ proposal, onClose }: { proposal: RetentionPurgeProposalR
           <Button variant="secondary" busy={decide.isPending} onClick={() => decide.mutate(false)}>
             {t("organizations.retention.proposals.reject")}
           </Button>
-          <Button busy={decide.isPending} disabled={!stepUp} onClick={() => decide.mutate(true)}>
+          <Button busy={decide.isPending} disabled={!stepUp || !scopeMatches} onClick={() => decide.mutate(true)}>
             {t("organizations.retention.proposals.approve")}
           </Button>
         </div>
       }
     >
       <p>{proposal.proposalReasonText}</p>
+      <section aria-labelledby="retention-authority-scope" className="flex flex-col gap-1">
+        <h3 id="retention-authority-scope" className="font-semibold">{t("organizations.retention.proposals.authorityScope")}</h3>
+        {held.isPending ? <LoadingBlock /> : null}
+        {held.isError ? <ErrorPanel error={held.error} onRetry={() => void held.refetch()} /> : null}
+        {held.data ? (
+          <>
+            <p>
+              {held.data.scopeKind === "Form"
+                ? t("organizations.retention.proposals.authorityScopeForm", { form: held.data.formDefinitionName ?? held.data.formDefinitionId ?? "—" })
+                : t("organizations.retention.proposals.authorityScopeOrganization")}
+            </p>
+            <ul className="list-disc ps-5">
+              {held.data.cutoffs.map((cutoff) => (
+                <li key={cutoff.categoryName}>{t("organizations.retention.proposals.authorityCutoff", { category: categoryText(cutoff.categoryName), date: formatter.date(cutoff.cutoffOn) })}</li>
+              ))}
+            </ul>
+            {held.data.matchesProposal ? null : <StatusMessage tone="warning" title={t("organizations.retention.proposals.authorityScopeMismatch")} />}
+          </>
+        ) : null}
+      </section>
       <TextArea label={t("organizations.retention.proposals.decisionReason")} value={reason} rows={2} maxLength={500} onChange={(event) => setReason(event.target.value)} />
       <Checkbox label={t("organizations.retention.proposals.stepUp")} helpText={t("organizations.retention.proposals.stepUpHelp")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} />
       {decide.isError ? <ErrorPanel error={decide.error} /> : null}

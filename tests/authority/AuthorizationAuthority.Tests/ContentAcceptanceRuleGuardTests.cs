@@ -242,6 +242,14 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // C16-AIR-R02: the write-once first protection upgrade of a field (an update guard, not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261204173834_AuthorityC16FirstProtectionUpgrade", ids[^1]);
+        var firstUpgrade = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204173834_AuthorityC16FirstProtectionUpgrade.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, firstUpgrade, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", firstUpgrade, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_field_protection_first_upgrade_update() FROM PUBLIC;", firstUpgrade, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C16 (C16-AIR-01/02): the purge authorization's immutable scope, Authority-held legal holds and attachment-version dispositions,
         // with their update guards (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204155833_AuthorityC16RetentionScopeAndHolds", ids[^1]);
@@ -252,6 +260,13 @@ public sealed class ContentAcceptanceRuleGuardTests
         {
             Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", scopeAndHolds, StringComparison.Ordinal);
         }
+
+        // C16-AIR-R06: Down restores the previous authorization guard body (without the new scope columns) before dropping those columns.
+        var down = scopeAndHolds[scopeAndHolds.IndexOf("protected override void Down", StringComparison.Ordinal)..];
+        var restored = down.IndexOf("CREATE OR REPLACE FUNCTION authority.guard_retention_purge_authorization_update()", StringComparison.Ordinal);
+        Assert.True(restored >= 0 && restored < down.IndexOf("authorized_scope_kind_name", StringComparison.Ordinal));
+        var restoredBody = down[restored..down.IndexOf("$$;", restored, StringComparison.Ordinal)];
+        Assert.DoesNotContain("authorized_", restoredBody, StringComparison.Ordinal);
 
         ids = ids.Take(ids.Count - 1).ToList();
 

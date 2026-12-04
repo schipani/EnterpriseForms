@@ -166,3 +166,23 @@ public sealed class RecordContentDisposition
 
     public int? DisposedAttachmentVersionNumber { get; set; }
 }
+
+/// <summary>
+/// C16-AIR-R02: the first time the Authority accepted an encryption requirement for a field (write-once: a later re-publication, classification
+/// raise or re-encryption never moves it). Only revisions accepted before it can hold the field's pre-encryption plaintext, so it bounds which
+/// historical leaves a field-history disposition may excuse.
+/// </summary>
+public sealed class FieldProtectionFirstUpgrade
+{
+    public Guid FieldProtectionFirstUpgradeId { get; set; }
+
+    public Guid OrganizationId { get; set; }
+
+    public Guid FieldDefinitionId { get; set; }
+
+    public Guid? FormDefinitionId { get; set; }
+
+    public DateTimeOffset FirstUpgradedOn { get; set; }
+
+    public Guid FirstUpgradeSecurityCommandId { get; set; }
+}

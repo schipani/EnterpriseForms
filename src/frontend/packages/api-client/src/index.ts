@@ -42,6 +42,7 @@ export type LegalHoldResponse = S["LegalHoldResponse"];
 export type RetentionPurgeProposalResponse = S["RetentionPurgeProposalResponse"];
 export type RetentionPurgeRunResponse = S["RetentionPurgeRunResponse"];
 export type RetentionRunReportResponse = S["RetentionRunReportResponse"];
+export type RetentionAuthorityScopeResponse = S["RetentionAuthorityScopeResponse"];
 export type RetentionEligibilityResponse = S["RetentionEligibilityResponse"];
 export type UpdateRetentionPolicyRequest = S["UpdateRetentionPolicyRequest"];
 export type PlaceLegalHoldRequest = S["PlaceLegalHoldRequest"];
@@ -630,6 +631,9 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       proposeRetentionPurge: (request: ProposeRetentionPurgeRequest) => write<RetentionPurgeProposalResponse>("POST", "organization.proposeRetentionPurge", undefined, request, { lane: "security", resourceKey: "organization:retention" }),
       decideRetentionPurge: (retentionPurgeProposalId: string, request: DecideRetentionPurgeRequest) =>
         write<RetentionPurgeProposalResponse>("POST", "organization.decideRetentionPurge", { retentionPurgeProposalId }, request, { lane: "security", resourceKey: "organization:retention" }),
+      /** C16-AIR-R04: the scope the Authority holds for a proposal, shown to the approver before deciding. */
+      retentionAuthorityScope: (retentionPurgeProposalId: string, signal?: AbortSignal) =>
+        read<RetentionAuthorityScopeResponse>("organization.retentionAuthorityScope", { retentionPurgeProposalId }, undefined, "interactive-read", signal),
       withdrawRetentionPurge: (retentionPurgeProposalId: string) => write<RetentionPurgeProposalResponse>("POST", "organization.withdrawRetentionPurge", { retentionPurgeProposalId }, {}, { lane: "security", resourceKey: "organization:retention" }),
       retentionRunReport: (retentionPurgeRunId: string, signal?: AbortSignal) => read<RetentionRunReportResponse>("organization.retentionRunReport", { retentionPurgeRunId }, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-041): independently computed parts; owners and Security Administrators only. */
