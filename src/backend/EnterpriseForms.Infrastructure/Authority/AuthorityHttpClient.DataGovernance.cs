@@ -20,6 +20,9 @@ public sealed partial class AuthorityHttpClient : IDataGovernanceAuthority
     public Task<AuthorityDataGovernanceGrantList> ListDataGovernanceGrantsAsync(DelegatedUserContext user, Guid organizationId, CancellationToken cancellationToken) =>
         SendAsync<AuthorityDataGovernanceGrantList>(HttpMethod.Get, $"{DataGovernanceGrants}?organizationId={organizationId:D}", user, null, null, cancellationToken);
 
+    public Task<AuthorityDataGovernanceGrant> GetDataGovernanceGrantAsync(DelegatedUserContext user, Guid organizationId, Guid dataGovernanceGrantId, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityDataGovernanceGrant>(HttpMethod.Get, $"{DataGovernanceGrants}/{dataGovernanceGrantId:D}?organizationId={organizationId:D}", user, null, null, cancellationToken);
+
     public Task<AuthorityDataGovernanceGrant> DecideDataGovernanceGrantAsync(DelegatedUserContext user, Guid dataGovernanceGrantId, string decision, AuthorityDecideDataGovernanceGrant request, CancellationToken cancellationToken)
     {
         if (!GrantDecisions.Contains(decision))

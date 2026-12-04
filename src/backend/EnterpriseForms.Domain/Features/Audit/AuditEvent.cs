@@ -106,6 +106,14 @@ public static class AuditActions
     public const string ExportDownloaded = "EXPORT_DOWNLOADED";
     public const string ExportDownloadFailed = "EXPORT_DOWNLOAD_FAILED";
     public const string ExportExpired = "EXPORT_EXPIRED";
+
+    // Phase C17 (OD-AI-15): data-governance grants of the governance export intents. Identifiers and codes only (never the reason text).
+    public const string DataGovernanceGrantRequested = "DATA_GOVERNANCE_GRANT_REQUESTED";
+    public const string DataGovernanceGrantApproved = "DATA_GOVERNANCE_GRANT_APPROVED";
+    public const string DataGovernanceGrantTargetApproved = "DATA_GOVERNANCE_GRANT_TARGET_APPROVED";
+    public const string DataGovernanceGrantRejected = "DATA_GOVERNANCE_GRANT_REJECTED";
+    public const string DataGovernanceGrantWithdrawn = "DATA_GOVERNANCE_GRANT_WITHDRAWN";
+    public const string DataGovernanceGrantRevoked = "DATA_GOVERNANCE_GRANT_REVOKED";
     /// <summary>Phase C13 (OD-C13-2 A): who may import records into the form changed (counts only; the Authority command is the evidence).</summary>
     public const string RecordImportersChanged = "RECORD_IMPORTERS_CHANGED";
 

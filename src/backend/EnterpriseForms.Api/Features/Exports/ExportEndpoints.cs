@@ -156,6 +156,50 @@ public static class ExportEndpoints
             .WithName("ListMyExportJobs")
             .WithSummary("The caller's own exports, newest first (keyset, 25 per page).");
 
+        // Phase C17 (OD-AI-15): data-governance grants of the FullTenantAuthorized and MigrationPackage intents (decisions are the Authority's).
+        var grants = endpoints.MapGroup(ApiVersions.V1Prefix + "/data-governance-grants").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
+
+        grants.MapGet("/", static async Task<Ok<DataGovernanceGrantListResponse>> (HttpContext http, Application.Features.Exports.Governance.DataGovernanceGrantHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handlers.ListAsync(Context(http), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("ListDataGovernanceGrants")
+            .WithSummary("The organization's data-governance grants (as source, or as the target of a cross-organization migration package), newest first. Organization owners and security administrators only (403 otherwise).")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        grants.MapPost("/", static async Task<Ok<DataGovernanceGrantResponse>> (CreateDataGovernanceGrantRequest request, HttpContext http, Application.Features.Exports.Governance.DataGovernanceGrantHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handlers.RequestAsync(Context(http), request, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("RequestDataGovernanceGrant")
+            .WithSummary("An organization owner (step-up) requests independent data-governance approval of a FullTenantAuthorized or MigrationPackage export (scope Organization or Form; MigrationPackage may name a target organization and include record history; reason 10..500). Expires 24 h after the request unless executed.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        foreach (var decision in new[] { "approve", "approve-target", "reject", "withdraw", "revoke" })
+        {
+            grants.MapPost("/{dataGovernanceGrantId:guid}/" + decision, async Task<Ok<DataGovernanceGrantResponse>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext http, Application.Features.Exports.Governance.DataGovernanceGrantHandlers handlers, CancellationToken cancellationToken) =>
+                {
+                    http.Response.Headers.CacheControl = "no-store";
+                    return TypedResults.Ok(await handlers.DecideAsync(Context(http), dataGovernanceGrantId, decision, request, cancellationToken).ConfigureAwait(false));
+                })
+                .WithName(decision switch
+                {
+                    "approve" => "ApproveDataGovernanceGrant",
+                    "approve-target" => "ApproveDataGovernanceGrantAsTarget",
+                    "reject" => "RejectDataGovernanceGrant",
+                    "withdraw" => "WithdrawDataGovernanceGrant",
+                    _ => "RevokeDataGovernanceGrant",
+                })
+                .WithSummary("Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).")
+                .ProducesProblem(StatusCodes.Status403Forbidden)
+                .ProducesProblem(StatusCodes.Status404NotFound)
+                .ProducesProblem(StatusCodes.Status409Conflict);
+        }
+
         return endpoints;
     }
 

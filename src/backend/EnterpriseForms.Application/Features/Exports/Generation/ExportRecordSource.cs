@@ -37,7 +37,31 @@ public sealed record ExportRecordContent(
     DateTimeOffset? SubmittedOn,
     IReadOnlyList<ExportValue> Values,
     IReadOnlyList<ExportDocumentVersion> Documents,
-    IReadOnlyDictionary<Guid, string> FieldLabels);
+    IReadOnlyDictionary<Guid, string> FieldLabels)
+{
+    /// <summary>Phase C17: the signed header's creator (complete projections only; a claim in a migration package, never a grant).</summary>
+    public Guid? CreatedByUserId { get; init; }
+
+    /// <summary>Phase C17: the signed header's parent link, relationship definition and list order (complete projections only).</summary>
+    public Guid? ParentFormRecordId { get; init; }
+
+    public Guid? FormRelationshipDefinitionId { get; init; }
+
+    public long? RelationshipSortOrder { get; init; }
+}
+
+/// <summary>Phase C17: one earlier accepted revision of a record, verified through the Authority's historic path (MigrationPackage history).</summary>
+public sealed record ExportHistoricRevision(
+    long ContentRevision,
+    Guid CommittedOperationId,
+    DateTimeOffset AcceptedOn,
+    string ActorKind,
+    Guid? ActorUserId,
+    Guid FormVersionId,
+    string? RecordStatus,
+    DateTimeOffset? SubmittedOn,
+    IReadOnlyList<ExportValue> Values,
+    IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId)> Documents);
 
 /// <summary>What publication and download re-verify per record: the exported operation, projection kind, item identities and document versions.</summary>
 public sealed record ExportRecordExpectation(Guid FormRecordId, Guid CommittedOperationId, bool CompleteProjection, IReadOnlyList<(string ItemKind, Guid ItemId)> Items, IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, bool Retained)> Documents);
@@ -98,6 +122,13 @@ public interface IExportRecordSource
     Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken);
 
     Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, IReadOnlySet<Guid>? selectedFieldDefinitionIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C17 (MigrationPackage): the earlier accepted revisions of a record below <paramref name="exportedRevision"/>, newest
+    /// <paramref name="maximum"/> kept, ascending, each verified through the Authority's historic path before its values are used.
+    /// </summary>
+    Task<IReadOnlyList<ExportHistoricRevision>> ReadHistoryAsync(RequestContext context, Guid formRecordId, long exportedRevision, int maximum, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("record history is not available from this source");
 }
 
 /// <summary>
@@ -150,6 +181,34 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             throw new ExportRecordException(ExportRecordFailures.Integrity, "FIELD_DEFINITION_MISSING", request.FormRecordId);
         }
 
+        var values = await ValuesAsync(verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false);
+        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false) : [];
+        var labels = new Dictionary<Guid, string>();
+        foreach (var field in verified.Fields)
+        {
+            var element = verified.Layout.Elements.FirstOrDefault(e => e.FieldDefinitionId == field.FieldDefinitionId);
+            labels[field.FieldDefinitionId] = !string.IsNullOrWhiteSpace(element?.Label) ? element!.Label : string.IsNullOrWhiteSpace(field.FieldDisplayName) ? field.FieldKey : field.FieldDisplayName;
+        }
+
+        var used = values.Select(v => v.FieldDefinitionId).Concat(documents.Select(d => d.FieldDefinitionId)).ToHashSet();
+        return new ExportRecordContent(verified.Header.FormRecordId, verified.Header.FormDefinitionId, verified.LayoutVersion.FormVersionId, verified.Verification.CommittedContentRevision,
+            verified.Verification.CommittedOperationId!.Value, verified.IsComplete,
+            verified.IsComplete ? Convert.ToHexStringLower(Convert.FromBase64String(verified.Head.CommittedManifestRootBase64)) : null,
+            verified.IsComplete ? verified.ObservedItems.Count : null,
+            verified.IsComplete ? verified.Header.RecordStatus : null,
+            verified.IsComplete ? verified.Header.SubmittedOn : null,
+            values, documents, labels.Where(l => used.Contains(l.Key)).ToDictionary(l => l.Key, l => l.Value))
+        {
+            CreatedByUserId = verified.IsComplete ? verified.Header.CreatedByUserId : null,
+            ParentFormRecordId = verified.IsComplete ? verified.Header.ParentFormRecordId : null,
+            FormRelationshipDefinitionId = verified.IsComplete ? verified.Header.FormRelationshipDefinitionId : null,
+            RelationshipSortOrder = verified.IsComplete ? verified.Header.RelationshipSortOrder : null,
+        };
+    }
+
+    /// <summary>The released values of a verified record (selection applied), with option ids and the labels published with its layout.</summary>
+    private static async Task<List<ExportValue>> ValuesAsync(VerifiedRecord verified, IReadOnlySet<Guid>? selection, CancellationToken cancellationToken)
+    {
         var responses = await verified.ToValueResponsesAsync(cancellationToken).ConfigureAwait(false);
         var rows = verified.AuthorizedValues.GroupBy(r => r.FieldValueItemId).ToDictionary(g => g.Key, g => g.First());
         var layoutOptions = verified.Layout.Elements.Where(e => e.FieldDefinitionId is not null && e.Options is not null)
@@ -157,7 +216,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         var values = new List<ExportValue>();
         foreach (var response in responses)
         {
-            if (request.SelectedFieldDefinitionIds is { } selected && !selected.Contains(response.FieldDefinitionId))
+            if (selection is { } selected && !selected.Contains(response.FieldDefinitionId))
             {
                 continue;
             }
@@ -175,22 +234,79 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             values.Add(new ExportValue(kind, response.FieldValueItemId, response.FieldDefinitionId, response.FormRecordGroupId, response.FieldDataType, response.StringValue, optionId, label));
         }
 
-        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false) : [];
-        var labels = new Dictionary<Guid, string>();
-        foreach (var field in verified.Fields)
+        return values;
+    }
+
+    public async Task<IReadOnlyList<ExportHistoricRevision>> ReadHistoryAsync(RequestContext context, Guid formRecordId, long exportedRevision, int maximum, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var entries = new List<ContentHistoryEntry>();
+        long? after = null;
+        while (true)
         {
-            var element = verified.Layout.Elements.FirstOrDefault(e => e.FieldDefinitionId == field.FieldDefinitionId);
-            labels[field.FieldDefinitionId] = !string.IsNullOrWhiteSpace(element?.Label) ? element!.Label : string.IsNullOrWhiteSpace(field.FieldDisplayName) ? field.FieldKey : field.FieldDisplayName;
+            ContentHistoryPage page;
+            try
+            {
+                page = await authority.GetContentHistoryAsync(context.ToDelegatedUser(), context.OrganizationId, formRecordId, after, 100, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, formRecordId);
+            }
+
+            entries.AddRange(page.Entries.Where(e => e.ContentRevision < exportedRevision && !e.IsCurrent));
+            if (entries.Count > MaximumHistoryEntries)
+            {
+                throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_TOO_LONG", formRecordId);
+            }
+
+            if (page.NextAfterRevision is not { } next)
+            {
+                break;
+            }
+
+            after = next;
         }
 
-        var used = values.Select(v => v.FieldDefinitionId).Concat(documents.Select(d => d.FieldDefinitionId)).ToHashSet();
-        return new ExportRecordContent(verified.Header.FormRecordId, verified.Header.FormDefinitionId, verified.LayoutVersion.FormVersionId, verified.Verification.CommittedContentRevision,
-            verified.Verification.CommittedOperationId!.Value, verified.IsComplete,
-            verified.IsComplete ? Convert.ToHexStringLower(Convert.FromBase64String(verified.Head.CommittedManifestRootBase64)) : null,
-            verified.IsComplete ? verified.ObservedItems.Count : null,
-            verified.IsComplete ? verified.Header.RecordStatus : null,
-            verified.IsComplete ? verified.Header.SubmittedOn : null,
-            values, documents, labels.Where(l => used.Contains(l.Key)).ToDictionary(l => l.Key, l => l.Value));
+        var result = new List<ExportHistoricRevision>();
+        foreach (var entry in entries.OrderBy(e => e.ContentRevision).TakeLast(maximum))
+        {
+            if (!entry.VerifiableNow)
+            {
+                // A revision the Authority can no longer verify is never exported as history (fail closed, never unverified).
+                throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_REVISION_UNVERIFIABLE", formRecordId);
+            }
+
+            VerifiedRecord historic;
+            try
+            {
+                historic = await reader.ReadHistoricAsync(context, formRecordId, entry.CommittedOperationId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (ex.ErrorCode == "INTEGRITY_VERIFICATION_FAILED")
+            {
+                throw new ExportRecordException(ExportRecordFailures.Integrity, ex.ErrorCode, formRecordId, ex);
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 404)
+            {
+                throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, formRecordId, ex);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, formRecordId);
+            }
+
+            if (!historic.IsComplete || historic.Verification.CommittedOperationId != entry.CommittedOperationId)
+            {
+                throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORIC_VERIFICATION_FAILED", formRecordId);
+            }
+
+            var values = await ValuesAsync(historic, null, cancellationToken).ConfigureAwait(false);
+            result.Add(new ExportHistoricRevision(entry.ContentRevision, entry.CommittedOperationId, entry.AcceptedOn, entry.ActorKind, entry.ActorAuthorityUserId,
+                historic.LayoutVersion.FormVersionId, historic.Header.RecordStatus, historic.Header.SubmittedOn, values,
+                historic.AuthorizedAttachments.Select(a => (a.FileAttachmentId, a.VersionNumber, a.FieldDefinitionId)).OrderBy(a => a.FileAttachmentId).ThenBy(a => a.VersionNumber).ToList()));
+        }
+
+        return result;
     }
 
     public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken)

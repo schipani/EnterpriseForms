@@ -62,6 +62,8 @@ public interface IDataGovernanceAuthority
 
     Task<AuthorityDataGovernanceGrantList> ListDataGovernanceGrantsAsync(DelegatedUserContext user, Guid organizationId, CancellationToken cancellationToken);
 
+    Task<AuthorityDataGovernanceGrant> GetDataGovernanceGrantAsync(DelegatedUserContext user, Guid organizationId, Guid dataGovernanceGrantId, CancellationToken cancellationToken);
+
     /// <summary><paramref name="decision"/> is one of <see cref="AuthorityDataGovernanceDecisions"/> (validated by the client).</summary>
     Task<AuthorityDataGovernanceGrant> DecideDataGovernanceGrantAsync(DelegatedUserContext user, Guid dataGovernanceGrantId, string decision, AuthorityDecideDataGovernanceGrant request, CancellationToken cancellationToken);
 }

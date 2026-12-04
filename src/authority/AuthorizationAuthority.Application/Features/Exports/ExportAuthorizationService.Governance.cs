@@ -59,9 +59,14 @@ public sealed partial class ExportAuthorizationService
             && (grant.GrantScopeKindName == DataGovernanceGrantScopeKinds.Organization
                 ? request.ScopeKind == ExportScopeKinds.Organization
                 : request.ScopeKind == ExportScopeKinds.Form && request.FormDefinitionId == grant.ScopeFormDefinitionId);
-        var usable = matches && (mode == ExportResolveModes.Resume
-            ? grant!.GrantStatusName == DataGovernanceGrantStatuses.Executed && grant.ExecutedExportJobId == exportJobId
-            : grant!.IsExecutable(now) || (mode == ExportResolveModes.Submit && grant.GrantStatusName == DataGovernanceGrantStatuses.Executed && grant.ExecutedExportJobId == exportJobId));
+        // Preview also accepts the executed grant: the business re-resolves the scope (counts and classifications only, nothing is
+        // released by a preview) before it writes the manifest.
+        var usable = matches && mode switch
+        {
+            ExportResolveModes.Resume => grant!.GrantStatusName == DataGovernanceGrantStatuses.Executed && grant.ExecutedExportJobId == exportJobId,
+            ExportResolveModes.Submit => grant!.IsExecutable(now) || (grant.GrantStatusName == DataGovernanceGrantStatuses.Executed && grant.ExecutedExportJobId == exportJobId),
+            _ => grant!.IsExecutable(now) || grant.GrantStatusName == DataGovernanceGrantStatuses.Executed,
+        };
         if (!usable)
         {
             // PB13-12: no usable grant, whatever the reason (missing, foreign, someone else's, mismatched, undecided, expired, executed, revoked).

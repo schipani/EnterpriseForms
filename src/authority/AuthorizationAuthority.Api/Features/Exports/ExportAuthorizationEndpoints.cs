@@ -81,6 +81,11 @@ public static class ExportAuthorizationEndpoints
             .WithName("ListDataGovernanceGrants")
             .WithSummary("The organization's grants (as source or as cross-organization target), newest first, for manage_configuration or administer_security holders. No record content.");
 
+        grants.MapGet("/{dataGovernanceGrantId:guid}", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, Guid organizationId, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.GetAsync(InternalAuthentication.RequireActor(context, validator), organizationId, dataGovernanceGrantId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("GetDataGovernanceGrant")
+            .WithSummary("One grant of the organization for its requester or a manage_configuration / administer_security holder (404 otherwise).");
+
         grants.MapPost("/{dataGovernanceGrantId:guid}/approve", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.ApproveAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
             .WithName("ApproveDataGovernanceGrant")

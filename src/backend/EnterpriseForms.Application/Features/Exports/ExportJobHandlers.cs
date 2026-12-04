@@ -51,6 +51,19 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
             throw ExportErrorCodes.Map(ex);
         }
 
+        if (scope.IsGovernance)
+        {
+            // Phase C17: a governance preview reads no record (the grant is executed only at submission): counts and the forms'
+            // Authority-held field classifications; challenged records the export will leave out are counted.
+            var formLabels = await LabelsAsync(context, resolution.FormDefinitionIds, cancellationToken).ConfigureAwait(false);
+            var governanceFields = resolution.Fields.GroupBy(f => f.FieldDefinitionId).Select(g => g.First())
+                .Select(f => new ExportPreviewField(f.FieldDefinitionId, f.FormDefinitionId, formLabels.GetValueOrDefault(f.FieldDefinitionId, f.FieldDefinitionId.ToString("D")), f.FieldDataType, f.FieldClassification, 0))
+                .OrderBy(f => f.FormDefinitionId).ThenBy(f => f.FieldLabel, StringComparer.Ordinal).ToList();
+            return new ExportPreviewResponse(resolution.Records.Count, 0, 0, governanceFields,
+                resolution.Fields.Where(f => f.FieldDataType == "File").Select(f => f.FieldClassification).Distinct().Order(StringComparer.Ordinal).ToList(), resolution.FormDefinitionIds,
+                resolution.Records.Count <= options.MaximumGovernanceRecords, options.MaximumGovernanceRecords, options.MaximumGovernanceDocuments, options.MaximumArtifactBytes, false, resolution.ExcludedChallengedRecordCount);
+        }
+
         var facts = await source.PreviewAsync(context, resolution.Records.Select(r => (r.FormRecordId, r.CommittedOperationId)).ToList(), scope.DocumentsIncluded,
             scope.SelectedFieldDefinitionIds?.ToHashSet(), cancellationToken).ConfigureAwait(false);
         var labels = await LabelsAsync(context, resolution.FormDefinitionIds, cancellationToken).ConfigureAwait(false);
@@ -124,6 +137,8 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
                     SelectedFieldDefinitionIds = scope.SelectedFieldDefinitionIds is null ? null : JsonSerializer.Serialize(scope.SelectedFieldDefinitionIds),
                     DocumentsIncluded = scope.DocumentsIncluded,
                     RelatedRecordsIncluded = scope.RelatedRecordsIncluded,
+                    DataGovernanceGrantId = scope.DataGovernanceGrantId,
+                    RecordHistoryIncluded = scope.RecordHistoryIncluded,
                     PresentationIanaTimeZoneId = scope.TimeZone,
                     IdempotencyKeyText = idempotencyKey,
                     RequestDigestHex = digest,
@@ -171,7 +186,8 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
             throw ExportErrorCodes.Map(ex);
         }
 
-        if (resolution.ExportJobId != job.ExportJobId || resolution.ExportAuthorizationId is not { } authorizationId || resolution.Records.Count == 0)
+        // Phase C17: a governance export may have no record (definitions only); a projection export always has one.
+        if (resolution.ExportJobId != job.ExportJobId || resolution.ExportAuthorizationId is not { } authorizationId || (resolution.Records.Count == 0 && !scope.IsGovernance))
         {
             throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's export authorization did not match the request");
         }
@@ -205,11 +221,13 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
                 tracked.ScopeExpiresOn = resolution.ScopeExpiresOn;
                 tracked.GenerationDeadlineOn = resolution.GenerationDeadlineOn;
                 tracked.TotalRecordCount = rows.Count;
+                tracked.ExcludedChallengedRecordCount = resolution.ExcludedChallengedRecordCount;
                 ExportJobLifecycle.Touch(tracked, now);
                 business.AddExportJobRecords(rows);
                 AuditRecorder.Record(business, context, clock, AuditCategories.Record, AuditActions.ExportRequested, "export authorized by the Authority and queued", formDefinitionId: scope.FormDefinitionId,
                     targetEntityType: "ExportJob", targetEntityId: tracked.ExportJobId,
-                    metadata: new { exportJobId = tracked.ExportJobId, exportFormat = scope.Format, scopeKind = scope.ScopeKind, recordCount = rows.Count, scopeDigest = resolution.ScopeDigestHex, recordSetDigest = resolution.RecordSetDigestHex });
+                    metadata: new { exportJobId = tracked.ExportJobId, exportIntent = scope.Intent, exportFormat = scope.Format, scopeKind = scope.ScopeKind, recordCount = rows.Count, scopeDigest = resolution.ScopeDigestHex, recordSetDigest = resolution.RecordSetDigestHex,
+                        dataGovernanceGrantId = scope.DataGovernanceGrantId, recordHistoryIncluded = scope.RecordHistoryIncluded, excludedChallengedRecordCount = resolution.ExcludedChallengedRecordCount });
                 await business.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 

@@ -51,12 +51,22 @@ public sealed class ExportOptions
 
     public List<string> TrustedSealKeyFingerprints { get; set; } = [];
 
+    /// <summary>Phase C17: records per governance export (FullTenantAuthorized, MigrationPackage), children included.</summary>
+    public int MaximumGovernanceRecords { get; set; } = 2000;
+
+    /// <summary>Phase C17: document versions per governance export.</summary>
+    public int MaximumGovernanceDocuments { get; set; } = 5000;
+
+    /// <summary>Phase C17: earlier revisions per record in a MigrationPackage (the newest are kept; the Authority enforces its own bound).</summary>
+    public int MaximumHistoryRevisionsPerRecord { get; set; } = 50;
+
     public void Validate()
     {
         if (MaximumRecords is < 1 or > 500 || MaximumDocuments is < 1 or > 1000 || MaximumArtifactBytes is < 1 or > 2L * 1024 * 1024 * 1024 || MaximumOpenJobsPerUser is < 1 or > 3
             || StepRecordLimit is < 1 or > 25 || StepByteLimit is < 1024 or > 64L * 1024 * 1024 || StepTimeLimitSeconds is < 1 or > 10 || PublicationStepRecordLimit is < 1 or > 50
             || MaximumConsecutiveFailures is < 1 or > 5 || LeaseSeconds is < 30 or > 600 || ReadyLifetimeHours is < 1 or > 24 || UncommittedAttemptSweepMinutes is < 5 or > 60
             || SweepIntervalSeconds is < 5 or > 600 || PartPlaintextBytes is < 1024 or > 64L * 1024 * 1024
+            || MaximumGovernanceRecords is < 1 or > 10000 || MaximumGovernanceDocuments is < 1 or > 20000 || MaximumHistoryRevisionsPerRecord is < 1 or > 100
             || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
             throw new InvalidOperationException("Exports: bounds outside the WP-0 §8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
@@ -105,6 +115,7 @@ public static class ExportErrorCodes
     {
         AuthorityExportErrorCodes.IntentNotAvailable, AuthorityExportErrorCodes.FormatNotAvailable, AuthorityExportErrorCodes.PermissionRequired,
         AuthorityExportErrorCodes.ScopeNotAvailable, AuthorityExportErrorCodes.ScopeTooLarge, AuthorityExportErrorCodes.FieldNotExportable,
+        AuthorityExportErrorCodes.DataGovernanceGrantRequired,
     };
 
     /// <summary>Non-retryable refusals that end a submission at once although they are not scope answers (C12 review finding 4).</summary>
@@ -124,7 +135,7 @@ public static class ExportErrorCodes
     public static int StatusOf(string code) => code switch
     {
         AuthorityExportErrorCodes.IntentNotAvailable or AuthorityExportErrorCodes.FormatNotAvailable or AuthorityExportErrorCodes.ScopeTooLarge or AuthorityExportErrorCodes.FieldNotExportable => 422,
-        AuthorityExportErrorCodes.PermissionRequired or "STEP_UP_REQUIRED" or "PB08_STEP_UP_NOT_AVAILABLE" => 403,
+        AuthorityExportErrorCodes.PermissionRequired or AuthorityExportErrorCodes.DataGovernanceGrantRequired or "STEP_UP_REQUIRED" or "PB08_STEP_UP_NOT_AVAILABLE" => 403,
         AuthorityExportErrorCodes.SessionInvalid => 401,
         AuthorityExportErrorCodes.ScopeNotAvailable => 404,
         _ => 409,
@@ -133,20 +144,22 @@ public static class ExportErrorCodes
 
 /// <summary>The normalized scope of a request, shared by preview, submission, resume and the final publication re-resolution.</summary>
 public sealed record ExportScope(string Intent, string Format, string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<Guid>? FormRecordIds, bool DocumentsIncluded, bool RelatedRecordsIncluded,
-    IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string TimeZone)
+    IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string TimeZone, Guid? DataGovernanceGrantId = null, bool RecordHistoryIncluded = false)
 {
+    public bool IsGovernance => DataGovernanceGrantId is not null;
+
     public static ExportScope From(ExportScopeRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         return From(request.ExportIntent, request.ExportFormat, request.ScopeKind, request.FormDefinitionId, request.FormRecordIds, request.DocumentsIncluded, request.RelatedRecordsIncluded,
-            request.SelectedFieldDefinitionIds, request.PresentationIanaTimeZoneId);
+            request.SelectedFieldDefinitionIds, request.PresentationIanaTimeZoneId, request.DataGovernanceGrantId, request.RecordHistoryIncluded);
     }
 
     public static ExportScope From(CreateExportRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         return From(request.ExportIntent, request.ExportFormat, request.ScopeKind, request.FormDefinitionId, request.FormRecordIds, request.DocumentsIncluded, request.RelatedRecordsIncluded,
-            request.SelectedFieldDefinitionIds, request.PresentationIanaTimeZoneId);
+            request.SelectedFieldDefinitionIds, request.PresentationIanaTimeZoneId, request.DataGovernanceGrantId, request.RecordHistoryIncluded);
     }
 
     public static ExportScope From(ExportJob job)
@@ -155,23 +168,30 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
         return new(job.ExportIntentName, job.ExportFormatName, job.ExportScopeKindName, job.ScopeFormDefinitionId,
             job.RequestedFormRecordIds is null ? null : JsonSerializer.Deserialize<List<Guid>>(job.RequestedFormRecordIds),
             job.DocumentsIncluded, job.RelatedRecordsIncluded,
-            job.SelectedFieldDefinitionIds is null ? null : JsonSerializer.Deserialize<List<Guid>>(job.SelectedFieldDefinitionIds), job.PresentationIanaTimeZoneId);
+            job.SelectedFieldDefinitionIds is null ? null : JsonSerializer.Deserialize<List<Guid>>(job.SelectedFieldDefinitionIds), job.PresentationIanaTimeZoneId,
+            job.DataGovernanceGrantId, job.RecordHistoryIncluded);
     }
 
     /// <summary>
     /// Validates what the business can validate locally (the Authority decides everything else). Unavailable intents and formats are refused
     /// with the Authority's codes so the answer is the same whichever side refuses; CSV is one form without documents or related records.
     /// </summary>
-    private static ExportScope From(string? intent, string? format, string? scopeKind, Guid? formDefinitionId, IReadOnlyList<Guid>? recordIds, bool documents, bool related, IReadOnlyList<Guid>? selected, string? zone)
+    private static ExportScope From(string? intent, string? format, string? scopeKind, Guid? formDefinitionId, IReadOnlyList<Guid>? recordIds, bool documents, bool related, IReadOnlyList<Guid>? selected, string? zone,
+        Guid? grantId = null, bool history = false)
     {
         if (intent is ExportIntents.FullTenantAuthorized or ExportIntents.MigrationPackage)
         {
-            throw new BusinessException(AuthorityExportErrorCodes.IntentNotAvailable, 422, "only the AuthorizedProjection intent is available");
+            return Governance(intent, format, scopeKind, formDefinitionId, recordIds, documents, related, selected, zone, grantId, history);
         }
 
         if (intent != ExportIntents.AuthorizedProjection)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "export_intent must be AuthorizedProjection") { Reason = ErrorReason.Of("EXPORT_INTENT_INVALID") };
+            throw new BusinessException("INVALID_REQUEST", 422, "export_intent must be AuthorizedProjection, FullTenantAuthorized or MigrationPackage") { Reason = ErrorReason.Of("EXPORT_INTENT_INVALID") };
+        }
+
+        if (grantId is not null || history)
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "a data-governance grant and record history belong to the FullTenantAuthorized and MigrationPackage intents") { Reason = ErrorReason.Of("EXPORT_INTENT_INVALID") };
         }
 
         if (format is null || !ExportFormats.All.Contains(format))
@@ -218,8 +238,46 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
             selected?.Order().ToList(), zone);
     }
 
+    /// <summary>
+    /// Phase C17 (OD-AI-15): a governance intent needs its data-governance grant (403 <c>DATA_GOVERNANCE_GRANT_REQUIRED</c> without one,
+    /// the Authority's answer), is a JsonArchive with documents and related records, has no field selection, and is scoped to the
+    /// organization or one form. History is a MigrationPackage option.
+    /// </summary>
+    private static ExportScope Governance(string intent, string? format, string? scopeKind, Guid? formDefinitionId, IReadOnlyList<Guid>? recordIds, bool documents, bool related, IReadOnlyList<Guid>? selected,
+        string? zone, Guid? grantId, bool history)
+    {
+        if (grantId is not { } grant || grant == Guid.Empty)
+        {
+            throw new BusinessException(AuthorityExportErrorCodes.DataGovernanceGrantRequired, 403, "this export needs an approved data-governance grant");
+        }
+
+        if (format != ExportFormats.JsonArchive || !documents || !related)
+        {
+            throw new BusinessException(AuthorityExportErrorCodes.FormatNotAvailable, 422, "a governance export is a JsonArchive with documents and related records");
+        }
+
+        if (selected is not null || recordIds is { Count: > 0 } || (history && intent != ExportIntents.MigrationPackage))
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "a governance export has no field selection or record list; record history is a MigrationPackage option") { Reason = ErrorReason.Of("EXPORT_INTENT_INVALID") };
+        }
+
+        if (scopeKind == ExportScopeKinds.Organization ? formDefinitionId is not null : scopeKind != ExportScopeKinds.Form || formDefinitionId is not { } form || form == Guid.Empty)
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "a governance export has scope_kind Organization, or Form with form_definition_id") { Reason = ErrorReason.Of("SCOPE_KIND_INVALID") };
+        }
+
+        if (string.IsNullOrWhiteSpace(zone) || zone.Length > 64)
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "presentation_iana_time_zone_id is required") { Reason = ErrorReason.Of("TIME_ZONE_REQUIRED") };
+        }
+
+        _ = ArtifactFormat.ExportJson.Zone(zone);
+        return new ExportScope(intent, format, scopeKind!, formDefinitionId, null, true, true, null, zone, grant, history);
+    }
+
     public AuthorityExportScopeRequest ToAuthority(Guid organizationId, string sessionDigestBase64, string mode, Guid? exportJobId, string? stepUpEvidence) =>
-        new(organizationId, sessionDigestBase64, mode, exportJobId, Intent, Format, ScopeKind, FormDefinitionId, FormRecordIds, RelatedRecordsIncluded, DocumentsIncluded, SelectedFieldDefinitionIds, TimeZone, stepUpEvidence);
+        new(organizationId, sessionDigestBase64, mode, exportJobId, Intent, Format, ScopeKind, FormDefinitionId, FormRecordIds, RelatedRecordsIncluded, DocumentsIncluded, SelectedFieldDefinitionIds, TimeZone, stepUpEvidence,
+            DataGovernanceGrantId, RecordHistoryIncluded);
 
     /// <summary>SHA-256 (hex) of the canonical request: binds an Idempotency-Key to one body; also the request digest of refusal audits.</summary>
     public string Digest()
@@ -227,6 +285,12 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
         var text = string.Join('\n',
             Intent, Format, ScopeKind, FormDefinitionId?.ToString("D") ?? "-", string.Join(',', (FormRecordIds ?? []).Select(id => id.ToString("D"))),
             DocumentsIncluded ? "1" : "0", RelatedRecordsIncluded ? "1" : "0", SelectedFieldDefinitionIds is null ? "*" : string.Join(',', SelectedFieldDefinitionIds.Select(id => id.ToString("D"))), TimeZone);
+        if (DataGovernanceGrantId is { } grant)
+        {
+            // Phase C17: governance requests bind their grant and history option too (AuthorizedProjection digests are unchanged).
+            text += "\n" + grant.ToString("D") + "\n" + (RecordHistoryIncluded ? "1" : "0");
+        }
+
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 }
@@ -295,7 +359,8 @@ public static class ExportJobLifecycle
             job.RelatedRecordsIncluded, job.PresentationIanaTimeZoneId, job.ExportJobState, job.JobRevisionNumber, job.TotalRecordCount, job.ProcessedRecordCount, job.PublicationCursorNumber,
             job.CommittedPartCount, job.ExportedDocumentCount, job.ArtifactPlaintextBytes, job.ManifestSha256Hex, job.LastErrorCode,
             job.ExportJobState == ExportJobStates.Failed ? ExportErrorCodes.IsRetryable(job.LastErrorCode) && job.AuthorityExportAuthorizationId is not null : ExportErrorCodes.IsRetryable(job.LastErrorCode),
-            job.InvalidationReasonCode, job.CreatedOn, job.GenerationDeadlineOn, job.ScopeExpiresOn, job.ReadyOn, job.ExpiresOn, job.TerminalOn, job.ExportFormatName == ExportFormats.Csv);
+            job.InvalidationReasonCode, job.CreatedOn, job.GenerationDeadlineOn, job.ScopeExpiresOn, job.ReadyOn, job.ExpiresOn, job.TerminalOn, job.ExportFormatName == ExportFormats.Csv,
+            job.DataGovernanceGrantId, job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount);
     }
 
     /// <summary>The record-set digest (§3.8.1) recomputed from the job's record rows (hints): a remapped, added or deleted row changes it.</summary>

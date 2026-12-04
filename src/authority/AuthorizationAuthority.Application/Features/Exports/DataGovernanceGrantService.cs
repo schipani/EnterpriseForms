@@ -244,6 +244,22 @@ public sealed class DataGovernanceGrantService(IAuthorityStore store, Permission
         }).ToList(), correlationId);
     }
 
+    /// <summary>One grant of the organization: its requester, or a manage_configuration / administer_security holder; otherwise the same 404 as none.</summary>
+    public async Task<DataGovernanceGrantState> GetAsync(VerifiedActor actor, Guid organizationId, Guid grantId, Guid correlationId, CancellationToken cancellationToken)
+    {
+        var decisions = await DecisionsAsync(actor, organizationId, [RequestedAction.ManageOrganization, RequestedAction.AdministerSecurity], correlationId, cancellationToken).ConfigureAwait(false);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var state = await scope.ReadOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+        var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+        var grant = await scope.Exports.FindGrantAsync(grantId, cancellationToken).ConfigureAwait(false);
+        if (grant is null || grant.OrganizationId != state.OrganizationId || (!decisions.Any(d => d.Allowed) && grant.RequestedByUserId != bound.AuthorityUserId))
+        {
+            throw NotAvailable();
+        }
+
+        return ToState(grant, bound.AuthorityUserId, false, false, false, clock.GetUtcNow());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static async Task<(OrganizationAuthorizationState Locked, BoundActor Bound, DataGovernanceGrant Grant)> LoadAsync(IAuthorityScope scope, Guid organizationId, Guid grantId, VerifiedActor actor, bool asTarget, CancellationToken cancellationToken)

@@ -54,7 +54,8 @@ public sealed record ExportPreviewResponse(
     int MaximumRecords,
     int MaximumDocuments,
     long MaximumArtifactBytes,
-    bool Lossy);
+    bool Lossy,
+    int ExcludedChallengedRecordCount = 0);
 
 /// <summary>
 /// One export job of the caller. Progress totals are the caller's own authorized set. <c>Paused</c> is not stored: the page shows it when

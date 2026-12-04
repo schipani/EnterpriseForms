@@ -155,6 +155,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher, EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher>(); // Phase C13 WP2
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Governance.DataGovernanceGrantHandlers>(); // Phase C17 (OD-AI-15)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();

@@ -210,6 +210,14 @@ export const ENDPOINTS = {
   "exports.manifestSignature": { method: "GET", path: "/api/v1/exports/{exportJobId}/manifest-signature" },
   "exports.signingKeys": { method: "GET", path: "/api/v1/exports/signing-keys" },
   "exports.mine": { method: "GET", path: "/api/v1/me/export-jobs" },
+  // Phase C17 (OD-AI-15): data-governance grants of the FullTenantAuthorized and MigrationPackage export intents.
+  "dataGovernance.list": { method: "GET", path: "/api/v1/data-governance-grants" },
+  "dataGovernance.request": { method: "POST", path: "/api/v1/data-governance-grants" },
+  "dataGovernance.approve": { method: "POST", path: "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve" },
+  "dataGovernance.approveTarget": { method: "POST", path: "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve-target" },
+  "dataGovernance.reject": { method: "POST", path: "/api/v1/data-governance-grants/{dataGovernanceGrantId}/reject" },
+  "dataGovernance.withdraw": { method: "POST", path: "/api/v1/data-governance-grants/{dataGovernanceGrantId}/withdraw" },
+  "dataGovernance.revoke": { method: "POST", path: "/api/v1/data-governance-grants/{dataGovernanceGrantId}/revoke" },
   "forms.updateRecordExporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
   "forms.recordExporters": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
   // Phase C13 (WP-0 §3.2–§3.12, §5): personal import jobs (PG-076, PG-026), the Record importers relation and the team-name directory

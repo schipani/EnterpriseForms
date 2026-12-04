@@ -9,6 +9,8 @@ import { ErrorPanel } from "../../support";
 import { useText, type ExportsText } from "../i18n";
 import { FormName, formNameOption } from "../i18n/formName";
 import { useExportRunner } from "../components/ExportRunnerProvider";
+import { GovernanceExportBuilder } from "../components/GovernanceExportBuilder";
+import type { GovernanceIntent } from "../api/governanceApi";
 import { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope } from "../model/exportScope";
 import { classificationLabel, classificationTone, dataTypeLabel, exportErrorMessage, formatBytes } from "../model/exportText";
 import { pickerOptions, storedKeyStatus, useCatalog } from "../../user-preferences";
@@ -74,6 +76,8 @@ export function NewExportPage() {
   const handoffIds = handoff ? handoff.formRecordIds.join(",") : null;
   const handoffSource = handoff?.source ?? null;
   const [pickedForm, setPickedForm] = useState<string | undefined>(undefined);
+  // Phase C17 (OD-AI-15): the governance intents need an approved data-governance grant; a handed-over record list is always a projection.
+  const [intent, setIntent] = useState<"AuthorizedProjection" | GovernanceIntent>("AuthorizedProjection");
 
   const scope: Scope | null = useMemo(() => {
     if (handoffIds !== null && handoffSource !== null) {
@@ -193,6 +197,22 @@ export function NewExportPage() {
         }
       />
       <div className="flex flex-col gap-4">
+        {handoff === null && !search.form ? (
+          <Card title={t("exports.intent.title")}>
+            <RadioGroup
+              legend={t("exports.intent.legend")}
+              value={intent}
+              onValueChange={(value) => setIntent(value === "FullTenantAuthorized" || value === "MigrationPackage" ? value : "AuthorizedProjection")}
+              options={[
+                { value: "AuthorizedProjection", label: t("exports.intent.AuthorizedProjection") },
+                { value: "FullTenantAuthorized", label: t("exports.intent.FullTenantAuthorized") },
+                { value: "MigrationPackage", label: t("exports.intent.MigrationPackage") },
+              ]}
+            />
+          </Card>
+        ) : null}
+        {intent !== "AuthorizedProjection" ? <GovernanceExportBuilder intent={intent} /> : (
+        <>
         <Card title={t("exports.scope.title")}>
           {scope === null ? (
             <div className="flex flex-col gap-3">
@@ -302,6 +322,8 @@ export function NewExportPage() {
             ) : null}
           </div>
         </Card>
+        </>
+        )}
       </div>
     </>
   );
