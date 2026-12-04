@@ -191,7 +191,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         var investigators = canManage ? await InvestigatorsAsync(context, names, cancellationToken).ConfigureAwait(false) : [];
         string? Name(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? "Former member" : null;
         var (dispositions, dispositionsAvailable) = await DispositionsAsync(context, incident, Name, cancellationToken).ConfigureAwait(false);
-        return new SecurityIncidentDetailResponse(
+        var response = new SecurityIncidentDetailResponse(
             described,
             incident.DetectionSourceName,
             incident.VerificationErrorCode,
@@ -205,10 +205,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList(),
             investigators,
             EvidenceStatement,
-            EvidenceStatementCode,
-            canManage,
-            dispositions,
-            dispositionsAvailable);
+            EvidenceStatementCode);
+        return response with { CanManageIncident = canManage, JournaledDispositions = dispositions, DispositionHistoryAvailable = dispositionsAvailable };
     }
 
     /// <summary>

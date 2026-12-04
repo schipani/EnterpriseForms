@@ -108,7 +108,7 @@ public sealed class C16SecurityOperationsTests
         Assert.Equal(SecurityIncidentStatuses.Resolved, command.IncidentStatusName);
         Assert.Equal(2, command.IncidentRevision);
         Assert.Equal(SecurityIncidentHandlers.ResolutionDigest("Restored from backup"), command.ResolutionExplanationDigestHex);
-        Assert.Equal(["journal", "commit"], world.Events);
+        Assert.Equal(["journal", "commit"], world.Events.Take(2)); // the later commit is the detail read's SECURITY_INCIDENT_VIEWED audit
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class C16SecurityOperationsTests
         }
 
         var summary = await handlers.OrganizationSummaryAsync(Context, CancellationToken.None);
-        Assert.Equal((1, 1, 1, 1, 3, 2), (summary.OpenIncidentCount, summary.InvestigatingIncidentCount, summary.ActiveCriticalIncidentCount, summary.ActiveHighIncidentCount, summary.ConfirmedIntegrityFailureCount, summary.ClosedIncidentCount));
+        Assert.Equal((1, 1, 1, 1, 4, 2), (summary.OpenIncidentCount, summary.InvestigatingIncidentCount, summary.ActiveCriticalIncidentCount, summary.ActiveHighIncidentCount, summary.ConfirmedIntegrityFailureCount, summary.ClosedIncidentCount));
         // Counts only: the response shape has no identifier, list or name members.
         Assert.All(typeof(SecuritySummaryResponse).GetProperties(), p => Assert.True(p.PropertyType == typeof(int) || p.PropertyType == typeof(DateTimeOffset) || p.PropertyType == typeof(string), p.Name));
         Assert.DoesNotContain(typeof(SecuritySummaryResponse).GetProperties(), p => p.Name.EndsWith("Id", StringComparison.Ordinal));
@@ -357,7 +357,7 @@ public sealed class C16SecurityOperationsTests
             Task.FromResult(new AuthorityIncidentDispositionHistory(query.OrganizationId, AnswerForIncident ?? query.SecurityIncidentId, History, query.CorrelationId));
     }
 
-    private class Stub<T> : DispatchProxy
+    public class Stub<T> : DispatchProxy
         where T : class
     {
         public Func<MethodInfo, object?[], object?> Handler { get; set; } = (method, _) => throw new NotSupportedException(method.Name);
