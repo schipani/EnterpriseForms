@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "11be925cbf5b087133df60a5b4357c4784b90810f55c7b876ecf4a7513429124",
-      "bytes": 23098
+      "sha256": "5458fea766c40770d952c1a943fb98403e2ac4e66d1e9c9d749922efc0917bd2",
+      "bytes": 23182
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "4f8be2becdc54a62b0f9493154c122e5d9c0f8394cb387fb7ecffb5adcfa9470",
-      "bytes": 437744
+      "sha256": "f37978eb56dfc6afacb1fe4a87deed46421016fb10c52d5f182a45f444d0911d",
+      "bytes": 440119
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
