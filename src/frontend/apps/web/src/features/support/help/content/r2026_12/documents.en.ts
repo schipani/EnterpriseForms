@@ -27,7 +27,7 @@ export const documents: HelpArea = {
       prerequisites: ["To download, you can read the document. To replace or remove, you can change the record's documents."],
       dependencies: ["Sharing a record shares documents only if they were chosen in the share."],
       steps: ["Open the record's documents and choose Download.", "Choose Replace and pick the new file. It becomes the current version once it is Ready.", "Choose Versions to see or download an earlier version.", "Choose Remove, enter a reason and confirm."],
-      outcomes: ["A removed document is unlinked from the record and its versions are kept for audit and recovery."],
+      outcomes: ["A document deleted under the organization's retention policy shows as deleted in the earlier versions that held it.", "A removed document is unlinked from the record and its versions are kept for audit and recovery."],
       guidance: ["Replace a document when it is the same document updated. Remove it when it should no longer be part of the record."],
       refusals: ["A document that is not Ready, or whose integrity could not be confirmed, is not offered for download.", "A person with a delegated share can view and download but not replace."],
       keywords: ["versions", "replace", "remove", "download"],

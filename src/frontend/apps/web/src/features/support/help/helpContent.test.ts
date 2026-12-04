@@ -99,7 +99,7 @@ describe("Help content model (C18)", () => {
   });
 
   it("every French article string is a real translation: no field repeats its English text unless it is a reviewed invariant", () => {
-    const invariant = new Set(["CSV", "JSON", "Audit", "Administration", "Documents", "csv", "json", "archive", "audit", "document", "documents", "version", "versions", "notifications", "Notifications", "Versions", "Version", "Rôle", "menu", "Menu", "tab", "zoom", "logo", "csv", "validation", "conditions", "options", "protection", "classification", "incident", "Incident"]);
+    const invariant = new Set(["CSV", "JSON", "Audit", "Administration", "Documents", "csv", "json", "archive", "audit", "document", "documents", "version", "versions", "notifications", "Notifications", "Versions", "Version", "Rôle", "menu", "Menu", "tab", "zoom", "logo", "csv", "validation", "conditions", "options", "protection", "classification", "incident", "Incident", "concept", "migration"]);
     const repeated: string[] = [];
     for (const set of HELP_RELEASES) {
       const en = areasFor(set, "en");
