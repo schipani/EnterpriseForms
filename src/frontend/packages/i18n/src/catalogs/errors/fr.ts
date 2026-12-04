@@ -816,4 +816,9 @@ export const fr = {
   "errors.reason.INVALID_REQUEST.CURSOR_INVALID": "Cette liste a changé ; rechargez-la depuis le début",
   "errors.reason.INVALID_REQUEST.ORGANIZATION_DEFAULTS_REQUIRED": "Toutes les valeurs par défaut de l'organisation sont obligatoires",
   "errors.reason.INVALID_REQUEST.EXPLICIT_VALUE_REQUIRED": "Choisissez une valeur pour {preference} lorsqu'un choix explicite est sélectionné",
+  "errors.code.RECORD_CHALLENGE_RECOVERY_CONFLICT": "Une demande de récupération de la phrase de passe est déjà ouverte pour cette fiche",
+  "errors.code.RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED": "Vous ne pouvez pas demander ni trancher la récupération de la phrase de passe de cette fiche",
+  "errors.code.RECORD_CHALLENGE_SETUP_REQUIRED": "Une phrase de passe doit être définie pour cette fiche avant d’en ouvrir le contenu",
+  "errors.code.RECORD_CHALLENGE_UNLOCK_REQUIRED": "Déverrouillez la fiche avec sa phrase de passe actuelle pour effectuer ce changement",
+  "errors.code.RECORD_SECURITY_POLICY_VERSION_CONFLICT": "La politique de sécurité des fiches a changé ; rechargez la page et réessayez",
 } as const satisfies Translation<typeof en>;
