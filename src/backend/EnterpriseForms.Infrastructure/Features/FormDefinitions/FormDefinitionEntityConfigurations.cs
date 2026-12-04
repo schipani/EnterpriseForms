@@ -130,6 +130,7 @@ public sealed class GroupDefinitionConfiguration : IEntityTypeConfiguration<Grou
         builder.Property(g => g.LifecycleStatus).HasMaxLength(20);
         builder.HasIndex(g => new { g.FormDefinitionId, g.GroupKey }).IsUnique().HasDatabaseName("uq_group_definitions_form_key");
         builder.HasOne<FormDefinition>().WithMany().HasForeignKey(g => g.FormDefinitionId).HasConstraintName("fk_group_definitions_definition");
+        builder.HasIndex(g => g.ParentGroupDefinitionId).HasDatabaseName("ix_group_definitions_parent");
         builder.HasOne<GroupDefinition>().WithMany().HasForeignKey(g => g.ParentGroupDefinitionId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_group_definitions_parent");
         builder.ToTable(t =>
         {
