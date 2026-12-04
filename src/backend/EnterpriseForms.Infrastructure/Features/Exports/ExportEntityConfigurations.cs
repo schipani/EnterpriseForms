@@ -33,6 +33,7 @@ public sealed class ExportJobConfiguration : IEntityTypeConfiguration<ExportJob>
         builder.Property(j => j.ManifestSha256Hex).HasMaxLength(64).IsFixedLength();
         builder.Property(j => j.LastErrorCode).HasMaxLength(64);
         builder.Property(j => j.InvalidationReasonCode).HasMaxLength(64);
+        builder.Ignore(j => j.IsGovernance);
         builder.HasIndex(j => new { j.TenantId, j.RequestedByUserId, j.IdempotencyKeyText }).IsUnique().HasDatabaseName("uq_export_jobs_idempotency");
         builder.HasIndex(j => new { j.TenantId, j.RequestedByUserId, j.CreatedOn, j.ExportJobId }).HasDatabaseName("ix_export_jobs_requester");
         builder.HasIndex(j => new { j.ExportJobState, j.ExpiresOn }).HasDatabaseName("ix_export_jobs_state");
@@ -41,9 +42,10 @@ public sealed class ExportJobConfiguration : IEntityTypeConfiguration<ExportJob>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_export_jobs_state", "export_job_state IN ('Admitted','Generating','Publishing','Ready','Cancelled','Failed','Invalidated','Expired')");
-            t.HasCheckConstraint("ck_export_jobs_intent", "export_intent_name = 'AuthorizedProjection'");
+            // Phase C17: the governance intents carry their data-governance grant (and only they do).
+            t.HasCheckConstraint("ck_export_jobs_intent", "export_intent_name IN ('AuthorizedProjection','FullTenantAuthorized','MigrationPackage') AND (export_intent_name = 'AuthorizedProjection') = (data_governance_grant_id IS NULL) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage') AND excluded_challenged_record_count >= 0");
             t.HasCheckConstraint("ck_export_jobs_format", "export_format_name IN ('JsonArchive','Csv')");
-            t.HasCheckConstraint("ck_export_jobs_scope_kind", "export_scope_kind_name IN ('Form','RecordList')");
+            t.HasCheckConstraint("ck_export_jobs_scope_kind", "export_scope_kind_name IN ('Form','RecordList','Organization') AND (export_scope_kind_name <> 'Organization' OR data_governance_grant_id IS NOT NULL)");
             t.HasCheckConstraint("ck_export_jobs_scope", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL)");
             t.HasCheckConstraint("ck_export_jobs_digests", "(scope_digest_hex IS NULL OR scope_digest_hex ~ '^[0-9a-f]{64}$') AND (record_set_digest_hex IS NULL OR record_set_digest_hex ~ '^[0-9a-f]{64}$') AND request_digest_hex ~ '^[0-9a-f]{64}$' AND (manifest_sha256_hex IS NULL OR manifest_sha256_hex ~ '^[0-9a-f]{64}$')");
             t.HasCheckConstraint("ck_export_jobs_counts", "job_revision_number >= 1 AND total_record_count >= 0 AND processed_record_count BETWEEN 0 AND total_record_count AND publication_cursor_number BETWEEN 0 AND total_record_count AND committed_part_count >= 0 AND artifact_plaintext_bytes >= 0 AND exported_document_count >= 0 AND consecutive_failure_count >= 0");

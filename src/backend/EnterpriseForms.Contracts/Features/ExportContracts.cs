@@ -17,7 +17,9 @@ public sealed record ExportScopeRequest(
     bool DocumentsIncluded,
     bool RelatedRecordsIncluded,
     IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
-    string PresentationIanaTimeZoneId);
+    string PresentationIanaTimeZoneId,
+    Guid? DataGovernanceGrantId = null,
+    bool RecordHistoryIncluded = false);
 
 /// <summary>Submission (<c>POST /exports</c>): the scope plus the synthetic Development/Testing step-up flag (PB-08 elsewhere).</summary>
 public sealed record CreateExportRequest(
@@ -30,7 +32,9 @@ public sealed record CreateExportRequest(
     bool RelatedRecordsIncluded,
     IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
     string PresentationIanaTimeZoneId,
-    bool UseDevelopmentStepUp = false);
+    bool UseDevelopmentStepUp = false,
+    Guid? DataGovernanceGrantId = null,
+    bool RecordHistoryIncluded = false);
 
 /// <summary>A field of the picker: readable in at least one in-scope record, with its classification badge (Authority-held).</summary>
 public sealed record ExportPreviewField(Guid FieldDefinitionId, Guid FormDefinitionId, string FieldLabel, string FieldDataType, string FieldClassification, int RecordCount);
@@ -84,7 +88,10 @@ public sealed record ExportJobResponse(
     DateTimeOffset? ReadyOn,
     DateTimeOffset? ExpiresOn,
     DateTimeOffset? TerminalOn,
-    bool Lossy);
+    bool Lossy,
+    Guid? DataGovernanceGrantId = null,
+    bool RecordHistoryIncluded = false,
+    int ExcludedChallengedRecordCount = 0);
 
 public sealed record ExportJobPageResponse(IReadOnlyList<ExportJobResponse> Items, string? NextCursor);
 
@@ -129,3 +136,50 @@ public sealed record ExportManifestStatementCopy(
 public sealed record ExportSigningKeyResponse(string KeyName, int KeyVersion, string SubjectPublicKeyInfoBase64, string Sha256Fingerprint, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter, bool CurrentSigningKey);
 
 public sealed record ExportSigningKeysResponse(string Algorithm, string Domain, bool SigningAvailable, IReadOnlyList<ExportSigningKeyResponse> Keys);
+
+// ---------------------------------------------------------------- Phase C17 (OD-AI-15): data-governance grants
+
+/// <summary>
+/// Request a data-governance grant (OrganizationOwner, step-up) for a <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export.
+/// <c>GrantScopeKind</c> <c>Organization</c> or <c>Form</c> (with <c>FormDefinitionId</c>); <c>TargetOrganizationId</c> and
+/// <c>RecordHistoryIncluded</c> are MigrationPackage options; the reason is 10..500 characters.
+/// </summary>
+public sealed record CreateDataGovernanceGrantRequest(
+    string ExportIntent,
+    string GrantScopeKind,
+    Guid? FormDefinitionId,
+    Guid? TargetOrganizationId,
+    bool RecordHistoryIncluded,
+    string GrantRequestReason,
+    bool UseDevelopmentStepUp = false);
+
+/// <summary>Approve, approve as the target organization, reject, withdraw or revoke (step-up where the Authority requires it).</summary>
+public sealed record DecideDataGovernanceGrantRequest(bool UseDevelopmentStepUp = false);
+
+/// <summary>One grant: who requested and approved it are shown by display name only when the caller's organization knows them.</summary>
+public sealed record DataGovernanceGrantResponse(
+    Guid DataGovernanceGrantId,
+    Guid OrganizationId,
+    string ExportIntent,
+    string GrantScopeKind,
+    Guid? FormDefinitionId,
+    Guid? TargetOrganizationId,
+    bool RecordHistoryIncluded,
+    string GrantRequestReason,
+    string? RequestedByDisplayName,
+    DateTimeOffset GrantRequestedOn,
+    DateTimeOffset GrantExpiresOn,
+    string GrantStatus,
+    string? ApprovedByDisplayName,
+    DateTimeOffset? GrantDecidedOn,
+    bool TargetApproved,
+    Guid? ExecutedExportJobId,
+    DateTimeOffset? GrantExecutedOn,
+    DateTimeOffset? GrantRevokedOn,
+    bool IsCallerRequester,
+    bool CanDecide,
+    bool CanApproveAsTarget,
+    bool CanRevoke,
+    bool CanWithdraw);
+
+public sealed record DataGovernanceGrantListResponse(IReadOnlyList<DataGovernanceGrantResponse> Items);

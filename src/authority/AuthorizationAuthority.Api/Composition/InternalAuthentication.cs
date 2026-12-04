@@ -65,6 +65,13 @@ public static class InternalAuthentication
     /// <summary>Phase C15: base64 SHA-256 digest of the caller's session secret (record challenge unlock binding); never an identity.</summary>
     public const string DelegatedSessionDigestHeader = "X-Delegated-Session-Digest";
 
+    /// <summary>
+    /// Phase C17: the governance export authorization a content read is made for (FullTenantAuthorized/MigrationPackage generation,
+    /// publication and download re-verification). A reference only: the Authority releases content through it only when that authorization
+    /// is the caller's own, live, and its data-governance grant is executed and unrevoked (GovernanceExportBasis).
+    /// </summary>
+    public const string GovernanceExportAuthorizationHeader = "X-Governance-Export-Authorization";
+
     public static IServiceCollection AddInternalAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<IdentityOptions>(configuration.GetSection(IdentityOptions.SectionName));
@@ -181,7 +188,12 @@ public static class InternalAuthentication
         var actor = validator.Validate(assertion, workload);
         // Phase C15: the session digest travels with the actor to every service (a repeated header is ignored: fail closed, no session).
         var digests = context.Request.Headers[DelegatedSessionDigestHeader];
-        return digests.Count == 1 && !string.IsNullOrWhiteSpace(digests[0]) ? actor with { DelegatedSessionDigestBase64 = digests[0] } : actor;
+        actor = digests.Count == 1 && !string.IsNullOrWhiteSpace(digests[0]) ? actor with { DelegatedSessionDigestBase64 = digests[0] } : actor;
+        // Phase C17: a repeated or malformed governance header is ignored (the read then uses the caller's own access only).
+        var governance = context.Request.Headers[GovernanceExportAuthorizationHeader];
+        return governance.Count == 1 && Guid.TryParseExact(governance[0], "D", out var exportAuthorizationId) && exportAuthorizationId != Guid.Empty
+            ? actor with { GovernanceExportAuthorizationId = exportAuthorizationId }
+            : actor;
     }
 
     /// <summary>Like <see cref="RequireActor"/> but returns null when no assertion header is present (workload-only operations that carry their own authorization reference). An invalid assertion is still rejected.</summary>

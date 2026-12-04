@@ -62,6 +62,7 @@ public static class ExportAuthorizationComposition
 
         services.AddSingleton(sp => new ExportManifestSigningGate(sp.GetRequiredService<ExportManifestSigner>(), sp.GetRequiredService<ExportManifestVerifier>()));
         services.AddSingleton<ExportAuthorizationService>();
+        services.AddSingleton<DataGovernanceGrantService>(); // Phase C17 (OD-AI-15)
         return services;
     }
 

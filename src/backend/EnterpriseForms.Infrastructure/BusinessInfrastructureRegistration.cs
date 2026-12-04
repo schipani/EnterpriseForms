@@ -57,6 +57,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<ISearchIndexAdministrationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-2 rebuild
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IDataGovernanceAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C17 (OD-AI-15)
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads

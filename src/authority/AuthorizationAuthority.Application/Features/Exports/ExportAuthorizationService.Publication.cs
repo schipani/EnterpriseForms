@@ -22,6 +22,9 @@ public sealed partial class ExportAuthorizationService
 
     private const int MaximumEntries = 5_000;
 
+    /// <summary>Phase C17: governance archives also carry definitions, identities and history entries.</summary>
+    private const int MaximumGovernanceEntries = 200_000;
+
     private const int MaximumItemsPerRecord = 10_000;
 
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
@@ -186,7 +189,9 @@ public sealed partial class ExportAuthorizationService
         // (1)/(7) The manifest's own ids and conventions.
         var csv = authorization.ExportFormatName == ExportFormats.Csv;
         // C14: schema 1 (C12) and schema 2 (adds the source-label languages, a business claim like the labels themselves) are accepted.
-        if (!ExportManifestJsonV1.IsSupportedSchemaVersion(manifest.SchemaVersion) || manifest.ExportJobId != authorization.ExportJobId || manifest.OrganizationId != state.OrganizationId
+        // C17: schema 3 for governance intents and only for them.
+        if (!ExportManifestJsonV1.IsSupportedSchemaVersion(manifest.SchemaVersion) || (manifest.SchemaVersion == ExportManifestJsonV1.SchemaVersion3) != authorization.IsGovernance
+            || manifest.ExportJobId != authorization.ExportJobId || manifest.OrganizationId != state.OrganizationId
             || manifest.ExportAuthorizationId != authorization.ExportAuthorizationId || manifest.RequestedByUserId != authorization.RequestedByAuthorityUserId
             || manifest.Intent != authorization.ExportIntentName || manifest.Format != authorization.ExportFormatName)
         {
@@ -202,7 +207,9 @@ public sealed partial class ExportAuthorizationService
             return ("MANIFEST_CONVENTIONS_INVALID", manifest);
         }
 
-        if (manifest.Records.Count > options.MaximumRecords || manifest.Documents.Count > options.MaximumDocuments || manifest.Entries.Count is 0 or > MaximumEntries
+        var governance = authorization.IsGovernance;
+        if (manifest.Records.Count > (governance ? options.MaximumGovernanceRecords : options.MaximumRecords) || manifest.Documents.Count > (governance ? options.MaximumGovernanceDocuments : options.MaximumDocuments)
+            || manifest.Entries.Count is 0 || manifest.Entries.Count > (governance ? MaximumGovernanceEntries : MaximumEntries)
             || manifest.Records.Any(r => r.Items.Count > MaximumItemsPerRecord) || manifest.Fields.Count > 10_000)
         {
             return ("MANIFEST_BOUNDS_EXCEEDED", manifest);
@@ -289,11 +296,20 @@ public sealed partial class ExportAuthorizationService
             })
             .Concat(formIds.Select(f => new SpiceDbCheck(ResourceTypeNames.FormDefinition, f.ToString("D"), ExportRecordsPermission, ResourceTypeNames.User, subject)))
             .ToList();
-        var outcomes = await verifier.CheckBulkAsync(pin, checks, cancellationToken).ConfigureAwait(false);
+        // Phase C17: a governance export's basis is its executed grant (complete projections of the resolved set), never the
+        // requester's own access; the grant must still be executed by this authorization and unrevoked.
+        var outcomes = governance
+            ? Enumerable.Repeat(SpiceDbCheckOutcome.Allowed, checks.Count).ToList()
+            : (await verifier.CheckBulkAsync(pin, checks, cancellationToken).ConfigureAwait(false)).ToList();
         string? failure = null;
         if (outcomes.Skip(recordIds.Count * 2).Any(o => o != SpiceDbCheckOutcome.Allowed) || Enumerable.Range(0, recordIds.Count).Any(i => outcomes[i * 2] != SpiceDbCheckOutcome.Allowed))
         {
             failure = "AUTHORIZATION_CHANGED";
+        }
+
+        if (governance && failure is null)
+        {
+            failure = await ValidateGovernanceManifestAsync(scope, state.OrganizationId, authorization, manifest, cancellationToken).ConfigureAwait(false);
         }
 
         // Phase C15: an export never carries a challenged record (it has no unlock session); a challenge enabled since resolution refuses.

@@ -836,7 +836,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw AuthorityException.NotReady("authorization state moved during head lookup");
         }
 
-        if (discover != SpiceDbCheckOutcome.Allowed)
+        // Phase C17: a governance export reads the records of its resolved set through its executed data-governance grant.
+        if (discover != SpiceDbCheckOutcome.Allowed && !await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound!, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false))
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
@@ -888,7 +889,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw AuthorityException.NotReady("authorization state moved during history");
         }
 
-        if (read != SpiceDbCheckOutcome.Allowed)
+        if (read != SpiceDbCheckOutcome.Allowed && !await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false))
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
@@ -1280,6 +1281,11 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         var subject = bound.AuthorityUserId.ToString("D");
         var recordId = formRecordId.ToString("D");
         var fullRead = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, requestedAction == RequestedAction.Edit ? "edit" : "read", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false) == SpiceDbCheckOutcome.Allowed;
+        // Phase C17: a governance export's record (read action only) is read completely through its executed data-governance grant.
+        if (!fullRead && requestedAction == RequestedAction.Read && await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false))
+        {
+            fullRead = true;
+        }
         if (!fullRead)
         {
             var discover = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, "discover", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false);

@@ -68,6 +68,42 @@ public static class ExportAuthorizationEndpoints
             .WithName("GetExportSigningKeys")
             .WithSummary("The pinned export manifest seal keys from Authority configuration (never a database): name, version, SubjectPublicKeyInfo, SHA-256 fingerprint and validity window. Recipients trust fingerprints obtained from release evidence and operator documentation.");
 
+        // Phase C17 (OD-AI-15): data-governance grants of the governance export intents. Evidence routes, never security commands.
+        var grants = endpoints.MapGroup(InternalApi.Prefix + "/data-governance-grants").WithTags("Exports").RequireAuthorization(InternalAuthentication.WorkloadPolicy);
+
+        grants.MapPost("/", static async Task<Ok<DataGovernanceGrantState>> (RequestDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RequestAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("RequestDataGovernanceGrant")
+            .WithSummary("OrganizationOwner (manage_configuration) with step-up requests a FullTenantAuthorized or MigrationPackage grant (scope Organization or Form; optional cross-organization target for MigrationPackage; reason 10..500). Expires 24 h after the request unless executed. Journal DataGovernanceGrantRequested.");
+
+        grants.MapGet("/", static async Task<Ok<DataGovernanceGrantList>> (Guid organizationId, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ListAsync(InternalAuthentication.RequireActor(context, validator), organizationId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("ListDataGovernanceGrants")
+            .WithSummary("The organization's grants (as source or as cross-organization target), newest first, for manage_configuration or administer_security holders. No record content.");
+
+        grants.MapPost("/{dataGovernanceGrantId:guid}/approve", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ApproveAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("ApproveDataGovernanceGrant")
+            .WithSummary("A different OrganizationOwner or Security Administrator with step-up approves (self-approval: 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL). Grants no record access to anyone. Journal DataGovernanceGrantApproved.");
+
+        grants.MapPost("/{dataGovernanceGrantId:guid}/approve-target", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ApproveAsTargetAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("ApproveDataGovernanceGrantAsTarget")
+            .WithSummary("Cross-organization MigrationPackage: an OrganizationOwner of the target organization (organization_id = target) with step-up approves. Journal DataGovernanceGrantTargetApproved.");
+
+        grants.MapPost("/{dataGovernanceGrantId:guid}/reject", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RejectAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("RejectDataGovernanceGrant");
+
+        grants.MapPost("/{dataGovernanceGrantId:guid}/withdraw", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.WithdrawAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("WithdrawDataGovernanceGrant");
+
+        grants.MapPost("/{dataGovernanceGrantId:guid}/revoke", static async Task<Ok<DataGovernanceGrantState>> (Guid dataGovernanceGrantId, DecideDataGovernanceGrantRequest request, HttpContext context, DataGovernanceGrantService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.RevokeAsync(InternalAuthentication.RequireActor(context, validator), dataGovernanceGrantId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("RevokeDataGovernanceGrant")
+            .WithSummary("Requester or an approver-role holder revokes an approved or executed grant; an executed grant's export authorization is revoked with it (no publication or retrieval afterwards, PB13-15).");
+
         return endpoints;
     }
 }
