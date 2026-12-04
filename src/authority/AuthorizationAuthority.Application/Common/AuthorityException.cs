@@ -17,6 +17,12 @@ public static class AuthorityErrorCodes
 
     /// <summary>R-53: a new item names an id that is already bound or was accepted before (reintroduction or reuse).</summary>
     public const string ItemIdentityReused = "ITEM_IDENTITY_REUSED";
+
+    /// <summary>
+    /// Phase C16 (nested repeating groups): a candidate's group entries do not form a valid tree — an entry names a parent entry
+    /// that is not a group entry of the same candidate, the chain loops, or it is deeper than <c>ContentItemIdentityRules.MaxGroupDepth</c>.
+    /// </summary>
+    public const string GroupStructureInvalid = "GROUP_STRUCTURE_INVALID";
     public const string IntegrityQuarantine = "INTEGRITY_QUARANTINE";
     public const string IntegrityVerificationFailed = "INTEGRITY_VERIFICATION_FAILED";
     public const string IdempotencyConflict = "IDEMPOTENCY_CONFLICT";

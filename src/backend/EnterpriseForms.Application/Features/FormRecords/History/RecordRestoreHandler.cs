@@ -54,7 +54,9 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         {
             blockedCode = "RESTORE_UNSUPPORTED";
             blocked = "This version can't be restored exactly: " + plan.Unsupported + ".";
-            blockedReason = ErrorReason.Of("SECTION_REMOVED_AND_CHANGED").Key("groupKey", plan.UnsupportedGroupKey);
+            blockedReason = plan.UnsupportedNestedSection
+                ? ErrorReason.Of("NESTED_SECTION_RESTORE_UNSUPPORTED").Key("groupKey", plan.UnsupportedGroupKey)
+                : ErrorReason.Of("SECTION_REMOVED_AND_CHANGED").Key("groupKey", plan.UnsupportedGroupKey);
         }
         else if (!plan.HasChanges)
         {
@@ -117,7 +119,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         var plan = loaded.Plan;
         if (plan.Unsupported is not null)
         {
-            throw new BusinessException("RESTORE_UNSUPPORTED", 422, plan.Unsupported);
+            throw new BusinessException("RESTORE_UNSUPPORTED", 422, plan.Unsupported) { Reason = plan.UnsupportedNestedSection ? ErrorReason.Of("NESTED_SECTION_RESTORE_UNSUPPORTED").Key("groupKey", plan.UnsupportedGroupKey) : null };
         }
 
         if (!plan.HasChanges)

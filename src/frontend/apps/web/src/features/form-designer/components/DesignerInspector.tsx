@@ -1,6 +1,6 @@
 import type { FieldDefinitionResponse, GroupDefinitionResponse, RelationshipDefinitionResponse, StrengthenFieldProtectionRequest } from "@enterpriseforms/api-client";
-import { applyEditValues, elementKey, fieldCells, findElement, isEmptyRow, maxSpanAt, maxSpanFor, moveToNewRow, neighbourKey, placeAtCell, placedIds, refusalMessage, sameScope, sectionGrid, setSectionRepeat, setSpan, setStartOnNewRow, swapElements, toEditValues, updateElementByKey, updateSection, validateEditValues, type DesignerSelection, type FieldEditValues, type GridEditResult, type GridOperation } from "@enterpriseforms/form-designer";
-import { CONTROLS_BY_TYPE, REPEAT_CEILING, type DocumentElement, type FieldDataType, type FieldElement, type FormLayout, type LayoutElement, type LayoutRepeat, type RelatedElement } from "@enterpriseforms/form-renderer";
+import { applyEditValues, elementKey, fieldCells, findElement, isEmptyRow, maxSpanAt, maxSpanFor, moveToNewRow, neighbourKey, nestingParentCandidates, placeAtCell, placedIds, refusalMessage, sameScope, sectionGrid, setSectionRepeat, setSpan, setStartOnNewRow, swapElements, toEditValues, updateElementByKey, updateSection, validateEditValues, type DesignerSelection, type FieldEditValues, type GridEditResult, type GridOperation } from "@enterpriseforms/form-designer";
+import { CONTROLS_BY_TYPE, MAX_GROUP_DEPTH, REPEAT_CEILING, type DocumentElement, type FieldDataType, type FieldElement, type FormLayout, type LayoutElement, type LayoutRepeat, type RelatedElement } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Checkbox, errorTextClass, IconButton, Select, StatusMessage, Tabs, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState, type ReactNode } from "react";
 import { classificationLabel, CurrentProtectionSection } from "./FieldSecuritySection";
@@ -51,7 +51,8 @@ export interface DesignerInspectorProps {
   /** Repeating groups of the form (Phase C3). */
   groups?: readonly GroupDefinitionResponse[] | undefined;
   /** "Allow multiple entries" on an empty section: creates a group (or reuses an unplaced one) and places it in the section. */
-  onEnableRepeat?: ((sectionIndex: number, existingGroupDefinitionId: string | null) => void) | undefined;
+  /** `parentGroupDefinitionId` (Phase C16): the group a new nested section repeats inside; null for a record-level section. */
+  onEnableRepeat?: ((sectionIndex: number, existingGroupDefinitionId: string | null, parentGroupDefinitionId?: string | null) => void) | undefined;
   enableRepeatPending?: boolean | undefined;
   enableRepeatError?: unknown;
 }
@@ -624,8 +625,12 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
   const section = layout.sections[sectionIndex]!;
   const repeat = section.repeat;
   const placedGroups = new Set(layout.sections.flatMap((candidate) => (candidate.repeat ? [candidate.repeat.groupDefinitionId] : [])));
-  const reusable = (props.groups ?? []).filter((group) => !placedGroups.has(group.groupDefinitionId));
+  // A group nested in another (C16) can be reused only while its parent section is placed.
+  const reusable = (props.groups ?? []).filter((group) => !placedGroups.has(group.groupDefinitionId) && (!group.parentGroupDefinitionId || placedGroups.has(group.parentGroupDefinitionId)));
   const [reuse, setReuse] = useState<string>("new");
+  const nestingParents = nestingParentCandidates(layout, sectionIndex);
+  const [nestIn, setNestIn] = useState<string>("none");
+  const parentSection = repeat?.parentGroupDefinitionId ? layout.sections.find((candidate) => candidate.repeat?.groupDefinitionId === repeat.parentGroupDefinitionId) : undefined;
   const group = repeat ? props.groups?.find((candidate) => candidate.groupDefinitionId === repeat.groupDefinitionId) : undefined;
   const update = (patch: Partial<LayoutRepeat>) => repeat && onChange(setSectionRepeat(layout, sectionIndex, { ...repeat, ...patch }));
   const [minText, setMinText] = useState(String(repeat?.minOccurrences ?? 0));
@@ -657,7 +662,7 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
         }
         onCheckedChange={(checked) => {
           if (checked) {
-            props.onEnableRepeat?.(sectionIndex, reuse === "new" ? null : reuse);
+            props.onEnableRepeat?.(sectionIndex, reuse === "new" ? null : reuse, reuse === "new" && nestIn !== "none" ? nestIn : null);
           } else {
             onChange(setSectionRepeat(layout, sectionIndex, undefined));
           }
@@ -666,9 +671,20 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
       {!repeat && reusable.length > 0 && section.elements.length === 0 ? (
         <Select label={t("designer.inspector.entriesGroup")} value={reuse} disabled={!canDesign} options={[{ value: "new", label: t("designer.inspector.newGroup") }, ...reusable.map((candidate) => ({ value: candidate.groupDefinitionId, label: t("designer.inspector.existingGroup", { name: candidate.groupDisplayName }) }))]} onValueChange={setReuse} helpText={t("designer.inspector.reuseGroupHelp")} />
       ) : null}
+      {!repeat && reuse === "new" && nestingParents.length > 0 && section.elements.length === 0 ? (
+        <Select
+          label={t("designer.inspector.nestIn")}
+          value={nestIn}
+          disabled={!canDesign}
+          options={[{ value: "none", label: t("designer.inspector.nestNone") }, ...nestingParents.map((candidate) => ({ value: candidate.repeat!.groupDefinitionId, label: t("designer.inspector.nestEach", { name: candidate.title?.trim() || candidate.sectionKey }) }))]}
+          onValueChange={setNestIn}
+          helpText={t("designer.inspector.nestHelp", { depth: MAX_GROUP_DEPTH })}
+        />
+      ) : null}
       {props.enableRepeatError ? <ErrorPanel error={props.enableRepeatError} /> : null}
       {repeat ? (
         <>
+          {repeat.parentGroupDefinitionId ? <p className="text-xs text-muted">{t("designer.inspector.nestedIn", { name: parentSection?.title?.trim() || parentSection?.sectionKey || repeat.parentGroupDefinitionId })}</p> : null}
           {group ? (
             <p className="text-xs text-muted">
               {t("designer.inspector.groupKey")} <code>{group.groupKey}</code> {t("designer.inspector.groupKeyPermanent")}

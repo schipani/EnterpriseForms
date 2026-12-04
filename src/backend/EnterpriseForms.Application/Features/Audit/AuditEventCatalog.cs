@@ -292,7 +292,7 @@ public static partial class AuditEventCatalog
         // Form design
         Add(AuditActions.FormCreated, "Form created", "A form definition was registered with the Authorization Authority.", [CommandId]);
         Add(AuditActions.FormDraftUpdated, "Form draft changed", "The form's draft changed (layout saved, restored from a version, a field, repeating group or related list defined).",
-            [Count("draftRevision", "Draft revision"), Count("elements", "Layout elements"), Count("fromVersionNumber", "Restored from version"), Id("childFormDefinitionId", "Child form"), Id("groupDefinitionId", "Repeating group"),
+            [Count("draftRevision", "Draft revision"), Count("elements", "Layout elements"), Count("fromVersionNumber", "Restored from version"), Id("childFormDefinitionId", "Child form"), Id("groupDefinitionId", "Repeating group"), Id("parentGroupDefinitionId", "Parent repeating group"),
                 Code("dataType", "Data type"), Code("classification", "Classification"), Code("protectionMode", "Protection"), AuthorityCommandId, Code("optionSelectionMode", "Option selection"), Id("optionListId", "Option list")],
             [FieldKey, DesignLabel("groupKey", "Group key"), DesignLabel("key", "Related list key")]);
         Add(AuditActions.FormVersionPublished, "Form version published", "An immutable form version was published.", [Count("versionNumber", "Version"), Count("elements", "Layout elements"), Count("addedElements", "Elements added"), Count("removedElements", "Elements removed"), Count("behaviourChanges", "Behaviour changes"), Count("presentationChanges", "Presentation changes")], [ChangeReason]);
@@ -308,7 +308,7 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FormVersionBehaviorChanged, "Form version behaviour changed", "Which published layout the form's records are viewed and edited with changed; no record, value or version changed.",
             [Code("previousVersionBehavior", "Previous behaviour"), Code("versionBehavior", "New behaviour"), Count("formDefinitionRevision", "Form revision"), Id("currentFormVersionId", "Current version")], [ChangeReason]);
         Add(AuditActions.FieldConfigurationChanged, "Field settings changed", "A field's catalog settings changed; its identity, key and type are unchanged.",
-            [Code("dataType", "Data type"), Status("descriptionChanged", "Description changed"), Count("fieldDefinitionRevision", "Field revision")],
+            [Code("dataType", "Data type"), Status("descriptionChanged", "Description changed"), Count("fieldDefinitionRevision", "Field revision"), Id("previousGroupDefinitionId", "Previous repeating group"), Id("groupDefinitionId", "Repeating group")],
             [FieldKey, DesignLabel("previousDisplayName", "Previous field label"), DesignLabel("newDisplayName", "New field label")]);
         Add(AuditActions.FieldOptionsChanged, "Field options changed", "A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged.",
             [Count("changes", "Changes"), Count("added", "Options added"), Count("relabeled", "Options relabeled"), Count("deactivated", "Options deactivated"), Count("reactivated", "Options reactivated"),

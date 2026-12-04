@@ -116,7 +116,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             groups.Select(ToGroup).ToList());
     }
 
-    public static GroupDefinitionResponse ToGroup(GroupDefinition g) => new(g.GroupDefinitionId, g.GroupKey, g.GroupDisplayName, g.LifecycleStatus);
+    public static GroupDefinitionResponse ToGroup(GroupDefinition g) => new(g.GroupDefinitionId, g.GroupKey, g.GroupDisplayName, g.LifecycleStatus, g.ParentGroupDefinitionId);
 
     /// <summary>
     /// Creates the stable repeating group behind a section that allows multiple entries (Phase C3). The group key is
@@ -150,18 +150,34 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             throw new BusinessException("LIMIT_EXCEEDED", 422, "a form may define at most 25 repeating groups") { Reason = ErrorReason.Of("GROUP_LIMIT_REACHED").Number("maxCount", 25) };
         }
 
+        // Phase C16: a nested group names a group of the same form; the chain stays within GroupNesting.MaxDepth (the parent is permanent).
+        if (request.ParentGroupDefinitionId is { } parentGroupId)
+        {
+            if (existing.All(g => g.GroupDefinitionId != parentGroupId))
+            {
+                throw new BusinessException("INVALID_REQUEST", 422, "the parent repeating group does not belong to this form") { Reason = ErrorReason.Of("GROUP_PARENT_NOT_IN_FORM") };
+            }
+
+            var parents = existing.ToDictionary(g => g.GroupDefinitionId, g => g.ParentGroupDefinitionId);
+            if (GroupNesting.Depth(parentGroupId, parents) + 1 > GroupNesting.MaxDepth)
+            {
+                throw GroupNesting.TooDeep();
+            }
+        }
+
         var group = new GroupDefinition
         {
             GroupDefinitionId = Guid.CreateVersion7(),
             FormDefinitionId = formDefinitionId,
             GroupKey = request.GroupKey!,
             GroupDisplayName = request.GroupDisplayName.Trim(),
+            ParentGroupDefinitionId = request.ParentGroupDefinitionId,
             LifecycleStatus = "Available",
             CreatedOn = now,
             CreatedByUserId = context.LocalUserId,
         };
         scope.AddGroupDefinition(group);
-        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormDraftUpdated, "repeating group defined", formDefinitionId: formDefinitionId, metadata: new { groupKey = group.GroupKey, groupDefinitionId = group.GroupDefinitionId });
+        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormDraftUpdated, "repeating group defined", formDefinitionId: formDefinitionId, metadata: new { groupKey = group.GroupKey, groupDefinitionId = group.GroupDefinitionId, parentGroupDefinitionId = group.ParentGroupDefinitionId });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToGroup(group);
     }
@@ -493,6 +509,68 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         }
 
         var options = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).Where(o => o.FieldDefinitionId == fieldDefinitionId).ToList();
+        return ToFieldResponses([field], options)[0];
+    }
+
+    /// <summary>
+    /// Phase C16 cross-scope move: changes which repeating group a field belongs to (or makes it a record-level field). Membership is
+    /// otherwise permanent (values are stored per entry or per record), so the change is refused while any stored value of the field
+    /// exists in any revision (<c>FIELD_HAS_VALUES</c>) or while any published version places it (<c>FIELD_PUBLISHED</c>); document
+    /// fields never enter a repeating section. Values are never moved, cleared or reinterpreted. The layout move is a draft change.
+    /// </summary>
+    public async Task<FieldDefinitionResponse> ChangeFieldGroupAsync(RequestContext context, Guid formDefinitionId, Guid fieldDefinitionId, ChangeFieldGroupRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var field = await scope.FindFieldDefinitionAsync(formDefinitionId, fieldDefinitionId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new BusinessException("NOT_FOUND", 404, "field not found");
+        if (request.ExpectedFieldRevision != field.FieldDefinitionRevision)
+        {
+            throw new BusinessException("FIELD_REVISION_CONFLICT", 409, "the field was changed by someone else; reload and retry");
+        }
+
+        var options = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).Where(o => o.FieldDefinitionId == fieldDefinitionId).ToList();
+        if (field.GroupDefinitionId == request.GroupDefinitionId)
+        {
+            return ToFieldResponses([field], options)[0];
+        }
+
+        if (request.GroupDefinitionId is { } target)
+        {
+            if ((await scope.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).All(g => g.GroupDefinitionId != target))
+            {
+                throw new BusinessException("INVALID_REQUEST", 422, "the repeating group does not belong to this form") { Reason = ErrorReason.Of("GROUP_NOT_IN_FORM") };
+            }
+
+            if (field.FieldDataType == FieldDataTypes.File)
+            {
+                throw new BusinessException("FIELD_SCOPE_CHANGE_REFUSED", 409, "document fields cannot be placed in a section that allows multiple entries") { Reason = ErrorReason.Of("FIELD_IS_DOCUMENT").Key("fieldKey", field.FieldKey) };
+            }
+        }
+
+        if (await scope.CountOldFormRowsOfFieldAsync(fieldDefinitionId, encryptedForm: false, cancellationToken).ConfigureAwait(false) + await scope.CountOldFormRowsOfFieldAsync(fieldDefinitionId, encryptedForm: true, cancellationToken).ConfigureAwait(false) > 0)
+        {
+            throw new BusinessException("FIELD_SCOPE_CHANGE_REFUSED", 409, $"'{field.FieldKey}' already holds values; its values would change meaning, so it stays in its section") { Reason = ErrorReason.Of("FIELD_HAS_VALUES").Key("fieldKey", field.FieldKey) };
+        }
+
+        foreach (var version in await scope.GetFormVersionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false))
+        {
+            if (FormLayoutCodec.Parse(version.LayoutJson).FieldElements.Any(e => e.FieldDefinitionId == fieldDefinitionId))
+            {
+                throw new BusinessException("FIELD_SCOPE_CHANGE_REFUSED", 409, $"'{field.FieldKey}' is part of published version {version.VersionNumber}; it stays in its section") { Reason = ErrorReason.Of("FIELD_PUBLISHED").Key("fieldKey", field.FieldKey).Number("versionNumber", version.VersionNumber) };
+            }
+        }
+
+        var previous = field.GroupDefinitionId;
+        var now = clock.GetUtcNow();
+        field.GroupDefinitionId = request.GroupDefinitionId;
+        field.FieldDefinitionRevision++;
+        field.ModifiedOn = now;
+        field.ModifiedByUserId = context.LocalUserId;
+        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FieldConfigurationChanged, "field moved between record-level and repeating sections before it held any value", formDefinitionId: formDefinitionId, fieldDefinitionId: fieldDefinitionId, metadata: new { fieldKey = field.FieldKey, dataType = field.FieldDataType, fieldDefinitionRevision = field.FieldDefinitionRevision, previousGroupDefinitionId = previous, groupDefinitionId = field.GroupDefinitionId });
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToFieldResponses([field], options)[0];
     }
 
@@ -1607,8 +1685,8 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             }
         }
 
-        var groupIds = (await scope.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).Select(g => g.GroupDefinitionId).ToHashSet();
-        FormRules.ValidateLayout(layout, fields, optionsByField, groupIds);
+        var groupDefinitions = await scope.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
+        FormRules.ValidateLayout(layout, fields, optionsByField, groupDefinitions.Select(g => g.GroupDefinitionId).ToHashSet(), groupDefinitions.ToDictionary(g => g.GroupDefinitionId, g => g.ParentGroupDefinitionId));
     }
 
     /// <summary>Default selections and the options snapshot only make sense for a dropdown: defaults must name active options of the field (at most one for a single-select), and a required dropdown needs something to choose.</summary>

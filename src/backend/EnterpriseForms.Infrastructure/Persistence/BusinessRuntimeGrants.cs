@@ -116,7 +116,7 @@ public static class BusinessRuntimeGrants
         ["organization_catalog_changes"] = ["change_state_name", "authority_security_command_id", "change_resolved_on", "change_resolved_by_user_id"],
         ["organization_setting_candidates"] = ["candidate_state_name", "candidate_resolved_on"],
         ["form_definition_translations"] = ["translated_form_definition_name", "translated_form_definition_description", "translation_source_digest", "modified_on", "modified_by_user_id", "translation_removed_on", "translation_removed_by_user_id"],
-        ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
+        ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id", "group_definition_id"],
     };
 
     public static void Apply(DbContext context, string runtimeRole)

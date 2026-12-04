@@ -389,6 +389,8 @@ export const en = {
   "audit.metadata.grantUsers": "Users granted",
   "audit.metadata.groupChanges": "Repeating group changes",
   "audit.metadata.groupDefinitionId": "Repeating group",
+  "audit.metadata.parentGroupDefinitionId": "Parent repeating group",
+  "audit.metadata.previousGroupDefinitionId": "Previous repeating group",
   "audit.metadata.groupKey": "Group key",
   "audit.metadata.idempotencyKeyDigest": "Idempotency key digest",
   "audit.metadata.importAuthorizationId": "Import authorization",

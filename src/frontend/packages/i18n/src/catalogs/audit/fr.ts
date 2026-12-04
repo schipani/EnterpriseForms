@@ -387,6 +387,8 @@ export const fr = {
   "audit.metadata.grantUsers": "Utilisateurs autorisés",
   "audit.metadata.groupChanges": "Modifications des groupes répétitifs",
   "audit.metadata.groupDefinitionId": "Groupe répétitif",
+  "audit.metadata.parentGroupDefinitionId": "Groupe répétitif parent",
+  "audit.metadata.previousGroupDefinitionId": "Groupe répétitif précédent",
   "audit.metadata.groupKey": "Clé du groupe",
   "audit.metadata.idempotencyKeyDigest": "Empreinte de la clé d'idempotence",
   "audit.metadata.importAuthorizationId": "Autorisation d'importation",

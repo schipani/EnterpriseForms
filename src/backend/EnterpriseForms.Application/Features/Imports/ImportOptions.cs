@@ -118,6 +118,9 @@ public static class ImportErrorCodes
     public const string AuthorityUnavailable = "AUTHORITY_UNAVAILABLE";
     public const string Expired = "IMPORT_EXPIRED";
 
+    /// <summary>Phase C16: entries of a nested repeating section (inside another section's entries) cannot be imported in this version.</summary>
+    public const string NestedSectionUnsupported = "IMPORT_NESTED_SECTION_UNSUPPORTED";
+
     /// <summary>The business catalog no longer reproduces the approval (the job is Stale; AI review M1).</summary>
     public const string CatalogChanged = "IMPORT_CATALOG_CHANGED";
 

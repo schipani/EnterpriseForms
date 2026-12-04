@@ -1,6 +1,6 @@
 import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
+import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type CrossScopeMoveRequest, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
 import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, DataTable, Dialog, FieldLayoutProvider, LoadingBlock, menuContentClass, menuItemClass, RowActions, Select, SideNavTabs, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
@@ -215,9 +215,11 @@ export function DesignerPage() {
   });
   // "Allow multiple entries": the stable group is created on the server (or an unplaced one reused), then placed in the empty section.
   const enableRepeat = useMutation({
-    mutationFn: async ({ sectionIndex, existingGroupDefinitionId }: { sectionIndex: number; existingGroupDefinitionId: string | null }) => {
+    mutationFn: async ({ sectionIndex, existingGroupDefinitionId, parentGroupDefinitionId }: { sectionIndex: number; existingGroupDefinitionId: string | null; parentGroupDefinitionId: string | null }) => {
       if (existingGroupDefinitionId) {
-        return { sectionIndex, groupDefinitionId: existingGroupDefinitionId };
+        // An existing group keeps the parent it was created with (C16: nesting is permanent).
+        const existing = (detail.data?.groups ?? []).find((group) => group.groupDefinitionId === existingGroupDefinitionId);
+        return { sectionIndex, groupDefinitionId: existingGroupDefinitionId, parentGroupDefinitionId: existing?.parentGroupDefinitionId ?? null };
       }
       const section = layout!.sections[sectionIndex]!;
       // An untitled section's group gets a default display name in the designer's language; its stable key stays "entries".
@@ -228,13 +230,27 @@ export function DesignerPage() {
       for (let n = 2; existingKeys.has(groupKey); n += 1) {
         groupKey = `${baseKey}_${n}`.slice(0, 64);
       }
-      const group = await api.forms.createGroup(formDefinitionId, { groupKey, groupDisplayName: title.slice(0, 200) }).then((r) => r.result);
-      return { sectionIndex, groupDefinitionId: group.groupDefinitionId };
+      const group = await api.forms.createGroup(formDefinitionId, { groupKey, groupDisplayName: title.slice(0, 200), ...(parentGroupDefinitionId ? { parentGroupDefinitionId } : {}) }).then((r) => r.result);
+      return { sectionIndex, groupDefinitionId: group.groupDefinitionId, parentGroupDefinitionId };
     },
-    onSuccess: async ({ sectionIndex, groupDefinitionId }) => {
-      setLayoutTracked((current) => (current ? setSectionRepeat(current, sectionIndex, { groupDefinitionId, minOccurrences: 0, maxOccurrences: 10, allowAdd: true, allowRemove: true, allowReorder: true }) : current));
+    onSuccess: async ({ sectionIndex, groupDefinitionId, parentGroupDefinitionId }) => {
+      setLayoutTracked((current) => (current ? setSectionRepeat(current, sectionIndex, { groupDefinitionId, minOccurrences: 0, maxOccurrences: 10, allowAdd: true, allowRemove: true, allowReorder: true, ...(parentGroupDefinitionId ? { parentGroupDefinitionId } : {}) }) : current));
       announce(t("designer.notice.repeatEnabled"));
       await invalidate();
+    },
+  });
+  // Phase C16 cross-scope move: the server changes the field's group first (refused while it holds values or is published);
+  // only then does the canvas move the tile. A refusal leaves the layout and every value unchanged and is shown below the canvas.
+  const crossScopeMove = useMutation({
+    mutationFn: async (request: CrossScopeMoveRequest) => {
+      const field = detail.data!.fields.find((candidate) => candidate.fieldDefinitionId === request.fieldDefinitionId)!;
+      await api.forms.changeFieldGroup(formDefinitionId, request.fieldDefinitionId, { groupDefinitionId: request.targetGroupDefinitionId, expectedFieldRevision: Number(field.fieldDefinitionRevision) });
+      return request;
+    },
+    onSuccess: async (request) => {
+      await invalidate();
+      request.commit();
+      announce(t("designer.notice.fieldScopeChanged", { name: request.label, section: request.targetSectionTitle }));
     },
   });
   /**
@@ -612,7 +628,7 @@ export function DesignerPage() {
         // type, help text and placeholder live only in the quick inspector).
         onOpenConfig: (key, tab) => setConfigTarget({ key, tab: tab ?? "validation" }),
         groups: form.groups ?? [],
-        onEnableRepeat: (sectionIndex, existingGroupDefinitionId) => enableRepeat.mutate({ sectionIndex, existingGroupDefinitionId }),
+        onEnableRepeat: (sectionIndex, existingGroupDefinitionId, parentGroupDefinitionId) => enableRepeat.mutate({ sectionIndex, existingGroupDefinitionId, parentGroupDefinitionId: parentGroupDefinitionId ?? null }),
         enableRepeatPending: enableRepeat.isPending,
         enableRepeatError: enableRepeat.error,
       }
@@ -721,7 +737,13 @@ export function DesignerPage() {
               setConfigTarget({ key, tab: "validation" });
             }}
             announce={announce}
+            onCrossScopeMove={canDesign ? (request) => crossScopeMove.mutate(request) : undefined}
           />
+          {crossScopeMove.error ? (
+            <div className="mt-3" data-cross-scope-refusal>
+              <ErrorPanel error={crossScopeMove.error} />
+            </div>
+          ) : null}
         </div>
         {/* Sticky, not scroll-capped: the quick panel is short by design (Phase C3 designer UX refinement), so it never
             needs a scrollbar of its own — it just stays in view, offset below the pinned header, while the canvas scrolls. */}

@@ -166,6 +166,12 @@ public sealed class GroupDefinition
 
     public string GroupDisplayName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Phase C16 nested repeating groups: the group whose entries this group repeats inside (one level of nesting per link, at most
+    /// three levels in all). Permanent from creation, like a field's group membership, so stored occurrences never change meaning.
+    /// </summary>
+    public Guid? ParentGroupDefinitionId { get; set; }
+
     public string LifecycleStatus { get; set; } = "Available";
 
     public DateTimeOffset CreatedOn { get; set; }

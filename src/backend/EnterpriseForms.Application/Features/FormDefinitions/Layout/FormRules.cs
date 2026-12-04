@@ -224,12 +224,13 @@ public static class FormRules
     /// form, operators and values fit the source type, no field depends on itself (directly or through a chain), and the
     /// behaviour flags are consistent. Throws LAYOUT_INVALID with an explanation the designer can act on.
     /// </summary>
-    public static void ValidateLayout(FormLayout layout, IReadOnlyDictionary<Guid, FieldDefinition> fieldsById, IReadOnlyDictionary<Guid, List<FieldOption>> optionsByField, IReadOnlySet<Guid>? groupDefinitionIds = null)
+    public static void ValidateLayout(FormLayout layout, IReadOnlyDictionary<Guid, FieldDefinition> fieldsById, IReadOnlyDictionary<Guid, List<FieldOption>> optionsByField, IReadOnlySet<Guid>? groupDefinitionIds = null, IReadOnlyDictionary<Guid, Guid?>? groupParents = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(fieldsById);
         ArgumentNullException.ThrowIfNull(optionsByField);
         ValidateGroups(layout, fieldsById, groupDefinitionIds ?? new HashSet<Guid>());
+        ValidateGroupNesting(layout, groupParents);
         var placedFields = layout.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is not null).ToDictionary(e => e.FieldDefinitionId!.Value);
         var dependencies = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var element in layout.Elements)
@@ -357,6 +358,35 @@ public static class FormRules
                         : $"'{field.FieldKey}' belongs to a repeating section and can only be placed in that section", ErrorReason.Of("FIELD_GROUP_MISMATCH").Key("fieldKey", field.FieldKey).Key("sectionKey", section.SectionKey).Boolean("inRepeatingSection", field.GroupDefinitionId is not null));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Nested repeating sections (Phase C16): a section's <c>parentGroupDefinitionId</c> equals its group's permanent parent
+    /// (when the catalogue is known), the parent group is placed by a repeating section of this layout, and the chain is acyclic
+    /// and at most <see cref="GroupNesting.MaxDepth"/> levels deep. A nested group can only be placed while its parent is placed.
+    /// </summary>
+    private static void ValidateGroupNesting(FormLayout layout, IReadOnlyDictionary<Guid, Guid?>? groupParents)
+    {
+        var placed = layout.Sections.Where(s => s.Repeat is not null).ToDictionary(s => s.Repeat!.GroupDefinitionId, s => s);
+        foreach (var (groupId, section) in placed)
+        {
+            var parent = section.Repeat!.ParentGroupDefinitionId;
+            if (groupParents is not null && groupParents.TryGetValue(groupId, out var permanent) && permanent != parent)
+            {
+                throw Invalid($"section '{section.Title}': the section it repeats inside cannot change (it is fixed when the section allows multiple entries)", ErrorReason.Of("GROUP_PARENT_MISMATCH").Key("sectionKey", section.SectionKey));
+            }
+
+            if (parent is { } p && !placed.ContainsKey(p))
+            {
+                throw Invalid($"section '{section.Title}' repeats inside entries of a section that is not in this layout; place that section first", ErrorReason.Of("GROUP_PARENT_NOT_PLACED").Key("sectionKey", section.SectionKey));
+            }
+        }
+
+        var parents = placed.ToDictionary(p => p.Key, p => p.Value.Repeat!.ParentGroupDefinitionId);
+        foreach (var groupId in placed.Keys)
+        {
+            GroupNesting.Depth(groupId, parents);
         }
     }
 
