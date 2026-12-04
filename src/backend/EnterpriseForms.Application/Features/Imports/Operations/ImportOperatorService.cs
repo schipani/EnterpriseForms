@@ -153,6 +153,13 @@ public sealed class ImportOperatorService(IBusinessStore store, IImportOperatorA
             throw new BusinessException(AuthorityImportOperatorErrorCodes.Conflict, 409, "the approval is not approved, or it expired");
         }
 
+        // C16-AIR-09: only the requester or the approver executes, checked before anything runs (the Authority's Complete checks it again).
+        // Both facts come from the Authority's own approval record read as the caller.
+        if (!approval.IsCallerRequester && !approval.IsCallerDecider)
+        {
+            throw new BusinessException(AuthorityImportOperatorErrorCodes.NotAllowed, 403, "only the requester or the approver may execute an approved operator action");
+        }
+
         AuthorityCompleteImportOperatorApprovalRequest completion;
         if (approval.OperatorActionName == AuthorityImportOperatorActions.ReleaseImportSourceKeys && approval.ImportJobId is { } jobId)
         {

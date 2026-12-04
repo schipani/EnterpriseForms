@@ -387,7 +387,18 @@ public interface IFieldSearchPolicyAuthority
 
     /// <summary>Journals one execution over the caller's own catalogue snapshot on the Authority audit stream.</summary>
     Task RecordSearchExecutionAsync(DelegatedUserContext user, Guid searchCatalogueSnapshotId, SearchExecutionEvidence evidence, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase C16 (C16-AIR-06/18): the forms the caller may field-search (live, an Active approval, <c>query_fields</c>), from Authority
+    /// state at one authorization revision. Search across forms takes its candidate forms only from here.
+    /// </summary>
+    Task<AuthoritySearchableForms> GetSearchableFormsAsync(DelegatedUserContext user, SearchableFormsQuery query, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("searchable forms are read from the Authorization Authority");
 }
+
+public sealed record SearchableFormsQuery(Guid OrganizationId);
+
+public sealed record AuthoritySearchableForms(Guid OrganizationId, long AuthorizationRevision, IReadOnlyList<Guid> FormDefinitionIds, Guid CorrelationId);
 
 // ---- Owner message 7: Security Administrators (mirrors AuthorizationAuthority.Contracts.V1 SecurityAdministratorRoster) ----
 

@@ -159,6 +159,12 @@ public sealed class ImportOperatorApprovalService(IAuthorityStore store, TimePro
             throw new AuthorityException(ImportErrorCodes.OperatorApprovalInvalid, 422, false, "a rotation reports the new key version; a release reports its ledger entry count");
         }
 
+        // C16-AIR-10: a rotation creates exactly the next key version; anything else would journal evidence that misstates it.
+        if (approval.OperatorActionName == ImportOperatorActions.RotateImportDuplicateMacKey && request.CompletedMacKeyVersion != approval.ExpectedMacKeyVersion + 1)
+        {
+            throw new AuthorityException(ImportErrorCodes.OperatorApprovalInvalid, 422, false, "a rotation completes with the expected key version plus one");
+        }
+
         approval.ApprovalStatusName = ImportOperatorApprovalStates.Completed;
         approval.ApprovalCompletedOn = now;
         approval.CompletedMacKeyVersion = request.CompletedMacKeyVersion;
@@ -251,7 +257,8 @@ public sealed class ImportOperatorApprovalService(IAuthorityStore store, TimePro
     private static ImportOperatorApprovalState ToState(ImportOperatorApproval a, Guid callerUserId, DateTimeOffset now, Guid correlationId) =>
         new(a.ImportOperatorApprovalId, a.OperatorActionName, a.ImportJobId, a.ExpectedMacKeyVersion, a.RequestedByAuthorityUserId, a.ApprovalRequestReason, a.ApprovalRequestedOn, a.ApprovalExpiresOn,
             ImportOperatorApprovalStates.IsOpen(a.ApprovalStatusName) && now >= a.ApprovalExpiresOn ? ImportOperatorApprovalStates.Expired : a.ApprovalStatusName,
-            a.DecidedByAuthorityUserId, a.ApprovalDecidedOn, a.ApprovalCompletedOn, a.CompletedMacKeyVersion, a.ReleasedLedgerEntryCount, a.RequestedByAuthorityUserId == callerUserId, correlationId);
+            a.DecidedByAuthorityUserId, a.ApprovalDecidedOn, a.ApprovalCompletedOn, a.CompletedMacKeyVersion, a.ReleasedLedgerEntryCount, a.RequestedByAuthorityUserId == callerUserId, correlationId,
+            a.DecidedByAuthorityUserId == callerUserId);
 
     // Journal body: identifiers, codes, counts and times only (never the reason text, a key, a source key or a record id).
     private sealed record OperatorApprovalBody(Guid ImportOperatorApprovalId, string OperatorAction, Guid? ImportJobId, int? ExpectedMacKeyVersion, Guid AuthorityUserId, Guid RequestedByAuthorityUserId,

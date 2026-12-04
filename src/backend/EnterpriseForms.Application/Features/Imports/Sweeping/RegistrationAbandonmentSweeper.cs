@@ -93,14 +93,63 @@ public sealed class RegistrationAbandonmentSweeper(IBusinessStore store, IImport
     /// <summary>
     /// The business cleanup of records the Authority answered abandoned (also after a crash between the answer and the cleanup): the active
     /// parent link is marked Removed (its list slot is free; the row is kept) and the audit event is recorded, once.
+    /// <para>
+    /// C16-AIR-12: a business check row marked abandoned is only a hint. Before any cleanup the record is nominated to the Authority again,
+    /// and the business acts only on the Authority's own terminal answer with its command id (an already abandoned registration answers
+    /// AlreadyAbandoned). A planted row the Authority does not confirm is closed without touching any link and without an abandonment audit
+    /// event, so it can neither remove a live child link nor claim an abandonment the Authority never made.
+    /// </para>
     /// </summary>
     private async Task<int> CleanUpAsync(CancellationToken cancellationToken)
     {
+        List<(Guid TenantId, Guid FormRecordId)> hinted;
+        await using (var read = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            hinted = (await read.GetPendingAbandonmentCleanupsAsync(options.RegistrationAbandonmentBatchSize, cancellationToken).ConfigureAwait(false)).Select(c => (c.TenantId, c.FormRecordId)).ToList();
+        }
+
+        if (hinted.Count == 0)
+        {
+            return 0;
+        }
+
+        var confirmed = new Dictionary<(Guid TenantId, Guid FormRecordId), AuthorityAbandonedRecordRegistration>();
+        foreach (var tenant in hinted.GroupBy(c => c.TenantId))
+        {
+            try
+            {
+                var answer = await authority.AbandonRecordRegistrationsAsync(new AuthorityAbandonRecordRegistrationsRequest(tenant.Key, [.. tenant.Select(c => c.FormRecordId)]), cancellationToken).ConfigureAwait(false);
+                var nominated = tenant.Select(c => c.FormRecordId).ToHashSet();
+                foreach (var item in answer.Items.Where(i => nominated.Contains(i.FormRecordId)))
+                {
+                    confirmed[(tenant.Key, item.FormRecordId)] = item;
+                }
+            }
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException or TimeoutException)
+            {
+                // Unconfirmed now: the cleanup waits for the next sweep (nothing is done on the business hint alone).
+            }
+        }
+
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var pending = await scope.GetPendingAbandonmentCleanupsAsync(options.RegistrationAbandonmentBatchSize, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
+        var cleaned = 0;
+        var changed = false;
         foreach (var check in pending)
         {
+            if (!confirmed.TryGetValue((check.TenantId, check.FormRecordId), out var answer))
+            {
+                continue; // no Authority answer for it in this sweep
+            }
+
+            changed = true;
+            check.BusinessCleanupCompletedOn = now;
+            if (!RecordRegistrationAbandonmentCheck.IsTerminal(answer.OutcomeName) || answer.SecurityCommandId is null)
+            {
+                continue; // the Authority does not confirm the abandonment: no link change, no abandonment audit
+            }
+
             var link = await scope.FindActiveChildLinkAsync(check.FormRecordId, cancellationToken).ConfigureAwait(false);
             if (link is not null && link.TenantId == check.TenantId)
             {
@@ -123,18 +172,19 @@ public sealed class RegistrationAbandonmentSweeper(IBusinessStore store, IImport
                 TargetEntityId = check.FormRecordId,
                 CorrelationIdentifier = Guid.CreateVersion7(),
                 EventDescription = "the Authority abandoned a record registration that never received accepted content",
-                EventMetadataJson = JsonSerializer.Serialize(new { commandId = check.AbandonmentSecurityCommandId, reasonCode = check.AbandonmentReasonCode, childLinkRemoved = link is not null && link.TenantId == check.TenantId }, Json),
+                // The command and reason come from the Authority's confirming answer, never from the business check row.
+                EventMetadataJson = JsonSerializer.Serialize(new { commandId = answer.SecurityCommandId, reasonCode = Code(answer.ReasonCode), childLinkRemoved = link is not null && link.TenantId == check.TenantId }, Json),
                 EventSchemaVersion = 1,
             });
-            check.BusinessCleanupCompletedOn = now;
+            cleaned++;
         }
 
-        if (pending.Count > 0)
+        if (changed)
         {
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return pending.Count;
+        return cleaned;
     }
 
     /// <summary>The Authority's outcome name when it is one of the three known values (else NotEligible: never treated as abandoned).</summary>

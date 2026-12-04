@@ -63,23 +63,21 @@ public sealed class CrossFormSearchHandler(FieldSearchLimits limits, IFieldSearc
             throw SearchException.RequestInvalid("request body required", ErrorReason.Of("REQUEST_BODY_REQUIRED"));
         }
 
-        // Candidate forms: a concept's mapped forms, or (free text) every form of the organization's directory. The Authority decides
-        // which of them the caller may search at all; a form the caller may not know about yields no field (same as no approval).
+        // Candidate forms (C16-AIR-06/18): only the forms the Authority lists as field-searchable for the caller (live, an Active approval,
+        // query_fields) — never business form rows, so a business-database writer cannot make a form silently drop out of a "complete"
+        // result. A concept narrows them to its mapped forms (mappings only select; they never add a form or a field).
         Dictionary<Guid, HashSet<Guid>>? mapped = null;
         FieldSearchCondition condition;
-        IReadOnlyCollection<Guid> candidates;
         switch (request.SearchMode)
         {
             case FreeTextMode:
                 condition = ValidateCondition(request, new FieldSearchCondition(ValidationPlaceholder, FieldSearchOperators.Contains, FieldSearchValueTypes.StringType, request.Text));
-                candidates = limits.ExecutionEnabled ? (await directory.GetNamesAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).FormNames.Keys.ToList() : [];
                 break;
             case ConceptMode when request.FieldConceptId is { } conceptId && conceptId != Guid.Empty:
                 var scope = await concepts.GetConceptScopeAsync(context.OrganizationId, conceptId, cancellationToken).ConfigureAwait(false)
                             ?? throw SearchException.RequestInvalid("the concept is not available for search", ErrorReason.Of("FIELD_CONCEPT_NOT_AVAILABLE"));
                 condition = ValidateCondition(request, new FieldSearchCondition(ValidationPlaceholder, request.Operator ?? string.Empty, scope.Concept.ConceptDataType, request.Value, request.LowerBound, request.UpperBound));
                 mapped = scope.MappedFields.GroupBy(f => f.FormDefinitionId).ToDictionary(g => g.Key, g => g.Select(f => f.FieldDefinitionId).ToHashSet());
-                candidates = mapped.Keys;
                 break;
             case ConceptMode:
                 throw SearchException.RequestInvalid("choose a concept", ErrorReason.Of("FIELD_CONCEPT_REQUIRED"));
@@ -92,6 +90,17 @@ public sealed class CrossFormSearchHandler(FieldSearchLimits limits, IFieldSearc
             throw SearchException.TrustedSearchNotEnabled();
         }
 
+        AuthoritySearchableForms searchable;
+        try
+        {
+            searchable = await policy.GetSearchableFormsAsync(context.ToDelegatedUser(), new SearchableFormsQuery(context.OrganizationId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw ex.HttpStatusCode >= 500 || ex.Retryable ? SearchException.VerificationUnavailable("AUTHORITY_UNAVAILABLE", retryable: true) : SearchException.SnapshotChanged();
+        }
+
+        IReadOnlyList<Guid> candidates = mapped is null ? searchable.FormDefinitionIds : searchable.FormDefinitionIds.Where(mapped.ContainsKey).ToList();
         if (candidates.Count > limits.MaximumCrossFormCandidateForms)
         {
             throw SearchException.VerificationLimit("forms");
@@ -100,7 +109,7 @@ public sealed class CrossFormSearchHandler(FieldSearchLimits limits, IFieldSearc
         using var lease = await admission.AdmitAsync(context.LocalUserId, cancellationToken).ConfigureAwait(false);
         var started = clock.GetTimestamp();
         var budget = TimeSpan.FromSeconds(limits.MaximumExecutionSeconds);
-        var (plans, revision) = await PlanAsync(context, candidates, mapped, condition, started, budget, cancellationToken).ConfigureAwait(false);
+        var (plans, revision) = await PlanAsync(context, candidates, mapped, condition, searchable.AuthorizationRevision, started, budget, cancellationToken).ConfigureAwait(false);
 
         var snapshots = new List<Guid>();
         var matches = new List<CrossFormSearchMatch>();
@@ -209,10 +218,11 @@ public sealed class CrossFormSearchHandler(FieldSearchLimits limits, IFieldSearc
     }
 
     private async Task<(List<FormPlan> Plans, long Revision)> PlanAsync(RequestContext context, IReadOnlyCollection<Guid> candidates, Dictionary<Guid, HashSet<Guid>>? mapped,
-        FieldSearchCondition condition, long started, TimeSpan budget, CancellationToken cancellationToken)
+        FieldSearchCondition condition, long listedAtRevision, long started, TimeSpan budget, CancellationToken cancellationToken)
     {
         var plans = new List<FormPlan>();
-        long? revision = null;
+        // The capabilities of every form must be read at the revision the searchable-form list was read at (one coherent state).
+        long? revision = listedAtRevision;
         foreach (var formId in candidates.OrderBy(id => id))
         {
             if (clock.GetElapsedTime(started) > budget)
