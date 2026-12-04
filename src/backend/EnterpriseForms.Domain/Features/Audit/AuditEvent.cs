@@ -135,6 +135,18 @@ public static class AuditActions
     /// <summary>C-221: an ended import's outcomes or duplicate ledger stay unreconciled (escalation schedule) or its reconciliation stopped.</summary>
     public const string ImportReconciliationUnresolved = "IMPORT_RECONCILIATION_UNRESOLVED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
+
+    // Phase C17 (OD-AI-15/16): migration imports. Identifiers, counts, codes and digests only (no values, claims or file names).
+    public const string MigrationImportSubmitted = "MIGRATION_IMPORT_SUBMITTED";
+    public const string MigrationImportVerified = "MIGRATION_IMPORT_VERIFIED";
+    public const string MigrationImportMappingApproved = "MIGRATION_IMPORT_MAPPING_APPROVED";
+    public const string MigrationImportCompleted = "MIGRATION_IMPORT_COMPLETED";
+    public const string MigrationImportPartiallyCompleted = "MIGRATION_IMPORT_PARTIALLY_COMPLETED";
+    public const string MigrationImportFailed = "MIGRATION_IMPORT_FAILED";
+    public const string MigrationImportCancelled = "MIGRATION_IMPORT_CANCELLED";
+
+    /// <summary>Content revisions committed by a migration import through the normal path; the original actor and time are provenance only.</summary>
+    public const string RecordRevisionImported = "RECORD_REVISION_IMPORTED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
 

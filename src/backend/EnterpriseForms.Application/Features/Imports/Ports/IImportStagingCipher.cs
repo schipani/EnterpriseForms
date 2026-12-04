@@ -11,7 +11,10 @@ public static class ImportObjectKinds
     public const string ExecutionReport = "ExecutionReport";
     public const string JobSeed = "JobSeed";
 
-    public static readonly IReadOnlyList<string> All = [SourcePart, DryRunReport, ExecutionReport, JobSeed];
+    /// <summary>Phase C17: a staged MigrationPackage part; the "import job" of its identity is the migration import job.</summary>
+    public const string MigrationPackagePart = "MigrationPackagePart";
+
+    public static readonly IReadOnlyList<string> All = [SourcePart, DryRunReport, ExecutionReport, JobSeed, MigrationPackagePart];
 
     /// <summary>The AAD object kind of a report of <paramref name="reportKind"/> (<c>ImportReportKinds</c>).</summary>
     public static string Report(string? reportKind) => reportKind switch

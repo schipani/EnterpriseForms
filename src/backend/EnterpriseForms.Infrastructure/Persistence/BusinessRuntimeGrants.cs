@@ -43,6 +43,9 @@ public static class BusinessRuntimeGrants
         // No DELETE: an abandoned candidate is tombstoned by its state column.
         "organization_catalog_option_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities",
         "organization_catalog_changes", "organization_setting_candidates",
+        // Phase C17 (OD-AI-15/16): migration import jobs and their staged package parts (insert plus the column-level UPDATE below; identity
+        // columns are never updatable, nothing is deletable) and the insert-only imported-revision provenance markers.
+        "migration_import_jobs", "migration_import_job_parts", "imported_record_revisions",
     ];
 
     /// <summary>
@@ -108,6 +111,15 @@ public static class BusinessRuntimeGrants
             "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on", "artifacts_erased_on", "ledger_reconciled_on", "approved_keyed_item_count", "evidence_reconciliation_attempt_count", "evidence_reconciliation_attempted_on", "evidence_reconciliation_stopped_on", "outcome_evidence_read_on", "job_modified_on",
         ],
         ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
+        ["migration_import_jobs"] =
+        [
+            "migration_job_state", "migration_job_revision", "package_byte_length", "received_part_count", "source_organization_id", "is_cross_organization", "package_intent_name",
+            "package_manifest_sha256", "source_export_job_id", "package_form_count", "package_version_count", "package_record_count", "package_history_revision_count", "package_document_count",
+            "identity_claim_count", "identity_mapping_json", "identity_mapping_digest_hex", "identity_mapping_approved_on", "identity_mapping_approved_by_user_id", "approval_used_development_step_up",
+            "migration_progress_json", "imported_form_count", "published_version_count", "imported_record_count", "imported_revision_count", "applied_owner_count", "ignored_claim_count",
+            "failed_item_count", "skipped_document_count", "last_error_code", "job_modified_on", "terminal_on",
+        ],
+        ["migration_import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on"],
         ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],
         ["organization_catalog_option_policies"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],
         ["organization_list_configurations"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],

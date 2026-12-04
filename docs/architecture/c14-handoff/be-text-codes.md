@@ -108,6 +108,21 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
+| `IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED` | — | — | Owner mappings of a migration import must be approved by an Organization Owner | Authority pass-through (C17 ImportIdentityMappingService) |
+| `IMPORT_IDENTITY_TARGET_UNAVAILABLE` | — | — | A mapped person or team is not an active user or team of this organization | L-MIGI (C17 Imports); Authority pass-through (C17 ImportIdentityMappingService) |
+| `MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED` | — | — | A migration import creates forms: the designer role is required | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_FORM_REFUSED` | — | — | A form of the migration package could not be created | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_MAPPING_INCOMPLETE` | — | — | Map or ignore every person and team of the package, then approve the mapping | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_MAPPING_INVALID` | — | — | The identity mapping does not match the package's people and teams | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_NOT_FOUND` | — | — | Migration import not found | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_OWNER_TRANSFER_REFUSED` | — | — | The owner from the identity mapping could not be applied; the importer remains the owner | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_PACKAGE_CHANGED` | — | — | The staged package or the stored mapping no longer matches what was verified and approved | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_PARENT_NOT_IMPORTED` | — | — | The record was not imported because its parent record was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_RECORD_REFUSED` | — | — | A record of the migration package was refused | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_STATE_INVALID` | — | — | The migration import is not in the state this action needs | L-MIGI (C17 Imports) |
+| `MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED` | — | — | The cross-organization migration was not approved by this organization | L-MIGI (C17 Imports) |
+| `MIGRATION_PACKAGE_INTENT_NOT_SUPPORTED` | — | — | The file is not a migration package or a full organization archive | L-MIGI (C17 Imports) |
+| `MIGRATION_PACKAGE_TARGET_MISMATCH` | — | — | The package was exported from another organization and is not destined for this one | L-MIGI (C17 Imports) |
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
 | `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
 | `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
@@ -749,6 +764,13 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `MEMBERSHIP_REQUEST_CANCELLED` | Membership request cancelled | A pending membership request was cancelled. | L-BE-TEXT (Audit) |
 | `MEMBERSHIP_REQUEST_REPLACED` | Membership request edited | A pending membership request was replaced by a new request awaiting two operator approvals. | L-BE-TEXT (Audit) |
 | `MEMBER_OWNED_RECORDS_VIEWED` | Member's owned records listed | The records a member owns were listed for reassignment. | L-BE-TEXT (Audit) |
+| `MIGRATION_IMPORT_CANCELLED` | Migration import cancelled | The migration import was cancelled; nothing committed was rolled back. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_COMPLETED` | Migration import completed | Every form, version, record and approved owner of the package was imported through the normal paths. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_FAILED` | Migration import failed | The migration package was refused. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_MAPPING_APPROVED` | Migration identity mapping approved | The Authority approved the identity mapping of a migration import (step-up); owner mappings are applied later as ordinary ownership transfers. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_PARTIALLY_COMPLETED` | Migration import partially completed | The migration import ended; some records or owners were refused by the normal paths and are reported. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_SUBMITTED` | Migration import created | A migration import of a signed package was created. | L-MIGI (C17 Audit) |
+| `MIGRATION_IMPORT_VERIFIED` | Migration package verified | The package's signature, manifest, entries and organization binding were verified; the signature confers no permission. | L-MIGI (C17 Audit) |
 | `OPTION_LIST_CHANGED` | Shared option list changed | A shared option list was created or changed; fields keep their own copies until they sync. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_DISABLED` | Catalogue option disabled | The organization disabled a catalogue option for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_CATALOG_OPTION_ENABLED` | Catalogue option enabled | The organization enabled a catalogue option again for new selections. | L-BE-TEXT (Audit) |
@@ -776,6 +798,7 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_OWNERSHIP_HISTORY_VIEWED` | Ownership history viewed | A record's ownership history was viewed. | L-BE-TEXT (Audit) |
 | `RECORD_OWNERSHIP_TRANSFERRED` | Record ownership transferred | The record's owner changed. | L-BE-TEXT (Audit) |
 | `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_REVISION_IMPORTED` | Record revisions imported | Content revisions were committed by the importer from a migration package; the original actor and time are kept as provenance only. | L-MIGI (C17 Audit) |
 | `RECORD_SUBMITTED` | Record submitted | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNARCHIVED` | Record unarchived | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNLOCKS_REVOKED` | Record unlocks revoked | The record's owner revoked every current unlock of the record at the Authority. | L-BIZ (C15 Audit) |
@@ -864,6 +887,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `contentRevision` | — | Count | Content revision | L-BE-TEXT (Audit) |
 | `convertedValueCount` | — | Count | Values converted | L-BE-TEXT (Audit) |
 | `correctedRowCount` | — | Count | Rows corrected | L-BE-TEXT (Audit) |
+| `crossOrganization` | — | Status | Cross-organization | L-MIGI (C17 Audit) |
 | `current.defaultCountryCode` | — | Code | Country | L-BE-TEXT (Audit) |
 | `current.defaultDateFormatPresetKey` | — | Code | Date format | L-BE-TEXT (Audit) |
 | `current.defaultIanaTimeZoneId` | — | Code | Time zone | L-BE-TEXT (Audit) |
@@ -907,6 +931,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `exportJobId` | — | Identifier | Export job | L-BE-TEXT (Audit) |
 | `exposureWindowEnd` | — | Code | Exposure window end | L-BE-TEXT (Audit) |
 | `exposureWindowStart` | — | Code | Exposure window start | L-BE-TEXT (Audit) |
+| `failedCount` | — | Count | Not imported | L-MIGI (C17 Audit) |
 | `failedRecordCount` | — | Count | Records failed | L-BE-TEXT (Audit) |
 | `failureCode` | — | Code | Failure code | L-BE-TEXT (Audit) |
 | `fieldDefinitionRevision` | — | Count | Field revision | L-BE-TEXT (Audit) |
@@ -916,6 +941,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `fields` | — | Count | Fields | L-BE-TEXT (Audit) |
 | `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
 | `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
+| `formCount` | — | Count | Forms | L-MIGI (C17 Audit) |
 | `formDefinitionName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
 | `formDefinitionRevision` | — | Count | Form revision | L-BE-TEXT (Audit) |
 | `formRecordId` | — | Identifier | Record | L-BE-TEXT (Audit) |
@@ -927,6 +953,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `groupDefinitionId` | — | Identifier | Repeating group | L-BE-TEXT (Audit) |
 | `groupKey` | — | Withheld DESIGN_LABEL | Group key | L-BE-TEXT (Audit) |
 | `idempotencyKeyDigest` | — | Identifier | Idempotency key digest | L-BE-TEXT (Audit) |
+| `ignoredClaimCount` | — | Count | Ignored claims | L-MIGI (C17 Audit) |
 | `importAuthorizationId` | — | Identifier | Import authorization | L-BE-TEXT (Audit) |
 | `importJobId` | — | Identifier | Import job | L-BE-TEXT (Audit) |
 | `importedGroupCount` | — | Count | Groups imported as new | L-BE-TEXT (Audit) |
@@ -949,7 +976,10 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `logoSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
 | `loosened` | — | Status | Loosened | L-BE-TEXT (Audit) |
 | `manifestSha256` | — | Identifier | Manifest SHA-256 | L-BE-TEXT (Audit) |
+| `mappedTargetCount` | — | Count | Mapped principals | L-MIGI (C17 Audit) |
+| `mappingDigest` | — | Identifier | Mapping digest | L-MIGI (C17 Audit) |
 | `memberUserId` | — | Identifier | Member | L-BE-TEXT (Audit) |
+| `migrationImportJobId` | — | Identifier | Migration import | L-MIGI (C17 Audit) |
 | `minimumFieldClassification` | — | Code | Minimum classification | L-BE-TEXT (Audit) |
 | `mode` | — | Status | Mode | L-BE-TEXT (Audit) |
 | `nameSourceLanguage` | — | Code | Name source language | L-BE-TEXT (Audit) |
@@ -967,6 +997,9 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `optionSelectionMode` | — | Code | Option selection | L-BE-TEXT (Audit) |
 | `organizationDefaultsHeadRevision` | — | Count | Organization defaults head revision | L-BE-TEXT (Audit) |
 | `originalRequestId` | — | Identifier | Original request | L-BE-TEXT (Audit) |
+| `ownerCount` | — | Count | Owners applied | L-MIGI (C17 Audit) |
+| `ownerMappingCount` | — | Count | Owner mappings | L-MIGI (C17 Audit) |
+| `packageIntent` | — | Code | Package intent | L-MIGI (C17 Audit) |
 | `parentOptionListId` | — | Identifier | Parent list | L-BE-TEXT (Audit) |
 | `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
 | `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
@@ -1053,6 +1086,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `revision` | `ORGANIZATION_SETTINGS_UPDATED` | Count | Settings revision | L-BE-TEXT (Audit) |
 | `revision` | `USER_PREFERENCES_UPDATED` | Count | Preference revision | L-BE-TEXT (Audit) |
 | `revision` | `USER_PROFILE_UPDATED` | Count | Profile revision | L-BE-TEXT (Audit) |
+| `revisionCount` | — | Count | Revisions | L-MIGI (C17 Audit) |
 | `revokeTeams` | — | Count | Teams revoked | L-BE-TEXT (Audit) |
 | `revokeUsers` | — | Count | Users revoked | L-BE-TEXT (Audit) |
 | `role` | — | Code | Access role | L-BE-TEXT (Audit) |
@@ -1067,11 +1101,13 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `sharedEdit` | — | Status | Shared edit | L-BE-TEXT (Audit) |
 | `signature` | — | Code | Detection | L-BE-TEXT (Audit) |
 | `sizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
+| `skippedDocumentCount` | — | Count | Documents not imported | L-MIGI (C17 Audit) |
 | `sourceBytes` | — | Count | Bytes | L-BE-TEXT (Audit) |
 | `sourceContentRevision` | — | Count | Restored from revision | L-BE-TEXT (Audit) |
 | `sourceFormat` | — | Code | Format | L-BE-TEXT (Audit) |
 | `sourceLanguage` | — | Code | Source language | L-BE-TEXT (Audit) |
 | `sourceOperationId` | — | Identifier | Restored from operation | L-BE-TEXT (Audit) |
+| `sourceOrganizationId` | — | Identifier | Source organization | L-MIGI (C17 Audit) |
 | `state` | — | Status | State | L-BE-TEXT (Audit) |
 | `subjectId` | — | Identifier | Principal | L-BE-TEXT (Audit) |
 | `subjectIdentifier` | — | Code | Identity subject | L-BE-TEXT (Audit) |
@@ -1097,6 +1133,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `verifiedRecords` | — | Count | Records verified | L-BE-TEXT (Audit) |
 | `verifiedRemaining` | — | Count | Verified remaining | L-BE-TEXT (Audit) |
 | `versionBehavior` | — | Code | New behaviour | L-BE-TEXT (Audit) |
+| `versionCount` | — | Count | Versions | L-MIGI (C17 Audit) |
 | `versionNumber` | — | Count | Version | L-BE-TEXT (Audit) |
 | `viewedContentRevision` | — | Count | Viewed revision | L-BE-TEXT (Audit) |
 
@@ -1369,8 +1406,11 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `lockout_in_effect` | timelineDetailKey | Lockout in effect | L-BE-TEXT |
 | `lockout_scope` | timelineDetailKey | Lockout scope | L-BE-TEXT |
 | `manifest_sha256` | timelineDetailKey | Manifest sha256 | L-BE-TEXT |
+| `mapped_target_count` | timelineDetailKey | Mapped target count | L-MIGI (C17) |
+| `mapping_digest` | timelineDetailKey | Mapping digest | L-MIGI (C17) |
 | `member_user_id` | timelineDetailKey | Member user id | L-BE-TEXT |
 | `membership_request_id` | timelineDetailKey | Membership request id | L-BE-TEXT |
+| `migration_import_job_id` | timelineDetailKey | Migration import job id | L-MIGI (C17) |
 | `minimum_field_classification` | timelineDetailKey | Minimum field classification | L-BE-TEXT |
 | `new_authority_user_id` | timelineDetailKey | New authority user id | L-BE-TEXT |
 | `new_binding_user_ids` | timelineDetailKey | New binding user ids | L-BE-TEXT |
@@ -1383,6 +1423,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `organization_onboarding_request_id` | timelineDetailKey | Organization onboarding request id | L-BE-TEXT |
 | `organization_owner_recovery_case_id` | timelineDetailKey | Organization owner recovery case id | L-BE-TEXT |
 | `outcome` | timelineDetailKey | Outcome | L-BE-TEXT |
+| `owner_mapping_count` | timelineDetailKey | Owner mapping count | L-MIGI (C17) |
 | `owner_subject_kind` | timelineDetailKey | Owner subject kind | L-BE-TEXT |
 | `owner_team_id` | timelineDetailKey | Owner team id | L-BE-TEXT |
 | `page_size` | timelineDetailKey | Page size | L-BE-TEXT |
@@ -1508,6 +1549,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `ImportAuthorizationRebound` | timelineKind | Import Authorization Rebound | L-BE-TEXT |
 | `ImportAuthorizationRevoked` | timelineKind | Import Authorization Revoked | L-BE-TEXT |
 | `ImportAuthorized` | timelineKind | Import Authorized | L-BE-TEXT |
+| `ImportIdentityMappingApproved` | timelineKind | Import identity mapping approved | L-MIGI (C17) |
 | `ImportRefused` | timelineKind | Import Refused | L-BE-TEXT |
 | `OrganizationInitialized` | timelineKind | Organization Initialized | L-BE-TEXT |
 | `OrganizationMembershipApprovalRejected` | timelineKind | Organization Membership Approval Rejected | L-BE-TEXT |
