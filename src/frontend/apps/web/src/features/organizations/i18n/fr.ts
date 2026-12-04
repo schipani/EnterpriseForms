@@ -463,7 +463,7 @@ export const fr = {
   "organizations.setup.step.branding.help": "Ajoutez votre logo pour que les gens reconnaissent l'organisation.",
   "organizations.setup.step.regional": "Valeurs régionales par défaut",
   "organizations.setup.step.regional.help": "Définissez le pays, le fuseau horaire, les formats de date et de nombre ainsi que la langue avec lesquels les nouveaux membres commencent.",
-  "organizations.setup.step.catalogues": "Catalogues",
+  "organizations.setup.step.catalogues": "Catalogues d'options",
   "organizations.setup.step.catalogues.help": "Choisissez les options qui s'affichent dans les sélecteurs. Cette étape peut être revue en tout temps et n'a pas d'état d'achèvement.",
   "organizations.setup.step.dataProtection": "Protection des données",
   "organizations.setup.step.dataProtection.help": "Examinez la protection minimale des champs que les gens créent.",

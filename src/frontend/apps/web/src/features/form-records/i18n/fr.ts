@@ -411,5 +411,5 @@ export const fr = {
   "formRecords.new.ownerMe": "Moi",
   "formRecords.new.ownerHelp": "Vous êtes propriétaire de la fiche, sauf si vous choisissez une équipe dont vous faites partie. Tous les membres de cette équipe en sont alors propriétaires.",
   "formRecords.new.shareAfter": "Ouvrir le partage une fois la fiche créée",
-  "formRecords.new.shareAfterHelp": "Le partage se configure sur la fiche une fois qu'elle existe; personne d'autre n'y a accès tant que vous ne la partagez pas.",
+  "formRecords.new.shareAfterHelp": "Le partage se configure sur la fiche une fois qu'elle existe ; personne d'autre n'y a accès tant que vous ne la partagez pas.",
 } as const satisfies Translation<typeof en>;

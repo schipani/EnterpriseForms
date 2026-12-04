@@ -466,7 +466,7 @@ export const en = {
   "organizations.setup.step.branding.help": "Add your logo so people recognize the organization.",
   "organizations.setup.step.regional": "Regional defaults",
   "organizations.setup.step.regional.help": "Set the country, time zone, date and number formats and language that new members start with.",
-  "organizations.setup.step.catalogues": "Catalogues",
+  "organizations.setup.step.catalogues": "Option catalogues",
   "organizations.setup.step.catalogues.help": "Choose which options appear in pickers. This step can be revisited at any time and has no completion state.",
   "organizations.setup.step.dataProtection": "Data protection",
   "organizations.setup.step.dataProtection.help": "Review the minimum protection for the fields people create.",
