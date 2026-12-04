@@ -90,11 +90,11 @@ New feature screens must use the shared components; a screen that does not is a 
 
 ## 8. Enforcement
 
-`src/frontend/eslint.config.js` fails `npm run lint` in `apps/web/src/**` and `apps/platform-console/src/**` (tests excluded; the development-only gallery is excluded) for:
+`src/frontend/eslint.config.js` fails `npm run lint` in `apps/web/src/**`, `apps/platform-console/src/**`, `packages/form-renderer/src/**` and `packages/form-designer/src/**` (tests excluded; the development-only gallery is excluded) for:
 
 * a JSX `<select>` or `<textarea>`: use `Select` / `SearchableSelect` / `TextArea`;
 * a JSX `<input>` whose `type` is not `checkbox`, `radio`, `file` or `hidden`: use `TextInput` (or `FieldShell`); a visually hidden file input behind a shared button is allowed;
 * a `className` string or template literal containing `items-end`: use `FieldRow` (`items-start`) and the `actions` slot; headings and toolbars use `items-start` or `items-center`;
 * importing `inputClass` or `controlSurfaceClass` from `@enterpriseforms/ui` (they are internal to the shared components).
 
-A genuine exception carries `// eslint-disable-next-line no-restricted-syntax -- <reason>` (for example the end-aligned note above a button in a table actions cell on the retention page). Lint cannot see visual consistency: affected pages are also inspected in the running application before UI work is declared complete.
+A genuine exception carries `// eslint-disable-next-line no-restricted-syntax -- <reason>` (for example the end-aligned note above a button in a table actions cell on the retention page, and the designer canvas's in-place heading rename input). Lint cannot see visual consistency: affected pages are also inspected in the running application before UI work is declared complete.
