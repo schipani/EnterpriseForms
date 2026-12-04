@@ -40,7 +40,6 @@ export const designerFr = {
   "designer.notice.placedOnNewRow": "{refusal} Le nouveau champ a été placé dans une nouvelle rangée à la fin de la section.",
   "designer.notice.fieldCreated": "Champ créé et placé : {name}",
   "designer.notice.repeatEnabled": "La section autorise maintenant plusieurs entrées. Créez ses champs avec la cellule Ajouter un champ.",
-  "designer.notice.fieldScopeChanged": "{name} a été déplacé dans {section}. Il n'avait aucune valeur enregistrée, donc rien d'autre n'a changé.",
   "designer.notice.positionsDropped": {
     one: "Le serveur n'a pas conservé la position de colonne de {count} champ. Cette version du serveur ne prend pas en charge le placement explicite en colonnes, donc le brouillon enregistré ne correspondrait pas à la conception. Ne publiez pas ; votre disposition est toujours affichée ici et marquée comme non enregistrée.",
     other: "Le serveur n'a pas conservé les positions de colonne de {count} champs. Cette version du serveur ne prend pas en charge le placement explicite en colonnes, donc le brouillon enregistré ne correspondrait pas à la conception. Ne publiez pas ; votre disposition est toujours affichée ici et marquée comme non enregistrée.",

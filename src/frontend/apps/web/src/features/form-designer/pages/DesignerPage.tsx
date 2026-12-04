@@ -24,6 +24,7 @@ import { VersionBehaviorDialog, isVersionBehavior, versionBehaviorCopy, type Ver
 import { PublishGateNote, PublishReview, publishGate, usePublishImpact } from "../components/PublishReview";
 import { VersionComparePanel } from "../components/VersionComparePanel";
 import { useText, type DesignerPageText } from "../i18n";
+import { useText as useNestingText } from "../nesting/i18n";
 
 type View = "design" | "fields" | "rules" | "preview" | "versions" | "settings" | "access" | "relationships";
 
@@ -241,6 +242,7 @@ export function DesignerPage() {
   });
   // Phase C16 cross-scope move: the server changes the field's group first (refused while it holds values or is published);
   // only then does the canvas move the tile. A refusal leaves the layout and every value unchanged and is shown below the canvas.
+  const nestingText = useNestingText();
   const crossScopeMove = useMutation({
     mutationFn: async (request: CrossScopeMoveRequest) => {
       const field = detail.data!.fields.find((candidate) => candidate.fieldDefinitionId === request.fieldDefinitionId)!;
@@ -250,7 +252,7 @@ export function DesignerPage() {
     onSuccess: async (request) => {
       await invalidate();
       request.commit();
-      announce(t("designer.notice.fieldScopeChanged", { name: request.label, section: request.targetSectionTitle }));
+      announce(nestingText("designerNesting.notice.fieldScopeChanged", { name: request.label, section: request.targetSectionTitle }));
     },
   });
   /**

@@ -9,6 +9,7 @@ import { DependentChoices, RulesTab } from "./RulesTab";
 import { FieldSearchSection } from "../../search";
 import { ErrorPanel } from "../../support";
 import { t as textNow, useText, type DesignerPageText } from "../i18n";
+import { useText as useNestingText } from "../nesting/i18n";
 import { codeLabel, fieldTypeLabel, type PlainTextKey } from "./AddFieldDialog";
 import { fieldLifecycleLabel } from "./EditFieldDialog";
 
@@ -628,6 +629,7 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
   // A group nested in another (C16) can be reused only while its parent section is placed.
   const reusable = (props.groups ?? []).filter((group) => !placedGroups.has(group.groupDefinitionId) && (!group.parentGroupDefinitionId || placedGroups.has(group.parentGroupDefinitionId)));
   const [reuse, setReuse] = useState<string>("new");
+  const nestingText = useNestingText();
   const nestingParents = nestingParentCandidates(layout, sectionIndex);
   const [nestIn, setNestIn] = useState<string>("none");
   const parentSection = repeat?.parentGroupDefinitionId ? layout.sections.find((candidate) => candidate.repeat?.groupDefinitionId === repeat.parentGroupDefinitionId) : undefined;
@@ -673,18 +675,18 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
       ) : null}
       {!repeat && reuse === "new" && nestingParents.length > 0 && section.elements.length === 0 ? (
         <Select
-          label={t("designer.inspector.nestIn")}
+          label={nestingText("designerNesting.inspector.nestIn")}
           value={nestIn}
           disabled={!canDesign}
-          options={[{ value: "none", label: t("designer.inspector.nestNone") }, ...nestingParents.map((candidate) => ({ value: candidate.repeat!.groupDefinitionId, label: t("designer.inspector.nestEach", { name: candidate.title?.trim() || candidate.sectionKey }) }))]}
+          options={[{ value: "none", label: nestingText("designerNesting.inspector.nestNone") }, ...nestingParents.map((candidate) => ({ value: candidate.repeat!.groupDefinitionId, label: nestingText("designerNesting.inspector.nestEach", { name: candidate.title?.trim() || candidate.sectionKey }) }))]}
           onValueChange={setNestIn}
-          helpText={t("designer.inspector.nestHelp", { depth: MAX_GROUP_DEPTH })}
+          helpText={nestingText("designerNesting.inspector.nestHelp", { depth: MAX_GROUP_DEPTH })}
         />
       ) : null}
       {props.enableRepeatError ? <ErrorPanel error={props.enableRepeatError} /> : null}
       {repeat ? (
         <>
-          {repeat.parentGroupDefinitionId ? <p className="text-xs text-muted">{t("designer.inspector.nestedIn", { name: parentSection?.title?.trim() || parentSection?.sectionKey || repeat.parentGroupDefinitionId })}</p> : null}
+          {repeat.parentGroupDefinitionId ? <p className="text-xs text-muted">{nestingText("designerNesting.inspector.nestedIn", { name: parentSection?.title?.trim() || parentSection?.sectionKey || repeat.parentGroupDefinitionId })}</p> : null}
           {group ? (
             <p className="text-xs text-muted">
               {t("designer.inspector.groupKey")} <code>{group.groupKey}</code> {t("designer.inspector.groupKeyPermanent")}

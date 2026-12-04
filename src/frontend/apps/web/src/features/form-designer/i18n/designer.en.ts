@@ -38,7 +38,6 @@ export const designerEn = {
   "designer.notice.placedOnNewRow": "{refusal} The new field was placed on a new row at the end of the section.",
   "designer.notice.fieldCreated": "{name} created and placed",
   "designer.notice.repeatEnabled": "The section now allows multiple entries. Create its fields with the Add Field cell.",
-  "designer.notice.fieldScopeChanged": "{name} moved to {section}. It has no stored values, so nothing else changed.",
   "designer.notice.positionsDropped": {
     one: "The server did not keep the column positions of {count} field. This server version does not support explicit column placement, so the saved draft would not match the design. Do not publish; your arrangement is still shown here and marked unsaved.",
     other: "The server did not keep the column positions of {count} fields. This server version does not support explicit column placement, so the saved draft would not match the design. Do not publish; your arrangement is still shown here and marked unsaved.",
