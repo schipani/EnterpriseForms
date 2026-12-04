@@ -241,7 +241,7 @@ export interface RestoreFieldGroup {
  * Phase C16 FR-C6-02: the changed top-level fields grouped by the current form's (non-repeating) sections, so a whole section can be
  * chosen at once; changed fields that are no longer placed form their own group.
  */
-export function fieldGroups(layout: { sections: ReadonlyArray<{ sectionKey: string; title?: string | undefined; repeat?: unknown; elements: ReadonlyArray<{ fieldDefinitionId?: string | undefined }> }> } | null, fields: readonly Pick<FieldDefinitionResponse, "fieldDefinitionId" | "fieldKey">[], preview: Pick<RestorePreviewResponse, "fields">): RestoreFieldGroup[] {
+export function fieldGroups(layout: { sections: ReadonlyArray<{ sectionKey: string; title?: string | undefined; repeat?: unknown; elements: ReadonlyArray<object> }> } | null, fields: readonly Pick<FieldDefinitionResponse, "fieldDefinitionId" | "fieldKey">[], preview: Pick<RestorePreviewResponse, "fields">): RestoreFieldGroup[] {
   const keyById = new Map(fields.map((field) => [field.fieldDefinitionId, field.fieldKey]));
   const changed = new Set(topLevelChanges(preview).map((field) => field.fieldKey));
   const groups: RestoreFieldGroup[] = [];
@@ -250,7 +250,7 @@ export function fieldGroups(layout: { sections: ReadonlyArray<{ sectionKey: stri
     if (section.repeat) {
       continue;
     }
-    const keys = section.elements.map((element) => (element.fieldDefinitionId ? keyById.get(element.fieldDefinitionId) : undefined)).filter((key): key is string => key !== undefined && changed.has(key));
+    const keys = section.elements.map((element) => { const id = (element as { fieldDefinitionId?: unknown }).fieldDefinitionId; return typeof id === "string" ? keyById.get(id) : undefined; }).filter((key): key is string => key !== undefined && changed.has(key));
     keys.forEach((key) => placed.add(key));
     if (keys.length > 0) {
       groups.push({ sectionKey: section.sectionKey, title: section.title ?? section.sectionKey, fieldKeys: keys });

@@ -34,7 +34,7 @@ export function RecordComparePage() {
   const rows = useMemo(() => (left.data && right.data ? compareRows(left.data.projection, right.data.projection) : []), [left.data, right.data]);
   const documents = useMemo(() => (left.data && right.data ? compareDocuments(left.data.projection, right.data.projection) : []), [left.data, right.data]);
   const shown = onlyDifferences ? rows.filter((row) => row.changed) : rows;
-  const options = (versions.data?.items ?? []).map((item) => ({
+  const options = (versions.data?.versions ?? []).map((item) => ({
     value: String(item.contentRevision),
     label: item.isCurrent ? t("formRecords.compare.currentOption", { version: String(item.contentRevision) }) : t("formRecords.compare.versionOption", { version: String(item.contentRevision) }),
   }));

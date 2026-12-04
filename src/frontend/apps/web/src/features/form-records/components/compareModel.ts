@@ -121,7 +121,7 @@ export function compareRows(left: Projection, right: Projection): CompareRow[] {
   }
   return rows
     .sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2] || a.label.localeCompare(b.label))
-    .map(({ sort: _sort, ...row }) => row);
+    .map((row): CompareRow => ({ key: row.key, label: row.label, sectionLabel: row.sectionLabel, entryPosition: row.entryPosition, left: row.left, right: row.right, leftEncrypted: row.leftEncrypted, rightEncrypted: row.rightEncrypted, changed: row.changed, inCurrentForm: row.inCurrentForm }));
 }
 
 export function compareDocuments(left: Projection, right: Projection): CompareDocumentRow[] {

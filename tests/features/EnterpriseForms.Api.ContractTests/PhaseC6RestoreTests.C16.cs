@@ -108,10 +108,10 @@ public sealed partial class PhaseC6RestoreTests
 
     // ---- FR-C6-05 documents ----
 
-    private static FormLayout DocumentLayout(int maxFiles = 3, string allowed = "application/pdf") => FormLayoutCodec.Parse($$"""
+    private static FormLayout DocumentLayout(int maxFiles = 3, string allowed = "application/pdf") => FormLayoutCodec.Parse($$$"""
         {"layoutSchemaVersion":2,"title":"Case","sections":[{"sectionKey":"main","title":"Case","gridColumns":4,"elements":[
-          {"kind":"documentCollection","fieldDefinitionId":"{{Documents.FieldDefinitionId}}","control":"fileUpload","label":"Files","layout":{"columnSpan":4,"startOnNewRow":false},"required":false,"validation":{},
-           "upload":{"allowMultiple":true,"maxFiles":{{maxFiles}},"maxFileSizeBytes":1048576,"allowedContentTypes":["{{allowed}}"]}}]}]}
+          {"kind":"documentCollection","fieldDefinitionId":"{{{Documents.FieldDefinitionId}}}","control":"fileUpload","label":"Files","layout":{"columnSpan":4,"startOnNewRow":false},"required":false,"validation":{},
+           "upload":{"allowMultiple":true,"maxFiles":{{{maxFiles}}},"maxFileSizeBytes":1048576,"allowedContentTypes":["{{{allowed}}}"]}}]}]}
         """);
 
     private static FileAttachmentVersion Document(Guid attachment, int version, string verdict = ScanVerdicts.Clean, long size = 1000, FieldDefinition? field = null) => new()
@@ -133,7 +133,7 @@ public sealed partial class PhaseC6RestoreTests
             [(replaced, RestoreDocumentPlanner.Changes.Replaced, (int?)3, 1, true), (removed, RestoreDocumentPlanner.Changes.Readded, null, 2, true), (same, RestoreDocumentPlanner.Changes.Unchanged, 1, 1, false)],
             none.Documents.OrderBy(d => d.FileAttachmentId == replaced ? 0 : d.FileAttachmentId == removed ? 1 : 2).Select(d => (d.FileAttachmentId, d.Change, d.CurrentVersionNumber, d.RestoredVersionNumber, d.Restorable)));
 
-        var plan = RestoreDocumentPlanner.Plan(current, source, DocumentLayout(), Fields, [replaced, removed, same], () => readded);
+        var plan = RestoreDocumentPlanner.Plan(current, source, DocumentLayout(maxFiles: 5), Fields, [replaced, removed, same], () => readded);
         plan.RequireRestorable();
         Assert.Equal([(replaced, 4, false), (readded, 1, true)], plan.Restores.OrderBy(r => r.Readded).Select(r => (r.TargetFileAttachmentId, r.TargetVersionNumber, r.Readded)));
         Assert.DoesNotContain(plan.Restores, r => r.TargetFileAttachmentId == removed); // a removed identity never returns (I-R)
