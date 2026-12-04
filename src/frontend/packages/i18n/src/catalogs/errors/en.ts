@@ -825,9 +825,4 @@ export const en = {
   "errors.reason.INVALID_REQUEST.CURSOR_INVALID": "This list changed; reload it from the beginning",
   "errors.reason.INVALID_REQUEST.ORGANIZATION_DEFAULTS_REQUIRED": "Every organization default is required",
   "errors.reason.INVALID_REQUEST.EXPLICIT_VALUE_REQUIRED": "Choose a value for {preference} when an explicit choice is selected",
-  "errors.code.RECORD_CHALLENGE_RECOVERY_CONFLICT": "A passphrase recovery request is already open for this record",
-  "errors.code.RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED": "You cannot request or decide passphrase recovery for this record",
-  "errors.code.RECORD_CHALLENGE_SETUP_REQUIRED": "A passphrase must be set for this record before its content can be opened",
-  "errors.code.RECORD_CHALLENGE_UNLOCK_REQUIRED": "Unlock the record with its current passphrase to make this change",
-  "errors.code.RECORD_SECURITY_POLICY_VERSION_CONFLICT": "The record security policy changed; reload and try again",
 } as const satisfies Catalog;
