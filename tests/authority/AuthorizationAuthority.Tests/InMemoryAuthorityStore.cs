@@ -13,6 +13,7 @@ using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
 using AuthorizationAuthority.Domain.Features.Sessions;
 using AuthorizationAuthority.Domain.Features.Sharing;
+using ImportIdentityMappingApproval = AuthorizationAuthority.Domain.Features.Imports.ImportIdentityMappingApproval;
 
 namespace AuthorizationAuthority.Tests;
 
@@ -484,6 +485,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<ImportAuthorizationItem> ImportItems { get; } = [];
 
+    /// <summary>Phase C17 (review C17-M7): migration import identity mapping approvals (insert-only).</summary>
+    public List<ImportIdentityMappingApproval> IdentityMappingApprovals { get; } = [];
+
     private InMemoryImportAuthorizationStore? imports;
 
     public IImportAuthorizationStore ImportStore => imports ??= new InMemoryImportAuthorizationStore(this);
@@ -505,6 +509,12 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
             owner.ImportAuthorizations.Add(authorization);
         }
+
+        public void AddIdentityMappingApproval(ImportIdentityMappingApproval approval) => owner.IdentityMappingApprovals.Add(approval);
+
+        public Task<ImportIdentityMappingApproval?> FindLatestIdentityMappingApprovalAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.IdentityMappingApprovals.Where(a => a.OrganizationId == organizationId && a.MigrationImportJobId == migrationImportJobId)
+                .OrderByDescending(a => a.ApprovedOn).ThenByDescending(a => a.ImportIdentityMappingApprovalId).FirstOrDefault());
 
         public void AddItems(IEnumerable<ImportAuthorizationItem> items)
         {

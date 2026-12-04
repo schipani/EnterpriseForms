@@ -62,7 +62,7 @@ public sealed class MigrationImportJob
 
     public Guid? IdentityMappingApprovedByUserId { get; set; }
 
-    /// <summary>Whether the approval used development step-up (the same evidence is presented with each ownership command).</summary>
+    /// <summary>Whether the approval used development step-up (recorded only; review C17-m11: never replayed for a later command).</summary>
     public bool ApprovalUsedDevelopmentStepUp { get; set; }
 
     /// <summary>The execution cursor and source → target identifier maps (identifiers only; <c>MigrationImportProgress</c>).</summary>

@@ -103,7 +103,7 @@ public static partial class SecurityCommandTimelineCatalog
         [nameof(SecurityCommandKind.UpdateRecordExporters)] = Rule(Id("form_definition_id"), Principals("added_exporters", "grant_user_ids", "grant_team_ids"), Principals("removed_exporters", "revoke_user_ids", "revoke_team_ids")),
         // Phase C13 WP1: import permission (users only; as the export permission).
         [nameof(SecurityCommandKind.UpdateRecordImporters)] = Rule(Id("form_definition_id"), Principals("added_importers", "grant_user_ids", "grant_team_ids"), Principals("removed_importers", "revoke_user_ids", "revoke_team_ids")),
-        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
+        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id"), Id("migration_import_job_id"), Code("source_principal_kind"), Id("source_principal_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
         [nameof(SecurityCommandKind.UpdateShareScope)] = Rule(Id("form_record_id"), Id("record_share_id")),

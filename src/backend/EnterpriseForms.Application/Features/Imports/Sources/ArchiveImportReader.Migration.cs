@@ -38,11 +38,11 @@ public static partial class ArchiveImportReader
 
     private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount);
 
-    private sealed record MigrationManifestVersion(Guid FormVersionId, int VersionNumber, string EntryName);
+    private sealed record MigrationManifestVersion(Guid FormVersionId, int VersionNumber, string EntryName, string? LayoutDigest);
 
     private sealed record MigrationManifestDefinition(Guid FormDefinitionId, string EntryName, IReadOnlyList<MigrationManifestVersion> Versions);
 
-    private sealed record MigrationManifestRevision(long ContentRevision, Guid CommittedOperationId, string EntryName);
+    private sealed record MigrationManifestRevision(long ContentRevision, Guid CommittedOperationId, string EntryName, long? LeafCount, IReadOnlyList<ExportManifestItemV1>? Items);
 
     private sealed record MigrationManifestHistory(Guid FormRecordId, IReadOnlyList<MigrationManifestRevision> Revisions);
 
@@ -185,8 +185,11 @@ public static partial class ArchiveImportReader
 
                 lastNumber = version.VersionNumber;
                 var entry = await ReadListedAsync<MigrationVersionEntry>(version.EntryName).ConfigureAwait(false);
+                // Review C17-m6: the layout is the one whose canonical digest the signed manifest names (the Authority's registered digest).
                 if (entry.SchemaVersion != 1 || entry.FormVersionId != version.FormVersionId || entry.FormDefinitionId != form.FormDefinitionId || entry.VersionNumber != version.VersionNumber
-                    || entry.Layout.ValueKind != JsonValueKind.Object || !versions.TryAdd(entry.FormVersionId, entry))
+                    || entry.Layout.ValueKind != JsonValueKind.Object || version.LayoutDigest is null
+                    || !string.Equals(FormDefinitions.Layout.FormLayoutDigests.CanonicalDigestHex(entry.Layout.GetRawText()), version.LayoutDigest, StringComparison.Ordinal)
+                    || !versions.TryAdd(entry.FormVersionId, entry))
                 {
                     throw Invalid("a version entry does not match the manifest");
                 }
@@ -250,8 +253,10 @@ public static partial class ArchiveImportReader
 
                     previous = revision.ContentRevision;
                     var entry = await ReadListedAsync<MigrationRecordEntry>(revision.EntryName, rowNumber).ConfigureAwait(false);
+                    // Review C17-m5: a history entry's values are exactly the field items the Authority bound to that accepted commit.
                     if (entry.FormRecordId != recordId || entry.FormDefinitionId != current.FormDefinitionId || entry.ContentRevision != revision.ContentRevision
-                        || entry.CommittedOperationId != revision.CommittedOperationId || !versions.ContainsKey(entry.FormVersionId))
+                        || entry.CommittedOperationId != revision.CommittedOperationId || !versions.ContainsKey(entry.FormVersionId)
+                        || revision.Items is null || revision.LeafCount is not > 0 || !entry.Values.Select(v => v.ItemId).ToHashSet().SetEquals(revision.Items.Select(i => i.ItemId)))
                     {
                         throw Invalid("a history entry does not match its manifest revision", rowNumber: rowNumber);
                     }

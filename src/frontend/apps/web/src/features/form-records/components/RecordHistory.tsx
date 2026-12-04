@@ -5,7 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
-import { actorText, changeText } from "./historyModel";
+import { actorText, changeText, importedText, type VersionItem } from "./historyModel";
 import { formatDateTime } from "./recordList";
 
 /**
@@ -63,10 +63,16 @@ export function RecordHistory({ formRecordId }: { formRecordId: string }) {
                 header: t("formRecords.history.change"),
                 render: (row) => {
                   const change = changeText(row);
+                  const imported = importedText(row as VersionItem, formatDateTime);
                   return (
                     <span className="flex flex-col">
                       <span className={change.notRecorded ? "text-muted" : undefined}>{change.text}</span>
                       {change.note ? <span className="text-xs text-muted">{change.note}</span> : null}
+                      {imported ? (
+                        <span className="text-xs text-muted">
+                          <bdi dir="auto">{imported}</bdi>
+                        </span>
+                      ) : null}
                     </span>
                   );
                 },

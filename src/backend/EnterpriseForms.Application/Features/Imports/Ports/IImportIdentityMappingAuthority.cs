@@ -10,9 +10,13 @@ public static class AuthorityImportIdentityErrorCodes
 {
     public const string TargetUnavailable = "IMPORT_IDENTITY_TARGET_UNAVAILABLE";
     public const string OwnerApprovalRequired = "IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED";
+    public const string OwnerMappingNotApproved = "IMPORT_IDENTITY_OWNER_MAPPING_NOT_APPROVED";
+    public const string PackageNotRecognized = "IMPORT_IDENTITY_PACKAGE_NOT_RECOGNIZED";
 }
 
-public sealed record AuthorityImportIdentityMappingTarget(string PrincipalKind, Guid TargetPrincipalId, bool IsOwnerMapping);
+public sealed record AuthorityImportIdentityMappingTarget(string PrincipalKind, Guid TargetPrincipalId, bool IsOwnerMapping,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourcePrincipalKind = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourcePrincipalId = null);
 
 public sealed record AuthorityResolveImportIdentityMappingRequest(Guid OrganizationId, Guid MigrationImportJobId, IReadOnlyList<AuthorityImportIdentityMappingTarget> Targets);
 
@@ -20,7 +24,9 @@ public sealed record AuthorityImportIdentityTargetResolution(string PrincipalKin
 
 public sealed record AuthorityImportIdentityMappingResolution(IReadOnlyList<AuthorityImportIdentityTargetResolution> Targets, bool CallerMayApproveOwnerMappings, long AuthorizationRevision, Guid CorrelationId);
 
-public sealed record AuthorityApproveImportIdentityMappingRequest(Guid OrganizationId, Guid MigrationImportJobId, string MappingDigestHex, IReadOnlyList<AuthorityImportIdentityMappingTarget> Targets, string? StepUpEvidence = null);
+/// <summary>Review C17-M7: the Authority persists the per-claim mapping bound to the package it published (export authorization and manifest digest).</summary>
+public sealed record AuthorityApproveImportIdentityMappingRequest(Guid OrganizationId, Guid MigrationImportJobId, string MappingDigestHex, IReadOnlyList<AuthorityImportIdentityMappingTarget> Targets, string? StepUpEvidence = null,
+    Guid? SourceExportAuthorizationId = null, string? PackageManifestSha256Hex = null);
 
 public sealed record AuthorityImportIdentityMappingApproval(Guid OrganizationId, Guid MigrationImportJobId, string MappingDigestHex, Guid ApprovedByUserId, DateTimeOffset ApprovedOn,
     int MappedTargetCount, int OwnerMappingCount, long AuthorizationRevision, Guid CorrelationId);

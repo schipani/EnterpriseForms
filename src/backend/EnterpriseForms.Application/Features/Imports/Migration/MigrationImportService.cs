@@ -301,9 +301,12 @@ public sealed class MigrationImportService(
         var ownerClaims = MigrationImportRules.Claims(package).Where(c => c.Usages.Contains(MigrationClaimUsages.Owner)).Select(c => (c.Kind, c.SourceId)).ToHashSet();
         var mapping = MigrationImportRules.ParseMapping(job.IdentityMappingJson);
         var targets = mapping.Where(m => m.TargetPrincipalId is not null)
-            .Select(m => new AuthorityImportIdentityMappingTarget(m.PrincipalKind, m.TargetPrincipalId!.Value, ownerClaims.Contains((m.PrincipalKind, m.SourcePrincipalId)))).ToList();
+            .Select(m => new AuthorityImportIdentityMappingTarget(m.PrincipalKind, m.TargetPrincipalId!.Value, ownerClaims.Contains((m.PrincipalKind, m.SourcePrincipalId)), m.PrincipalKind, m.SourcePrincipalId)).ToList();
+        // Review C17-M7: the Authority persists this per-claim mapping, bound to the package it published (export authorization and manifest
+        // digest); a later ownership transfer is accepted only for an owner-type entry of it. Flags this business sets cannot widen anything:
+        // an owner claim flagged non-owner can never be used for an ownership transfer, and an owner-type entry needs an Organization Owner.
         var approval = await identities.ApproveAsync(context.ToDelegatedUser(), new AuthorityApproveImportIdentityMappingRequest(context.OrganizationId, jobId, job.IdentityMappingDigestHex, targets,
-            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp)), cancellationToken).ConfigureAwait(false);
+            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp), package.Statement.ExportAuthorizationId, package.Statement.ManifestSha256), cancellationToken).ConfigureAwait(false);
         if (approval.MappingDigestHex != job.IdentityMappingDigestHex || approval.MigrationImportJobId != jobId)
         {
             throw new BusinessException(MigrationImportErrorCodes.MappingInvalid, 409, "the Authority approved a different mapping; reload and approve again");
@@ -710,9 +713,22 @@ public sealed class MigrationImportService(
             {
                 if (index == 0)
                 {
-                    response = record.ParentFormRecordId is { } parent
-                        ? await records.CreateChildAsync(context, progress.Records[parent], new CreateChildRecordRequest(progress.Relationships[record.ParentRelationshipDefinitionId!.Value], change.Values, change.Groups), key, cancellationToken).ConfigureAwait(false)
-                        : await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(change.Values, null, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                    if (record.ParentFormRecordId is { } parent)
+                    {
+                        // Review C17-m12: a relationship the definitions phase could not create fails this record, reported, never the step.
+                        if (record.ParentRelationshipDefinitionId is not { } relationshipId || !progress.Relationships.TryGetValue(relationshipId, out var targetRelationship))
+                        {
+                            progress.Failed[sourceId] = MigrationImportErrorCodes.ParentNotImported;
+                            return Replay.Blocked;
+                        }
+
+                        response = await records.CreateChildAsync(context, progress.Records[parent], new CreateChildRecordRequest(targetRelationship, change.Values, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        response = await records.CreateAsync(context, progress.Forms[form.FormDefinitionId], new CreateFormRecordRequest(change.Values, null, change.Groups), key, cancellationToken).ConfigureAwait(false);
+                    }
+
                     progress.Records[sourceId] = response.FormRecordId;
                 }
                 else if (change.Values.Count > 0 || change.Groups.Count > 0)
@@ -1044,8 +1060,11 @@ public sealed class MigrationImportService(
 
             try
             {
-                var result = await records.TransferOwnershipAsync(context, target, new TransferOwnershipRequest(claim.PrincipalKind == "User" ? owner : null, claim.PrincipalKind == "Team" ? owner : null,
-                    "Owner from an approved migration identity mapping", job.ApprovalUsedDevelopmentStepUp ? true : null), MigrationImportRules.Key(job.MigrationImportJobId, "owner", sourceId), cancellationToken).ConfigureAwait(false);
+                // Review C17-M7/m11: the transfer names this job and the source claim; the Authority accepts it only for an owner-type entry of the
+                // job's live identity mapping approval made (with step-up) by this importer. That approval-time step-up is the assurance; no
+                // stored step-up flag is replayed and no new step-up is asked for.
+                var result = await records.TransferMigratedOwnershipAsync(context, target, new MigratedOwnershipTransfer(job.MigrationImportJobId, claim.PrincipalKind, claim.SourcePrincipalId,
+                    claim.PrincipalKind == "User" ? owner : null, claim.PrincipalKind == "Team" ? owner : null), MigrationImportRules.Key(job.MigrationImportJobId, "owner", sourceId), cancellationToken).ConfigureAwait(false);
                 if (result.Command.Effective)
                 {
                     progress.OwnersApplied.Add(sourceId);

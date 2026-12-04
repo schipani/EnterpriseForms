@@ -98,8 +98,28 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
 
         var page = await authority.GetContentHistoryAsync(context.ToDelegatedUser(), context.OrganizationId, formRecordId, afterRevision, Math.Clamp(pageSize ?? DefaultPageSize, 1, MaximumPageSize), cancellationToken).ConfigureAwait(false);
         var (names, labels, restoredFrom, sharedEdits) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
-        return new RecordVersionListResponse(formRecordId, page.CurrentContentRevision, page.Entries.Select(e => ToItem(e, names, labels, restoredFrom, sharedEdits)).ToList(), page.NextAfterRevision, page.AuthorizationRevision);
+        var imported = await ImportedProvenanceAsync(context, formRecordId, names, cancellationToken).ConfigureAwait(false);
+        return new RecordVersionListResponse(formRecordId, page.CurrentContentRevision, page.Entries.Select(e => WithProvenance(ToItem(e, names, labels, restoredFrom, sharedEdits), imported)).ToList(), page.NextAfterRevision, page.AuthorizationRevision);
     }
+
+    /// <summary>
+    /// Phase C17 (review C17-m13): the imported-provenance markers of the record by content revision (a projection of what the import recorded;
+    /// it never changes the Authority's facts of the version). Only for a record the caller may already read (the history read is checked first).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<long, RecordVersionImportProvenanceResponse>> ImportedProvenanceAsync(RequestContext context, Guid formRecordId, IReadOnlyDictionary<Guid, string> names, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var rows = await scope.GetImportedRecordRevisionsAsync(context.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        return rows.GroupBy(r => r.ContentRevision).ToDictionary(g => g.Key, g =>
+        {
+            var row = g.First();
+            return new RecordVersionImportProvenanceResponse(row.MigrationImportJobId, row.SourceOrganizationId, row.SourceContentRevision, row.SourceActorKindName, row.SourceAcceptedOn,
+                row.MappedActorUserId, row.MappedActorUserId is { } mapped ? names.GetValueOrDefault(mapped) : null);
+        });
+    }
+
+    private static RecordVersionItemResponse WithProvenance(RecordVersionItemResponse item, IReadOnlyDictionary<long, RecordVersionImportProvenanceResponse> imported) =>
+        imported.TryGetValue(item.ContentRevision, out var provenance) ? item with { ImportedProvenance = provenance } : item;
 
     public async Task<RecordVersionViewResponse> ViewAsync(RequestContext context, Guid formRecordId, long contentRevision, CancellationToken cancellationToken)
     {
@@ -184,7 +204,8 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             FormNameSourceLanguage = localizedName?.SourceLanguage,
             FormNameTranslations = localizedName?.Translations,
         };
-        return new RecordVersionViewResponse(ToItem(entry, names, labels, restoredFrom, sharedEdits), projection, page.CurrentContentRevision)
+        var importedProvenance = await ImportedProvenanceAsync(context, formRecordId, names, cancellationToken).ConfigureAwait(false);
+        return new RecordVersionViewResponse(WithProvenance(ToItem(entry, names, labels, restoredFrom, sharedEdits), importedProvenance), projection, page.CurrentContentRevision)
         {
             RetentionDisposedValueCount = verified.Verification.RetentionDisposedItems?.Count ?? 0, // Phase C16 (DR-C7-4)
         };

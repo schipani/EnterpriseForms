@@ -14,7 +14,9 @@ public static class AuthorityRuntimeGrants
         // Phase C14b: the journalled body of every catalogue head revision (immutable, replayable).
         "organization_catalog_head_revisions",
         // Phase C16 (OD-AI-9): accepted content dispositions (record purges, disposed field history) are insert-only.
-        "record_content_dispositions"];
+        "record_content_dispositions",
+        // Phase C17 (review C17-M7): migration import identity mapping approvals (a changed mapping is a new row).
+        "import_identity_mapping_approvals"];
 
     private static readonly string[] AppendOnlyTables =
     [

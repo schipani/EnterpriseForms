@@ -31,6 +31,12 @@ public interface IImportAuthorizationStore
 
     Task<int> CountFirstContentItemsAsync(Guid importAuthorizationId, CancellationToken cancellationToken);
 
+    /// <summary>Phase C17 (review C17-M7): persists a migration import's identity mapping approval (insert-only).</summary>
+    void AddIdentityMappingApproval(ImportIdentityMappingApproval approval);
+
+    /// <summary>The latest identity mapping approval of a migration import job (by approval time), or null (read-only).</summary>
+    Task<ImportIdentityMappingApproval?> FindLatestIdentityMappingApprovalAsync(Guid organizationId, Guid migrationImportJobId, CancellationToken cancellationToken);
+
     /// <summary>The form's Registered publication with the highest version number (C-188 registry), or null (read-only).</summary>
     Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken);
 }
