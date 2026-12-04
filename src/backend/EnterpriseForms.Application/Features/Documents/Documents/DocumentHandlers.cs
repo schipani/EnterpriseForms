@@ -67,6 +67,9 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
     /// <summary>DOC-MO1: the stable code of a committed document version whose stored ciphertext is confirmed missing.</summary>
     public const string MissingContentCode = "DOCUMENT_CONTENT_MISSING";
 
+    /// <summary>Reason code of a DOCUMENT_DOWNLOAD_FAILED event for a client that disconnected mid-stream (no sensitive data).</summary>
+    public const string ClientDisconnectedCode = "ClientDisconnected";
+
     public sealed record DownloadContent(string FileName, string ContentType, long Length, Func<Stream, CancellationToken, Task> WriteTo);
 
     /// <summary>
@@ -140,6 +143,24 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
             try
             {
                 await encryption.DecryptVerifiedAsync(ciphertext, rechecked, envelope, aad, ct).ConfigureAwait(false);
+                // C16 (CLAUDE.md 4D): the last byte has been written to the response; this says nothing about the client saving or opening it.
+                // Own unit of work (the request's transaction is long committed) and best-effort: a failure to audit never breaks a finished download.
+                // It shares the request's correlation identifier with the DOCUMENT_DOWNLOADED (started) event. No file name or content is recorded.
+                try
+                {
+                    await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Document, AuditActions.DocumentDownloadCompleted, "the server finished sending the document", formRecordId, "Success", new { fileAttachmentId, versionNumber = captured.VersionNumber }, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Best-effort by design; the started event and the Authority journal remain the evidence of release.
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The client went away mid-stream: nothing more is written. Recorded without any sensitive data, then the cancellation continues.
+                await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Document, AuditActions.DocumentDownloadFailed, "document download ended because the client disconnected", formRecordId, "Failed",
+                    new { fileAttachmentId, versionNumber = captured.VersionNumber, reasonCode = ClientDisconnectedCode }, CancellationToken.None).ConfigureAwait(false);
+                throw;
             }
             catch (DocumentStreamInterruptedException interrupted)
             {
