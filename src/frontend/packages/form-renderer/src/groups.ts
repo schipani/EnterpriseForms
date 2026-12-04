@@ -186,7 +186,8 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
   const formatter = getActiveFormatter();
   const say = (key: "entriesMinimum" | "entriesMaximum", title: string, count: number) => validationText(text.displayLanguage, key, { title, count, countText: formatter.number(count) }).text;
   // Phase C16: nested sections are checked per parent entry; their keys carry the parent's path, e.g. people[1].phones[2].number.
-  const check = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[], prefix: string) => {
+  // C16-AIR-15: a nested entry's scope is the record level plus its ancestor entries (as on the server), so its rules may read them.
+  const check = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[], prefix: string, scopeTop: ValueMap) => {
     const title = text.sectionTitle(section)?.text ?? groupKey;
     if (entries.length < section.repeat.minOccurrences) {
       errors[prefix + groupKey] = say("entriesMinimum", title, section.repeat.minOccurrences);
@@ -194,8 +195,8 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
       errors[prefix + groupKey] = say("entriesMaximum", title, section.repeat.maxOccurrences);
     }
     entries.forEach((entry, index) => {
-      const states = occurrenceRuleStates(layout, section, fields, topValues, entry, applyRules);
-      const scopeValues = occurrenceScopeValues(topValues, entry);
+      const states = occurrenceRuleStates(layout, section, fields, scopeTop, entry, applyRules);
+      const scopeValues = occurrenceScopeValues(scopeTop, entry);
       for (const element of fieldElementsOf(section)) {
         const field = byId.get(element.fieldDefinitionId);
         const requireMissing = scope === "create" || entry.formRecordGroupId === null || (field !== undefined && field.fieldKey in entry.values);
@@ -208,7 +209,7 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
         const childKey = groupKeyFor(infos, child.repeat.groupDefinitionId);
         const childEntries = childKey ? entry.children?.[childKey] : undefined;
         if (childKey && childEntries) {
-          check(child, childKey, childEntries, `${prefix}${groupKey}[${index + 1}].`);
+          check(child, childKey, childEntries, `${prefix}${groupKey}[${index + 1}].`, scopeValues);
         }
       }
     });
@@ -216,7 +217,7 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
   for (const section of recordLevelSections(layout)) {
     const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
     if (groupKey) {
-      check(section, groupKey, groups[groupKey] ?? [], "");
+      check(section, groupKey, groups[groupKey] ?? [], "", topValues);
     }
   }
   return errors;
@@ -235,10 +236,11 @@ export interface RecordGroupPayload {
  */
 export function groupPayload(layout: FormLayout, fields: readonly RendererField[], topValues: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], applyRules = true): RecordGroupPayload[] {
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
-  const build = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[]): RecordGroupPayload => ({
+  // C16-AIR-15: nested entries are judged on the record level plus their ancestor entries, as the server evaluates them.
+  const build = (section: RepeatingSection, groupKey: string, entries: readonly OccurrenceState[], scopeTop: ValueMap): RecordGroupPayload => ({
     groupKey,
     occurrences: entries.map((entry) => {
-      const states = occurrenceRuleStates(layout, section, fields, topValues, entry, applyRules);
+      const states = occurrenceRuleStates(layout, section, fields, scopeTop, entry, applyRules);
       const values: Record<string, string> = {};
       for (const element of fieldElementsOf(section)) {
         const field = byId.get(element.fieldDefinitionId);
@@ -252,7 +254,7 @@ export function groupPayload(layout: FormLayout, fields: readonly RendererField[
         const childKey = groupKeyFor(infos, child.repeat.groupDefinitionId);
         const childEntries = childKey ? entry.children?.[childKey] : undefined;
         if (childKey && childEntries) {
-          nested.push(build(child, childKey, childEntries));
+          nested.push(build(child, childKey, childEntries, occurrenceScopeValues(scopeTop, entry)));
         }
       }
       return nested.length > 0 ? { formRecordGroupId: entry.formRecordGroupId, values, groups: nested } : { formRecordGroupId: entry.formRecordGroupId, values };
@@ -262,7 +264,7 @@ export function groupPayload(layout: FormLayout, fields: readonly RendererField[
   for (const section of recordLevelSections(layout)) {
     const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
     if (groupKey) {
-      result.push(build(section, groupKey, groups[groupKey] ?? []));
+      result.push(build(section, groupKey, groups[groupKey] ?? [], topValues));
     }
   }
   return result;

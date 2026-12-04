@@ -49,7 +49,9 @@ public sealed record RecordIncidentDispositionRequest(
     Guid? AssignedToUserId,
     string? ResolutionExplanationDigestHex,
     long IncidentRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    Guid? SecurityIncidentNoteId = null,
+    string? InvestigationNoteDigestHex = null);
 
 public sealed record IncidentDispositionRecorded(Guid OrganizationId, Guid SecurityIncidentId, long JournalStreamRevision, string JournalEntryDigestHex, Guid CorrelationId);
 
@@ -66,7 +68,9 @@ public sealed record IncidentDispositionEntry(
     long IncidentRevision,
     Guid ActorUserId,
     string JournalEntryDigestHex,
-    string ArchiveDeliveryState);
+    string ArchiveDeliveryState,
+    Guid? SecurityIncidentNoteId = null,
+    string? InvestigationNoteDigestHex = null);
 
 public sealed record IncidentDispositionHistory(Guid OrganizationId, Guid SecurityIncidentId, IReadOnlyList<IncidentDispositionEntry> Items, Guid CorrelationId);
 

@@ -76,7 +76,9 @@ public sealed partial class IntegrityIncidentService(IAuthorityStore store, IOrg
             request.IncidentRevision,
             bound.AuthorityUserId,
             bound.Binding.IdentityBindingId,
-            request.CorrelationId), clock);
+            request.CorrelationId,
+            request.SecurityIncidentNoteId,
+            request.InvestigationNoteDigestHex), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new IncidentDispositionRecorded(state.OrganizationId, request.SecurityIncidentId, entry.JournalStreamRevision, Convert.ToHexStringLower(entry.JournalEventDigest), request.CorrelationId);
     }
@@ -111,6 +113,13 @@ public sealed partial class IntegrityIncidentService(IAuthorityStore store, IOrg
         if (request.ResolutionExplanationDigestHex is { } digest && (!closed || !DigestPattern().IsMatch(digest)))
         {
             throw AuthorityException.Invalid("incident disposition: only a closing status carries a resolution digest, the 64-character lower-case hex SHA-256 of its resolution text");
+        }
+
+        // C16-AIR-13: an investigation note is journaled as its id and the SHA-256 of its text (never the text), both or neither.
+        if ((request.SecurityIncidentNoteId is null) != (request.InvestigationNoteDigestHex is null) || request.SecurityIncidentNoteId == Guid.Empty
+            || (request.InvestigationNoteDigestHex is { } note && !DigestPattern().IsMatch(note)))
+        {
+            throw AuthorityException.Invalid("incident disposition: a note entry carries the note id and the 64-character lower-case hex SHA-256 of its text");
         }
     }
 
@@ -171,7 +180,7 @@ public sealed partial class IntegrityIncidentService(IAuthorityStore store, IOrg
 
         var digest = Text(body, "resolution_explanation_digest_hex");
         return new IncidentDispositionEntry(entry.JournalStreamRevision, entry.JournalCreatedOn, status, Id(body, "assigned_to_user_id"), digest is not null, digest, revision.Value, actor.Value,
-            Convert.ToHexStringLower(entry.JournalEventDigest), entry.ArchiveDeliveryState);
+            Convert.ToHexStringLower(entry.JournalEventDigest), entry.ArchiveDeliveryState, Id(body, "security_incident_note_id"), Text(body, "investigation_note_digest_hex"));
     }
 
     private static JsonElement? Body(string json)
@@ -205,5 +214,7 @@ public sealed partial class IntegrityIncidentService(IAuthorityStore store, IOrg
         long IncidentRevision,
         Guid ActorAuthorityUserId,
         Guid ActorIdentityBindingId,
-        Guid CorrelationId);
+        Guid CorrelationId,
+        Guid? SecurityIncidentNoteId = null,
+        string? InvestigationNoteDigestHex = null);
 }

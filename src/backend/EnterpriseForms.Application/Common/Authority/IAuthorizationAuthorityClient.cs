@@ -555,14 +555,16 @@ public sealed record AuthorityIntegrityIncident(Guid FormRecordId, long Committe
 
 public sealed record AuthorityIntegrityIncidentPage(Guid OrganizationId, List<AuthorityIntegrityIncident> Items, long? NextBeforeStreamRevision, int TotalIncidentCount, long ContentIntegrityRevision, Guid CorrelationId);
 
-public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId);
+/// <remarks>C16-AIR-13: a note entry also carries the note id and the SHA-256 of its text (never the text).</remarks>
+public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId,
+    Guid? SecurityIncidentNoteId = null, string? InvestigationNoteDigestHex = null);
 
 public sealed record AuthorityIncidentDispositionRecorded(Guid OrganizationId, Guid SecurityIncidentId, long JournalStreamRevision, string JournalEntryDigestHex, Guid CorrelationId);
 
 public sealed record IncidentDispositionQuery(Guid OrganizationId, Guid SecurityIncidentId, Guid CorrelationId);
 
 public sealed record AuthorityIncidentDisposition(long JournalStreamRevision, DateTimeOffset RecordedOn, string IncidentStatusName, Guid? AssignedToUserId, bool ResolutionExplanationDigestPresent,
-    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState);
+    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState, Guid? SecurityIncidentNoteId = null, string? InvestigationNoteDigestHex = null);
 
 public sealed record AuthorityIncidentDispositionHistory(Guid OrganizationId, Guid SecurityIncidentId, List<AuthorityIncidentDisposition> Items, Guid CorrelationId);
 
