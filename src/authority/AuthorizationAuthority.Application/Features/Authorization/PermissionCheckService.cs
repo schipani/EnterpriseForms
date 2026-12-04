@@ -132,6 +132,7 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
     private static async Task ApplyChallengeGateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<PermissionCheckRequest> requests,
         List<PermissionDecision> decisions, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await ApplyConcealedManageAccessGateAsync(scope, state, bound, requests, decisions, now, cancellationToken).ConfigureAwait(false);
         var gated = Enumerable.Range(0, requests.Count)
             .Where(i => decisions[i].Allowed && RecordChallenges.RecordChallengeGate.IsGatedAction(requests[i].Resource.ResourceKind, requests[i].RequestedAction))
             .ToList();
@@ -163,6 +164,32 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             else if (locked.TryGetValue(record, out var recordLock))
             {
                 // RECORD_CHALLENGE_REQUIRED, or (OD-AI-2) RECORD_CHALLENGE_SETUP_REQUIRED for a required challenge nobody set up yet.
+                decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = recordLock.ReasonCode };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Phase C15 outstanding (OD-AI-3, review m-3): by a known id a Concealed record shows only the lock prompt until unlocked, so an allowed
+    /// <c>ManageAccess</c> on such a record that is locked for the caller in this session (who has access, who shares it) is denied with the
+    /// lock reason too; owners and managers unlock first, like for content. Records listed with AuthorizedListing are unaffected.
+    /// </summary>
+    private static async Task ApplyConcealedManageAccessGateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<PermissionCheckRequest> requests,
+        List<PermissionDecision> decisions, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var manage = Enumerable.Range(0, requests.Count)
+            .Where(i => decisions[i].Allowed && requests[i].Resource.ResourceKind == ResourceKind.FormRecord && requests[i].RequestedAction == RequestedAction.ManageAccess)
+            .ToList();
+        if (manage.Count == 0)
+        {
+            return;
+        }
+
+        var locks = await RecordChallenges.RecordChallengeGate.ConcealedLocksForActorAsync(scope, state, bound, manage.Select(i => requests[i].Resource.ResourceId).Distinct().ToList(), now, cancellationToken).ConfigureAwait(false);
+        foreach (var i in manage)
+        {
+            if (locks.TryGetValue(requests[i].Resource.ResourceId, out var recordLock))
+            {
                 decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = recordLock.ReasonCode };
             }
         }

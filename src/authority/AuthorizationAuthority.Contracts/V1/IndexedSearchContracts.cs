@@ -58,7 +58,8 @@ public sealed record IndexedSearchResponse(
     long FormContentRevision,
     DateTimeOffset SnapshotExpiresOn,
     string ResultBasis,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int RecordsLockedByChallenge = 0);
 
 /// <summary>Error codes of the indexed search (problem details <c>title</c>), in addition to the generic Authority codes.</summary>
 public static class IndexedSearchErrorCodes

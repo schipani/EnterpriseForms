@@ -21517,6 +21517,13 @@
                 "$ref": "#/components/schemas/RecordChallengeRecoveryRequestSummary"
               }
             ]
+          },
+          "callerOwnUnlockExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

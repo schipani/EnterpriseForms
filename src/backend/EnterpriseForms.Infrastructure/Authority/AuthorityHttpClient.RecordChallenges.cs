@@ -69,11 +69,12 @@ public sealed partial class AuthorityHttpClient
         return SendAsync<OrganizationRecordSecurityPolicyState>(HttpMethod.Put, "internal/v1/organization/record-security-policy", user, command, idempotencyKey, cancellationToken);
     }
 
-    public Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+    public Task<RecordChallengeRecoveryRequestState> RequestRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid formRecordId, CreateRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(command);
-        return SendAsync<RecordChallengeRecoveryRequestState>(HttpMethod.Post, ChallengePath(formRecordId) + "/recovery-requests", user, command, null, cancellationToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        return SendAsync<RecordChallengeRecoveryRequestState>(HttpMethod.Post, ChallengePath(formRecordId) + "/recovery-requests", user, command, idempotencyKey, cancellationToken);
     }
 
     public Task<RecordChallengeRecoveryRequestList> ListRecordChallengeRecoveryRequestsAsync(DelegatedUserContext user, Guid organizationId, string? status, CancellationToken cancellationToken)
@@ -83,15 +84,16 @@ public sealed partial class AuthorityHttpClient
         return SendAsync<RecordChallengeRecoveryRequestList>(HttpMethod.Get, $"internal/v1/organization/record-challenge-recovery-requests?organization_id={organizationId:D}{query}", user, null, null, cancellationToken);
     }
 
-    public Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, CancellationToken cancellationToken)
+    public Task<RecordChallengeRecoveryRequestState> DecideRecordChallengeRecoveryAsync(DelegatedUserContext user, Guid recoveryRequestId, string decision, DecideRecordChallengeRecoveryCommand command, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         if (decision is not ("approve" or "reject" or "withdraw"))
         {
             throw new ArgumentOutOfRangeException(nameof(decision), decision, "approve, reject or withdraw");
         }
 
-        return SendAsync<RecordChallengeRecoveryRequestState>(HttpMethod.Post, $"internal/v1/record-challenge-recovery-requests/{recoveryRequestId:D}/{decision}", user, command, null, cancellationToken);
+        return SendAsync<RecordChallengeRecoveryRequestState>(HttpMethod.Post, $"internal/v1/record-challenge-recovery-requests/{recoveryRequestId:D}/{decision}", user, command, idempotencyKey, cancellationToken);
     }
 }

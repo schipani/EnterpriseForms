@@ -4255,6 +4255,15 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("form_record_id");
 
+                    b.Property<string>("LastDecisionIdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_decision_idempotency_key");
+
+                    b.Property<byte[]>("LastDecisionRequestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("last_decision_request_digest");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
@@ -4271,9 +4280,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("recovery_decided_on");
 
+                    b.Property<byte[]>("RecoveryRequestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("recovery_request_digest");
+
                     b.Property<DateTimeOffset>("RecoveryRequestExpiresOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("recovery_request_expires_on");
+
+                    b.Property<string>("RecoveryRequestIdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("recovery_request_idempotency_key");
 
                     b.Property<string>("RecoveryRequestReason")
                         .IsRequired()
@@ -4297,6 +4315,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.HasKey("RecordChallengeRecoveryRequestId");
 
+                    b.HasIndex("OrganizationId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_challenge_recovery_open")
+                        .HasFilter("recovery_status_name IN ('Requested', 'Approved')");
+
                     b.HasIndex("OrganizationId", "FormRecordId", "RecoveryRequestedOn")
                         .HasDatabaseName("ix_record_challenge_recovery_record");
 
@@ -4305,7 +4328,9 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("record_challenge_recovery_requests", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_record_challenge_recovery_decision", "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL)) AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id) AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL) AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired')) AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+                            t.HasCheckConstraint("ck_record_challenge_recovery_decision", "(recovery_status_name IN ('Requested', 'Withdrawn', 'Expired') OR (decided_by_user_id IS NOT NULL AND recovery_decided_on IS NOT NULL)) AND (decided_by_user_id IS NULL OR decided_by_user_id <> requested_by_user_id) AND (recovery_status_name NOT IN ('Approved', 'Completed') OR recovery_completion_deadline IS NOT NULL) AND (recovery_completion_deadline IS NULL OR recovery_status_name IN ('Approved', 'Completed', 'Expired', 'Withdrawn')) AND ((recovery_status_name = 'Completed') = (recovery_completed_on IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_record_challenge_recovery_idempotency", "(recovery_request_idempotency_key IS NULL) = (recovery_request_digest IS NULL) AND (last_decision_idempotency_key IS NULL) = (last_decision_request_digest IS NULL) AND (recovery_request_digest IS NULL OR octet_length(recovery_request_digest) = 32) AND (last_decision_request_digest IS NULL OR octet_length(last_decision_request_digest) = 32)");
 
                             t.HasCheckConstraint("ck_record_challenge_recovery_reason", "char_length(recovery_request_reason) BETWEEN 10 AND 500");
 

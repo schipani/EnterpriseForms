@@ -102,7 +102,8 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
             state.EffectiveChallengeRequirement ?? "Optional", state.EffectiveDiscoveryMode ?? "AuthorizedListing", state.IsSetupRequired,
             state.RecoveryRequest is { } recovery
                 ? new RecordChallengeRecoveryRequestSummary(recovery.RecordChallengeRecoveryRequestId, recovery.RecoveryStatusName, recovery.RecoveryRequestExpiresOn, recovery.RecoveryCompletionDeadline, recovery.IsCallerRequester)
-                : null);
+                : null,
+            state.CallerOwnUnlockExpiresOn);
     }
 
     /// <summary>The Authority's not-found (no discover, unknown record) is the record endpoints' concealing 404; everything else passes through.</summary>

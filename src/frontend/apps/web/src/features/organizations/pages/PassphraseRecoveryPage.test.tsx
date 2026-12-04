@@ -61,6 +61,14 @@ describe("PassphraseRecoveryPage", () => {
     expect(await within(dialog).findByText(/You cannot decide this request/)).toBeInTheDocument();
   });
 
+  it("offers no decision on the caller's own request (review m-11)", async () => {
+    api.listRecoveryRequests.mockResolvedValue({ items: [{ ...item, isCallerRequester: true }] });
+    renderPage();
+    expect(await screen.findByText("Your own request: another approver decides it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve the request of Alex Tremblay" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject the request of Alex Tremblay" })).not.toBeInTheDocument();
+  });
+
   it("shows nothing to load without a capability", async () => {
     capabilities = [];
     renderPage();

@@ -52,7 +52,10 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
   const [withdrawing, setWithdrawing] = useState(false);
   const state = security.data as RecordSecurityDetail | undefined; // narrows the generated string enumerations
   const required = state?.effectiveChallengeRequirement === "Required";
-  const unlocked = Boolean(state?.callerUnlockExpiresOn && Date.parse(state.callerUnlockExpiresOn) > Date.now());
+  // Review m-12: changing or removing the passphrase needs the caller's unlock of THIS record's own passphrase (OD-AI-4), which the server
+  // reports as callerOwnUnlockExpiresOn; a server without it reports only the whole-chain unlock, used as before.
+  const ownUnlockExpiresOn = state?.callerOwnUnlockExpiresOn !== undefined ? state.callerOwnUnlockExpiresOn : state?.callerUnlockExpiresOn;
+  const unlocked = Boolean(ownUnlockExpiresOn && Date.parse(ownUnlockExpiresOn) > Date.now());
   const recovery = state?.recoveryRequest ?? null;
   const recoveryOpenState = recovery?.recoveryStatusName === "Requested" || recovery?.recoveryStatusName === "Approved";
   const approvedRecovery = recovery?.recoveryStatusName === "Approved" && recovery.isCallerRequester ? recovery : null;

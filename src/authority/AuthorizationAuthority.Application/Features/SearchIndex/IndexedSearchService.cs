@@ -113,7 +113,7 @@ public sealed partial class IndexedSearchService(
             SearchQueryStateFacts facts = null!;
             List<(Guid Id, DerivedHeaderFacts Header, DateTimeOffset Created, DateTimeOffset Modified)> matches = [];
             Dictionary<Guid, Guid> operations = [];
-            int scopeCount = 0, withoutContent = 0;
+            int scopeCount = 0, withoutContent = 0, lockedByChallenge = 0;
             List<IndexedSearchItem> firstPage = [];
             Guid[] approvalIds = [];
             var contradiction = false;
@@ -144,6 +144,9 @@ public sealed partial class IndexedSearchService(
                     // Phase C15 (§4C.6): no predicate is evaluated on a challenged record without the caller's own unlock in this session;
                     // such records are outside the evaluable scope (excluded, like a record the caller cannot read).
                     var challengeLocked = await RecordChallenges.RecordChallengeGate.LockedRecordsAsync(scope, state, bound.AuthorityUserId, session, readableScope, pin.DecisionInstant, cancellationToken).ConfigureAwait(false);
+                    // Phase C15 outstanding (OD-AI-6, review m-4): how many readable records were not searched because they are locked
+                    // (Concealed ones are already outside the scope and never counted).
+                    lockedByChallenge = challengeLocked.Count;
                     if (challengeLocked.Count > 0)
                     {
                         readableScope = readableScope.Where(id => !challengeLocked.Contains(id)).ToList();
@@ -266,7 +269,7 @@ public sealed partial class IndexedSearchService(
             OfferShadow(new IndexedSearchShadowObservation(organizationId, query.FormDefinitionId, bound.AuthorityUserId, conditions, approvalIds, query.RecordStatus, query.IncludeChildren, query.IncludeArchived,
                 matches.Select(m => m.Id).ToList(), locked.AuthorizationRevision, locked.ContentIntegrityRevision, facts.FormContentRevision, correlationId));
             return new IndexedSearchResponse(snapshot.SearchResultSnapshotId, query.FormDefinitionId, matches.Count, 0, query.PageSize, firstPage, scopeCount, withoutContent,
-                locked.AuthorizationRevision, locked.ContentIntegrityRevision, facts.FormContentRevision, snapshot.SnapshotExpiresOn, IndexedSearchErrorCodes.ResultBasisAuthorityAcceptedContent, correlationId);
+                locked.AuthorizationRevision, locked.ContentIntegrityRevision, facts.FormContentRevision, snapshot.SnapshotExpiresOn, IndexedSearchErrorCodes.ResultBasisAuthorityAcceptedContent, correlationId, lockedByChallenge);
         }
         catch (SearchQueryTimeoutException)
         {

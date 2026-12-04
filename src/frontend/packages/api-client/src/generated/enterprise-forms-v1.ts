@@ -6066,6 +6066,8 @@ export interface components {
             /** @default false */
             isSetupRequired: boolean;
             recoveryRequest?: null | components["schemas"]["RecordChallengeRecoveryRequestSummary"];
+            /** Format: date-time */
+            callerOwnUnlockExpiresOn?: null | string;
         };
         RecordShareListResponse: {
             items: components["schemas"]["RecordShareSummaryResponse"][];
