@@ -45,6 +45,9 @@ public sealed class RecordChallengeService(
     public static readonly TimeSpan RecordWindow = TimeSpan.FromHours(1);
     public const int DefaultUnlockLifetimeMinutes = 15;
     public const int MaximumUnlockLifetimeMinutes = 60;
+
+    /// <summary>PostgreSQL timestamptz keeps microseconds; the verify response must equal what a later state read returns.</summary>
+    private static DateTimeOffset ToStoredPrecision(DateTimeOffset value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
     private static readonly int[] AllowedUnlockLifetimes = [5, 15, 30];
 
     public async Task<RecordChallengeState> GetStateAsync(VerifiedActor actor, Guid organizationId, Guid formRecordId, Guid correlationId, CancellationToken cancellationToken)
@@ -374,6 +377,7 @@ public sealed class RecordChallengeService(
             }
 
             var lifetime = Math.Clamp(challenge!.UnlockLifetimeMinutes, 1, MaximumUnlockLifetimeMinutes);
+            var issuedOn = ToStoredPrecision(now);
             var unlock = new RecordAccessUnlock
             {
                 RecordAccessUnlockId = Guid.CreateVersion7(),
@@ -383,8 +387,8 @@ public sealed class RecordChallengeService(
                 AuthenticatedSessionId = session!.AuthenticatedSessionId,
                 ChallengePolicyVersion = challenge.ChallengePolicyVersion,
                 UnlockAuthorizationRevision = state.AuthorizationRevision,
-                UnlockIssuedOn = now,
-                UnlockExpiresOn = now.AddMinutes(lifetime),
+                UnlockIssuedOn = issuedOn,
+                UnlockExpiresOn = issuedOn.AddMinutes(lifetime),
             };
             scope.RecordChallenges.AddUnlock(unlock);
             AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockSucceeded, new UnlockSucceededBody(target, bound.AuthorityUserId, unlock.RecordAccessUnlockId,

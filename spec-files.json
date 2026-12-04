@@ -1029,8 +1029,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "691967fd060ad9c5fd295d1b4268f9780a67561cb41cadb39e1e8f964180191e",
-      "bytes": 3886
+      "sha256": "ab794b9d38c6ab568f003b920d96ba61b71c71b763ceea54604012eceeb78a02",
+      "bytes": 5912
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",

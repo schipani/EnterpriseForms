@@ -272,7 +272,9 @@ public sealed class RecordChallengeTests
         Assert.Equal(AuthorityErrorCodes.Forbidden, (await w.CheckAsync(w.W.Other, ResourceKind.FormRecord, w.Record, RequestedAction.Read)).DenialReasonCode);
 
         var result = await w.VerifyAsync(w.W.Owner, Secret);
-        Assert.Equal(w.Clock.GetUtcNow().AddMinutes(15), result.UnlockExpiresOn);
+        var issued = w.Clock.GetUtcNow();
+        Assert.Equal(issued.AddTicks(-(issued.Ticks % TimeSpan.TicksPerMicrosecond)).AddMinutes(15), result.UnlockExpiresOn); // stored (microsecond) precision
+        Assert.Equal(result.UnlockExpiresOn, Assert.Single(w.W.Store.RecordUnlocks).UnlockExpiresOn);
         var unlock = Assert.Single(w.W.Store.RecordUnlocks);
         Assert.Equal((w.W.Owner, w.SessionOf(w.W.Owner).AuthenticatedSessionId, 1L, 7L), (unlock.AuthorityUserId, unlock.AuthenticatedSessionId, unlock.ChallengePolicyVersion, unlock.UnlockAuthorizationRevision));
         Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, w.Record, RequestedAction.Read)).Allowed);
