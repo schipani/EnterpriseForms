@@ -106,3 +106,12 @@ public sealed class RetentionChangeSet
 
 /// <summary>The purge credential is not configured: dispositions fail closed (the run is marked Failed, nothing is deleted).</summary>
 public sealed class RetentionPurgeCredentialUnavailableException() : InvalidOperationException("the retention purge credential is not configured");
+
+/// <summary>
+/// Phase C16 (OD-AI-9): the Organizations feature's public lookup for other features: whether an attachment version's ciphertext was disposed
+/// by an approved retention purge, so a download answers "disposed by retention" instead of reporting missing bytes as an integrity incident.
+/// </summary>
+public interface IRetentionDispositionLookup
+{
+    Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken);
+}

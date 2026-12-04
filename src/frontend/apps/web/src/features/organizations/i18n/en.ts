@@ -1,4 +1,5 @@
 import type { Catalog } from "@enterpriseforms/i18n";
+import { retentionEn } from "./retention.en";
 
 /**
  * Interface text of the organizations feature (Phase C14 §3.1): the administration shell and its navigation, the overview,
@@ -450,4 +451,5 @@ export const en = {
   "organizations.catalogs.listConfig.save": "Save list settings",
   "organizations.catalogs.listConfig.saved": "List settings saved",
   "organizations.dependencies.editor.tooLargeBody": "Not all of its associations could be read, so saving is turned off: saving would remove the ones that were not read.",
+  ...retentionEn,
 } as const satisfies Catalog;

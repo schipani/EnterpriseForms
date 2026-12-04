@@ -1,4 +1,5 @@
 import type { Translation } from "@enterpriseforms/i18n";
+import { retentionFr } from "./retention.fr";
 import type { en } from "./en";
 
 /**
@@ -447,4 +448,5 @@ export const fr = {
   "organizations.catalogs.listConfig.save": "Enregistrer les paramètres de la liste",
   "organizations.catalogs.listConfig.saved": "Paramètres de la liste enregistrés",
   "organizations.dependencies.editor.tooLargeBody": "Ses dépendances n'ont pas toutes pu être lues ; l'enregistrement est donc désactivé, car il supprimerait celles qui n'ont pas été lues.",
+  ...retentionFr,
 } as const satisfies Translation<typeof en>;

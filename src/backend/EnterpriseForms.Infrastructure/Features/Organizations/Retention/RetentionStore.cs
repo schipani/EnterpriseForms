@@ -22,7 +22,7 @@ public sealed class RetentionPurgeConnection(string? connectionString)
 /// same transaction, so an item is either disposed and recorded, or neither. A record purge keeps the <c>form_records</c> row (identity,
 /// status <c>Deleted</c>; no content) so references stay valid; the Authority already answers RECORD_PURGED for it.
 /// </summary>
-public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore
+public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextFactory, RetentionPurgeConnection purge) : IRetentionStore, IRetentionDispositionLookup
 {
     /// <summary>The record status a purged record keeps (an existing reserved state; the Authority head is authoritative).</summary>
     public const string PurgedRecordStatus = "Deleted";
@@ -118,6 +118,13 @@ public sealed class RetentionStore(IDbContextFactory<BusinessDbContext> contextF
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await context.FormRecords.AsNoTracking().AnyAsync(r => r.TenantId == tenantId && r.FormRecordId == formRecordId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> IsAttachmentVersionDisposedAsync(Guid tenantId, Guid fileAttachmentVersionId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await context.RetentionDispositionItems.AsNoTracking().AnyAsync(i => i.TenantId == tenantId && i.DisposedEntityTypeName == "FileAttachmentVersion"
+            && i.DisposedEntityId == fileAttachmentVersionId && i.DispositionOutcomeName == "Deleted", cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> CountAuditEventsAsync(Guid tenantId, CancellationToken cancellationToken)

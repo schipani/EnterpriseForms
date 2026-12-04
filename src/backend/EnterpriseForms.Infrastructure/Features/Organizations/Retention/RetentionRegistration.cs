@@ -18,7 +18,9 @@ public static class RetentionRegistration
         var options = configuration.GetSection(RetentionOptions.SectionName).Get<RetentionOptions>() ?? new RetentionOptions();
         services.AddSingleton(options);
         services.AddSingleton(new RetentionPurgeConnection(configuration.GetConnectionString("BusinessRetentionPurge")));
-        services.AddSingleton<IRetentionStore, RetentionStore>();
+        services.AddSingleton<RetentionStore>();
+        services.AddSingleton<IRetentionStore>(sp => sp.GetRequiredService<RetentionStore>());
+        services.AddSingleton<IRetentionDispositionLookup>(sp => sp.GetRequiredService<RetentionStore>());
         services.AddSingleton<IRetentionAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<RetentionDispositionService>();
         services.AddSingleton<IRetentionDispositionService>(sp => sp.GetRequiredService<RetentionDispositionService>());
