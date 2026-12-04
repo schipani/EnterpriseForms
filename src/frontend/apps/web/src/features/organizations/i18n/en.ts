@@ -26,6 +26,7 @@ export const en = {
   "organizations.layout.item.dataProtection": "Data Protection",
   "organizations.layout.item.securityAdministrators": "Security Administrators",
   "organizations.layout.item.searchApprovals": "Search Approvals",
+  "organizations.layout.item.offboarding": "Offboarding",
   "organizations.layout.noPermission.heading": "Organization",
   "organizations.layout.noPermission.title": "No permission",
   "organizations.layout.noPermission.body": "Organization administration is for organization owners and Security Administrators. Access is decided by the independent authorization authority.",

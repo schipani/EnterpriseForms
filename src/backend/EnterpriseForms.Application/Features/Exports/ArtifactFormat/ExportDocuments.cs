@@ -38,7 +38,72 @@ public sealed record ExportRecordEntryV1(
     string DateTimeTimeZone,
     IReadOnlyList<ExportRecordValueV1> Values,
     IReadOnlyList<Guid> ChildFormRecordIds,
-    IReadOnlyList<ExportRecordDocumentV1> Documents);
+    IReadOnlyList<ExportRecordDocumentV1> Documents,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? OwnerClaim = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? CreatedByClaim = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportParentLinkV1? ParentLink = null);
+
+/// <summary>Phase C17 (format §5): a principal reference as a <b>claim</b> of the source organization; it confers nothing anywhere.</summary>
+public sealed record ExportPrincipalClaimV1(string PrincipalKind, Guid SourcePrincipalId);
+
+/// <summary>Phase C17 (format §5): an exported child's link to its exported parent, from the child's own signed header (relationship definition, list order).</summary>
+public sealed record ExportParentLinkV1(Guid ParentFormRecordId, Guid FormRelationshipDefinitionId, long ListSortOrder);
+
+/// <summary>Phase C17 (format §8): <c>history/{formRecordId}/{contentRevision}.json</c> of a MigrationPackage.</summary>
+public sealed record ExportHistoryEntryV1(
+    int SchemaVersion,
+    Guid FormRecordId,
+    Guid FormDefinitionId,
+    Guid FormVersionId,
+    long ContentRevision,
+    Guid CommittedOperationId,
+    string? RecordStatus,
+    DateTimeOffset? SubmittedOn,
+    string DateTimeTimeZone,
+    IReadOnlyList<ExportRecordValueV1> Values,
+    IReadOnlyList<ExportHistoryDocumentReferenceV1> Documents,
+    DateTimeOffset AcceptedOn,
+    string ActorKind,
+    ExportPrincipalClaimV1? ActorClaim);
+
+public sealed record ExportHistoryDocumentReferenceV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId);
+
+/// <summary>Phase C17 (format §6): <c>definitions/forms/{formDefinitionId}.json</c>.</summary>
+public sealed record ExportFormDefinitionEntryV1(
+    int SchemaVersion,
+    Guid FormDefinitionId,
+    string FormDefinitionName,
+    string FormDefinitionDescription,
+    string NameSourceLanguageCode,
+    string VersionBehavior,
+    string LifecycleStatus,
+    Guid? CurrentFormVersionId,
+    IReadOnlyList<ExportFieldDefinitionV1> Fields,
+    IReadOnlyList<ExportGroupDefinitionV1> Groups,
+    IReadOnlyList<ExportRelationshipDefinitionV1> Relationships,
+    IReadOnlyList<ExportFormVersionSummaryV1> Versions);
+
+public sealed record ExportFieldDefinitionV1(Guid FieldDefinitionId, string FieldKey, string FieldDisplayName, string FieldDescription, string FieldDataType, string FieldClassification,
+    string FieldProtectionMode, bool IsSearchable, string LifecycleStatus, string OptionSelectionMode, Guid? GroupDefinitionId, IReadOnlyList<ExportFieldOptionV1> Options);
+
+public sealed record ExportFieldOptionV1(Guid FieldOptionId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive);
+
+public sealed record ExportGroupDefinitionV1(Guid GroupDefinitionId, string GroupKey, string GroupDisplayName, string LifecycleStatus);
+
+public sealed record ExportRelationshipDefinitionV1(Guid FormRelationshipDefinitionId, string RelationshipDefinitionKey, string RelationshipDisplayName, Guid ChildFormDefinitionId,
+    int MinimumChildCount, int MaximumChildCount, string LifecycleStatus);
+
+public sealed record ExportFormVersionSummaryV1(Guid FormVersionId, int VersionNumber, int LayoutSchemaVersion, DateTimeOffset PublishedOn, string ChangeReason, Guid? RestoredFromFormVersionId);
+
+/// <summary>Phase C17 (format §6): <c>definitions/versions/{formVersionId}.json</c>, the immutable published layout as a JSON value.</summary>
+public sealed record ExportFormVersionEntryV1(int SchemaVersion, Guid FormVersionId, Guid FormDefinitionId, int VersionNumber, int LayoutSchemaVersion, JsonElement Layout);
+
+/// <summary>Phase C17 (format §7): <c>identities/principals.json</c>, claims only.</summary>
+public sealed record ExportPrincipalsEntryV1(int SchemaVersion, IReadOnlyList<ExportUserClaimV1> Users, IReadOnlyList<ExportTeamClaimV1> Teams);
+
+public sealed record ExportUserClaimV1(Guid SourceUserId, string DisplayNameClaim, string? EmailAddressClaim, string? SubjectIdentifierClaim);
+
+public sealed record ExportTeamClaimV1(Guid SourceTeamId, string TeamNameClaim);
 
 /// <summary>A field label as the record's layout shows it (designer metadata, never a value).</summary>
 public sealed record ExportIndexFieldLabelV1(Guid FieldDefinitionId, string FieldLabel);
@@ -58,7 +123,9 @@ public sealed record ExportIndexRecordV1(
     IReadOnlyList<Guid> DocumentFieldIds,
     IReadOnlyList<Guid> ChildFormRecordIds,
     IReadOnlyList<ExportManifestEntryV1> Entries,
-    IReadOnlyList<ExportIndexFieldLabelV1> FieldLabels);
+    IReadOnlyList<ExportIndexFieldLabelV1> FieldLabels,
+    IReadOnlyList<ExportManifestHistoryRevisionV3>? Histories = null,
+    IReadOnlyList<ExportPrincipalClaimV1>? Principals = null);
 
 /// <summary>The step index entry (<c>_index/{n}.json</c>) of one advance step.</summary>
 public sealed record ExportStepIndexV1(int SchemaVersion, IReadOnlyList<ExportIndexRecordV1> Records);

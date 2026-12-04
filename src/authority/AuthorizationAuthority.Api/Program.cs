@@ -147,6 +147,9 @@ public sealed class Program
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingPolicy.Create(
             builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingOptions.SectionName).Get<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationOnboardingOptions>(),
             builder.Environment.EnvironmentName));
+        // C17: offboarding deletion deadlines are configuration (section OrganizationOffboarding); nothing is assumed when unset.
+        builder.Services.AddSingleton(builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions.SectionName)
+            .Get<AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions>() ?? new AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions());
         // Phase C7 M1 (AC-5): provisional catalogue limits (section Catalogue, C-56 D4); a bad value fails at startup.
         var catalogueOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions.SectionName).Get<AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions>() ?? new AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptions();
         AuthorizationAuthority.Application.Features.Catalogue.CatalogueOptionsValidation.Validate(catalogueOptions);
@@ -162,6 +165,7 @@ public sealed class Program
         AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions.Validate(importOptions);
         builder.Services.AddSingleton(importOptions);
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportIdentityMappingService>(); // Phase C17 (OD-AI-16)
         // Phase C16: two-person import operator approvals (audit stream only) and record-registration abandonment (OD-AI-10).
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportOperatorApprovalService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.RecordRegistrationAbandonmentService>();
@@ -180,9 +184,9 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeHashingLimiter>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.IRecordChallengeVerifyRateLimiter, AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeVerifyRateLimiter>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeService>();
-        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Retention.RetentionPurgeService>(); // Phase C16
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordSecurityPolicyService>(); // Phase C15 outstanding
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeRecoveryService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Retention.RetentionPurgeService>(); // Phase C16
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).
@@ -271,6 +275,7 @@ public sealed class Program
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
+        AuthorizationAuthority.Api.Features.Imports.ImportIdentityMappingEndpoints.MapImportIdentityMappingEndpoints(app); // Phase C17 (OD-AI-16)
         AuthorizationAuthority.Api.Features.Imports.ImportOperatorEndpoints.MapImportOperatorEndpoints(app); // Phase C16
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
@@ -279,6 +284,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OwnerRecoveryEndpoints.MapOwnerRecoveryEndpoints(app);
+        AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOffboardingEndpoints.MapOrganizationOffboardingEndpoints(app); // C17
         app.MapSessionEndpoints();
         app.MapFieldSearchEndpoints();
         AuthorizationAuthority.Api.Features.SearchIndex.SearchIndexBuilderEndpoints.MapSearchIndexBuilderEndpoints(app);

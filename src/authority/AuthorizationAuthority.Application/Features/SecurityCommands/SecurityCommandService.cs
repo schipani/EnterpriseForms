@@ -78,6 +78,9 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                 throw AuthorityException.Quarantined("organization quarantined");
             }
 
+            // C17 (PB13-20): an offboarding organization accepts no security command (no grant can be re-created after revocation).
+            OrganizationOffboarding.OrganizationWriteFence.Require(state);
+
             if (request.ExpectedAuthorizationRevision != state.AuthorizationRevision)
             {
                 throw new AuthorityException(AuthorityErrorCodes.StaleAuthorizationRevision, 409, false, "expected_authorization_revision is stale");

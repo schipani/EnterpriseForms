@@ -35,7 +35,8 @@ public sealed record AuthorityRetentionPurgeAuthorization(
     string ScopeKind,
     Guid? FormDefinitionId,
     IReadOnlyList<string> CategoryNames,
-    IReadOnlyList<AuthorityRetentionCutoff> Cutoffs);
+    IReadOnlyList<AuthorityRetentionCutoff> Cutoffs,
+    Guid? DecidedByPlatformOperatorId = null);
 
 /// <summary>The eligibility cut-off of one authorized category.</summary>
 public sealed record AuthorityRetentionCutoff(string CategoryName, DateTimeOffset CutoffOn);
@@ -59,10 +60,11 @@ public sealed record AuthorityRetentionLegalHold(
     Guid? FormDefinitionId,
     Guid? FormRecordId,
     string HoldStatusName,
-    Guid PlacedByAuthorityUserId,
+    Guid? PlacedByAuthorityUserId,
     DateTimeOffset HoldPlacedOn,
     Guid? ReleasedByAuthorityUserId,
-    DateTimeOffset? HoldReleasedOn);
+    DateTimeOffset? HoldReleasedOn,
+    Guid? PlacedByPlatformOperatorId = null);
 
 /// <summary>User-plane retention routes (delegated user; the Authority decides permission, the two-person rule and step-up).</summary>
 public interface IRetentionAuthority

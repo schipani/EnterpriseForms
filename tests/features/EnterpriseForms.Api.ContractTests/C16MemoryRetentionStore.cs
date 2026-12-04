@@ -233,6 +233,106 @@ internal sealed class MemoryRetentionStore : IRetentionStore
         return Task.CompletedTask;
     }
 
+    // ---- C17-M4: offboarding-only classes ----
+
+    public sealed record MigrationJobRow(Guid MigrationImportJobId, Guid TenantId, List<string> ObjectKeys)
+    {
+        /// <summary>Records the job's provenance rows still reference (cleared by the provenance disposal).</summary>
+        public List<Guid> ProvenanceRecordIds { get; init; } = [];
+    }
+
+    public List<(Guid FormDefinitionId, Guid TenantId)> Forms { get; } = [];
+
+    public List<MigrationJobRow> MigrationJobs { get; } = [];
+
+    public List<(Guid UserId, Guid TenantId)> Users { get; } = [];
+
+    public List<(Guid TeamId, Guid TenantId)> Teams { get; } = [];
+
+    public HashSet<Guid> SettingsTenants { get; } = [];
+
+    /// <summary>C17 re-review R-6: tenants with operational rows (duplicate-key material, abandonment checks, command operations).</summary>
+    public HashSet<Guid> OperationalTenants { get; } = [];
+
+    /// <summary>C17 re-review R-6: tenant rows (kept and reported) and security incidents (kept and reported).</summary>
+    public HashSet<Guid> TenantRows { get; } = [];
+
+    public List<(Guid SecurityIncidentId, Guid TenantId)> Incidents { get; } = [];
+
+    /// <summary>Users reduced to their identifiers (personal fields erased).</summary>
+    public HashSet<Guid> ErasedUsers { get; } = [];
+
+    /// <summary>Entities whose disposal the database refuses (retained rows reference them).</summary>
+    public HashSet<Guid> BlockedEntities { get; } = [];
+
+    public Task<List<RetentionOffboardingCandidate>> GetOffboardingCandidatesAsync(Guid tenantId, string category, Guid runId, int limit, CancellationToken cancellationToken)
+    {
+        IEnumerable<RetentionOffboardingCandidate> candidates = category switch
+        {
+            RetentionCategories.ImportedRecordProvenance => MigrationJobs.Where(j => j.TenantId == tenantId && j.ProvenanceRecordIds.Count > 0)
+                .Select(j => new RetentionOffboardingCandidate(j.MigrationImportJobId, "MigrationImportJob", Records.Where(r => j.ProvenanceRecordIds.Contains(r.FormRecordId)).Select(r => r.FormDefinitionId).Distinct().ToList(), [.. j.ProvenanceRecordIds], [])),
+            RetentionCategories.MigrationImportJobs => MigrationJobs.Where(j => j.TenantId == tenantId)
+                .Select(j => new RetentionOffboardingCandidate(j.MigrationImportJobId, "MigrationImportJob", [], [.. j.ProvenanceRecordIds], [.. j.ObjectKeys])),
+            RetentionCategories.FormDefinitions => Forms.Where(f => f.TenantId == tenantId).Select(f => new RetentionOffboardingCandidate(f.FormDefinitionId, "FormDefinition", [f.FormDefinitionId],
+                Records.Where(r => r.FormDefinitionId == f.FormDefinitionId && r.RecordStatus != "Deleted").Select(r => r.FormRecordId).ToList(), [])),
+            RetentionCategories.OrganizationSettings => SettingsTenants.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])] : [],
+            RetentionCategories.OperationalRecords => OperationalTenants.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Organization", [], [], [])] : [],
+            RetentionCategories.OrganizationRecord => TenantRows.Contains(tenantId) ? [new RetentionOffboardingCandidate(tenantId, "Tenant", [], [], [])] : [],
+            RetentionCategories.SecurityIncidents => Incidents.Where(i => i.TenantId == tenantId).Select(i => new RetentionOffboardingCandidate(i.SecurityIncidentId, "SecurityIncident", [], [], [])),
+            RetentionCategories.RetentionAdministration => Proposals.Where(p => p.TenantId == tenantId).Select(p => new RetentionOffboardingCandidate(p.RetentionPurgeProposalId, "RetentionPurgeProposal", [], [], []))
+                .Concat(Runs.Where(r => r.TenantId == tenantId).Select(r => new RetentionOffboardingCandidate(r.RetentionPurgeRunId, "RetentionPurgeRun", [], [], []))),
+            RetentionCategories.DirectoryPersonalData => Users.Where(u => u.TenantId == tenantId).Select(u => new RetentionOffboardingCandidate(u.UserId, "User", [], [], []))
+                .Concat(Teams.Where(t => t.TenantId == tenantId).Select(t => new RetentionOffboardingCandidate(t.TeamId, "Team", [], [], []))),
+            RetentionCategories.DirectoryIdentifiers => Users.Where(u => u.TenantId == tenantId).Select(u => new RetentionOffboardingCandidate(u.UserId, "User", [], [], [])),
+            RetentionCategories.RetentionPoliciesAndReleasedHolds => Policies.Where(p => p.TenantId == tenantId).Select(p => new RetentionOffboardingCandidate(p.RetentionPolicyId, "RetentionPolicy", [], [], []))
+                .Concat(Holds.Where(h => h.TenantId == tenantId).Select(h => new RetentionOffboardingCandidate(h.LegalHoldId, "LegalHold", h.FormDefinitionId is { } f ? [f] : [], h.FormRecordId is { } r ? [r] : [], [],
+                    h.HoldStatusName == LegalHoldStates.Active))),
+            _ => throw new ArgumentOutOfRangeException(nameof(category)),
+        };
+        return Task.FromResult(candidates.Where(c => !Recorded(runId, category, c.EntityId)).OrderBy(c => c.EntityId).Take(limit).ToList());
+    }
+
+    public Task DisposeOffboardingEntityAsync(Guid tenantId, string category, RetentionOffboardingCandidate candidate, RetentionDispositionItem item, CancellationToken cancellationToken)
+    {
+        if (BlockedEntities.Contains(candidate.EntityId))
+        {
+            throw new RetentionDisposalBlockedException("REFERENCED_BY_RETAINED_ROWS");
+        }
+
+        AddItem(item);
+        switch (category)
+        {
+            case RetentionCategories.ImportedRecordProvenance:
+                MigrationJobs.Single(j => j.MigrationImportJobId == candidate.EntityId).ProvenanceRecordIds.Clear();
+                break;
+            case RetentionCategories.MigrationImportJobs:
+                MigrationJobs.RemoveAll(j => j.MigrationImportJobId == candidate.EntityId);
+                break;
+            case RetentionCategories.FormDefinitions:
+                Forms.RemoveAll(f => f.FormDefinitionId == candidate.EntityId);
+                Records.RemoveAll(r => r.FormDefinitionId == candidate.EntityId && r.RecordStatus == "Deleted"); // the purged shells go with the form
+                break;
+            case RetentionCategories.OrganizationSettings:
+                SettingsTenants.Remove(tenantId);
+                break;
+            case RetentionCategories.OperationalRecords:
+                OperationalTenants.Remove(tenantId);
+                break;
+            case RetentionCategories.DirectoryPersonalData when candidate.EntityTypeName == "Team":
+                Teams.RemoveAll(t => t.TeamId == candidate.EntityId);
+                break;
+            case RetentionCategories.DirectoryPersonalData:
+                ErasedUsers.Add(candidate.EntityId); // the id and sign-in subject stay
+                break;
+            case RetentionCategories.RetentionPoliciesAndReleasedHolds:
+                Policies.RemoveAll(p => p.RetentionPolicyId == candidate.EntityId);
+                Holds.RemoveAll(h => h.LegalHoldId == candidate.EntityId && h.HoldStatusName == LegalHoldStates.Released);
+                break;
+        }
+
+        return Task.CompletedTask;
+    }
+
     private void AddItem(RetentionDispositionItem item)
     {
         if (Recorded(item.RetentionPurgeRunId, item.RetentionCategoryName, item.DisposedEntityId))

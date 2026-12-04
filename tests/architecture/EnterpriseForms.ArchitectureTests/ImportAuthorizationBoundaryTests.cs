@@ -48,6 +48,13 @@ public sealed partial class ImportAuthorizationBoundaryTests
         Assert.Equal(7, Regex.Count(endpoints, @"\.MapPost\("));
         Assert.DoesNotMatch(@"\.Map(Get|Put|Delete|Patch)\(", endpoints);
 
+        // Phase C17 (OD-AI-16): the identity-mapping routes (resolve, approve) live in their own file; no signing operation and no key either.
+        var mappings = Sources("authority").Single(s => s.Path.EndsWith("Features/Imports/ImportIdentityMappingEndpoints.cs", StringComparison.Ordinal)).Text;
+        Assert.DoesNotContain("SignAsync", mappings, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(mappings, @"\.MapPost\("));
+        Assert.DoesNotMatch(@"\.Map(Get|Put|Delete|Patch)\(", mappings);
+        Assert.All(typeof(ImportIdentityMappingService).GetConstructors().SelectMany(c => c.GetParameters()), p => Assert.DoesNotContain("Mac", p.ParameterType.Name, StringComparison.Ordinal));
+
         foreach (var constructor in typeof(ImportAuthorizationService).GetConstructors())
         {
             Assert.DoesNotContain(constructor.GetParameters(), p => p.ParameterType.Name.Contains("Mac", StringComparison.Ordinal) || p.ParameterType.Name.Contains("Signer", StringComparison.Ordinal)

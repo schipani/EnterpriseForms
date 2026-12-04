@@ -57,7 +57,9 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<ISearchIndexAdministrationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-2 rebuild
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IDataGovernanceAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C17 (OD-AI-15)
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportIdentityMappingAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C17 (OD-AI-16)
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportOperatorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads
@@ -74,6 +76,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IIntegrityIncidentAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16 (SD-1)
         services.AddSingleton<IShareDetailsAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C10 M2 (WP-0 Section 3.5)
         services.AddSingleton<IRecordChallengeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C15 record access challenges
+        services.AddSingleton<IOrganizationOffboardingAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C17 organization offboarding
         services.AddSingleton<IOrganizationRosterAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IOwnerRecoveryNoticeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<ITestStackIdentityAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
@@ -106,6 +109,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<SecurityAdministratorsHandlers>();
         services.AddSingleton<SecurityAuditorsHandlers>();
         services.AddSingleton<OwnerRecoveryNoticeHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.OrganizationOffboarding.OrganizationOffboardingHandlers>(); // C17
         services.AddSingleton<EnterpriseForms.Application.Features.Identity.MemberAdministration.MemberAdministrationHandlers>();
         services.AddSingleton<CreateFormRecordHandler>();
         services.AddSingleton<GetFormRecordHandler>();
@@ -160,6 +164,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher, EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher>(); // Phase C13 WP2
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Governance.DataGovernanceGrantHandlers>(); // Phase C17 (OD-AI-15)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
@@ -184,6 +189,11 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Operations.ImportOperatorService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.RegistrationAbandonmentSweeper>();
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
+        // Phase C17 (OD-AI-15/16): migration package imports through the normal designer, record and Authority command paths.
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IMigrationFormWriter, EnterpriseForms.Application.Features.Imports.Ports.MigrationFormWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IMigrationRecordWriter, EnterpriseForms.Application.Features.Imports.Ports.MigrationRecordWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Migration.MigrationPackageStore>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Migration.MigrationImportService>();
 
         AddDocumentProviders(services, configuration);
         return services;

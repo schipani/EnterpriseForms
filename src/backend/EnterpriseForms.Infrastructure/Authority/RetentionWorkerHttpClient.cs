@@ -54,10 +54,19 @@ public sealed class RetentionWorkerOptions
 /// business-retention-worker</c> and calls the Authority's disposition routes. No user assertion exists here. Errors map to
 /// <see cref="AuthorityClientException"/> with the Authority's code.
 /// </summary>
-public sealed class RetentionWorkerHttpClient(IHttpClientFactory httpClientFactory, IOptions<RetentionWorkerOptions> options, IOptions<AuthorityClientOptions> authority, TimeProvider clock) : IRetentionWorkerAuthority
+public sealed class RetentionWorkerHttpClient(IHttpClientFactory httpClientFactory, IOptions<RetentionWorkerOptions> options, IOptions<AuthorityClientOptions> authority, TimeProvider clock)
+    : IRetentionWorkerAuthority, IOffboardingDispositionAuthority
 {
     public const string HttpClientName = "trust-authority-retention-worker";
     private const string RetentionPath = "internal/v1/retention-purge-authorizations";
+    private const string OffboardingDispositionPath = "internal/v1/organization-offboarding/dispositions";
+
+    // C17 fix: the offboarding disposition queue and report use this (retention worker) credential only.
+    public Task<AuthorityOffboardingDispositionPending> GetPendingOffboardingDispositionsAsync(OffboardingDispositionPendingLookup lookup, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityOffboardingDispositionPending>(HttpMethod.Post, OffboardingDispositionPath + "/pending", lookup, cancellationToken);
+
+    public Task<AuthorityOffboardingDispositionReportResult> ReportOffboardingDispositionAsync(Guid caseId, OffboardingDispositionReportCommand command, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityOffboardingDispositionReportResult>(HttpMethod.Post, $"{OffboardingDispositionPath}/{caseId:D}/report", command, cancellationToken);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

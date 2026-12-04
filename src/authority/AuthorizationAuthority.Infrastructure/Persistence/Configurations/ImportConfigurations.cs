@@ -38,6 +38,30 @@ public sealed class ImportAuthorizationConfiguration : IEntityTypeConfiguration<
     }
 }
 
+/// <summary>
+/// Phase C17 (review C17-M7): a migration import's identity mapping approval (insert-only; a changed mapping is a new row). The per-claim
+/// mapping is canonical JSON of identifiers only (no names or claim texts).
+/// </summary>
+public sealed class ImportIdentityMappingApprovalConfiguration : IEntityTypeConfiguration<ImportIdentityMappingApproval>
+{
+    public void Configure(EntityTypeBuilder<ImportIdentityMappingApproval> builder)
+    {
+        builder.MapSnakeCase("import_identity_mapping_approvals");
+        builder.HasKey(e => e.ImportIdentityMappingApprovalId);
+        builder.Property(e => e.ApprovedMappingJson).HasColumnType("jsonb");
+        builder.Property(e => e.SourceRecordOwnersJson).HasColumnType("jsonb").HasDefaultValue("{}");
+        builder.HasIndex(e => new { e.OrganizationId, e.MigrationImportJobId, e.ApprovedOn }).HasDatabaseName("ix_import_identity_mapping_approval_job");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_import_identity_mapping_approval_org");
+        builder.HasOne<IdentityBinding>().WithMany().HasForeignKey(e => e.ApprovedByIdentityBindingId).HasConstraintName("fk_import_identity_mapping_approval_binding").OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_import_identity_mapping_approval_digests", "octet_length(mapping_digest) = 32 AND octet_length(package_manifest_sha256) = 32");
+            t.HasCheckConstraint("ck_import_identity_mapping_approval_counts", "mapped_target_count >= 0 AND owner_mapping_count >= 0");
+            t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
+        });
+    }
+}
+
 /// <summary>Phase C13 WP1: the approved items of an import authorization; a derived record id is reserved by at most one item per organization.</summary>
 public sealed class ImportAuthorizationItemConfiguration : IEntityTypeConfiguration<ImportAuthorizationItem>
 {

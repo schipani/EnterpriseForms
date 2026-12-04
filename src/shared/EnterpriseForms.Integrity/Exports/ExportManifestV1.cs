@@ -34,7 +34,49 @@ public sealed record ExportManifestV1(
     IReadOnlyList<ExportManifestEntryV1> Entries,
     bool Lossy,
     string? CsvContentSha256,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestFormVersionV1>? FormVersions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestFormVersionV1>? FormVersions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportManifestGovernanceV3? Governance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestDefinitionV3>? Definitions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestHistoryV3>? Histories = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IdentitiesEntryName = null);
+
+/// <summary>
+/// Schema 3 (Phase C17, <c>docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md</c> §4): the data-governance grant a
+/// <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export executed. The Authority checks every member against the grant it holds.
+/// </summary>
+public sealed record ExportManifestGovernanceV3(
+    Guid DataGovernanceGrantId,
+    string GrantScopeKind,
+    Guid? ScopeFormDefinitionId,
+    Guid ApprovedByUserId,
+    Guid? TargetOrganizationId,
+    Guid? TargetApprovedByUserId,
+    bool RecordHistoryIncluded,
+    int ExcludedChallengedRecordCount);
+
+/// <summary>Schema 3: one exported form definition entry and its published versions (ascending version number).</summary>
+public sealed record ExportManifestDefinitionV3(Guid FormDefinitionId, string EntryName, IReadOnlyList<ExportManifestDefinitionVersionV3> Versions);
+
+/// <remarks>
+/// Review C17-m6: <paramref name="LayoutDigest"/> is the SHA-256 (lower-case hex) of the version's canonical layout, the digest the Authority
+/// registered for that version number (C-188); the Authority compares it before it signs and an importer recomputes it from the entry.
+/// </remarks>
+public sealed record ExportManifestDefinitionVersionV3(Guid FormVersionId, int VersionNumber, string EntryName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LayoutDigest = null);
+
+/// <summary>Schema 3 (MigrationPackage with history): the earlier accepted revisions of one record (ascending).</summary>
+public sealed record ExportManifestHistoryV3(Guid FormRecordId, IReadOnlyList<ExportManifestHistoryRevisionV3> Revisions);
+
+/// <remarks>
+/// Review C17-m5: <paramref name="LeafCount"/> is the Authority's accepted leaf count of that commit and <paramref name="Items"/> the field
+/// value and selection items of the revision (identity and binding). The Authority checks both against the accepted commit before it signs, and
+/// an importer checks that the entry's values are exactly those items. C17 re-review m5: this binds the item identities and the leaf count, not
+/// the values themselves: the exporter reads each value through the Authority's historic verification (HMAC and leaf digests), but the
+/// signed manifest does not carry a per-value digest an importer could recompute (that would need the canonical row bytes in the package).
+/// </remarks>
+public sealed record ExportManifestHistoryRevisionV3(long ContentRevision, Guid CommittedOperationId, string EntryName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LeafCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestItemV1>? Items = null);
 
 /// <summary>
 /// Schema 2 (C14, OD-C14-8 A): one exported form version and <paramref name="LabelLanguage"/>, the language of its source labels (the
@@ -91,10 +133,13 @@ public static partial class ExportManifestJsonV1
     /// <summary>Schema 2 (C14, OD-C14-8 A): <c>formVersions[].labelLanguage</c> and <c>fields[].labelLanguage</c> are required.</summary>
     public const int SchemaVersion2 = 2;
 
-    /// <summary>The version the business runtime writes.</summary>
+    /// <summary>Schema 3 (C17): schema 2 plus <c>governance</c>, <c>definitions</c>, <c>histories</c> and <c>identitiesEntryName</c> (governance intents only).</summary>
+    public const int SchemaVersion3 = 3;
+
+    /// <summary>The version the business runtime writes for <c>AuthorizedProjection</c> (governance intents write <see cref="SchemaVersion3"/>).</summary>
     public const int CurrentSchemaVersion = SchemaVersion2;
 
-    public static bool IsSupportedSchemaVersion(int schemaVersion) => schemaVersion is SchemaVersion or SchemaVersion2;
+    public static bool IsSupportedSchemaVersion(int schemaVersion) => schemaVersion is SchemaVersion or SchemaVersion2 or SchemaVersion3;
 
     public const string InvariantValueFormat = "Invariant";
 
@@ -147,6 +192,27 @@ public static partial class ExportManifestJsonV1
     /// </summary>
     private static void RequireVersionShape(ExportManifestV1 manifest)
     {
+        var governanceMembers = manifest.Governance is not null || manifest.Definitions is not null || manifest.Histories is not null || manifest.IdentitiesEntryName is not null;
+        if (manifest.SchemaVersion == SchemaVersion3)
+        {
+            // Schema 3 = schema 2 shape plus the four governance members, all required and well-formed.
+            if (manifest.Governance is null || manifest.Definitions is null || manifest.Histories is null || string.IsNullOrEmpty(manifest.IdentitiesEntryName)
+                || manifest.Definitions.Any(d => d is null || string.IsNullOrEmpty(d.EntryName) || d.Versions is null || d.Versions.Any(v => v is null || string.IsNullOrEmpty(v.EntryName) || !ExportManifestSealV1.IsDigestHex(v.LayoutDigest)))
+                || manifest.Histories.Any(h => h is null || h.Revisions is null || h.Revisions.Any(r => r is null || string.IsNullOrEmpty(r.EntryName) || r.LeafCount is not > 0 || r.Items is null || r.Items.Any(i => i is null)))
+                || manifest.Governance.ExcludedChallengedRecordCount < 0)
+            {
+                throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: schema 3 requires governance, definitions, histories and identitiesEntryName");
+            }
+
+            RequireSchema2Shape(manifest);
+            return;
+        }
+
+        if (governanceMembers)
+        {
+            throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: governance members belong to schema 3 only");
+        }
+
         if (manifest.SchemaVersion == SchemaVersion)
         {
             if (manifest.FormVersions is not null || (manifest.Fields ?? []).Any(f => f?.LabelLanguage is not null))
@@ -162,6 +228,11 @@ public static partial class ExportManifestJsonV1
             throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: unsupported schema version");
         }
 
+        RequireSchema2Shape(manifest);
+    }
+
+    private static void RequireSchema2Shape(ExportManifestV1 manifest)
+    {
         var versions = manifest.FormVersions ?? throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: schema 2 requires formVersions");
         if (versions.Any(v => v is null || !LanguageTag().IsMatch(v.LabelLanguage ?? string.Empty)) || versions.Select(v => v.FormVersionId).Distinct().Count() != versions.Count)
         {

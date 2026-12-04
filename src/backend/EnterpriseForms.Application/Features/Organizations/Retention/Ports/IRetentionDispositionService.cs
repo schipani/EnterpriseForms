@@ -36,6 +36,38 @@ public static class RetentionCategories
     public const string PreEncryptionPlaintextHistory = "PreEncryptionPlaintextHistory";
     public const string ImmutableSecurityEvidence = "ImmutableSecurityEvidence";
 
+    // C17-M4: business data classes disposed only by organization offboarding (organization scope), after the categories above.
+    public const string ImportedRecordProvenance = "ImportedRecordProvenance";
+    public const string MigrationImportJobs = "MigrationImportJobs";
+    public const string FormDefinitions = "FormDefinitions";
+    public const string OrganizationSettings = "OrganizationSettings";
+    public const string DirectoryPersonalData = "DirectoryPersonalData";
+    public const string DirectoryIdentifiers = "DirectoryIdentifiers";
+    public const string RetentionPoliciesAndReleasedHolds = "RetentionPoliciesAndReleasedHolds";
+
+    // C17 re-review R-6: operational rows offboarding deletes (duplicate-detection keys, abandonment checks, Authority command operations)
+    // and classes it keeps and reports for manual review (the tenant row, security incidents with their notes, the retention purge
+    // proposals, approvals, runs and items that are this disposition's own evidence).
+    public const string OperationalRecords = "OperationalRecords";
+    public const string OrganizationRecord = "OrganizationRecord";
+    public const string SecurityIncidents = "SecurityIncidents";
+    public const string RetentionAdministration = "RetentionAdministration";
+
+    /// <summary>C17-M4: the offboarding-only classes, in disposal order (dependents before what they reference).</summary>
+    public static readonly IReadOnlyList<string> OffboardingClasses =
+    [
+        ImportedRecordProvenance, MigrationImportJobs, FormDefinitions, OrganizationSettings, DirectoryPersonalData, DirectoryIdentifiers, OperationalRecords,
+        RetentionPoliciesAndReleasedHolds, OrganizationRecord, SecurityIncidents, RetentionAdministration,
+    ];
+
+    /// <summary>C17 re-review R-6: offboarding classes that are kept and only reported (reason code per class).</summary>
+    public static readonly IReadOnlyDictionary<string, string> ReportedOnlyClasses = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [OrganizationRecord] = "TENANT_ROW_ANCHORS_RETAINED_ROWS",
+        [SecurityIncidents] = "SECURITY_INCIDENTS_AND_NOTES_NOT_DISPOSED",
+        [RetentionAdministration] = "DISPOSITION_EVIDENCE_KEPT",
+    };
+
     public static readonly IReadOnlyList<string> All =
     [
         DeletedRecords, ArchivedRecords, SoftDeletedAttachmentVersions, ImportJobMetadata, ExportJobMetadata, ResolvedAccessRequests,
@@ -68,7 +100,14 @@ public sealed record RetentionDispositionRequest(
     Guid? FormDefinitionId,
     Guid? FormRecordId,
     IReadOnlyList<string>? CategoryNames,
-    Guid? RequestedByUserId);
+    Guid? RequestedByUserId)
+{
+    /// <summary>
+    /// C17 re-review R-8: the export job bound to an offboarding case. Its package stays retrievable by the case owners until it expires, so
+    /// the run never treats its metadata as disposable (the Authority's receipt lists it).
+    /// </summary>
+    public Guid? RetainedExportJobId { get; init; }
+}
 
 /// <summary>Counts per category and outcome (never identifiers or content).</summary>
 public sealed record RetentionCategoryDisposition(

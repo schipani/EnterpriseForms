@@ -75,6 +75,7 @@ public sealed partial class SecurityAdministratorProvisioningService(IAuthorityS
                         ? await scope.ReadOrganizationAsync(input.OrganizationId, cancellationToken).ConfigureAwait(false)
                         : await scope.LockOrganizationAsync(input.OrganizationId, cancellationToken).ConfigureAwait(false))
                     ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "organization is not registered with the Authority");
+        OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no Security Administrator is appointed in an offboarding organization
 
         if (!input.DryRun)
         {

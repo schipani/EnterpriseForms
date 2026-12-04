@@ -10989,6 +10989,456 @@
         }
       }
     },
+    "/api/v1/data-governance-grants": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "The organization's data-governance grants (as source, or as the target of a cross-organization migration package), newest first. Organization owners and security administrators only (403 otherwise).",
+        "operationId": "ListDataGovernanceGrants",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantListResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "An organization owner (step-up) requests independent data-governance approval of a FullTenantAuthorized or MigrationPackage export (scope Organization or Form; MigrationPackage may name a target organization and include record history; reason 10..500). Expires 24 h after the request unless executed.",
+        "operationId": "RequestDataGovernanceGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).",
+        "operationId": "ApproveDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/approve-target": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).",
+        "operationId": "ApproveDataGovernanceGrantAsTarget",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/reject": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).",
+        "operationId": "RejectDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/withdraw": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).",
+        "operationId": "WithdrawDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/data-governance-grants/{dataGovernanceGrantId}/revoke": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Data-governance decision (route-fixed): approve or reject (a different owner or security administrator, step-up; self-approval 403 DATA_GOVERNANCE_GRANT_SELF_APPROVAL), approve-target (an owner of the target organization, step-up), withdraw (requester), revoke (requester or approver role; an export it authorized can no longer be published or retrieved).",
+        "operationId": "RevokeDataGovernanceGrant",
+        "parameters": [
+          {
+            "name": "dataGovernanceGrantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDataGovernanceGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/imports": {
       "post": {
         "tags": [
@@ -12557,6 +13007,864 @@
           }
         }
       }
+    },
+    "/api/v1/organization/offboarding": {
+      "get": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "The organization's latest offboarding case as the Authority reports it (state, stage awaited, stage times, whether it can still be withdrawn, receipt availability), and whether the caller may request offboarding. Owners only (and owners named on the case after revocation); no case for anyone else.",
+        "operationId": "GetOrganizationOffboarding",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationOffboardingStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "Requests offboarding of the organization (enabled Organization Owner, step-up, explanation of 10 to 500 characters, Idempotency-Key). Nothing changes until two platform operators approve; the owners can withdraw until the organization is frozen.",
+        "operationId": "RequestOrganizationOffboarding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestOrganizationOffboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationOffboardingStatusResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/offboarding/{caseId}/withdraw": {
+      "post": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "Withdraws the case (any enabled owner, step-up, explanation) while the organization is not frozen; 409 OFFBOARDING_IRREVERSIBLE afterwards.",
+        "operationId": "WithdrawOrganizationOffboarding",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawOrganizationOffboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationOffboardingStatusResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/offboarding/{caseId}/receipt": {
+      "get": {
+        "tags": [
+          "OrganizationOffboarding"
+        ],
+        "summary": "The operator-signed receipt of a completed case: retained and disposed classes with their PB-13 statuses and scheduled deletion dates, the receipt SHA-256 and the operator attestations. No record content. Every read and every refused read is recorded by the Authority; 404 for anyone else.",
+        "operationId": "GetOrganizationOffboardingReceipt",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationOffboardingReceiptResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Creates a migration import of a signed MigrationPackage or full organization archive (Idempotency-Key required). Requires the designer role (403 MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED). At most 2 open migration imports per user (429 IMPORT_LIMIT_REACHED).",
+        "operationId": "CreateMigrationImport",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "The caller's own migration imports, newest first (at most 50).",
+        "operationId": "ListMigrationImports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/package/chunks/{chunkNumber}": {
+      "put": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "One acknowledged package chunk (1-based; 4 MiB except the last), encrypted at rest under import-staging. A chunk already received is acknowledged again, never replaced.",
+        "operationId": "UploadMigrationPackageChunk",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "chunkNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/Stream"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationPackageChunkReceiptResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/package/complete": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Completes the upload and verifies the package: the ES256 statement against the pinned Authority keys, a governance intent, the manifest and every entry, and the organization binding (another organization's package only when its signed grant names this organization and this organization approved it; 422 MIGRATION_PACKAGE_TARGET_MISMATCH or MIGRATION_PACKAGE_CROSS_ORGANIZATION_NOT_APPROVED). The signature confers nothing.",
+        "operationId": "CompleteMigrationPackage",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteMigrationPackageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/identity-mapping": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "The package's user and team claims (read from the importer's own staged package; never stored as text), their usages and the saved mapping with the Authority's availability of each target. Importer only; no-store.",
+        "operationId": "GetMigrationIdentityMapping",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationIdentityMappingResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Saves the complete identity mapping (If-Match): every claim mapped to an active user or team of this organization of the same kind, or ignored (null). The Authority decides availability (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE). A saved mapping needs a new approval.",
+        "operationId": "UpdateMigrationIdentityMapping",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMigrationIdentityMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: the Authority persists the mapping, bound to the package it published, and later accepts ownership transfers only for its owner-type entries.",
+        "operationId": "ApproveMigrationImport",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveMigrationImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/advance": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Runs one bounded step under the importer's own authority (at most 25 operations or about 10 s): form definitions and published versions through the normal designer path, records and their history as successive content revisions through the normal create and update paths (imported-provenance recorded), then approved owners as ownership transfers. Idempotent; 423 when the staged package changed.",
+        "operationId": "AdvanceMigrationImport",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}/cancel": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Cancels the migration import; nothing already committed is rolled back.",
+        "operationId": "CancelMigrationImport",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/migration-imports/{migrationImportJobId}": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "One of the caller's migration imports: state, package counts, progress counts and issues (source identifiers and codes only).",
+        "operationId": "GetMigrationImport",
+        "parameters": [
+          {
+            "name": "migrationImportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationImportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12963,6 +14271,15 @@
         }
       },
       "ApproveImportRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ApproveMigrationImportRequest": {
         "type": "object",
         "properties": {
           "useDevelopmentStepUp": {
@@ -14584,6 +15901,31 @@
           }
         }
       },
+      "CompleteMigrationPackageRequest": {
+        "required": [
+          "chunkCount",
+          "packageBytes"
+        ],
+        "type": "object",
+        "properties": {
+          "chunkCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "packageBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ConfigureRecordChallengeRequest": {
         "required": [
           "challengeAction"
@@ -14739,6 +16081,49 @@
           }
         }
       },
+      "CreateDataGovernanceGrantRequest": {
+        "required": [
+          "exportIntent",
+          "grantScopeKind",
+          "formDefinitionId",
+          "targetOrganizationId",
+          "recordHistoryIncluded",
+          "grantRequestReason"
+        ],
+        "type": "object",
+        "properties": {
+          "exportIntent": {
+            "type": "string"
+          },
+          "grantScopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetOrganizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordHistoryIncluded": {
+            "type": "boolean"
+          },
+          "grantRequestReason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "CreateExportDownloadAuthorizationRequest": {
         "type": "object",
         "properties": {
@@ -14808,6 +16193,17 @@
             "type": "string"
           },
           "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          },
+          "dataGovernanceGrantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordHistoryIncluded": {
             "type": "boolean",
             "default": false
           }
@@ -15851,6 +17247,153 @@
           }
         }
       },
+      "DataGovernanceGrantListResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataGovernanceGrantResponse"
+            }
+          }
+        }
+      },
+      "DataGovernanceGrantResponse": {
+        "required": [
+          "dataGovernanceGrantId",
+          "organizationId",
+          "exportIntent",
+          "grantScopeKind",
+          "formDefinitionId",
+          "targetOrganizationId",
+          "recordHistoryIncluded",
+          "grantRequestReason",
+          "requestedByDisplayName",
+          "grantRequestedOn",
+          "grantExpiresOn",
+          "grantStatus",
+          "approvedByDisplayName",
+          "grantDecidedOn",
+          "targetApproved",
+          "executedExportJobId",
+          "grantExecutedOn",
+          "grantRevokedOn",
+          "isCallerRequester",
+          "canDecide",
+          "canApproveAsTarget",
+          "canRevoke",
+          "canWithdraw"
+        ],
+        "type": "object",
+        "properties": {
+          "dataGovernanceGrantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exportIntent": {
+            "type": "string"
+          },
+          "grantScopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetOrganizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordHistoryIncluded": {
+            "type": "boolean"
+          },
+          "grantRequestReason": {
+            "type": "string"
+          },
+          "requestedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grantRequestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grantExpiresOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grantStatus": {
+            "type": "string"
+          },
+          "approvedByDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grantDecidedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "targetApproved": {
+            "type": "boolean"
+          },
+          "executedExportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "grantExecutedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "grantRevokedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isCallerRequester": {
+            "type": "boolean"
+          },
+          "canDecide": {
+            "type": "boolean"
+          },
+          "canApproveAsTarget": {
+            "type": "boolean"
+          },
+          "canRevoke": {
+            "type": "boolean"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          }
+        }
+      },
       "DateFormatCatalogResponse": {
         "required": [
           "catalogVersion",
@@ -15926,6 +17469,15 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "DecideDataGovernanceGrantRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -16467,6 +18019,26 @@
           },
           "lossy": {
             "type": "boolean"
+          },
+          "dataGovernanceGrantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordHistoryIncluded": {
+            "type": "boolean",
+            "default": false
+          },
+          "excludedChallengedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -16699,6 +18271,15 @@
           },
           "lossy": {
             "type": "boolean"
+          },
+          "excludedChallengedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -16760,6 +18341,17 @@
           },
           "presentationIanaTimeZoneId": {
             "type": "string"
+          },
+          "dataGovernanceGrantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordHistoryIncluded": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -20908,6 +22500,458 @@
           }
         }
       },
+      "MigrationIdentityClaimResponse": {
+        "required": [
+          "principalKind",
+          "sourcePrincipalId",
+          "displayNameClaim",
+          "emailAddressClaim",
+          "subjectIdentifierClaim",
+          "usages",
+          "recordCount",
+          "targetPrincipalId",
+          "targetAvailable"
+        ],
+        "type": "object",
+        "properties": {
+          "principalKind": {
+            "type": "string"
+          },
+          "sourcePrincipalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayNameClaim": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "emailAddressClaim": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectIdentifierClaim": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "targetPrincipalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetAvailable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "MigrationIdentityMappingEntry": {
+        "required": [
+          "principalKind",
+          "sourcePrincipalId",
+          "targetPrincipalId"
+        ],
+        "type": "object",
+        "properties": {
+          "principalKind": {
+            "type": "string"
+          },
+          "sourcePrincipalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetPrincipalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "MigrationIdentityMappingResponse": {
+        "required": [
+          "migrationImportJobId",
+          "claims",
+          "callerMayApproveOwnerMappings",
+          "eTag"
+        ],
+        "type": "object",
+        "properties": {
+          "migrationImportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MigrationIdentityClaimResponse"
+            }
+          },
+          "callerMayApproveOwnerMappings": {
+            "type": "boolean"
+          },
+          "eTag": {
+            "type": "string"
+          }
+        }
+      },
+      "MigrationImportIssueResponse": {
+        "required": [
+          "sourceEntityId",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "MigrationImportJobPageResponse": {
+        "required": [
+          "jobs"
+        ],
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MigrationImportJobResponse"
+            }
+          }
+        }
+      },
+      "MigrationImportJobResponse": {
+        "required": [
+          "migrationImportJobId",
+          "migrationJobState",
+          "migrationJobRevision",
+          "eTag",
+          "packageBytes",
+          "receivedChunkCount",
+          "receivedChunkNumbers",
+          "sourceOrganizationId",
+          "isCrossOrganization",
+          "packageIntent",
+          "formCount",
+          "versionCount",
+          "recordCount",
+          "historyRevisionCount",
+          "documentCount",
+          "identityClaimCount",
+          "mappingSaved",
+          "mappingApprovedOn",
+          "importedFormCount",
+          "publishedVersionCount",
+          "importedRecordCount",
+          "importedRevisionCount",
+          "appliedOwnerCount",
+          "ignoredClaimCount",
+          "failedItemCount",
+          "skippedDocumentCount",
+          "skippedValueCount",
+          "excludedChallengedRecordCount",
+          "lastErrorCode",
+          "createdOn",
+          "terminalOn",
+          "issues"
+        ],
+        "type": "object",
+        "properties": {
+          "migrationImportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "migrationJobState": {
+            "type": "string"
+          },
+          "migrationJobRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "eTag": {
+            "type": "string"
+          },
+          "packageBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "receivedChunkCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "receivedChunkNumbers": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "sourceOrganizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "isCrossOrganization": {
+            "type": "boolean"
+          },
+          "packageIntent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "versionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "historyRevisionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "identityClaimCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mappingSaved": {
+            "type": "boolean"
+          },
+          "mappingApprovedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "importedFormCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishedVersionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "importedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "importedRevisionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "appliedOwnerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ignoredClaimCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failedItemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedValueCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "excludedChallengedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastErrorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "terminalOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MigrationImportIssueResponse"
+            }
+          }
+        }
+      },
+      "MigrationPackageChunkReceiptResponse": {
+        "required": [
+          "migrationImportJobId",
+          "chunkNumber",
+          "chunkBytes",
+          "receivedChunkNumbers"
+        ],
+        "type": "object",
+        "properties": {
+          "migrationImportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chunkNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "chunkBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "receivedChunkNumbers": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        }
+      },
       "MyAccessEntryResponse": {
         "required": [
           "formRecordId",
@@ -21710,6 +23754,313 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "OrganizationOffboardingAttestationResponse": {
+        "required": [
+          "platformOperatorId",
+          "evidenceSha256",
+          "recordedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "platformOperatorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidenceSha256": {
+            "type": "string"
+          },
+          "recordedOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationOffboardingCaseResponse": {
+        "required": [
+          "caseId",
+          "state",
+          "interruptedState",
+          "nextStage",
+          "canWithdraw",
+          "requestedByUserId",
+          "requestedByDisplayName",
+          "reason",
+          "requestedOn",
+          "verifiedOn",
+          "approvedOn",
+          "frozenOn",
+          "exportedOn",
+          "exportJobId",
+          "holdsEvaluatedOn",
+          "legalHoldDetermination",
+          "revokedOn",
+          "dispositionAuthorizedOn",
+          "dispositionReportedOn",
+          "completedOn",
+          "closedOn",
+          "closureReason",
+          "receiptAvailable",
+          "caseRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "interruptedState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextStage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "requestedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedByDisplayName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approvedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "frozenOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "exportedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "holdsEvaluatedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "legalHoldDetermination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "revokedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispositionAuthorizedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispositionReportedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptAvailable": {
+            "type": "boolean"
+          },
+          "caseRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "OrganizationOffboardingReceiptClassResponse": {
+        "required": [
+          "className",
+          "status",
+          "scheduledDeletionOn",
+          "evidenceSource",
+          "deletedCount",
+          "retainedCount",
+          "noteCode"
+        ],
+        "type": "object",
+        "properties": {
+          "className": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "scheduledDeletionOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "evidenceSource": {
+            "type": "string"
+          },
+          "deletedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "retainedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "noteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrganizationOffboardingReceiptResponse": {
+        "required": [
+          "caseId",
+          "receiptJson",
+          "receiptSha256",
+          "classes",
+          "attestations",
+          "completedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiptJson": {
+            "type": "string"
+          },
+          "receiptSha256": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationOffboardingReceiptClassResponse"
+            }
+          },
+          "attestations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationOffboardingAttestationResponse"
+            }
+          },
+          "completedOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationOffboardingStatusResponse": {
+        "required": [
+          "case",
+          "canRequest",
+          "stepUpOperational"
+        ],
+        "type": "object",
+        "properties": {
+          "case": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationOffboardingCaseResponse"
+              }
+            ]
+          },
+          "canRequest": {
+            "type": "boolean"
+          },
+          "stepUpOperational": {
+            "type": "boolean"
           }
         }
       },
@@ -24311,6 +26662,59 @@
           }
         }
       },
+      "RecordVersionImportProvenanceResponse": {
+        "required": [
+          "migrationImportJobId",
+          "sourceOrganizationId",
+          "sourceContentRevision",
+          "sourceActorKind",
+          "sourceAcceptedOn",
+          "mappedActorUserId",
+          "mappedActorDisplayName"
+        ],
+        "type": "object",
+        "properties": {
+          "migrationImportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceOrganizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceContentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "sourceActorKind": {
+            "type": "string"
+          },
+          "sourceAcceptedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "mappedActorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "mappedActorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RecordVersionItemResponse": {
         "required": [
           "contentRevision",
@@ -24387,6 +26791,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "importedProvenance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordVersionImportProvenanceResponse"
+              }
             ]
           }
         }
@@ -24751,6 +27165,21 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "RequestOrganizationOffboardingRequest": {
+        "required": [
+          "reason",
+          "useDevelopmentStepUp"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean"
           }
         }
       },
@@ -29079,6 +31508,20 @@
           }
         }
       },
+      "UpdateMigrationIdentityMappingRequest": {
+        "required": [
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MigrationIdentityMappingEntry"
+            }
+          }
+        }
+      },
       "UpdateOptionAffinitiesRequest": {
         "required": [
           "catalogTypeKey",
@@ -30232,6 +32675,21 @@
             ]
           }
         }
+      },
+      "WithdrawOrganizationOffboardingRequest": {
+        "required": [
+          "reason",
+          "useDevelopmentStepUp"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean"
+          }
+        }
       }
     }
   },
@@ -30289,6 +32747,9 @@
     },
     {
       "name": "Imports"
+    },
+    {
+      "name": "OrganizationOffboarding"
     }
   ]
 }

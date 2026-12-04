@@ -358,7 +358,22 @@ public sealed record RecordLifecycleStateResponse(string Status, DateTimeOffset?
 /// <c>Directory</c> (the user's directory name, user content), <c>UnknownUser</c> or <c>ProtectionMigrationSystem</c> (the client
 /// renders these from its catalogs; the English display name is a deprecated fallback), or null when no actor is shown.
 /// </summary>
-public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null, string? ActorNameKind = null);
+public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null, string? ActorNameKind = null)
+{
+    /// <summary>
+    /// Phase C17 (review C17-m13): set when a migration import committed this version. The version itself was committed by the importer at
+    /// <see cref="AcceptedOn"/> (the Authority's fact); the original actor and time are provenance metadata only, never claimed as native.
+    /// </summary>
+    public RecordVersionImportProvenanceResponse? ImportedProvenance { get; init; }
+}
+
+/// <summary>
+/// Phase C17 (review C17-m13): the provenance of an imported version — the source organization and revision, the original actor kind and
+/// time, and the person of this organization the approved identity mapping named for the original actor (display name when known; it
+/// confers nothing). Null members are unknown.
+/// </summary>
+public sealed record RecordVersionImportProvenanceResponse(Guid MigrationImportJobId, Guid SourceOrganizationId, long SourceContentRevision, string SourceActorKind, DateTimeOffset? SourceAcceptedOn,
+    Guid? MappedActorUserId, string? MappedActorDisplayName);
 
 /// <summary>Phase C6 M2: accepted versions of a record in chronological order; <c>NextAfterRevision</c> continues the list.</summary>
 public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<RecordVersionItemResponse> Versions, long? NextAfterRevision, long AuthorizationRevision);

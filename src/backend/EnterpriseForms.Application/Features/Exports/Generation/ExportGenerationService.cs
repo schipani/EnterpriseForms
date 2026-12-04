@@ -43,7 +43,8 @@ public sealed class ExportGenerationService(
     IFileStorageProvider storage,
     ISecurityIncidentRecorder incidents,
     TimeProvider clock,
-    ExportOptions options)
+    ExportOptions options,
+    IDataGovernanceAuthority? governanceAuthority = null)
 {
     private readonly ExportArtifactReader reader = new(cipher, storage);
 
@@ -59,6 +60,12 @@ public sealed class ExportGenerationService(
         }
 
         var authorizationId = job.AuthorityExportAuthorizationId!.Value;
+        if (job.IsGovernance)
+        {
+            // Phase C17: content reads of a governance export name its Authority authorization (the Authority decides what that confers).
+            context = context with { GovernanceExportAuthorizationId = authorizationId };
+        }
+
         if (request.ResumeInThisSession)
         {
             await ResumeAsync(context, job, session, request.UseDevelopmentStepUp, cancellationToken).ConfigureAwait(false);
@@ -218,6 +225,14 @@ public sealed class ExportGenerationService(
         var indexRecords = new List<ExportIndexRecordV1>();
         var processed = new List<(ExportJobRecord Record, ExportIndexRecordV1 Index)>();
         var documents = job.ExportedDocumentCount;
+        // Phase C17: governance exports carry owner claims from the business projection (claims only, format §5; they confer nothing).
+        Dictionary<Guid, Domain.Features.FormRecords.FormRecord> owners = [];
+        if (job.IsGovernance)
+        {
+            await using var claims = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            owners = (await claims.GetFormRecordsAsync(job.TenantId, pending.Select(r => r.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.FormRecordId);
+        }
+
         await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, committed.Count + 1, options.PartPlaintextBytes, lease.HeartbeatAsync);
         foreach (var record in pending)
         {
@@ -235,7 +250,7 @@ public sealed class ExportGenerationService(
             }
 
             documents += content.Documents.Count;
-            if (documents > options.MaximumDocuments)
+            if (documents > (job.IsGovernance ? options.MaximumGovernanceDocuments : options.MaximumDocuments))
             {
                 throw new ExportScopeTooLargeException();
             }
@@ -255,14 +270,55 @@ public sealed class ExportGenerationService(
                 entryDocuments.Add(new ExportRecordDocumentV1(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, name, document.ContentType, document.ByteLength, document.Sha256Hex, document.RetainedVersion));
             }
 
+            var principals = new List<ExportPrincipalClaimV1>();
             var entry = new ExportRecordEntryV1(1, content.FormRecordId, content.FormDefinitionId, content.FormVersionId, content.ContentRevision, content.CommittedOperationId,
                 content.CompleteProjection ? "Complete" : "Partial", content.RecordStatus, content.SubmittedOn, job.PresentationIanaTimeZoneId,
-                content.Values.Select(v => new ExportRecordValueV1(v.FieldDefinitionId, v.FormRecordGroupId, v.ItemKind, v.ItemId, v.FieldDataType,
-                    v.FieldDataType == "Option" ? JsonSerializer.SerializeToElement(v.FieldOptionId?.ToString("D") ?? v.InvariantText) : ExportJson.TypedValue(v.FieldDataType, v.InvariantText, zone),
-                    v.FieldOptionId, v.OptionLabel)).ToList(),
-                children, entryDocuments);
+                ExportValues(content.Values, zone), children, entryDocuments);
+            if (job.IsGovernance)
+            {
+                // Phase C17 (format §5): schema 2 with claims; a governance export is always a complete projection.
+                if (!content.CompleteProjection)
+                {
+                    throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, "GOVERNANCE_PROJECTION_PARTIAL", record.FormRecordId);
+                }
+
+                var owner = owners.GetValueOrDefault(record.FormRecordId) is { } projected
+                    ? projected.OwnerTeamId is { } team ? new ExportPrincipalClaimV1("Team", team) : projected.OwnerUserId is { } user ? new ExportPrincipalClaimV1("User", user) : null
+                    : null;
+                var creator = content.CreatedByUserId is { } created && created != Guid.Empty ? new ExportPrincipalClaimV1("User", created) : null;
+                var parentLink = record.ParentFormRecordId is { } parent && content.ParentFormRecordId == parent && content.FormRelationshipDefinitionId is { } relationship
+                    ? new ExportParentLinkV1(parent, relationship, content.RelationshipSortOrder ?? 0)
+                    : null;
+                principals.AddRange(new[] { owner, creator }.OfType<ExportPrincipalClaimV1>());
+                entry = entry with { SchemaVersion = 2, OwnerClaim = owner, CreatedByClaim = creator, ParentLink = parentLink };
+            }
+
             var written = await writer.WriteWholeAsync(ExportEntryNames.Record(record.FormRecordId), ExportJson.Serialize(entry), ExportPartKinds.Entries, cancellationToken).ConfigureAwait(false);
             entries.Add(new ExportManifestEntryV1(written.EntryName, written.Sha256, written.ByteLength));
+            List<ExportManifestHistoryRevisionV3>? histories = null;
+            if (job.RecordHistoryIncluded)
+            {
+                // Phase C17 (format §8): each earlier revision verified through the Authority's historic path before it is written.
+                histories = [];
+                foreach (var revision in await source.ReadHistoryAsync(context, record.FormRecordId, content.ContentRevision, options.MaximumHistoryRevisionsPerRecord, cancellationToken).ConfigureAwait(false))
+                {
+                    var actor = revision.ActorUserId is { } actorId ? new ExportPrincipalClaimV1("User", actorId) : null;
+                    if (actor is not null)
+                    {
+                        principals.Add(actor);
+                    }
+
+                    var historyEntry = new ExportHistoryEntryV1(1, content.FormRecordId, content.FormDefinitionId, revision.FormVersionId, revision.ContentRevision, revision.CommittedOperationId,
+                        revision.RecordStatus, revision.SubmittedOn, job.PresentationIanaTimeZoneId, ExportValues(revision.Values, zone),
+                        revision.Documents.Select(d => new ExportHistoryDocumentReferenceV1(d.FileAttachmentId, d.VersionNumber, d.FieldDefinitionId)).ToList(),
+                        revision.AcceptedOn, revision.ActorKind, actor);
+                    var historyWritten = await writer.WriteWholeAsync(ExportEntryNames.History(record.FormRecordId, revision.ContentRevision), ExportJson.Serialize(historyEntry), ExportPartKinds.Entries, cancellationToken).ConfigureAwait(false);
+                    entries.Add(new ExportManifestEntryV1(historyWritten.EntryName, historyWritten.Sha256, historyWritten.ByteLength));
+                    histories.Add(new ExportManifestHistoryRevisionV3(revision.ContentRevision, revision.CommittedOperationId, historyWritten.EntryName, revision.LeafCount,
+                        revision.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList()));
+                }
+            }
+
             foreach (var (document, item) in content.Documents.Zip(entryDocuments))
             {
                 var streamed = await writer.WriteStreamAsync(item.EntryName, document.ByteLength, (sink, ct) => source.OpenDocumentAsync(context, document.Handle, sink, ct), cancellationToken).ConfigureAwait(false);
@@ -285,7 +341,8 @@ public sealed class ExportGenerationService(
                 content.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList(),
                 content.Documents.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex)).ToList(),
                 content.Documents.Select(d => d.FieldDefinitionId).Distinct().ToList(), children, entries,
-                content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList());
+                content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList(),
+                histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null);
             indexRecords.Add(index);
             processed.Add((record, index));
         }
@@ -349,6 +406,11 @@ public sealed class ExportGenerationService(
         lease.Committed(current);
     }
 
+    private static List<ExportRecordValueV1> ExportValues(IEnumerable<ExportValue> values, TimeZoneInfo zone) =>
+        values.Select(v => new ExportRecordValueV1(v.FieldDefinitionId, v.FormRecordGroupId, v.ItemKind, v.ItemId, v.FieldDataType,
+            v.FieldDataType == "Option" ? JsonSerializer.SerializeToElement(v.FieldOptionId?.ToString("D") ?? v.InvariantText) : ExportJson.TypedValue(v.FieldDataType, v.InvariantText, zone),
+            v.FieldOptionId, v.OptionLabel)).ToList();
+
     /// <summary>The first committed data part of each processed record (the part that holds its record entry), by sequence order.</summary>
     private static Dictionary<Guid, Guid> DataPartsOf(IReadOnlyList<ExportJobPart> parts, IReadOnlyList<ExportIndexRecordV1> records)
     {
@@ -410,6 +472,7 @@ public sealed class ExportGenerationService(
         AuthorityExportCheckResult check, string session, ExportStepLease lease, CancellationToken cancellationToken)
     {
         var csv = job.ExportFormatName == ExportFormats.Csv;
+        (ExportManifestGovernanceV3 Block, List<ExportManifestDefinitionV3> Definitions)? governance = null;
         byte[] manifestBytes;
         string? contentSha256 = null;
         var manifestPart = committed.SingleOrDefault(p => p.PartContentKindName == ExportPartKinds.Manifest);
@@ -444,6 +507,10 @@ public sealed class ExportGenerationService(
                     : await WriteLayoutsAsync(context, job, ordered, committed.Count + 1, lease, cancellationToken).ConfigureAwait(false);
                 entries.AddRange(layouts);
                 committed = await CommittedPartsAsync(job.ExportJobId, cancellationToken).ConfigureAwait(false);
+                if (job.IsGovernance)
+                {
+                    governance = await GovernanceManifestAsync(context, job, ordered, committed, cancellationToken).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -466,6 +533,19 @@ public sealed class ExportGenerationService(
                 entries, csv, contentSha256,
                 ordered.Select(r => (r.FormDefinitionId, r.FormVersionId)).Distinct().OrderBy(v => v.FormVersionId)
                     .Select(v => new ExportManifestFormVersionV1(v.FormDefinitionId, v.FormVersionId, labelLanguages[v.FormVersionId])).ToList());
+            if (governance is { } governed)
+            {
+                // Phase C17 (format §4): schema 3 with the grant, definitions, histories and the identity claims entry.
+                manifest = manifest with
+                {
+                    SchemaVersion = ExportManifestJsonV1.SchemaVersion3,
+                    Governance = governed.Block,
+                    Definitions = governed.Definitions,
+                    Histories = ordered.Where(r => r.Histories is { Count: > 0 }).Select(r => new ExportManifestHistoryV3(r.FormRecordId, r.Histories!)).ToList(),
+                    IdentitiesEntryName = ExportEntryNames.Principals,
+                };
+            }
+
             manifestBytes = ExportManifestJsonV1.Serialize(manifest);
 
             // The manifest is the last part (final-part flag in its AAD); committed with its digest before the Authority bind.
@@ -610,6 +690,11 @@ public sealed class ExportGenerationService(
             }
         }
 
+        if (job.IsGovernance)
+        {
+            entries.AddRange(await GovernanceEntriesAsync(context, job, records, cancellationToken).ConfigureAwait(false));
+        }
+
         var result = new List<ExportManifestEntryV1>();
         await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, sequence, long.MaxValue, lease.HeartbeatAsync);
         foreach (var (name, bytes) in entries)
@@ -626,6 +711,110 @@ public sealed class ExportGenerationService(
         await writer.CloseAsync(cancellationToken).ConfigureAwait(false);
         await CommitPartsAsync(context, job.ExportJobId, writer.Parts, lease, null, cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>
+    /// Phase C17 (format §6, §7): the definition entries of every form of the Authority-resolved scope (all published versions, the
+    /// immutable layout JSON) and the identity claims of the principals the records and their history reference. Designer metadata and
+    /// claims only; written into the layouts part so a crash before the manifest reads back exactly the same bytes.
+    /// </summary>
+    private async Task<List<(string Name, byte[] Bytes)>> GovernanceEntriesAsync(RequestContext context, ExportJob job, IReadOnlyList<ExportIndexRecordV1> records, CancellationToken cancellationToken)
+    {
+        AuthorityExportScopeResolution resolution;
+        try
+        {
+            resolution = await authority.ResolveAsync(context.ToDelegatedUser(), ExportScope.From(job).ToAuthority(context.OrganizationId, ExportJobLifecycle.RequireSession(context), AuthorityExportResolveModes.Preview, null, null), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = new List<(string Name, byte[] Bytes)>();
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var formId in resolution.FormDefinitionIds.Order())
+        {
+            var definition = await scope.FindFormDefinitionAsync(job.TenantId, formId, cancellationToken).ConfigureAwait(false) ?? throw new ExportRecordException(ExportRecordFailures.Integrity, "FORM_DEFINITION_MISSING");
+            var fields = await scope.GetFieldDefinitionsAsync(formId, cancellationToken).ConfigureAwait(false);
+            var options = await scope.GetFieldOptionsAsync(formId, cancellationToken).ConfigureAwait(false);
+            var groups = await scope.GetGroupDefinitionsAsync(formId, cancellationToken).ConfigureAwait(false);
+            var relationships = await scope.GetRelationshipDefinitionsAsync(job.TenantId, formId, cancellationToken).ConfigureAwait(false);
+            var versions = (await scope.GetFormVersionsAsync(formId, cancellationToken).ConfigureAwait(false)).Where(v => v.FormDefinitionId == formId).OrderBy(v => v.VersionNumber).ToList();
+            var entry = new ExportFormDefinitionEntryV1(1, definition.FormDefinitionId, definition.FormDefinitionName, definition.FormDefinitionDescription, definition.NameSourceLanguageCode,
+                definition.VersionBehavior, definition.LifecycleStatus, definition.CurrentFormVersionId,
+                fields.OrderBy(f => f.FieldKey, StringComparer.Ordinal).Select(f => new ExportFieldDefinitionV1(f.FieldDefinitionId, f.FieldKey, f.FieldDisplayName, f.FieldDescription, f.FieldDataType,
+                    f.FieldClassification, f.FieldProtectionMode, f.IsSearchable, f.LifecycleStatus, f.OptionSelectionMode, f.GroupDefinitionId,
+                    options.Where(o => o.FieldDefinitionId == f.FieldDefinitionId).OrderBy(o => o.OptionSortOrder).ThenBy(o => o.OptionKey, StringComparer.Ordinal)
+                        .Select(o => new ExportFieldOptionV1(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive)).ToList())).ToList(),
+                groups.OrderBy(g => g.GroupKey, StringComparer.Ordinal).Select(g => new ExportGroupDefinitionV1(g.GroupDefinitionId, g.GroupKey, g.GroupDisplayName, g.LifecycleStatus)).ToList(),
+                relationships.Where(r => r.ParentFormDefinitionId == formId).OrderBy(r => r.RelationshipDefinitionKey, StringComparer.Ordinal)
+                    .Select(r => new ExportRelationshipDefinitionV1(r.FormRelationshipDefinitionId, r.RelationshipDefinitionKey, r.RelationshipDisplayName, r.ChildFormDefinitionId, r.MinimumChildCount, r.MaximumChildCount, r.LifecycleStatus)).ToList(),
+                versions.Select(v => new ExportFormVersionSummaryV1(v.FormVersionId, v.VersionNumber, v.LayoutSchemaVersion, v.PublishedOn, v.ChangeReason, v.RestoredFromFormVersionId)).ToList());
+            result.Add((ExportEntryNames.DefinitionForm(formId), ExportJson.Serialize(entry)));
+            foreach (var version in versions)
+            {
+                using var layout = JsonDocument.Parse(version.LayoutJson);
+                result.Add((ExportEntryNames.DefinitionVersion(version.FormVersionId),
+                    ExportJson.Serialize(new ExportFormVersionEntryV1(1, version.FormVersionId, formId, version.VersionNumber, version.LayoutSchemaVersion, layout.RootElement.Clone()))));
+            }
+        }
+
+        var principals = records.SelectMany(r => r.Principals ?? []).Distinct().ToList();
+        var users = (await scope.GetUsersAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId);
+        var teams = (await scope.GetTeamsAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).ToDictionary(t => t.TeamId);
+        var claims = new ExportPrincipalsEntryV1(1,
+            principals.Where(p => p.PrincipalKind == "User").Select(p => p.SourcePrincipalId).Distinct().Order()
+                .Select(id => users.TryGetValue(id, out var user)
+                    ? new ExportUserClaimV1(id, user.DisplayName, string.IsNullOrWhiteSpace(user.EmailAddress) ? null : user.EmailAddress, string.IsNullOrWhiteSpace(user.ExternalSubjectIdentifier) ? null : user.ExternalSubjectIdentifier)
+                    : new ExportUserClaimV1(id, string.Empty, null, null)).ToList(),
+            principals.Where(p => p.PrincipalKind == "Team").Select(p => p.SourcePrincipalId).Distinct().Order()
+                .Select(id => new ExportTeamClaimV1(id, teams.TryGetValue(id, out var team) ? team.TeamName : string.Empty)).ToList());
+        result.Add((ExportEntryNames.Principals, ExportJson.Serialize(claims)));
+        return result;
+    }
+
+    /// <summary>
+    /// Phase C17 (format §4): the manifest's governance block (from the Authority-held grant) and definitions list, built from the definition
+    /// entries as written in the layouts part (read back, so a retry after a crash produces the identical manifest).
+    /// </summary>
+    private async Task<(ExportManifestGovernanceV3 Block, List<ExportManifestDefinitionV3> Definitions)> GovernanceManifestAsync(RequestContext context, ExportJob job, IReadOnlyList<ExportIndexRecordV1> records,
+        IReadOnlyList<ExportJobPart> committed, CancellationToken cancellationToken)
+    {
+        if (governanceAuthority is null)
+        {
+            throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "data-governance grants are not available here");
+        }
+
+        AuthorityDataGovernanceGrant grant;
+        try
+        {
+            grant = await governanceAuthority.GetDataGovernanceGrantAsync(context.ToDelegatedUser(), context.OrganizationId, job.DataGovernanceGrantId!.Value, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (grant.ApprovedByUserId is not { } approver || grant.ExecutedExportJobId != job.ExportJobId)
+        {
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, "GOVERNANCE_GRANT_NOT_EXECUTED");
+        }
+
+        var layoutPart = committed.Single(p => p.PartContentKindName == ExportPartKinds.Layouts);
+        var forms = await reader.ReadEntriesAsync(job.TenantId, job.ExportJobId, committed, p => p.PartAttemptId == layoutPart.PartAttemptId,
+            n => n.StartsWith(ExportEntryNames.DefinitionFormPrefix, StringComparison.Ordinal), 256L * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        // Review C17-m6: each version is bound to the digest of its canonical layout (the digest the Authority registered for that version).
+        var versionEntries = await reader.ReadEntriesAsync(job.TenantId, job.ExportJobId, committed, p => p.PartAttemptId == layoutPart.PartAttemptId,
+            n => n.StartsWith("definitions/versions/", StringComparison.Ordinal), 256L * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+        var layoutDigests = versionEntries.Values.Select(b => ExportJson.Parse<ExportFormVersionEntryV1>(b))
+            .ToDictionary(v => v.FormVersionId, v => FormDefinitions.Layout.FormLayoutDigests.CanonicalDigestHex(v.Layout.GetRawText()));
+        var definitions = forms.Values.Select(b => ExportJson.Parse<ExportFormDefinitionEntryV1>(b)).OrderBy(d => d.FormDefinitionId)
+            .Select(d => new ExportManifestDefinitionV3(d.FormDefinitionId, ExportEntryNames.DefinitionForm(d.FormDefinitionId),
+                d.Versions.OrderBy(v => v.VersionNumber).Select(v => new ExportManifestDefinitionVersionV3(v.FormVersionId, v.VersionNumber, ExportEntryNames.DefinitionVersion(v.FormVersionId),
+                    layoutDigests.GetValueOrDefault(v.FormVersionId))).ToList())).ToList();
+        _ = records;
+        return (new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, grant.TargetApprovedByUserId,
+            job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount), definitions);
     }
 
     private async Task<(string Sha256, long Length)> CsvDigestAsync(ExportJob job, IReadOnlyList<ExportJobPart> committed, ExportCsvRenderer renderer, IReadOnlyList<ExportIndexRecordV1> ordered, CancellationToken cancellationToken)

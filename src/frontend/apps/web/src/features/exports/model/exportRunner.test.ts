@@ -43,6 +43,8 @@ function job(state: string, revision: number, overrides: Partial<ExportJobRespon
     expiresOn: null,
     terminalOn: null,
     lossy: false,
+    recordHistoryIncluded: false,
+    excludedChallengedRecordCount: 0,
     ...overrides,
   };
 }

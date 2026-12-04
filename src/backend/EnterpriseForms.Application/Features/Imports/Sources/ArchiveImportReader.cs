@@ -47,7 +47,7 @@ public sealed record ImportArchiveExpectations(
 /// Trust follows from none of this: owners, shares, classification and authorization evidence in the archive are ignored, and the declared
 /// document content type is never used. A refusal names an entry index or row number, never a name or a value.
 /// </summary>
-public static class ArchiveImportReader
+public static partial class ArchiveImportReader
 {
     public const string CompleteProjection = "Complete";
 
@@ -87,6 +87,12 @@ public static class ArchiveImportReader
         Record,
         Layout,
         Document,
+
+        // Phase C17 (MigrationPackage / FullTenantAuthorized): accepted only by ReadMigrationPackageAsync.
+        Definition,
+        DefinitionVersion,
+        Identities,
+        History,
     }
 
     private sealed record ZipEntry(int Index, string Name, EntryKind Kind, uint Crc32, long Size, long HeaderOffset, long DataOffset, Guid? EntityId, int? VersionNumber);
@@ -105,7 +111,7 @@ public static class ArchiveImportReader
         ArgumentNullException.ThrowIfNull(scanJsonEntry);
 
         // 1. Container.
-        var entries = await ReadContainerAsync(source, limits, cancellationToken).ConfigureAwait(false);
+        var entries = await ReadContainerAsync(source, limits, migration: false, cancellationToken).ConfigureAwait(false);
         var manifestEntry = entries.SingleOrDefault(e => e.Kind == EntryKind.Manifest) ?? throw Invalid("the archive has no manifest.json");
         var signatureEntry = entries.SingleOrDefault(e => e.Kind == EntryKind.Signature) ?? throw Invalid("the archive has no manifest.signature.json");
 
@@ -126,7 +132,7 @@ public static class ArchiveImportReader
         }
 
         CheckManifestBinding(manifest, statement, manifestEntry.Index);
-        var listed = CheckEntryList(manifest, entries);
+        var listed = CheckEntryList(manifest.Entries, entries);
 
         // Every JSON entry other than a record (the layouts) is read, size- and SHA-checked and scanned, although its content is not used.
         foreach (var layout in entries.Where(e => e.Kind == EntryKind.Layout))
@@ -136,7 +142,7 @@ public static class ArchiveImportReader
         }
 
         // 4. Records.
-        var order = RecordOrder(manifest, entries, limits);
+        var order = RecordOrder(manifest.Records, entries, limits);
         var manifestRecords = manifest.Records.ToDictionary(r => r.FormRecordId);
         var manifestDocuments = new Dictionary<(Guid, int), ExportManifestDocumentV1>();
         foreach (var document in manifest.Documents)
@@ -202,7 +208,7 @@ public static class ArchiveImportReader
 
     // ---------------------------------------------------------------- container
 
-    private static async Task<List<ZipEntry>> ReadContainerAsync(IImportSourceBytes source, ImportSourceLimits limits, CancellationToken cancellationToken)
+    private static async Task<List<ZipEntry>> ReadContainerAsync(IImportSourceBytes source, ImportSourceLimits limits, bool migration, CancellationToken cancellationToken)
     {
         var length = source.Length;
         if (length > limits.MaximumArchiveBytes)
@@ -291,7 +297,7 @@ public static class ArchiveImportReader
                 throw Invalid("two entry names are equal ignoring case", index);
             }
 
-            var (kind, entityId, version) = Classify(name, index);
+            var (kind, entityId, version) = Classify(name, index, migration);
             if (localOffset != expectedOffset)
             {
                 throw Invalid("local entry data is not contiguous (a gap or an overlap)", index);
@@ -386,8 +392,13 @@ public static class ArchiveImportReader
         return name;
     }
 
-    private static (EntryKind Kind, Guid? EntityId, int? VersionNumber) Classify(string name, int index)
+    private static (EntryKind Kind, Guid? EntityId, int? VersionNumber) Classify(string name, int index, bool migration)
     {
+        if (migration && ClassifyMigration(name) is { } governance)
+        {
+            return governance;
+        }
+
         if (name == ExportEntryNames.Manifest)
         {
             return (EntryKind.Manifest, null, null);
@@ -481,6 +492,28 @@ public static class ArchiveImportReader
 
     private static ExportManifestStatementV1 VerifyStatement(byte[] signatureBytes, byte[] manifestBytes, ImportArchiveExpectations expected, int signatureIndex)
     {
+        var statement = VerifySignedStatement(signatureBytes, manifestBytes, expected.SigningKeys, expected.TrustedSealKeyFingerprints, signatureIndex);
+        if (statement.Format != ExportFormats.JsonArchive)
+        {
+            throw Invalid("the signed statement is not for a JSON archive", signatureIndex);
+        }
+
+        if (statement.OrganizationId != expected.OrganizationId)
+        {
+            throw new ImportSourceException(ImportSourceErrorCodes.ArchiveOrganizationMismatch, "the archive was exported from another organization");
+        }
+
+        if (expected.RequireRequesterBinding && statement.RequestedByUserId != expected.ImporterUserId)
+        {
+            throw new ImportSourceException(ImportSourceErrorCodes.ArchiveRequesterMismatch, "the archive was exported by another user");
+        }
+
+        return statement;
+    }
+
+    /// <summary>The ES256 statement verified against the pinned Authority keys, its parsed copy consistent with it, covering exactly these manifest bytes.</summary>
+    private static ExportManifestStatementV1 VerifySignedStatement(byte[] signatureBytes, byte[] manifestBytes, AuthorityExportSigningKeys signingKeys, IReadOnlyCollection<string> trustedFingerprints, int signatureIndex)
+    {
         ExportManifestSignatureDocument document;
         try
         {
@@ -499,7 +532,7 @@ public static class ArchiveImportReader
         ExportManifestStatementV1 statement;
         try
         {
-            statement = ExportSealVerification.Verify(expected.SigningKeys, expected.TrustedSealKeyFingerprints,
+            statement = ExportSealVerification.Verify(signingKeys, trustedFingerprints,
                 new AuthorityExportPublication(document.Statement.ManifestSha256, document.Statement.RecordSetDigest, document.Statement.ArtifactPartsDigest, document.Statement.ContentSha256, [],
                     document.StatementBase64, document.SignatureBase64, document.Algorithm, document.SigningKeyName, document.SigningKeyVersion, document.Statement.PublishedOn, document.Statement.PublishedOn));
         }
@@ -521,21 +554,6 @@ public static class ArchiveImportReader
         if (statement.ManifestSha256 != Convert.ToHexStringLower(SHA256.HashData(manifestBytes)))
         {
             throw new ImportSourceException(ImportSourceErrorCodes.ArchiveSignatureInvalid, "the signed statement does not cover this manifest", entryIndex: signatureIndex);
-        }
-
-        if (statement.Format != ExportFormats.JsonArchive)
-        {
-            throw Invalid("the signed statement is not for a JSON archive", signatureIndex);
-        }
-
-        if (statement.OrganizationId != expected.OrganizationId)
-        {
-            throw new ImportSourceException(ImportSourceErrorCodes.ArchiveOrganizationMismatch, "the archive was exported from another organization");
-        }
-
-        if (expected.RequireRequesterBinding && statement.RequestedByUserId != expected.ImporterUserId)
-        {
-            throw new ImportSourceException(ImportSourceErrorCodes.ArchiveRequesterMismatch, "the archive was exported by another user");
         }
 
         return statement;
@@ -565,11 +583,11 @@ public static class ArchiveImportReader
     // ---------------------------------------------------------------- integrity
 
     /// <summary>Every entry except the manifest and its signature is listed with its size, and every listed entry exists; returns the listing by name.</summary>
-    private static Dictionary<string, ExportManifestEntryV1> CheckEntryList(ExportManifestV1 manifest, List<ZipEntry> entries)
+    private static Dictionary<string, ExportManifestEntryV1> CheckEntryList(IReadOnlyList<ExportManifestEntryV1> manifestEntries, List<ZipEntry> entries)
     {
         var listed = new Dictionary<string, ExportManifestEntryV1>(StringComparer.Ordinal);
         var ignoringCase = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in manifest.Entries)
+        foreach (var item in manifestEntries)
         {
             if (!listed.TryAdd(item.EntryName, item) || !ignoringCase.Add(item.EntryName))
             {
@@ -606,7 +624,7 @@ public static class ArchiveImportReader
         // AC-C13-15 ("a missing, extra or reordered entry … refused before any row"): the signed manifest binds the entry order too. C12
         // (ExportDownloadHandlers) writes the listed entries in the manifest's order, then manifest.json, then manifest.signature.json; an
         // archive rebuilt in any other order (even with consistent headers, CRCs and contiguous data) is refused.
-        var expectedOrder = manifest.Entries.Select(e => e.EntryName).Append(ExportEntryNames.Manifest).Append(ExportEntryNames.ManifestSignature).ToList();
+        var expectedOrder = manifestEntries.Select(e => e.EntryName).Append(ExportEntryNames.Manifest).Append(ExportEntryNames.ManifestSignature).ToList();
         var actualOrder = entries.OrderBy(e => e.Index).ToList();
 
         // Fifth AI review (defence in depth for c7da237d): the two lists have the same length too, so the positional comparison below covers
@@ -637,15 +655,15 @@ public static class ArchiveImportReader
     }
 
     /// <summary>Records in preorder with their signed parent: roots in manifest order, each followed by its children in the manifest's order.</summary>
-    private static List<(Guid RecordId, Guid? ParentId)> RecordOrder(ExportManifestV1 manifest, List<ZipEntry> entries, ImportSourceLimits limits)
+    private static List<(Guid RecordId, Guid? ParentId)> RecordOrder(IReadOnlyList<ExportManifestRecordV1> manifestRecords, List<ZipEntry> entries, ImportSourceLimits limits)
     {
-        if (manifest.Records.Count > limits.MaximumItems)
+        if (manifestRecords.Count > limits.MaximumItems)
         {
             throw Limit("the archive exceeds the maximum number of records");
         }
 
         var records = new Dictionary<Guid, ExportManifestRecordV1>();
-        foreach (var record in manifest.Records)
+        foreach (var record in manifestRecords)
         {
             if (!records.TryAdd(record.FormRecordId, record))
             {
@@ -660,7 +678,7 @@ public static class ArchiveImportReader
         }
 
         var parents = new Dictionary<Guid, Guid>();
-        foreach (var record in manifest.Records)
+        foreach (var record in manifestRecords)
         {
             foreach (var child in record.ChildFormRecordIds)
             {
@@ -683,7 +701,7 @@ public static class ArchiveImportReader
 
         var order = new List<(Guid, Guid?)>(records.Count);
         var visited = new HashSet<Guid>();
-        foreach (var root in manifest.Records.Where(r => !parents.ContainsKey(r.FormRecordId)))
+        foreach (var root in manifestRecords.Where(r => !parents.ContainsKey(r.FormRecordId)))
         {
             var stack = new Stack<(Guid Id, Guid? Parent, int Depth)>();
             stack.Push((root.FormRecordId, null, 1));

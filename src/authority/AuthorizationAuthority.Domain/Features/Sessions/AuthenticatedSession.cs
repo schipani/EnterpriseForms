@@ -41,6 +41,9 @@ public static class SessionRevocationReasons
 
     /// <summary>AC-7.2: the identity's membership was disabled by an owner command.</summary>
     public const string MembershipDisabled = "MEMBERSHIP_DISABLED";
+
+    /// <summary>C17: the organization's offboarding revoked every session.</summary>
+    public const string OrganizationOffboarded = "ORGANIZATION_OFFBOARDED";
 }
 
 /// <summary>Why a session does not authenticate (returned to the trusted business API only).</summary>

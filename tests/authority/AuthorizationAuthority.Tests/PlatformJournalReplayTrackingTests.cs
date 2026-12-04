@@ -17,12 +17,12 @@ namespace AuthorizationAuthority.Tests;
 
 /// <summary>
 /// Platform journal replay through the real EF Core <see cref="AuthorityStore"/> (the in-memory store makes every added row visible at
-/// once, so it cannot show this). Replay applies every archived event in one scope and saves once at the end; a row an earlier event in
-/// the batch added is tracked but not yet in the database, so the next event touching the same row (a proposal created, then
-/// confirmed; an operator provisioned, then suspended) found nothing and added a second instance with the same key: "The instance of
-/// entity type ... cannot be tracked because another instance with the same key value ... is already being tracked" (C14b Stage B,
-/// AuthorityStore AddPlatformOperatorProposal). Interceptors stand in for a restored, empty AuthorityDb: every read returns no rows and
-/// the final save is captured instead of executed.
+/// once, so it cannot show this). Replay applies every archived event in one scope (C17 re-review R-1: flushing after each event, still in
+/// one transaction); a row an earlier event in the batch added is tracked, so the next event touching the same row (a proposal created,
+/// then confirmed; an operator provisioned, then suspended) must update that instance instead of adding a second one with the same key:
+/// "The instance of entity type ... cannot be tracked because another instance with the same key value ... is already being tracked"
+/// (C14b Stage B, AuthorityStore AddPlatformOperatorProposal). Interceptors stand in for a restored, empty AuthorityDb: every read returns
+/// no rows and each save is captured instead of executed (one captured instance per tracked row, in its latest state).
 /// </summary>
 public sealed class PlatformJournalReplayTrackingTests
 {
@@ -188,7 +188,9 @@ public sealed class PlatformJournalReplayTrackingTests
         public ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             var entries = eventData.Context!.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified).ToList();
-            saved.AddRange(entries.Select(e => e.Entity));
+            // Each tracked instance is captured once (a later flush of the same instance is an update of that row, not a second row).
+            saved.AddRange(entries.Select(e => e.Entity).Where(e => !saved.Any(s => ReferenceEquals(s, e))));
+            eventData.Context.ChangeTracker.AcceptAllChanges();
             return ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(entries.Count));
         }
 

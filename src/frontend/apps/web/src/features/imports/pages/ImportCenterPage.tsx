@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ErrorPanel } from "../../support";
 import { ImportMappingStep } from "../components/ImportMappingStep";
+import { MigrationImportView, StartMigrationImport } from "../components/MigrationImport";
 import { DryRunSummary, ImportReportLinks, ImportReviewStep, RowIssuesTable } from "../components/ImportReviewStep";
 import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
@@ -67,7 +68,18 @@ export function ImportCenterPage() {
           </span>
         }
       />
-      {search.job ? <ImportJobView key={search.job} importJobId={search.job} /> : <StartImport preselectedForm={search.form} />}
+      {search.migration ? (
+        <MigrationImportView key={search.migration} migrationImportJobId={search.migration} />
+      ) : search.job ? (
+        <ImportJobView key={search.job} importJobId={search.job} />
+      ) : (
+        <>
+          <StartImport preselectedForm={search.form} />
+          <div className="mt-6">
+            <StartMigrationImport />
+          </div>
+        </>
+      )}
     </>
   );
 }

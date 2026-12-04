@@ -110,7 +110,7 @@ public static partial class SecurityCommandTimelineCatalog
         // Phase C16 (OD-AI-7): form archive and unarchive (the form only; the step-up evidence is stripped from the payload).
         [nameof(SecurityCommandKind.ArchiveFormDefinition)] = Rule(Id("form_definition_id")),
         [nameof(SecurityCommandKind.UnarchiveFormDefinition)] = Rule(Id("form_definition_id")),
-        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
+        [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id"), Id("migration_import_job_id"), Code("source_principal_kind"), Id("source_principal_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
         [nameof(SecurityCommandKind.UpdateShareScope)] = Rule(Id("form_record_id"), Id("record_share_id")),
@@ -136,6 +136,10 @@ public static partial class SecurityCommandTimelineCatalog
         "RecoverSecurityAdministrator",
         "InitializeOrganization",
         "RecoverOrganizationOwners",
+        // C17: the offboarding revocation (its OffboardingRevokeCompleted audit-stream entry records it).
+        "OffboardOrganizationRevokeAccess",
+        "OffboardOrganizationFreeze",
+        "OffboardOrganizationReleaseFence",
         // C10 M1-WP6: the Authority-internal convergence command; its allowlisted ShareExpired audit entry records it.
         "ExpireShare",
         // Phase C16 (OD-AI-10): the Authority-internal abandonment; its allowlisted RecordRegistrationAbandoned audit entry records it.
@@ -212,6 +216,9 @@ public static partial class SecurityCommandTimelineCatalog
         ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id"),
             Count("approved_item_count"), Count("registered_item_count"), Count("first_content_committed_item_count")),
         ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
+            Count("authorization_revision"), Id("correlation_id")),
+        // Phase C17 (OD-AI-16): a migration import's identity mapping approval (identifiers, counts and the mapping digest only; no claims).
+        ["ImportIdentityMappingApproved"] = Rule(Id("migration_import_job_id"), Id("authority_user_id"), Digest("mapping_digest"), Count("mapped_target_count"), Count("owner_mapping_count"),
             Count("authorization_revision"), Id("correlation_id")),
 
         // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals. Identifiers, codes, counts and times only; never the

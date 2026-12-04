@@ -128,6 +128,11 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<Domain.Features.Imports.ImportDuplicateMacKey> ImportDuplicateMacKeys => Set<Domain.Features.Imports.ImportDuplicateMacKey>();
 
+    public DbSet<Domain.Features.Imports.MigrationImportJob> MigrationImportJobs => Set<Domain.Features.Imports.MigrationImportJob>();
+
+    public DbSet<Domain.Features.Imports.MigrationImportJobPart> MigrationImportJobParts => Set<Domain.Features.Imports.MigrationImportJobPart>();
+
+    public DbSet<Domain.Features.Imports.ImportedRecordRevision> ImportedRecordRevisions => Set<Domain.Features.Imports.ImportedRecordRevision>();
     public DbSet<Domain.Features.Imports.RecordRegistrationAbandonmentCheck> RecordRegistrationAbandonmentChecks => Set<Domain.Features.Imports.RecordRegistrationAbandonmentCheck>();
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();

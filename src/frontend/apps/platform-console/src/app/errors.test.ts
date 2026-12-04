@@ -82,6 +82,7 @@ function authorityPlatformCodes(): Set<string> {
   const sources = [
     ...filesUnder(new URL("AuthorizationAuthority.Application/Features/PlatformOperators/", authority)),
     ...filesUnder(new URL("AuthorizationAuthority.Application/Features/OrganizationOnboarding/", authority)),
+    ...filesUnder(new URL("AuthorizationAuthority.Application/Features/OrganizationOffboarding/", authority)),
     ...filesUnder(new URL("AuthorizationAuthority.Api/Features/PlatformOperators/", authority)),
     new URL("AuthorizationAuthority.Application/Features/Membership/MembershipProvisioningService.cs", authority),
     new URL("AuthorizationAuthority.Api/Composition/AuthorityJson.cs", authority),

@@ -84,6 +84,7 @@ public sealed class Program
         app.MapOperatorApprovalEndpoints();
         app.MapOrganizationOnboardingEndpoints();
         app.MapOwnerRecoveryEndpoints();
+        EnterpriseForms.PlatformConsole.Features.OrganizationOffboarding.OrganizationOffboardingEndpoints.MapOrganizationOffboardingEndpoints(app); // C17
         app.Run();
         return 0;
     }

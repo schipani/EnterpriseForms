@@ -129,6 +129,14 @@ public static class AuditActions
     public const string ExportDownloaded = "EXPORT_DOWNLOADED";
     public const string ExportDownloadFailed = "EXPORT_DOWNLOAD_FAILED";
     public const string ExportExpired = "EXPORT_EXPIRED";
+
+    // Phase C17 (OD-AI-15): data-governance grants of the governance export intents. Identifiers and codes only (never the reason text).
+    public const string DataGovernanceGrantRequested = "DATA_GOVERNANCE_GRANT_REQUESTED";
+    public const string DataGovernanceGrantApproved = "DATA_GOVERNANCE_GRANT_APPROVED";
+    public const string DataGovernanceGrantTargetApproved = "DATA_GOVERNANCE_GRANT_TARGET_APPROVED";
+    public const string DataGovernanceGrantRejected = "DATA_GOVERNANCE_GRANT_REJECTED";
+    public const string DataGovernanceGrantWithdrawn = "DATA_GOVERNANCE_GRANT_WITHDRAWN";
+    public const string DataGovernanceGrantRevoked = "DATA_GOVERNANCE_GRANT_REVOKED";
     /// <summary>Phase C13 (OD-C13-2 A): who may import records into the form changed (counts only; the Authority command is the evidence).</summary>
     public const string RecordImportersChanged = "RECORD_IMPORTERS_CHANGED";
 
@@ -173,6 +181,18 @@ public static class AuditActions
     /// <summary>Phase C16 (OD-AI-10): the Authority abandoned a record registration that never received accepted content.</summary>
     public const string RecordRegistrationAbandoned = "RECORD_REGISTRATION_ABANDONED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
+
+    // Phase C17 (OD-AI-15/16): migration imports. Identifiers, counts, codes and digests only (no values, claims or file names).
+    public const string MigrationImportSubmitted = "MIGRATION_IMPORT_SUBMITTED";
+    public const string MigrationImportVerified = "MIGRATION_IMPORT_VERIFIED";
+    public const string MigrationImportMappingApproved = "MIGRATION_IMPORT_MAPPING_APPROVED";
+    public const string MigrationImportCompleted = "MIGRATION_IMPORT_COMPLETED";
+    public const string MigrationImportPartiallyCompleted = "MIGRATION_IMPORT_PARTIALLY_COMPLETED";
+    public const string MigrationImportFailed = "MIGRATION_IMPORT_FAILED";
+    public const string MigrationImportCancelled = "MIGRATION_IMPORT_CANCELLED";
+
+    /// <summary>Content revisions committed by a migration import through the normal path; the original actor and time are provenance only.</summary>
+    public const string RecordRevisionImported = "RECORD_REVISION_IMPORTED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
 

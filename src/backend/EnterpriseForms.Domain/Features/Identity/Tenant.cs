@@ -9,6 +9,12 @@ public sealed class Tenant
 
     public string TenantLifecycleStatus { get; set; } = "Active";
 
+    /// <summary>
+    /// C17 re-review R-5: the lifecycle status offboarding sets when it erases the directory. Sign-ins of the owners named on the case (who
+    /// keep access to the receipt) then never write names, sign-in times or presence again.
+    /// </summary>
+    public const string OffboardedStatus = "Offboarded";
+
     public DateTimeOffset CreatedOn { get; set; }
 
     public DateTimeOffset ModifiedOn { get; set; }

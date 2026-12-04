@@ -32,7 +32,8 @@ public sealed partial class ExportAuthorizationService(
     ExportAuthorizationOptions options,
     HumanCommandStepUpGate stepUp,
     ExportManifestSigningGate seal,
-    ExportManifestVerifier sealVerifier)
+    ExportManifestVerifier sealVerifier,
+    PlatformOperators.PlatformJournal? platformJournal = null)
 {
     /// <summary>The permission this service alone evaluates (schema: <c>permission export_records = record_exporter</c>).</summary>
     public const string ExportRecordsPermission = "export_records";
@@ -65,6 +66,10 @@ public sealed partial class ExportAuthorizationService(
         {
             var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                         ?? throw AuthorityException.NotRegistered("organization is not registered");
+            // C17 review C17-B1: an offboarded organization authorizes no export; a frozen one only the Organization-scope full export of the
+            // case's Export stage (also checked again on the locked row below, m14).
+            await OrganizationOffboarding.OffboardingRevocation.RequireExportAllowedAsync(scope, state, normalized.Intent, normalized.ScopeKind, cancellationToken).ConfigureAwait(false);
+
             var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
             userId = bound.AuthorityUserId;
             var session = await RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, cancellationToken).ConfigureAwait(false);
@@ -76,8 +81,17 @@ public sealed partial class ExportAuthorizationService(
                 }
 
                 OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-                resolution = await ResolveScopeAsync(scope, state, bound, normalized, persisting, correlationId, cancellationToken).ConfigureAwait(false);
-                await RequireNoChallengedRecordsAsync(scope, state.OrganizationId, resolution.Records, cancellationToken).ConfigureAwait(false);
+                if (normalized.DataGovernanceGrantId is not null)
+                {
+                    // Phase C17 (OD-AI-15): the content basis is the executed grant, never the requester's own access; challenged
+                    // records are left out (counted), never released.
+                    resolution = await ResolveGovernanceScopeAsync(scope, state, bound, normalized, request.Mode, request.ExportJobId, correlationId, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    resolution = await ResolveScopeAsync(scope, state, bound, normalized, persisting, correlationId, cancellationToken).ConfigureAwait(false);
+                    await RequireNoChallengedRecordsAsync(scope, state.OrganizationId, resolution.Records, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (AuthorityException refused) when (persisting && IsJournaledRefusal(refused))
             {
@@ -91,6 +105,7 @@ public sealed partial class ExportAuthorizationService(
             }
 
             var locked = await LockUnchangedAsync(scope, resolution.State, cancellationToken).ConfigureAwait(false);
+            await OrganizationOffboarding.OffboardingRevocation.RequireExportAllowedAsync(scope, locked, normalized.Intent, normalized.ScopeKind, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow();
             var existing = await scope.Exports.FindByJobAsync(state.OrganizationId, request.ExportJobId!.Value, cancellationToken).ConfigureAwait(false);
             if (request.Mode == ExportResolveModes.Submit && existing is null)
@@ -123,12 +138,26 @@ public sealed partial class ExportAuthorizationService(
                     ScopeExpiresOn = resolution.ScopeExpiresOn,
                     GenerationDeadlineOn = now.AddHours(options.GenerationDeadlineHours),
                     AuthorizedOn = now,
+                    DataGovernanceGrantId = normalized.DataGovernanceGrantId,
+                    RecordHistoryIncluded = normalized.RecordHistoryIncluded,
+                    ExcludedChallengedRecordCount = resolution.ExcludedChallengedRecordCount,
                 };
                 scope.Exports.Add(authorization);
-                AuditJournal.Append(scope, locked, ExportJournalKinds.Authorized, new AuthorizedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId,
-                    normalized.Intent, normalized.Format, normalized.ScopeKind, normalized.FormDefinitionId, resolution.Forms, resolution.Records.Count, normalized.RelatedRecordsIncluded,
-                    normalized.DocumentsIncluded, Hex(resolution.ScopeDigest), Hex(resolution.RecordSetDigest), resolution.ScopeExpiresOn, authorization.GenerationDeadlineOn,
-                    locked.AuthorizationRevision, correlationId), clock);
+                if (normalized.DataGovernanceGrantId is { } grantId)
+                {
+                    // Single use: the grant is executed by exactly this authorization, in the same transaction.
+                    await ExecuteGrantAsync(scope, locked, grantId, authorization, now, correlationId, cancellationToken).ConfigureAwait(false);
+                }
+
+                object authorizedBody = normalized.DataGovernanceGrantId is { } executedGrant
+                    ? new GovernanceAuthorizedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, normalized.Intent, normalized.Format, normalized.ScopeKind,
+                        normalized.FormDefinitionId, resolution.Forms, resolution.Records.Count, executedGrant, normalized.RecordHistoryIncluded, resolution.ExcludedChallengedRecordCount,
+                        Hex(resolution.ScopeDigest), Hex(resolution.RecordSetDigest), authorization.GenerationDeadlineOn, locked.AuthorizationRevision, correlationId)
+                    : new AuthorizedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId,
+                        normalized.Intent, normalized.Format, normalized.ScopeKind, normalized.FormDefinitionId, resolution.Forms, resolution.Records.Count, normalized.RelatedRecordsIncluded,
+                        normalized.DocumentsIncluded, Hex(resolution.ScopeDigest), Hex(resolution.RecordSetDigest), resolution.ScopeExpiresOn, authorization.GenerationDeadlineOn,
+                        locked.AuthorizationRevision, correlationId);
+                AuditJournal.Append(scope, locked, ExportJournalKinds.Authorized, authorizedBody, clock);
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                 return ToResolution(request.Mode, authorization.ExportAuthorizationId, authorization.ExportJobId, resolution, authorization.GenerationDeadlineOn, correlationId);
             }
@@ -302,7 +331,11 @@ public sealed partial class ExportAuthorizationService(
         }
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        var nextExpiry = await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
+        // Phase C17: a governance export holds through its executed, unrevoked grant (not export_records); a revoked grant has revoked
+        // the authorization already, this is the belt-and-braces re-read.
+        var nextExpiry = authorization.IsGovernance
+            ? await RequireExecutedGrantAsync(scope, state, authorization, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false)
+            : await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
         if (scopeBound)
         {
             // Phase C15: generation, publication and download stop when a record of the set became challenged (exports never unlock).
@@ -322,7 +355,7 @@ public sealed partial class ExportAuthorizationService(
         }
 
         return new ExportAuthorizationCheckResult(authorization.ExportAuthorizationId, authorization.ExportJobId, Hex(authorization.RecordSetDigest), authorization.ScopeExpiresOn,
-            authorization.GenerationDeadlineOn, authorization.ArtifactExpiresOn, state.AuthorizationRevision, ToPublication(authorization), correlationId);
+            authorization.GenerationDeadlineOn, authorization.ArtifactExpiresOn, state.AuthorizationRevision, ToPublication(authorization), correlationId, authorization.DataGovernanceGrantId);
     }
 
     /// <summary>
@@ -588,10 +621,19 @@ public sealed partial class ExportAuthorizationService(
             throw AuthorityException.Invalid("export_job_id is required for Submit and Resume and absent for Preview");
         }
 
+        if (request.ExportIntent is ExportIntents.FullTenantAuthorized or ExportIntents.MigrationPackage)
+        {
+            return NormalizeGovernance(request);
+        }
+
         if (request.ExportIntent != ExportIntents.AuthorizedProjection)
         {
-            // OD-C12-2 A: FullTenantAuthorized and MigrationPackage (and anything else) are not available in C12.
-            throw new AuthorityException(ExportErrorCodes.IntentNotAvailable, 422, false, "only AuthorizedProjection exports are available");
+            throw new AuthorityException(ExportErrorCodes.IntentNotAvailable, 422, false, "export_intent must be AuthorizedProjection, FullTenantAuthorized or MigrationPackage");
+        }
+
+        if (request.DataGovernanceGrantId is not null || request.RecordHistoryIncluded)
+        {
+            throw AuthorityException.Invalid("a data-governance grant and record history belong to the governance intents only");
         }
 
         if (request.ExportFormat is not (ExportFormats.JsonArchive or ExportFormats.Csv)
@@ -679,7 +721,7 @@ public sealed partial class ExportAuthorizationService(
         return locked;
     }
 
-    private void Revoke(IAuthorityScope scope, OrganizationAuthorizationState locked, ExportAuthorization authorization, string reason, string revoker, DateTimeOffset now, Guid correlationId)
+    internal void Revoke(IAuthorityScope scope, OrganizationAuthorizationState locked, ExportAuthorization authorization, string reason, string revoker, DateTimeOffset now, Guid correlationId)
     {
         if (authorization.AuthorizationRevokedOn is not null)
         {
@@ -764,7 +806,7 @@ public sealed partial class ExportAuthorizationService(
 
     private static ExportScopeResolution ToResolution(string mode, Guid? authorizationId, Guid? jobId, ExportResolution resolution, DateTimeOffset? deadline, Guid correlationId) =>
         new(mode, authorizationId, jobId, resolution.Records, resolution.Forms, resolution.Fields, Hex(resolution.ScopeDigest), Hex(resolution.RecordSetDigest), resolution.ScopeExpiresOn, deadline,
-            resolution.State.AuthorizationRevision, correlationId);
+            resolution.State.AuthorizationRevision, correlationId, resolution.ExcludedChallengedRecordCount);
 
     private static ExportPublication? ToPublication(ExportAuthorization a) => a.PublishedOn is not { } published
         ? null
@@ -793,10 +835,10 @@ public sealed partial class ExportAuthorizationService(
     private static AuthorityException DownloadInvalid() => new(ExportErrorCodes.DownloadAuthorizationInvalid, 403, false, "the download authorization is not valid");
 
     internal sealed record NormalizedScope(string Intent, string Format, string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<Guid>? FormRecordIds, bool RelatedRecordsIncluded, bool DocumentsIncluded,
-        IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string TimeZone);
+        IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string TimeZone, Guid? DataGovernanceGrantId = null, bool RecordHistoryIncluded = false);
 
     private sealed record ExportResolution(List<ExportResolvedRecord> Records, List<Guid> Forms, List<ExportFieldClassification> Fields, DateTimeOffset? ScopeExpiresOn, OrganizationAuthorizationState State,
-        byte[] ScopeDigest, byte[] RecordSetDigest, byte[]? ReadableProjectionDigest);
+        byte[] ScopeDigest, byte[] RecordSetDigest, byte[]? ReadableProjectionDigest, int ExcludedChallengedRecordCount = 0);
 
     private sealed record ScopeDigestBody(string Domain, Guid OrganizationId, Guid RequestedByUserId, string Intent, string Format, string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<Guid>? FormRecordIds,
         bool RelatedRecordsIncluded, bool DocumentsIncluded, IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string PresentationIanaTimeZoneId);

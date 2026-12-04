@@ -45,6 +45,10 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C19-V-24 | C16 | Security operations with real SpiceDB (`view_security_summary`, `view_security_incidents`, security auditor), journaled incident dispositions and notes, PG-057/PG-059 | PR #120 |
 | C19-V-25 | C16 | Browser, PB-14 (320/768/1440, 200 %/400 %, axe, NVDA/VoiceOver) and bilingual review of: PG-013, PG-014, PG-018, PG-062, PG-063, PG-064, PG-067, PG-057, PG-059, import operations, version comparison and restore selection, field lifecycle and archive dialogs, nested repeating sections, resize handle (Chromium, Firefox, WebKit, RTL), search concepts, dark mode on every screen | PR #120 |
 | C19-V-26 | C16 | Load-sensitive contract tests sweep (readiness probe, lockout timing and others) | PR #120 |
+| C19-V-27 | C17 | Stage B end to end: offboarding (owner request → two-operator stages in the Platform Console → freeze → governance export → hold evaluation/re-evaluation → revoke → worker disposition with the retention-worker credential → Authority-verified report → receipt); sign-in refusal and receipt-only access after revoke; R-8 related-form trees | PR (C17) |
+| C19-V-28 | C17 | Real PostgreSQL: offboarding disposal SQL, purge-role grants (users, tenants, operational tables), case/grant/approval guard triggers beyond the replay test (`OffboardingReplayPostgresTests` ran on a disposable PostgreSQL 18 container) | PR (C17) |
+| C19-V-29 | C17 | Data-governance export generation and download through the real generator with the Authority (Stage B); full-generator migration round trip; cross-organization migration with target approval; identity mapping and owner transfers on real packages | PR (C17) |
+| C19-V-30 | C17 | Browser, PB-14 and bilingual review of PG-077 (owner offboarding), PG-078 (data-governance grants), PG-079 (Console offboarding cases), the Export Centre intent choice and the migration import flow | PR (C17) |
 
 ## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
 
@@ -83,3 +87,10 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C16-D-09 | First-upgrade facts seeded from current registration time for fields re-published before the migration (pre-production data); retention-less scope silently ignores the fact | backlog |
 | C16-D-10 | Legal-hold release is a one-person act (step-up, journaled) while purge is two-person; offboarding-basis proposals gated only in C17 | residual |
 | C16-D-11 | Unsalted note/resolution digests allow confirming a guessed note (informational) | residual |
+| C17-D-01 | Revoke security command is attributed to the requesting owner's binding; operators are recorded in the payload and journal body (schema change to `security_commands` needed) | backlog |
+| C17-D-02 | Migration package history values are verified on read but not bound per value by the seal (needs canonical row bytes in the package; format change) | backlog |
+| C17-D-03 | Bound export job metadata and case owners' identity bindings are not deleted automatically after the receipt access window (listed on the receipt) | backlog |
+| C17-D-04 | A clean offboarding ends Retained because the tenant row, security incidents and retention administration records are kept; whether they are designated evidence (allowing Disposed) is a retention/legal policy decision | **owner decision** |
+| C17-D-05 | Governance exports exclude passphrase-protected records (counted, listed for manual review on the receipt); never bypasses a challenge | owner awareness |
+| C17-D-06 | Governance exports capped at 2,000 records (configurable to 10,000); PB-09 100K-record organizations not supported | PB-09 / PRD-4 |
+| C17-D-07 | Disposition counts for business-only categories come from the business report (labelled); Authority-verifiable categories are verified | residual |

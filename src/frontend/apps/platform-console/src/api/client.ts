@@ -1,4 +1,5 @@
 import type { components } from "./generated/platform-console-v1";
+import type { OffboardingCaseDetail, OffboardingDecisionKind, OffboardingDecisionResponse, OffboardingPage, OffboardingStageInputs } from "./offboardingTypes";
 
 type S = components["schemas"];
 export type ConsoleSessionView = S["ConsoleSessionView"];
@@ -190,6 +191,22 @@ const decisionPath: Record<DecisionKind, string> = { approve: "/approvals", with
 const requestPath = (organizationId: string, requestId: string) => `/organizations/${encodeURIComponent(organizationId)}/membership-requests/${encodeURIComponent(requestId)}`;
 
 export const consoleApi = {
+  // C17 organization offboarding (generated types re-exported from ./offboardingTypes).
+  offboardingQueue: ({ status, cursor, limit }: { status: string; cursor?: string | undefined; limit: number }) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status !== "All") {
+      params.set("status", status);
+    }
+    if (cursor) {
+      params.set("cursor", cursor);
+    }
+    return request<OffboardingPage>("GET", `/offboarding?${params.toString()}`);
+  },
+  offboardingDetail: (caseId: string) => request<OffboardingCaseDetail>("GET", `/offboarding/${encodeURIComponent(caseId)}`),
+  previewOffboarding: (caseId: string, decision: OffboardingDecisionKind, inputs: OffboardingStageInputs) =>
+    request<OffboardingDecisionResponse>("POST", `/offboarding/${encodeURIComponent(caseId)}/preview`, { decision, ...inputs }),
+  decideOffboarding: (caseId: string, decision: OffboardingDecisionKind, input: DecisionInput & OffboardingStageInputs) =>
+    request<OffboardingDecisionResponse>("POST", `/offboarding/${encodeURIComponent(caseId)}/${decision}`, input),
   developmentOperators: () => request<DevelopmentOperatorList>("GET", "/session/development-operators"),
   signIn: (subjectIdentifier: string) => request<ConsoleSessionView>("POST", "/session/development-login", { subjectIdentifier }),
   session: () => request<ConsoleSessionView>("GET", "/session"),

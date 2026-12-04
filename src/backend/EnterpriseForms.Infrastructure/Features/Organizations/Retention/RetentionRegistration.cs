@@ -44,7 +44,9 @@ public static class RetentionRegistration
 
         services.Configure<RetentionWorkerOptions>(configuration.GetSection(RetentionWorkerOptions.SectionName));
         services.AddHttpClient(RetentionWorkerHttpClient.HttpClientName);
-        services.AddSingleton<IRetentionWorkerAuthority, RetentionWorkerHttpClient>();
+        services.AddSingleton<RetentionWorkerHttpClient>();
+        services.AddSingleton<IRetentionWorkerAuthority>(sp => sp.GetRequiredService<RetentionWorkerHttpClient>());
+        services.AddSingleton<EnterpriseForms.Application.Common.Authority.IOffboardingDispositionAuthority>(sp => sp.GetRequiredService<RetentionWorkerHttpClient>()); // C17 fix
         services.AddSingleton<RetentionDispositionService>();
         services.AddSingleton<IRetentionDispositionService>(sp => sp.GetRequiredService<RetentionDispositionService>());
         services.AddSingleton<RetentionHandlers>();

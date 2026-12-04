@@ -33,6 +33,7 @@ export const REASON_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<str
   "INVALID_REQUEST.FILTER_VALUE_INVALID": { "filter": "code" },
   "INVALID_REQUEST.FORM_ACCESS_CHANGE_INVALID": { "maxCount": "number", "maxLength": "number", "minLength": "number" },
   "INVALID_REQUEST.FORM_NAME_INVALID": { "maxLength": "number" },
+  "INVALID_REQUEST.GRANT_REASON_INVALID": { "minLength": "number", "maxLength": "number" },
   "INVALID_REQUEST.GROUP_DEFINITION_INVALID": { "maxLength": "number" },
   "INVALID_REQUEST.INTERACTION_AGE_OUT_OF_RANGE": { "minimum": "number", "maximum": "number" },
   "INVALID_REQUEST.LOGO_INVALID": { "maxMebibytes": "number" },

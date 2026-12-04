@@ -15,6 +15,8 @@ public static class AuthorityRuntimeGrants
         "organization_catalog_head_revisions",
         // Phase C16 (OD-AI-9): accepted content dispositions (record purges, disposed field history) are insert-only.
         "record_content_dispositions",
+        // Phase C17 (review C17-M7): migration import identity mapping approvals (a changed mapping is a new row).
+        "import_identity_mapping_approvals",
         // C16-AIR-R02: the write-once first encryption upgrade of a field.
         "field_protection_first_upgrades"];
 
@@ -46,16 +48,20 @@ public static class AuthorityRuntimeGrants
         // Phase C15: record access challenges (enable, rotate, disable are updates), unlocks (revocation is an update) and attempt
         // counters (updated in place); never deleted by the runtime.
         "record_access_challenges", "record_access_unlocks", "record_challenge_attempts",
-        // Phase C16: import operator approvals (decision, withdrawal, completion and the lazy expiry are updates, guarded by a trigger;
-        // never deleted by the runtime).
-        "import_operator_approvals",
-        // Phase C16 (OD-AI-9): retention purge authorizations (approve, reject and withdraw are updates; never deleted by the runtime).
-        "retention_purge_authorizations",
-        // Phase C16 (C16-AIR-01): legal holds (release is an update guarded by a trigger; never deleted by the runtime).
-        "retention_legal_holds",
         // Phase C15 outstanding: record security policies (changes are updates) and recovery requests (transitions are updates), guarded
         // by triggers; never deleted by the runtime.
         "record_security_policies", "record_challenge_recovery_requests",
+        // Phase C16 (OD-AI-9): retention purge authorizations (approve, reject and withdraw are updates; never deleted by the runtime).
+        "retention_purge_authorizations",
+        // C17: offboarding cases (stage transitions are updates, guarded by a trigger) and stage approvals (closure is an update); never deleted by the runtime.
+        "organization_offboarding_cases", "organization_offboarding_approvals",
+        // Phase C17 (OD-AI-15): data-governance grants (decision, execution and revocation are updates); never deleted by the runtime.
+        "data_governance_grants",
+        // Phase C16: import operator approvals (decision, withdrawal, completion and the lazy expiry are updates, guarded by a trigger;
+        // never deleted by the runtime).
+        "import_operator_approvals",
+        // Phase C16 (C16-AIR-01): legal holds (release is an update guarded by a trigger; never deleted by the runtime).
+        "retention_legal_holds",
     ];
 
     /// <summary>

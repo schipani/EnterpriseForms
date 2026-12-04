@@ -162,6 +162,8 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<ExportDownloadAuthorization> ExportDownloadAuthorizations => Set<ExportDownloadAuthorization>();
 
+    public DbSet<DataGovernanceGrant> DataGovernanceGrants => Set<DataGovernanceGrant>();
+
     /// <summary>Phase C13 WP1: Authority-held import authorizations and their approved items (evidence, never security commands).</summary>
     public DbSet<ImportAuthorization> ImportAuthorizations => Set<ImportAuthorization>();
 
@@ -169,6 +171,8 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     public DbSet<ImportOperatorApproval> ImportOperatorApprovals => Set<ImportOperatorApproval>();
 
     public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
+
+    public DbSet<ImportIdentityMappingApproval> ImportIdentityMappingApprovals => Set<ImportIdentityMappingApproval>();
 
     /// <summary>Phase C14b: organization catalogue heads, their commands and the journalled body of every head revision.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> OrganizationCatalogHeads => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead>();
@@ -200,6 +204,11 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     /// <summary>Phase C15 outstanding (OD-AI-5): dual-control lost-passphrase recovery requests.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest> RecordChallengeRecoveryRequests => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest>();
+
+    /// <summary>C17: organization offboarding cases and their stage approvals (platform journal replayable).</summary>
+    public DbSet<OrganizationOffboardingCase> OrganizationOffboardingCases => Set<OrganizationOffboardingCase>();
+
+    public DbSet<OrganizationOffboardingApproval> OrganizationOffboardingApprovals => Set<OrganizationOffboardingApproval>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

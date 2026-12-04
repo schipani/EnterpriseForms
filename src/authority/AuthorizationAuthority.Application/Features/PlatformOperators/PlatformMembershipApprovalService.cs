@@ -170,6 +170,11 @@ public sealed class PlatformMembershipApprovalService(IAuthorityStore store, Pla
         {
             // Lock order: organization state row, then the platform journal head (every path that takes both uses this order).
             var state = await scope.LockOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false) ?? throw NotFound();
+            if (grantDirection)
+            {
+                OrganizationOffboarding.OrganizationWriteFence.Require(state); // C17: no membership approval in an offboarding organization
+            }
+
             var head = await PlatformJournal.LockHeadAsync(scope, clock, cancellationToken).ConfigureAwait(false);
             await journal.EnsureCurrentAsync(scope, head, grantDirection, correlationId, cancellationToken).ConfigureAwait(false);
             var me = await PlatformOperatorAccess.ResolveActiveAsync(scope, actor, cancellationToken).ConfigureAwait(false);

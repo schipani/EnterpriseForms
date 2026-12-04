@@ -17,6 +17,9 @@ public interface IRetentionAuthorityStore
 
     void AddDisposition(RecordContentDisposition disposition);
 
+    /// <summary>C17-M3: every accepted disposition of the organization of one kind (read-only), for the offboarding report verification.</summary>
+    Task<List<RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken);
+
     /// <summary>C16-AIR-01: the organization's legal holds (tracked), optionally only the Active ones.</summary>
     Task<List<RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken);
 
@@ -41,6 +44,8 @@ public sealed class NoRetentionState : IRetentionAuthorityStore
     public Task<List<RecordContentDisposition>> GetDispositionsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) => Task.FromResult(new List<RecordContentDisposition>());
 
     public void AddDisposition(RecordContentDisposition disposition) => throw new NotSupportedException("this scope holds no retention state");
+
+    public Task<List<RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken) => Task.FromResult(new List<RecordContentDisposition>());
 
     public Task<List<RetentionLegalHold>> GetLegalHoldsAsync(Guid organizationId, bool activeOnly, CancellationToken cancellationToken) => Task.FromResult(new List<RetentionLegalHold>());
 

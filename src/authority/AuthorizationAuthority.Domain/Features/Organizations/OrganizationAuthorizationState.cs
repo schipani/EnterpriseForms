@@ -81,6 +81,18 @@ public sealed class OrganizationAuthorizationState
 
     /// <summary>C8 onboarding: the request that created this organization through the Platform Console (null for legacy fixtures).</summary>
     public Guid? OrganizationOnboardingRequestId { get; set; }
+
+    /// <summary>
+    /// C17 offboarding (PB13-20): the Authority-held organization write fence. While set, every content Prepare/Commit and every
+    /// security command of the organization is refused (<c>ORGANIZATION_WRITE_FROZEN</c>); only the offboarding case that set it changes
+    /// the organization afterwards. No business-database state can set or clear it.
+    /// </summary>
+    public bool OrganizationWriteFenceEnabled { get; set; }
+
+    public DateTimeOffset? OrganizationWriteFencedOn { get; set; }
+
+    /// <summary>The offboarding case that holds the fence (null when there is none).</summary>
+    public Guid? OrganizationOffboardingCaseId { get; set; }
 }
 
 public static class CheckpointEnforcementModes
