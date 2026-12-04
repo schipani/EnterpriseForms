@@ -120,7 +120,8 @@ const transportMessage =
   "All server I/O goes through the app-shell request coordinator (ADR-PB-007). No raw fetch/axios in features or UI packages.";
 
 /**
- * Shared-control consistency (docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md §8, owner assignment 2026-12-04): applications build labelled
+ * Shared-control consistency (docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md §8, owner assignment 2026-12-04): applications and the form
+ * renderer/designer packages build labelled
  * controls from @enterpriseforms/ui (TextInput, TextArea, Select, SearchableSelect, Checkbox, RadioGroup, ToggleButtonGroup,
  * FieldShell, FieldRow), never hand-styled native controls, the raw control classes or `items-end` rows. A genuine exception is
  * marked with `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
@@ -224,6 +225,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: [sharedControlImports],
           patterns: [
             { group: ["@enterpriseforms/api-client", "**/features/**", "**/apps/**"], message: "UI packages must not depend on business features or the API client." },
           ],
@@ -277,6 +279,12 @@ export default tseslint.config(
     files: ["apps/platform-console/src/**/*.{ts,tsx}"],
     ignores: ["**/*.test.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", ...sharedControlSyntax] },
+  },
+  {
+    // The form renderer and designer packages build on the same shared controls (they are not themselves the control library).
+    files: ["packages/form-renderer/src/**/*.{ts,tsx}", "packages/form-designer/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", ...dateFormattingSyntax, ...sharedControlSyntax] },
   },
   {
     // App shell composes feature public exports only.

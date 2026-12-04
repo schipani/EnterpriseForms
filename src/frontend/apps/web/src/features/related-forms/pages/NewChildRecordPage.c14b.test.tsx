@@ -1,7 +1,7 @@
 import type { FormLayout } from "@enterpriseforms/form-renderer";
 import { OperationError } from "@enterpriseforms/work-queue";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,7 +99,11 @@ describe("new child record under organization catalogues (C14b)", () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Country" })).toHaveTextContent("Canada"));
     const selector = screen.getByRole("combobox", { name: "Form language" });
-    await waitFor(() => expect([...(selector as HTMLSelectElement).options].map((choice) => choice.value)).toEqual(["en", "fr"]));
+    // The shared Select: open its list; it offers exactly the enabled languages (English, French), then close it again.
+    fireEvent.keyDown(selector, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getAllByRole("option").map((choice) => choice.textContent)).toEqual(["English", "Français"]));
+    fireEvent.keyDown(screen.getAllByRole("option")[0]!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
     await user.click(screen.getByRole("button", { name: /Create|Add/ }));
     expect(await screen.findByText(/has been disabled by your organization; choose another option/)).toBeInTheDocument();
   });

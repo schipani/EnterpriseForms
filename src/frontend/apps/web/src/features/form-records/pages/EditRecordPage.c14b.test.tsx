@@ -155,6 +155,10 @@ describe("record editor under organization catalogues (C14b)", () => {
   it("does not offer a form display language the organization disabled (OD-C14b-6)", async () => {
     renderPage();
     const selector = await screen.findByRole("combobox", { name: "Form language" });
-    await waitFor(() => expect([...(selector as HTMLSelectElement).options].map((option) => option.value)).toEqual(["en", "fr"]));
+    // The shared Select: open its list; it offers exactly the enabled languages (English, French), then close it again.
+    fireEvent.keyDown(selector, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["English", "Français"]));
+    fireEvent.keyDown(screen.getAllByRole("option")[0]!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
   });
 });

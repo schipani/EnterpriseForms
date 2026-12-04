@@ -1,5 +1,5 @@
 import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
-import { act, render, renderHook, screen, within } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { FormLanguageSelector, useFormDisplayLanguage } from "./FormLanguageSelector";
@@ -200,12 +200,18 @@ describe("form display language", () => {
   it("the selector lists only the offered languages by native name, each in its own lang/dir, and reports a choice", async () => {
     const chosen: string[] = [];
     render(<FormLanguageSelector offered={["en", "fr", "es", "ar"]} value="en" onChange={(code) => chosen.push(code)} />);
-    const select = screen.getByLabelText("Form language");
-    const options = within(select).getAllByRole("option");
+    // The shared Select (Radix): jsdom lacks the pointer-capture and scrolling APIs it calls while opening.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => undefined;
+    Element.prototype.scrollIntoView ??= () => undefined;
+    const user = userEvent.setup();
+    const select = screen.getByRole("combobox", { name: "Form language" });
+    await user.click(select);
+    const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual(["English", "Français", "Español", "العربية"]);
     expect(options[3]).toHaveAttribute("lang", "ar");
     expect(options[3]).toHaveAttribute("dir", "rtl");
-    await userEvent.selectOptions(select, "fr");
+    await user.click(screen.getByRole("option", { name: "Français" }));
     expect(chosen).toEqual(["fr"]);
   });
 

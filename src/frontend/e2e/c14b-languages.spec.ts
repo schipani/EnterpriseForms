@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { choose, createMultilingualForm, createRecord, openPage, personaSession, userIdOf } from "./c14-support";
 import { text } from "./c14-catalogs";
 import { rawApi, readPolicies, run, setAvailability, snapshotOrganization } from "./c14b-support";
@@ -13,6 +13,16 @@ import { rawApi, readPolicies, run, setAvailability, snapshotOrganization } from
  */
 
 const DISABLED = "de";
+
+/** The form display-language selector is the shared Select: open its list, read each option's language, close it again. */
+async function offeredFormLanguages(page: Page): Promise<string[]> {
+  await page.locator("[data-form-language-selector]").getByRole("combobox").first().click();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  const offered = await page.getByRole("option").evaluateAll((options) => options.map((option) => option.getAttribute("lang") ?? ""));
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  return offered;
+}
 
 test("a disabled form language leaves the pickers, its translations stay read-only, re-enabling restores it (AC-C14b-17)", async ({ browser }) => {
   const designer = await personaSession(browser, "designer", { locale: "en-CA" });
@@ -52,7 +62,7 @@ test("a disabled form language leaves the pickers, its translations stay read-on
     // The form display-language selector of the record: German is not offered; the form still renders (fallback chain).
     await clerk.page.goto(`/app/records/${recordId}`);
     await expect(clerk.page.locator("[data-form-language]").first()).toBeVisible({ timeout: 60_000 });
-    const offered = await clerk.page.locator("[data-form-language-selector] option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    const offered = await offeredFormLanguages(clerk.page);
     expect(offered).toContain("en");
     expect(offered).toContain("fr");
     expect(offered).not.toContain(DISABLED);
@@ -96,7 +106,7 @@ test("a disabled form language leaves the pickers, its translations stay read-on
     await expect(clerk.page.locator(`main input[type="radio"][value="${DISABLED}"]`)).toHaveCount(1);
     await clerk.page.goto(`/app/records/${recordId}`);
     await expect(clerk.page.locator("[data-form-language]").first()).toBeVisible({ timeout: 60_000 });
-    const restored = await clerk.page.locator("[data-form-language-selector] option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    const restored = await offeredFormLanguages(clerk.page);
     expect(restored).toContain(DISABLED);
   } finally {
     await snapshot.restore().catch(() => undefined);
