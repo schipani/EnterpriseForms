@@ -8,3 +8,6 @@ export { AccessRequestsPage } from "./pages/AccessRequestsPage";
 export { RequestAccessDialog } from "./components/AccessRequestDialogs";
 export { RecordChallengeErrorInterceptor, RecordChallengeStatus, RecordLockedPanel } from "./components/RecordChallengeGate";
 export { RecordSecurityCard } from "./components/RecordSecurityCard";
+export { FormRecordSecurityPolicyCard, OrganizationRecordSecurityPolicyCard } from "./components/RecordSecurityPolicyCards";
+export { useRecordSecurityPolicyApi, recoveryRequestsQueryKey, type RecoveryRequestListItem } from "./api/recordSecurityPolicyApi";
+export { errorCodeOf as recordChallengeErrorCode, RECORD_CHALLENGE_RECOVERY_CONFLICT, RECORD_CHALLENGE_RECOVERY_NOT_ALLOWED } from "./components/recordChallenge";

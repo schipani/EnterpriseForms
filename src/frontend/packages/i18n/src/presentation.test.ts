@@ -156,6 +156,18 @@ describe("search scope statements (R-L-WEB-2-12)", () => {
   });
 });
 
+describe("search scope statements: passphrase-protected records not searched (C15-D-15)", () => {
+  it("appends the localized count of locked records only when the typed parameter is positive", async () => {
+    const { searchScopeText } = await import("./presentation");
+    setLanguageSource(source("en"));
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 3, pendingCreationCount: 0, lockedRecordCount: 1 })).toMatch(/ 1 record protected by a passphrase that you have not unlocked was not searched\.$/);
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 3, pendingCreationCount: 0, lockedRecordCount: 2 })).toMatch(/ 2 records protected by a passphrase .* were not searched\.$/);
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 3, pendingCreationCount: 0, lockedRecordCount: 0 })).not.toMatch(/passphrase/);
+    setLanguageSource(source("fr"));
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 3, pendingCreationCount: 0, lockedRecordCount: 2 })).toMatch(/ 2 fiches protégées par une phrase de passe .* n'ont pas été recherchées\.$/);
+  });
+});
+
 describe("plural Authority warnings", () => {
   it("RECOVERY_LEAVES_FEW_OWNERS agrees with its count", () => {
     setLanguageSource(source("en"));
