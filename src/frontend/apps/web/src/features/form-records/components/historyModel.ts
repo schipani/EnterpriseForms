@@ -26,6 +26,10 @@ export function changeText(item: Pick<RecordVersionItemResponse, "actionSource" 
   }
   const restored = item.restoredFromVersion === null || item.restoredFromVersion === undefined ? null : String(item.restoredFromVersion);
   const text = (restored !== null ? historyText.lookup(`history.changeKind.${kind}.withParameters`, { restoredFromVersion: restored }) : undefined) ?? historyText.lookup(`history.changeKind.${kind}`) ?? kind;
+  // Phase C16 AC-3: an intent recorded by the Authority is the application's statement, labelled as such (the restore source is verified).
+  if (item.actionSource === "RecordedIntent") {
+    return { text, note: t("formRecords.history.recordedByApplication") };
+  }
   return item.actionSource === "ActivityLog" ? { text, note: t("formRecords.history.fromActivityLog") } : { text };
 }
 

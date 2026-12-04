@@ -18,7 +18,7 @@ namespace EnterpriseForms.Api.ContractTests;
 /// current protection policy and the plaintext acknowledgement (OD-13), all-or-nothing validation, unavailable historic keys,
 /// sections that cannot be restored exactly, and what is never restored (documents are not value rows; status is the caller's).
 /// </summary>
-public sealed class PhaseC6RestoreTests
+public sealed partial class PhaseC6RestoreTests
 {
     private static readonly Guid Tenant = Guid.CreateVersion7();
     private static readonly Guid Record = Guid.CreateVersion7();

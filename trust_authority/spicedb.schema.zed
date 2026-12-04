@@ -13,9 +13,12 @@ definition organization {
     relation organization_owner: user
     relation system_administrator: user
     relation designer: user
+    // C8 M4 (AC-8, C-110): Security Auditor; confers view_audit and the C16 read-only incident view, nothing else.
+    relation security_auditor: user
     permission manage_configuration = organization_owner
     permission administer_security = system_administrator
     permission create_form = designer
+    permission view_audit = security_auditor
     // Phase C14b (design §3.8; CLAUDE.md §4F keys organization.settings.manage / .catalog.manage / .localization.manage): organization
     // catalogue, settings and localization administration, organization owners only, exactly as manage_configuration. System
     // administrators, designers and security auditors receive none of them; they confer no record, form-design or cross-tenant authority.
@@ -24,6 +27,9 @@ definition organization {
     permission manage_organization_settings = organization_owner
     permission manage_organization_catalog = organization_owner
     permission manage_organization_localization = organization_owner
+    // Phase C16 (SD-2, SD-3): security summary counts (owners, Security Administrators); read-only incidents (Security Administrators, Security Auditors).
+    permission view_security_summary = organization_owner + system_administrator
+    permission view_security_incidents = system_administrator + security_auditor
 }
 
 definition form_definition {

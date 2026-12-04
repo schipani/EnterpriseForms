@@ -36,6 +36,12 @@ public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string
 /// <summary>Phase C9: change of a form's version behaviour (no record, value or version changes). Reason 3-500 characters; ExpectedFormDefinitionRevision is the revision the editor saw.</summary>
 public sealed record ChangeVersionBehaviorRequest(string VersionBehavior, long ExpectedFormDefinitionRevision, string ChangeReason);
 
+/// <summary>Phase C16 (OD-AI-7): archive or unarchive a form (design on the form plus organization owner; step-up; audited).</summary>
+public sealed record ChangeFormArchiveStateRequest(long ExpectedFormDefinitionRevision, string ChangeReason, bool UseDevelopmentStepUp = false);
+
+/// <summary>Phase C16 (OD-AI-8): set a field's lifecycle to Available, Deprecated or Retired (design on the form; audited; values untouched).</summary>
+public sealed record ChangeFieldLifecycleRequest(string LifecycleStatus, long ExpectedFieldRevision, string? ChangeReason = null);
+
 /// <summary>
 /// Phase C9 impact preview of a version-behaviour change, limited to records the caller may discover (Authority lookup,
 /// one authorization revision). Counts are approximate: they come from unverified business metadata, and records the
@@ -66,10 +72,11 @@ public sealed record RenameFormDefinitionRequest(string FormDefinitionName, long
 public sealed record FieldDefinitionResponse(Guid FieldDefinitionId, string FieldKey, string FieldDisplayName, string FieldDescription, string FieldDataType, string FieldClassification, string LifecycleStatus, IReadOnlyList<FieldOptionResponse> Options, long FieldDefinitionRevision = 1, string FieldProtectionMode = "Standard", long ProtectionPolicyRevision = 1, string OptionSelectionMode = "Single", Guid? OptionListId = null, Guid? GroupDefinitionId = null);
 
 /// <summary>A repeating group of a form (Phase C3): its fields have one value per entry. Placed by a section with "Allow multiple entries".</summary>
-public sealed record GroupDefinitionResponse(Guid GroupDefinitionId, string GroupKey, string GroupDisplayName, string LifecycleStatus);
+/// <summary><c>ParentGroupDefinitionId</c> (Phase C16): the group whose entries this group repeats inside; null for a record-level group.</summary>
+public sealed record GroupDefinitionResponse(Guid GroupDefinitionId, string GroupKey, string GroupDisplayName, string LifecycleStatus, Guid? ParentGroupDefinitionId = null);
 
-/// <summary>Creates the stable group behind a section that allows multiple entries. The key is permanent.</summary>
-public sealed record CreateGroupDefinitionRequest(string GroupKey, string GroupDisplayName);
+/// <summary>Creates the stable group behind a section that allows multiple entries. The key and the parent group (C16 nesting, at most three levels) are permanent.</summary>
+public sealed record CreateGroupDefinitionRequest(string GroupKey, string GroupDisplayName, Guid? ParentGroupDefinitionId = null);
 
 /// <summary>
 /// Phase C14b (WP-0 §3.2, §3.6; OD-C14b-9 C): in a record's authorized view and edit projections, <c>AvailabilityStatus</c> is the option's
@@ -121,6 +128,12 @@ public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, st
 /// state what it believes they are: any value that differs from the stored identity is refused (the key and storage type are
 /// permanent; use a new field instead). Labels, help text and validation of a form version live in the layout draft.
 /// </summary>
+/// <summary>
+/// Phase C16: moves a field into a repeating section's group, into another group, or out to the record level (<c>GroupDefinitionId</c> null).
+/// Allowed only while the field holds no stored value and is not placed in any published version, so no value can change meaning.
+/// </summary>
+public sealed record ChangeFieldGroupRequest(Guid? GroupDefinitionId, long ExpectedFieldRevision);
+
 public sealed record UpdateFieldDefinitionRequest(string FieldDisplayName, string? FieldDescription, long ExpectedFieldRevision, string? FieldKey = null, string? FieldDataType = null);
 
 /// <summary>Delta of who may create records for a form (authority form_user edges). Independent of form versions.</summary>
@@ -355,7 +368,11 @@ public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentCo
 /// <c>Projection</c> uses the current form layout and current field labels (labels are not part of the signed content); its
 /// values, documents and status are those of the version.
 /// </summary>
-public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision);
+public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version, RecordProjectionResponse Projection, long CurrentContentRevision)
+{
+    /// <summary>Phase C16 (DR-C7-4): values of this earlier version disposed by an approved retention purge (shown as "disposed by retention", never as an integrity failure).</summary>
+    public int RetentionDisposedValueCount { get; init; }
+}
 
 /// <summary>
 /// Phase C6 M3: restore request. <c>SourceOperationId</c> is the operation the Authority's history lists for the version (the
@@ -364,10 +381,30 @@ public sealed record RecordVersionViewResponse(RecordVersionItemResponse Version
 /// would now be stored as plaintext (OD-13).
 /// </summary>
 /// <summary><c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, optional): the edit layout the restore preview validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception).</summary>
-public sealed record RecordRestoreRequest(long ExpectedCurrentContentRevision, Guid SourceOperationId, string? RestoreReason, bool AcknowledgePlaintext = false, Guid? ExpectedLayoutVersionId = null);
+/// <summary><c>Selection</c> (Phase C16 FR-C6-02/FR-C6-05, optional): restore only part of the version and/or its documents; omitted = the whole version's values, no documents (C6 behaviour).</summary>
+public sealed record RecordRestoreRequest(long ExpectedCurrentContentRevision, Guid SourceOperationId, string? RestoreReason, bool AcknowledgePlaintext = false, Guid? ExpectedLayoutVersionId = null, RestoreSelectionRequest? Selection = null);
+
+/// <summary>
+/// Phase C16 FR-C6-02 / FR-C6-05: which parts of an earlier version a restore applies. Everything not selected stays exactly as it is
+/// now. <c>FieldKeys</c>: top-level fields to restore (null = all; a form section is selected by listing its fields).
+/// <c>GroupKeys</c>: repeating sections to restore (null = all). <c>GroupEntryIds</c>: when set, only these entries (stable ids of the
+/// version's entries) of the selected sections are restored; other current entries are kept unchanged and none is removed.
+/// <c>ExcludedFieldKeys</c>: fields never restored anywhere (top level and in entries). <c>DocumentIds</c>: documents of the version
+/// whose version is restored as a new current version (null = none). Unknown keys or ids are refused (422 RESTORE_SELECTION_INVALID).
+/// </summary>
+public sealed record RestoreSelectionRequest(
+    IReadOnlyList<string>? FieldKeys = null,
+    IReadOnlyList<string>? GroupKeys = null,
+    IReadOnlyList<Guid>? GroupEntryIds = null,
+    IReadOnlyList<string>? ExcludedFieldKeys = null,
+    IReadOnlyList<Guid>? DocumentIds = null);
+
+/// <summary>Phase C16: preview of a (partial) restore; <c>Selection</c> null = the whole version's values (as the GET preview).</summary>
+public sealed record RestorePreviewRequest(RestoreSelectionRequest? Selection = null);
 
 /// <summary>Phase C6 M3: the new accepted revision created by a restore (earlier revisions are unchanged).</summary>
-public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromContentRevision, long ContentRevision, Guid? CommittedOperationId, string ETag, IReadOnlyList<string> ChangedFieldKeys, IReadOnlyList<string> ClearedFieldKeys);
+public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromContentRevision, long ContentRevision, Guid? CommittedOperationId, string ETag, IReadOnlyList<string> ChangedFieldKeys, IReadOnlyList<string> ClearedFieldKeys,
+    IReadOnlyList<Guid>? RestoredDocumentIds = null);
 
 /// <summary>
 /// Phase C6 M3: one field in a restore preview. Values are shown to the owner only (Cache-Control: no-store). <c>Change</c> is
@@ -378,7 +415,23 @@ public sealed record RecordRestoreResponse(Guid FormRecordId, long RestoredFromC
 public sealed record RestoreFieldChangeResponse(string FieldKey, string Label, string? SectionPath, string CurrentValue, string RestoredValue, string Change, bool InCurrentForm, bool StoredEncrypted, bool PlaintextAcknowledgementRequired);
 
 /// <summary>Phase C6 M3: entries of one repeating section before and after a restore (new entries get new identities).</summary>
-public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm);
+public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm,
+    IReadOnlyList<RestoreEntryChangeResponse>? Entries = null);
+
+/// <summary>
+/// Phase C16 FR-C6-02: one entry of the version in a repeating section (selectable for a partial restore). <c>FormRecordGroupId</c> is
+/// the version's stable entry id; <c>Change</c> is Unchanged, Changed (the entry exists now with other values) or Added (the entry exists
+/// only in the version and would be restored as a new entry).
+/// </summary>
+public sealed record RestoreEntryChangeResponse(Guid FormRecordGroupId, int Position, string Change);
+
+/// <summary>
+/// Phase C16 FR-C6-05: one document of the version. <c>Change</c>: Unchanged (same version now), Replaced (another version is current; the
+/// version's document is restored as a new current version) or Readded (removed since; restored as a new document). <c>Restorable</c>
+/// false with <c>BlockedCode</c> when it cannot be restored (not scanned clean, not a document field of the current form, file type or
+/// size no longer accepted, too many documents). Values are shown to the owner only.
+/// </summary>
+public sealed record RestoreDocumentChangeResponse(Guid FileAttachmentId, string FieldKey, string FileName, int? CurrentVersionNumber, int RestoredVersionNumber, string Change, bool Restorable, string? BlockedCode);
 
 /// <summary>
 /// C14 (OD-C14-12 B): the stable sub-code of an error code with its typed safe parameters (name → string, integer or boolean),
@@ -395,7 +448,8 @@ public sealed record RestoreValidationResponse(string Code, string Message, IRea
 /// <summary>
 /// Phase C6 M3: restore preview of one verified earlier version against the verified current head. Nothing is written.
 /// <c>CanRestore</c> is false with a reason when the record is not a Draft, the version cannot be restored exactly, or the result
-/// would fail validation. Documents and related records are never restored; the counts say what stays as it is.
+/// would fail validation. Related records are never restored; the counts say what stays as it is. Phase C16: <c>Documents</c> lists the
+/// version's documents (restored only when selected); with a selection, <c>Fields</c>, validation and <c>CanRestore</c> cover the selection.
 /// C14: <c>BlockedReasonCode</c> is the code and <c>BlockedSubReason</c> its sub-code with parameters, rendered by the client;
 /// <c>BlockedReason</c> is a deprecated English fallback.
 /// </summary>
@@ -418,7 +472,8 @@ public sealed record RestorePreviewResponse(
     IReadOnlyList<string> PlaintextAcknowledgementFieldKeys,
     Guid? LayoutVersionId = null,
     int? LayoutVersionNumber = null,
-    ErrorReasonResponse? BlockedSubReason = null);
+    ErrorReasonResponse? BlockedSubReason = null,
+    IReadOnlyList<RestoreDocumentChangeResponse>? Documents = null);
 
 /// <summary>Request of a lifecycle transition. <c>ExpectedStatus</c> guards against acting on a stale view; <c>Reason</c> is mandatory for Reopen (1..500 characters) and optional for Archive. <c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, Submit only, optional): the edit layout the client validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception). Other transitions validate no content and ignore it.</summary>
 public sealed record RecordLifecycleRequest(long ExpectedContentRevision, string? ExpectedStatus = null, string? Reason = null, Guid? ExpectedLayoutVersionId = null);
@@ -460,9 +515,17 @@ public sealed record UploadSessionResponse(Guid UploadSessionId, Guid FormRecord
 
 public sealed record UploadChunkReceiptResponse(Guid UploadSessionId, int ChunkIndex, long ReceivedBytes, IReadOnlyList<int> ReceivedChunkIndexes, bool Complete);
 
-public sealed record DocumentSummaryResponse(Guid FileAttachmentId, Guid FieldDefinitionId, string OriginalFileName, int CurrentVersionNumber, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string AttachmentLifecycleState, DateTimeOffset UploadedOn, Guid UploadedByUserId, bool InAcceptedManifest);
+public sealed record DocumentSummaryResponse(Guid FileAttachmentId, Guid FieldDefinitionId, string OriginalFileName, int CurrentVersionNumber, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string AttachmentLifecycleState, DateTimeOffset UploadedOn, Guid UploadedByUserId, bool InAcceptedManifest)
+{
+    /// <summary>Phase C16 (OD-AI-9): this version's ciphertext was deleted by an approved retention purge (no download; not an integrity failure).</summary>
+    public bool IsDisposedByRetention { get; init; }
+}
 
-public sealed record DocumentVersionResponse(Guid FileAttachmentVersionId, int VersionNumber, string OriginalFileName, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string ScannerName, DateTimeOffset UploadedOn, Guid UploadedByUserId, string VersionState, long? ContentRevision);
+public sealed record DocumentVersionResponse(Guid FileAttachmentVersionId, int VersionNumber, string OriginalFileName, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string ScannerName, DateTimeOffset UploadedOn, Guid UploadedByUserId, string VersionState, long? ContentRevision)
+{
+    /// <summary>Phase C16 (OD-AI-9): this version's ciphertext was deleted by an approved retention purge (no download; not an integrity failure).</summary>
+    public bool IsDisposedByRetention { get; init; }
+}
 
 public sealed record DocumentDetailResponse(DocumentSummaryResponse Document, IReadOnlyList<DocumentVersionResponse> Versions);
 

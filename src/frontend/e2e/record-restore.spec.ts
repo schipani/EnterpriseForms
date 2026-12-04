@@ -153,7 +153,7 @@ test.describe("Phase C6 M3 restore an earlier version", () => {
     const rows = table.getByRole("row");
     await expect(rows.nth(2)).toContainText("Edited");
     await expect(rows.nth(3)).toContainText("Restored version 1");
-    await expect(rows.nth(3)).toContainText("from the activity log");
+    await expect(rows.nth(3)).toContainText("recorded by the application");
     await expect(rows.nth(3)).toContainText("Current");
 
     // The current record has version 1's values and stays a draft that opens in the editor.

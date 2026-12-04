@@ -150,6 +150,12 @@ public sealed class FieldDefinition
 
     /// <summary>The repeating group the field belongs to (values stored per occurrence); permanent from creation, null for top-level fields.</summary>
     public Guid? GroupDefinitionId { get; set; }
+
+    /// <summary>
+    /// Phase C16 (CLAUDE.md §2.2): the organization concept a designer mapped this field to explicitly (same storage type, Public or
+    /// Internal standard storage only), or null. Search metadata only: it confers no search or read permission.
+    /// </summary>
+    public Guid? FieldConceptId { get; set; }
 }
 
 /// <summary>
@@ -165,6 +171,12 @@ public sealed class GroupDefinition
     public string GroupKey { get; set; } = string.Empty;
 
     public string GroupDisplayName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Phase C16 nested repeating groups: the group whose entries this group repeats inside (one level of nesting per link, at most
+    /// three levels in all). Permanent from creation, like a field's group membership, so stored occurrences never change meaning.
+    /// </summary>
+    public Guid? ParentGroupDefinitionId { get; set; }
 
     public string LifecycleStatus { get; set; } = "Available";
 

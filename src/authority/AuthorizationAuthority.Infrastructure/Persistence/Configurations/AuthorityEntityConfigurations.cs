@@ -152,8 +152,8 @@ public sealed class AuthorityResourceConfiguration : IEntityTypeConfiguration<Au
         // Phase C7 AC-5: form-scoped catalogue enumeration without scanning the organization's registry.
         builder.HasIndex(e => new { e.OrganizationId, e.ResourceTypeName, e.ParentResourceEntityId, e.ResourceLifecycleState }).HasDatabaseName("ix_authority_resources_form_scope");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_resource_org");
-        // C10 M1-WP1: add Expired and Invalidated terminal states for record_share resources.
-        builder.ToTable(t => t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated'))"));
+        // C10 M1-WP1: add Expired and Invalidated terminal states for record_share resources. Phase C16: Archived for form_definition (OD-AI-7) and Abandoned for form_record (OD-AI-10).
+        builder.ToTable(t => t.HasCheckConstraint("ck_resource_lifecycle_state", "resource_lifecycle_state IN ('Registered','Active','Revoked','Quarantined') OR (resource_type_name = 'record_share' AND resource_lifecycle_state IN ('Expired','Invalidated')) OR (resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived') OR (resource_type_name = 'form_record' AND resource_lifecycle_state = 'Abandoned')"));
     }
 }
 
@@ -277,6 +277,7 @@ public sealed class ContentChangeOperationConfiguration : IEntityTypeConfigurati
         builder.Property(e => e.OperationIdempotencyKey).HasMaxLength(128);
         builder.Property(e => e.OperationStateName).HasMaxLength(20);
         builder.Property(e => e.OperationQuarantineReasonCode).HasMaxLength(100);
+        builder.Property(e => e.OperationIntentName).HasMaxLength(20); // Phase C16 AC-3
         builder.HasIndex(e => new { e.OrganizationId, e.OperationIdempotencyKey }).IsUnique().HasDatabaseName("uq_content_op_idempotency");
         builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId, e.OperationStateName, e.OperationCreatedOn }).HasDatabaseName("ix_content_ops_org_record_state");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_content_op_org");
@@ -284,6 +285,10 @@ public sealed class ContentChangeOperationConfiguration : IEntityTypeConfigurati
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_content_operation_state", "operation_state_name IN ('Prepared','Committed','Aborted','Quarantined')");
+
+            // Phase C16 AC-3: a known intent or none; a restore source only with the Restore intent, and a Restore always names one.
+            t.HasCheckConstraint("ck_content_operation_intent", "operation_intent_name IS NULL OR operation_intent_name IN ('Edit','Submit','Reopen','Archive','Unarchive','Restore')");
+            t.HasCheckConstraint("ck_content_operation_restore_source", "(operation_intent_name IS NOT DISTINCT FROM 'Restore') = (restored_from_operation_id IS NOT NULL)");
 
             // E3-M2b-1 CARV (contract §19.5): the model mirrors migration AuthorityContentAcceptanceRuleVersion, which creates these
             // with hand-written SQL together with the state-guard trigger. Every comparison is preceded by IS NOT NULL: PostgreSQL

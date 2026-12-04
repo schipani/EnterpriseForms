@@ -92,7 +92,8 @@ public sealed class RecordHistoryTests(StageBFixture fixture)
             Assert.Equal(s.Clerk.AuthorityUserId, v.GetProperty("actorUserId").GetGuid());
             Assert.True(v.GetProperty("verifiableNow").GetBoolean());
         });
-        Assert.Equal([("Created", "Authority"), ("Edited", "ActivityLog"), ("Submitted", "ActivityLog"), ("Reopened", "ActivityLog")],
+        // Phase C16 AC-3: the intents are recorded by the Authority at Prepare (no longer the unverified activity log).
+        Assert.Equal([("Created", "Authority"), ("Edited", "RecordedIntent"), ("Submitted", "RecordedIntent"), ("Reopened", "RecordedIntent")],
             versions.Select(v => (v.GetProperty("actionLabel").GetString(), v.GetProperty("actionSource").GetString())));
         Assert.Equal(4, list.Root.GetProperty("currentContentRevision").GetInt64());
 

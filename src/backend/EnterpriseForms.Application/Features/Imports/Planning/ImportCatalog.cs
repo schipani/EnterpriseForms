@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Domain.Features.FormDefinitions;
@@ -68,7 +69,7 @@ public sealed class ImportCatalog
                 continue;
             }
 
-            var form = await LoadFormAsync(scope, organizationId, formId, cancellationToken).ConfigureAwait(false);
+            var form = await LoadFormAsync(scope, organizationId, formId, formId == targetFormDefinitionId, cancellationToken).ConfigureAwait(false);
             if (form is null)
             {
                 if (formId == targetFormDefinitionId)
@@ -96,9 +97,15 @@ public sealed class ImportCatalog
     public static string LayoutDigestHex(string storedLayoutJson) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormLayoutCodec.Serialize(FormLayoutCodec.Parse(storedLayoutJson)))));
 
-    private static async Task<ImportCatalogForm?> LoadFormAsync(IBusinessScope scope, Guid organizationId, Guid formId, CancellationToken cancellationToken)
+    private static async Task<ImportCatalogForm?> LoadFormAsync(IBusinessScope scope, Guid organizationId, Guid formId, bool target, CancellationToken cancellationToken)
     {
         var definition = await scope.FindFormDefinitionAsync(organizationId, formId, cancellationToken).ConfigureAwait(false);
+        if (target && definition is not null && definition.TenantId == organizationId)
+        {
+            // Phase C16 (OD-AI-7): an archived target form takes no imported records (an archived child form simply leaves the catalog).
+            FormArchival.ThrowIfArchived(definition);
+        }
+
         if (definition is null || definition.TenantId != organizationId || definition.CurrentFormVersionId is null || definition.LifecycleStatus != "Active")
         {
             return null;

@@ -60,6 +60,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             // G27: keep untrusted step-up evidence out of rejected commands, including refusals before planning.
             CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership or SecurityCommandKind.UpdateRecordExporters
                     or SecurityCommandKind.UpdateRecordImporters or SecurityCommandKind.RegisterImportedRecords
+                    or SecurityCommandKind.ArchiveFormDefinition or SecurityCommandKind.UnarchiveFormDefinition
                 ? "{}"
                 : request.CommandPayload.GetRawText(),
             CommandReasonText = request.ChangeReason,
@@ -248,6 +249,21 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             resource.ResourceLifecycleState = Domain.Features.Organizations.ResourceLifecycleStates.Active;
             resource.RegisteredBySecurityCommandId = command.SecurityCommandId;
             resource.ResourceRegisteredOn = now;
+        }
+
+        // C16-AIR-R02: the first accepted encryption requirement of a field is recorded once (the planner proposes it only when none exists; a
+        // re-publication, classification raise or re-encryption reactivates the requirement and moves its registration time, never this fact).
+        if (plan.FirstProtectionUpgrade is { } first)
+        {
+            scope.Retention.AddFirstProtectionUpgrade(new Domain.Features.Retention.FieldProtectionFirstUpgrade
+            {
+                FieldProtectionFirstUpgradeId = Guid.CreateVersion7(),
+                OrganizationId = state.OrganizationId,
+                FieldDefinitionId = first.FieldDefinitionId,
+                FormDefinitionId = first.FormDefinitionId,
+                FirstUpgradedOn = now,
+                FirstUpgradeSecurityCommandId = command.SecurityCommandId,
+            });
         }
 
         if (plan.ShareMetadata is { } shareMetadata)

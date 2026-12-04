@@ -46,15 +46,25 @@ const STEPS = [
 export function ImportCenterPage() {
   const search = useSearch({ from: "/app/imports/new" });
   const t = useText();
+  const session = useSession();
+  // Phase C16: Security Administrators and Organization Owners reach the import operations page from here (the server decides access).
+  const operator = session.hasCapability("security.administer") || session.hasCapability("organization.manage");
   return (
     <>
       <PageHeader
         title={t("imports.page.title")}
         lead={t("imports.page.lead")}
         actions={
-          <Link to="/app/jobs">
-            <Button variant="secondary">{t("imports.page.myJobs")}</Button>
-          </Link>
+          <span className="flex flex-wrap gap-2">
+            {operator ? (
+              <Link to="/app/imports/operations">
+                <Button variant="secondary">{t("imports.operations.title")}</Button>
+              </Link>
+            ) : null}
+            <Link to="/app/jobs">
+              <Button variant="secondary">{t("imports.page.myJobs")}</Button>
+            </Link>
+          </span>
         }
       />
       {search.job ? <ImportJobView key={search.job} importJobId={search.job} /> : <StartImport preselectedForm={search.form} />}

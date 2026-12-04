@@ -33,7 +33,7 @@ public sealed class RecordSecurityPolicyService(IAuthorityStore store, Permissio
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         _ = await ActorResolver.BindAsync(scope, organizationId, actor, cancellationToken).ConfigureAwait(false);
-        await RequireActiveFormAsync(scope, organizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        await RequireLiveFormAsync(scope, organizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
         return ToFormState(organizationId, formDefinitionId, await RecordSecurityPolicySet.LoadAsync(scope, organizationId, cancellationToken).ConfigureAwait(false), design);
     }
 
@@ -58,7 +58,7 @@ public sealed class RecordSecurityPolicyService(IAuthorityStore store, Permissio
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        await RequireActiveFormAsync(scope, state.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        await RequireLiveFormAsync(scope, state.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
         var policies = await RecordSecurityPolicySet.LoadAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);
         await ApplyAsync(scope, state, bound, policies.FormPolicy(formDefinitionId), RecordSecurityPolicyScopes.Form, formDefinitionId, request, idempotencyKey, correlationId, cancellationToken).ConfigureAwait(false);
         return ToFormState(state.OrganizationId, formDefinitionId, await RecordSecurityPolicySet.LoadAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false), true);
@@ -159,9 +159,10 @@ public sealed class RecordSecurityPolicyService(IAuthorityStore store, Permissio
         (await permissions.CheckAsync(actor, new PermissionCheckRequest(organizationId, new ResourceRef(ResourceKind.Organization, organizationId), RequestedAction.ManageOrganization),
             correlationId, cancellationToken).ConfigureAwait(false)).Allowed;
 
-    private static async Task RequireActiveFormAsync(IAuthorityScope scope, Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken)
+    private static async Task RequireLiveFormAsync(IAuthorityScope scope, Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken)
     {
-        if (await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, formDefinitionId, cancellationToken).ConfigureAwait(false) is not { ResourceLifecycleState: ResourceLifecycleStates.Active })
+        // C16-AIR-17 (OD-AI-7): an archived form's existing records stay in use, so its record-security policy stays readable and changeable.
+        if (!ResourceLifecycleStates.IsLive(await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, formDefinitionId, cancellationToken).ConfigureAwait(false)))
         {
             throw NotFound();
         }

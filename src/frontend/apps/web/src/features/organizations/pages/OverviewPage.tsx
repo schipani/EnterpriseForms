@@ -1,5 +1,6 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { LoadingBlock } from "@enterpriseforms/ui";
+import { Button, LoadingBlock } from "@enterpriseforms/ui";
+import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
 import { OrganizationLayout } from "../components/OrganizationLayout";
@@ -25,7 +26,7 @@ export function OverviewPage() {
   const unavailable = (query: { isError: boolean }) => (query.isError ? t("organizations.pages.overview.cardUnreadable") : null);
 
   return (
-    <OrganizationLayout title={t("organizations.pages.overview.title")} lead={t("organizations.pages.overview.lead")}>
+    <OrganizationLayout title={t("organizations.pages.overview.title")} lead={t("organizations.pages.overview.lead")} actions={session.hasCapability("organization.manage") ? <Link to="/app/organization/setup"><Button variant="secondary">{t("organizations.setup.title")}</Button></Link> : undefined}>
       {allowed ? <OwnerRecoveryNotice /> : null}
       {overview.isPending ? <LoadingBlock label={t("organizations.pages.overview.loading")} /> : null}
       {overview.isError ? <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} /> : null}

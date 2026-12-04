@@ -111,7 +111,7 @@ test.describe("Phase C6 M2 record history", () => {
     await expect(rows.nth(1)).toContainText("Version 1");
     await expect(rows.nth(1)).toContainText("Created");
     await expect(rows.nth(2)).toContainText("Edited");
-    await expect(rows.nth(2)).toContainText("from the activity log");
+    await expect(rows.nth(2)).toContainText("recorded by the application");
     await expect(rows.nth(3)).toContainText("Submitted");
     await expect(rows.nth(3)).toContainText("Current");
     await expect(rows.nth(1)).toContainText("Avery Owner");

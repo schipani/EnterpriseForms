@@ -27,7 +27,7 @@ public sealed class FormAccessService(IAuthorityStore store)
         var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(organizationId, cancellationToken).ConfigureAwait(false));
         var administrator = graph.HasOrganizationRole(organizationId, bound.AuthorityUserId, OrganizationRoleNames.OrganizationOwner)
                             || graph.HasOrganizationRole(organizationId, bound.AuthorityUserId, OrganizationRoleNames.SystemAdministrator);
-        if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active || (!graph.CanDesignForm(bound.AuthorityUserId, formDefinitionId) && !administrator))
+        if (!ResourceLifecycleStates.IsLive(resource) || (!graph.CanDesignForm(bound.AuthorityUserId, formDefinitionId) && !administrator))
         {
             // Same answer for an unknown form and an unauthorized caller.
             throw AuthorityException.NotRegistered("form definition is not available to this actor");

@@ -94,7 +94,7 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
     }
 
     private sealed class AuthorityScope(AuthorityDbContext context, IDbContextTransaction transaction, AuthorityWorkSignal? wakeup, ISecurityAlertSink? alerts, ContentAcceptancePolicy policy,
-        IJournalReceiptVerifier journalReceiptVerifier) : IAuthorityScope, IAuditAccessScope, ISecurityCommandTimelineScope, ISecurityOverviewScope
+        IJournalReceiptVerifier journalReceiptVerifier) : IAuthorityScope, IAuditAccessScope, ISecurityCommandTimelineScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
         private bool committed;
         private bool authorizationWorkAppended;
@@ -258,6 +258,10 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
         private RecordChallengeStore? recordChallenges;
 
         public IRecordChallengeStore RecordChallenges => recordChallenges ??= new RecordChallengeStore(context);
+
+        private RetentionAuthorityStore? retention;
+
+        public IRetentionAuthorityStore Retention => retention ??= new RetentionAuthorityStore(context);
 
         public async Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
         {
@@ -423,6 +427,46 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
                   AND (journal_event_body_json::jsonb -> 'body' ->> 'security_command_id') = ANY({idArray})
                 """).AsNoTracking().Take(commandIds.Count * 2).ToListAsync(cancellationToken);
         }
+
+        /// <summary>Phase C16 (SD-1): entries of one stream and kind, highest revision first (unique index <c>uq_journal_stream_revision</c>).</summary>
+        public Task<List<SecurityJournalEntry>> GetJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, long? beforeStreamRevision, int limit, CancellationToken cancellationToken)
+        {
+            var query = context.JournalEntries.AsNoTracking().Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind);
+            if (beforeStreamRevision is { } before)
+            {
+                query = query.Where(e => e.JournalStreamRevision < before);
+            }
+
+            return query.OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        /// <summary>Phase C16 (SD-1, PG-057): count and newest creation time of one stream and kind, aggregated in SQL (no body is read).</summary>
+        public async Task<JournalKindTally> CountJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, CancellationToken cancellationToken)
+        {
+            var query = context.JournalEntries.AsNoTracking().Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind);
+            var count = await query.CountAsync(cancellationToken).ConfigureAwait(false);
+            var latest = count == 0 ? (DateTimeOffset?)null : await query.MaxAsync(e => (DateTimeOffset?)e.JournalCreatedOn, cancellationToken).ConfigureAwait(false);
+            return new JournalKindTally(count, latest);
+        }
+
+        /// <summary>
+        /// Phase C16 (SD-1): audit-stream disposition entries naming the incident. Only <c>body.security_incident_id</c> of the journal
+        /// envelope is compared in SQL; the caller parses and re-checks every body it returns.
+        /// </summary>
+        public Task<List<SecurityJournalEntry>> GetIncidentDispositionEntriesAsync(Guid organizationId, string eventKind, Guid securityIncidentId, int limit, CancellationToken cancellationToken)
+        {
+            var incident = securityIncidentId.ToString("D");
+            return context.JournalEntries.FromSqlInterpolated($"""
+                SELECT * FROM authority.security_journal_entries
+                WHERE organization_id = {organizationId} AND journal_stream_name = {JournalStreamNames.Audit}
+                  AND journal_event_kind = {eventKind}
+                  AND (journal_event_body_json::jsonb -> 'body' ->> 'security_incident_id') = {incident}
+                """).AsNoTracking().OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        /// <summary>Phase C16 (PG-057): quarantined record content heads of the organization (a count; no record id is returned).</summary>
+        public Task<int> CountQuarantinedContentHeadsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            context.ContentHeads.AsNoTracking().CountAsync(h => h.OrganizationId == organizationId && h.ContentHeadQuarantined, cancellationToken);
 
         private static bool IsLockNotAvailable(Exception? exception)
         {

@@ -29,15 +29,21 @@ public sealed class ImportAuthorizationOptions
     /// <summary>Maximum parent nesting of an imported tree (the effective-ownership walk bound).</summary>
     public int MaximumTreeDepth { get; set; } = 8;
 
+    /// <summary>
+    /// Phase C16 (OD-AI-10): a record registration without accepted content may be abandoned only this long after its registration
+    /// (organization configuration in hours, 1..8760; an import-registered record additionally needs its import authorization ended).
+    /// </summary>
+    public int RegistrationAbandonmentMinimumAgeHours { get; set; } = 24;
+
     /// <summary>Fail closed at startup on an unusable configuration.</summary>
     public static void Validate(ImportAuthorizationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.MaximumItems is < 1 or > 2000 || options.MaximumDocumentEntries is < 0 or > 10000 || options.MaximumDocumentsPerRecord is < 0 or > 100
             || options.MaximumDocumentBytes is < 1 or > 500L * 1024 * 1024 || options.ApprovalLifetimeHours is < 1 or > 24
-            || options.RebindExtensionHours is < 0 or > 24 || options.MaximumTreeDepth is < 1 or > 8)
+            || options.RebindExtensionHours is < 0 or > 24 || options.MaximumTreeDepth is < 1 or > 8 || options.RegistrationAbandonmentMinimumAgeHours is < 1 or > 8760)
         {
-            throw new InvalidOperationException("Imports: MaximumItems 1..2000, MaximumDocumentEntries 0..10000, MaximumDocumentsPerRecord 0..100, MaximumDocumentBytes 1..500 MiB, ApprovalLifetimeHours 1..24, RebindExtensionHours 0..24, MaximumTreeDepth 1..8 (WP-0 §3.11/§8 bounds; never larger).");
+            throw new InvalidOperationException("Imports: MaximumItems 1..2000, MaximumDocumentEntries 0..10000, MaximumDocumentsPerRecord 0..100, MaximumDocumentBytes 1..500 MiB, ApprovalLifetimeHours 1..24, RebindExtensionHours 0..24, MaximumTreeDepth 1..8, RegistrationAbandonmentMinimumAgeHours 1..8760 (WP-0 §3.11/§8 bounds; never larger).");
         }
     }
 }

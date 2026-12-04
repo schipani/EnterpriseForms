@@ -14,8 +14,20 @@ public static class AuditActions
     /// <summary>C14 (WP-0 §3.5): the form-name translation map changed (language codes and revision only, never text).</summary>
     public const string FormDefinitionTranslationsUpdated = "FORM_DEFINITION_TRANSLATIONS_UPDATED";
     public const string FieldConfigurationChanged = "FIELD_CONFIGURATION_CHANGED";
+
+    /// <summary>C16 (OD-AI-7): the form was archived (no new records) or unarchived, through the Authority.</summary>
+    public const string FormArchived = "FORM_ARCHIVED";
+    public const string FormUnarchived = "FORM_UNARCHIVED";
+
+    /// <summary>C16 (OD-AI-8): a field's lifecycle changed (Deprecated, Retired, or back to Available); values are never touched.</summary>
+    public const string FieldDeprecated = "FIELD_DEPRECATED";
+    public const string FieldRetired = "FIELD_RETIRED";
+    public const string FieldReinstated = "FIELD_REINSTATED";
     public const string FieldOptionsChanged = "FIELD_OPTIONS_CHANGED";
     public const string OptionListChanged = "OPTION_LIST_CHANGED";
+
+    /// <summary>Phase C16: an organization field concept was created or changed, or a field was mapped to or unmapped from one (codes, ids and revisions only).</summary>
+    public const string FieldConceptChanged = "FIELD_CONCEPT_CHANGED";
     public const string FieldProtectionStrengthened = "FIELD_PROTECTION_STRENGTHENED";
     public const string FieldProtectionMigrationStarted = "FIELD_PROTECTION_MIGRATION_STARTED";
     public const string FieldValuesReprotected = "FIELD_VALUES_REPROTECTED";
@@ -50,6 +62,7 @@ public static class AuditActions
     public const string DocumentReady = "DOCUMENT_READY";
     public const string DocumentDownloaded = "DOCUMENT_DOWNLOADED";
     public const string DocumentDownloadFailed = "DOCUMENT_DOWNLOAD_FAILED";
+    public const string DocumentDownloadCompleted = "DOCUMENT_DOWNLOAD_COMPLETED";
     public const string DocumentRemoved = "DOCUMENT_REMOVED";
     public const string RecordAccessGranted = "RECORD_ACCESS_GRANTED";
     public const string RecordAccessRevoked = "RECORD_ACCESS_REVOKED";
@@ -144,6 +157,21 @@ public static class AuditActions
     public const string ImportOutcomesReconciled = "IMPORT_OUTCOMES_RECONCILED";
     /// <summary>C-221: an ended import's outcomes or duplicate ledger stay unreconciled (escalation schedule) or its reconciliation stopped.</summary>
     public const string ImportReconciliationUnresolved = "IMPORT_RECONCILIATION_UNRESOLVED";
+
+    /// <summary>Phase C16 (R4, R14): a Security Administrator or Organization Owner requested, decided or withdrew a two-person import operator approval.</summary>
+    public const string ImportOperatorApprovalRequested = "IMPORT_OPERATOR_APPROVAL_REQUESTED";
+    public const string ImportOperatorApprovalApproved = "IMPORT_OPERATOR_APPROVAL_APPROVED";
+    public const string ImportOperatorApprovalRejected = "IMPORT_OPERATOR_APPROVAL_REJECTED";
+    public const string ImportOperatorApprovalWithdrawn = "IMPORT_OPERATOR_APPROVAL_WITHDRAWN";
+
+    /// <summary>Phase C16 (R4): an approved operator release of an ended import's held source keys was executed from the Authority's evidence.</summary>
+    public const string ImportSourceKeysReleased = "IMPORT_SOURCE_KEYS_RELEASED";
+
+    /// <summary>Phase C16 (R14): an approved rotation created the organization's next duplicate-ledger MAC key version (versions only, never key material).</summary>
+    public const string ImportMacKeyRotated = "IMPORT_MAC_KEY_ROTATED";
+
+    /// <summary>Phase C16 (OD-AI-10): the Authority abandoned a record registration that never received accepted content.</summary>
+    public const string RecordRegistrationAbandoned = "RECORD_REGISTRATION_ABANDONED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
@@ -159,6 +187,17 @@ public static class AuditActions
     // Phase C8 M3: regional defaults and personal presentation preferences (never authorization, encryption or stored data).
     public const string OrganizationSettingsUpdated = "ORGANIZATION_SETTINGS_UPDATED";
     public const string UserPreferencesUpdated = "USER_PREFERENCES_UPDATED";
+
+    // Phase C16 (OD-AI-9, PG-067): retention policies, legal holds and the two-person purge workflow. Categories, ids, counts and states only;
+    // hold, proposal and decision reasons are administrative text and are withheld from the audit metadata; never record values.
+    public const string RetentionPolicyUpdated = "RETENTION_POLICY_UPDATED";
+    public const string LegalHoldPlaced = "LEGAL_HOLD_PLACED";
+    public const string LegalHoldReleased = "LEGAL_HOLD_RELEASED";
+    public const string RetentionPurgeProposed = "RETENTION_PURGE_PROPOSED";
+    public const string RetentionPurgeApproved = "RETENTION_PURGE_APPROVED";
+    public const string RetentionPurgeRejected = "RETENTION_PURGE_REJECTED";
+    public const string RetentionPurgeWithdrawn = "RETENTION_PURGE_WITHDRAWN";
+    public const string RetentionPurgeCompleted = "RETENTION_PURGE_COMPLETED";
 
     // Phase C14b (WP-0 §3.8): organization catalogue availability, list defaults, list dependencies and affinity overrides (OrganizationOwner
     // commands, Authority-anchored). Codes, ids, counts and head revisions only; the owner's reason text is withheld; never record values.

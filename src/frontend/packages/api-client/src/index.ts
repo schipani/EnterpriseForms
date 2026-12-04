@@ -35,6 +35,21 @@ export type UiPreferenceResponse = S["UiPreferenceResponse"];
 export type UpdateUiPreferenceRequest = S["UpdateUiPreferenceRequest"];
 export type OrganizationSettingsResponse = S["OrganizationSettingsResponse"];
 export type UpdateOrganizationSettingsRequest = S["UpdateOrganizationSettingsRequest"];
+/** Phase C16 (PG-067): retention, legal holds and the two-person purge workflow. */
+export type RetentionOverviewResponse = S["RetentionOverviewResponse"];
+export type RetentionPolicyResponse = S["RetentionPolicyResponse"];
+export type LegalHoldResponse = S["LegalHoldResponse"];
+export type RetentionPurgeProposalResponse = S["RetentionPurgeProposalResponse"];
+export type RetentionPurgeRunResponse = S["RetentionPurgeRunResponse"];
+export type RetentionRunReportResponse = S["RetentionRunReportResponse"];
+export type RetentionAuthorityScopeResponse = S["RetentionAuthorityScopeResponse"];
+export type RetentionEligibilityResponse = S["RetentionEligibilityResponse"];
+export type UpdateRetentionPolicyRequest = S["UpdateRetentionPolicyRequest"];
+export type PlaceLegalHoldRequest = S["PlaceLegalHoldRequest"];
+export type ReleaseLegalHoldRequest = S["ReleaseLegalHoldRequest"];
+export type RetentionEligibilityRequest = S["RetentionEligibilityRequest"];
+export type ProposeRetentionPurgeRequest = S["ProposeRetentionPurgeRequest"];
+export type DecideRetentionPurgeRequest = S["DecideRetentionPurgeRequest"];
 export type UserPreferencesResponse = S["UserPreferencesResponse"];
 export type UpdateUserPreferencesRequest = S["UpdateUserPreferencesRequest"];
 export type CountryCatalogResponse = S["CountryCatalogResponse"];
@@ -90,6 +105,8 @@ export type VersionBehavior = "Historical" | "Latest" | "Hybrid";
 export type RecordLayoutPurpose = "view" | "edit";
 export type GroupDefinitionResponse = S["GroupDefinitionResponse"];
 export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"];
+/** Phase C16: moves a field into or out of a repeating section's group. */
+export type ChangeFieldGroupRequest = S["ChangeFieldGroupRequest"];
 export type UpdateFieldDefinitionRequest = S["UpdateFieldDefinitionRequest"];
 export type FieldProtectionResponse = S["FieldProtectionResponse"];
 export type FieldSearchConfigurationResponse = S["FieldSearchConfigurationResponse"];
@@ -211,6 +228,10 @@ export type RestoreFieldChangeResponse = S["RestoreFieldChangeResponse"];
 export type RestoreSectionChangeResponse = S["RestoreSectionChangeResponse"];
 export type RestoreValidationResponse = S["RestoreValidationResponse"];
 export type RecordRestoreRequest = S["RecordRestoreRequest"];
+export type RestoreSelectionRequest = S["RestoreSelectionRequest"];
+export type RestorePreviewRequest = S["RestorePreviewRequest"];
+export type RestoreDocumentChangeResponse = S["RestoreDocumentChangeResponse"];
+export type RestoreEntryChangeResponse = S["RestoreEntryChangeResponse"];
 export type RecordRestoreResponse = S["RecordRestoreResponse"];
 export type RecordProjectionResponse = S["RecordProjectionResponse"];
 export type FormRecordResponse = S["FormRecordResponse"];
@@ -436,6 +457,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       versionBehaviorImpact: (formDefinitionId: string, target: VersionBehavior, signal?: AbortSignal) => read<VersionBehaviorImpactResponse>("forms.versionBehaviorImpact", { formDefinitionId }, { target }, "interactive-read", signal),
       addField: (formDefinitionId: string, request: AddFieldDefinitionRequest) => write<FieldDefinitionResponse>("POST", "forms.addField", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       createGroup: (formDefinitionId: string, request: CreateGroupDefinitionRequest) => write<GroupDefinitionResponse>("POST", "forms.createGroup", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
+      /** Phase C16: refused while the field holds any value or is in a published version (FIELD_SCOPE_CHANGE_REFUSED). */
+      changeFieldGroup: (formDefinitionId: string, fieldDefinitionId: string, request: ChangeFieldGroupRequest) => write<FieldDefinitionResponse>("PUT", "forms.changeFieldGroup", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       updateField: (formDefinitionId: string, fieldDefinitionId: string, request: UpdateFieldDefinitionRequest) => write<FieldDefinitionResponse>("PATCH", "forms.updateField", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       protection: (formDefinitionId: string, fieldDefinitionId: string, signal?: AbortSignal) => read<FieldProtectionResponse>("forms.protection", { formDefinitionId, fieldDefinitionId }, undefined, "interactive-read", signal),
       strengthenProtection: (formDefinitionId: string, fieldDefinitionId: string, request: StrengthenFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.strengthenProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
@@ -489,6 +512,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       version: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RecordVersionViewResponse>("records.version", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
       /** Phase C6 M3: what restoring a version would change (owner only, nothing written). */
       restorePreview: (formRecordId: string, contentRevision: number, signal?: AbortSignal) => read<RestorePreviewResponse>("records.restorePreview", { formRecordId, contentRevision: String(contentRevision) }, undefined, "interactive-read", signal),
+      /** Phase C16: the restore preview of a selection (a POST so the selection stays out of URLs; changes nothing, not idempotency-keyed). */
+      restorePreviewSelection: (formRecordId: string, contentRevision: number, request: RestorePreviewRequest) => write<RestorePreviewResponse>("POST", "records.restorePreviewSelection", { formRecordId, contentRevision: String(contentRevision) }, request, { lane: "interactive-read" }),
       /** Phase C6 M3: restores a version as a new revision; If-Match carries the reviewed head, retries reuse the idempotency key. */
       restore: (formRecordId: string, contentRevision: number, request: RecordRestoreRequest) => write<RecordRestoreResponse>("POST", "records.restore", { formRecordId, contentRevision: String(contentRevision) }, request, { idempotent: true, resourceKey: `record:${formRecordId}`, expectedRevision: String(request.expectedCurrentContentRevision) }),
       create: (formDefinitionId: string, request: CreateFormRecordRequest) => write<FormRecordResponse>("POST", "records.create", { formDefinitionId }, request, { idempotent: true }),
@@ -596,6 +621,21 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       objectToOwnerRecovery: (caseId: string, request: OwnerRecoveryObjectionRequest) => write<OwnerRecoveryObjectionResponse>("POST", "organization.objectToOwnerRecovery", { caseId }, request, { lane: "security", resourceKey: "organization:owner-recovery" }),
       securityPolicy: (signal?: AbortSignal) => read<OrganizationSecurityPolicyResponse>("organization.securityPolicy", undefined, undefined, "interactive-read", signal),
       updateSecurityPolicy: (request: UpdateOrganizationSecurityPolicyRequest) => write<OrganizationSecurityPolicyResponse>("PUT", "organization.updateSecurityPolicy", undefined, request, { resourceKey: "security-policy" }),
+      /** Phase C16 (PG-067): retention policies, legal holds, eligibility, two-person purge proposals and run reports. */
+      retention: (signal?: AbortSignal) => read<RetentionOverviewResponse>("organization.retention", undefined, undefined, "interactive-read", signal),
+      updateRetentionPolicy: (retentionCategoryName: string, request: UpdateRetentionPolicyRequest) =>
+        write<RetentionPolicyResponse>("PUT", "organization.updateRetentionPolicy", { retentionCategoryName }, request, { resourceKey: "organization:retention" }),
+      placeLegalHold: (request: PlaceLegalHoldRequest) => write<LegalHoldResponse>("POST", "organization.placeLegalHold", undefined, request, { lane: "security", resourceKey: "organization:retention" }),
+      releaseLegalHold: (legalHoldId: string, request: ReleaseLegalHoldRequest) => write<LegalHoldResponse>("POST", "organization.releaseLegalHold", { legalHoldId }, request, { lane: "security", resourceKey: "organization:retention" }),
+      retentionEligibility: (request: RetentionEligibilityRequest) => write<RetentionEligibilityResponse>("POST", "organization.retentionEligibility", undefined, request, { resourceKey: "organization:retention-preview" }),
+      proposeRetentionPurge: (request: ProposeRetentionPurgeRequest) => write<RetentionPurgeProposalResponse>("POST", "organization.proposeRetentionPurge", undefined, request, { lane: "security", resourceKey: "organization:retention" }),
+      decideRetentionPurge: (retentionPurgeProposalId: string, request: DecideRetentionPurgeRequest) =>
+        write<RetentionPurgeProposalResponse>("POST", "organization.decideRetentionPurge", { retentionPurgeProposalId }, request, { lane: "security", resourceKey: "organization:retention" }),
+      /** C16-AIR-R04: the scope the Authority holds for a proposal, shown to the approver before deciding. */
+      retentionAuthorityScope: (retentionPurgeProposalId: string, signal?: AbortSignal) =>
+        read<RetentionAuthorityScopeResponse>("organization.retentionAuthorityScope", { retentionPurgeProposalId }, undefined, "interactive-read", signal),
+      withdrawRetentionPurge: (retentionPurgeProposalId: string) => write<RetentionPurgeProposalResponse>("POST", "organization.withdrawRetentionPurge", { retentionPurgeProposalId }, {}, { lane: "security", resourceKey: "organization:retention" }),
+      retentionRunReport: (retentionPurgeRunId: string, signal?: AbortSignal) => read<RetentionRunReportResponse>("organization.retentionRunReport", { retentionPurgeRunId }, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-041): independently computed parts; owners and Security Administrators only. */
       overview: (signal?: AbortSignal) => read<OrganizationOverviewResponse>("organization.overview", undefined, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-050, read-only): projection rows labelled as such, Security Administrator badges from the Authority roster. */

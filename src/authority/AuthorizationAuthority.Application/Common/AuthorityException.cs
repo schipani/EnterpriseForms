@@ -17,6 +17,12 @@ public static class AuthorityErrorCodes
 
     /// <summary>R-53: a new item names an id that is already bound or was accepted before (reintroduction or reuse).</summary>
     public const string ItemIdentityReused = "ITEM_IDENTITY_REUSED";
+
+    /// <summary>
+    /// Phase C16 (nested repeating groups): a candidate's group entries do not form a valid tree — an entry names a parent entry
+    /// that is not a group entry of the same candidate, the chain loops, or it is deeper than <c>ContentItemIdentityRules.MaxGroupDepth</c>.
+    /// </summary>
+    public const string GroupStructureInvalid = "GROUP_STRUCTURE_INVALID";
     public const string IntegrityQuarantine = "INTEGRITY_QUARANTINE";
     public const string IntegrityVerificationFailed = "INTEGRITY_VERIFICATION_FAILED";
     public const string IdempotencyConflict = "IDEMPOTENCY_CONFLICT";
@@ -74,6 +80,12 @@ public static class AuthorityErrorCodes
     /// <summary>Field-scoped contributor writes are disabled by deployment configuration (Phase C5, D10; the default everywhere).</summary>
     public const string ContributorWritesDisabled = "CONTRIBUTOR_WRITES_DISABLED";
     public const string StepUpRequired = "STEP_UP_REQUIRED";
+
+    /// <summary>Phase C16 (OD-AI-7): the form is archived; no record can be registered for it (create, child create, import). 409.</summary>
+    public const string FormArchived = "FORM_ARCHIVED";
+
+    /// <summary>Phase C16: Archive of an archived form or Unarchive of an active one (409; the business converges its own row on it).</summary>
+    public const string FormLifecycleUnchanged = "FORM_LIFECYCLE_UNCHANGED";
     public const string FieldSearchNotEligible = "FIELD_SEARCH_NOT_ELIGIBLE";
     public const string LastSecurityAdministrator = "LAST_SECURITY_ADMINISTRATOR";
 
@@ -252,6 +264,12 @@ public static class AuthorityErrorCodes
 
     /// <summary>503, retryable: the AuditAccessAuthorized entry could not be committed (failure, timeout or unknown outcome); nothing was served.</summary>
     public const string AuditEvidenceUnavailable = "AUDIT_EVIDENCE_UNAVAILABLE";
+
+    /// <summary>
+    /// Phase C16 (OD-AI-10, DR-C7-1): 409, not retryable: the record registration was abandoned (it never received accepted content); a
+    /// resumption of the same creation or import is refused for ever. The client creates a new record.
+    /// </summary>
+    public const string RecordRegistrationAbandoned = "RECORD_REGISTRATION_ABANDONED";
 }
 
 /// <summary>Thrown by application services; mapped to an ErrorResponse by the host. Never carries secrets or protected values.</summary>

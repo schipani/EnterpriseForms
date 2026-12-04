@@ -55,6 +55,7 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => navigate,
+  useRouter: () => null, // the ErrorPanel degraded-failure link (C16 PG-062) is omitted without a router
   useSearch: () => search,
   useRouterState: ({ select }: { select: (state: { location: { state: Record<string, unknown> } }) => unknown }) => select({ location: { state: routerState } }),
 }));

@@ -65,6 +65,10 @@ export function RecordVersionPage() {
     if (error.status === 404) {
       return <VersionUnavailable formRecordId={formRecordId} title={t("formRecords.version.invalidTitle")} detail={t("formRecords.version.notFound")} />;
     }
+    // Phase C16 (OD-AI-9): content deleted by an approved retention purge is a planned deletion, never shown as an integrity failure.
+    if (error.code === "RECORD_PURGED") {
+      return <VersionUnavailable formRecordId={formRecordId} title={t("formRecords.version.purgedTitle")} detail={t("formRecords.version.purgedBody")} />;
+    }
     if (error.code === "INTEGRITY_VERIFICATION_FAILED" || error.code === "INTEGRITY_QUARANTINE") {
       return <VersionUnavailable formRecordId={formRecordId} tone="danger" title={t("formRecords.version.unverifiedTitle")} detail={t("formRecords.version.unverifiedBody")} />;
     }
@@ -91,6 +95,11 @@ export function RecordVersionPage() {
         actions={
           <>
             {back}
+            {item.isCurrent ? null : (
+              <Link to="/app/records/$formRecordId/compare" params={{ formRecordId }} search={{ from: revision, to: currentRevision }}>
+                <Button variant="secondary">{t("formRecords.version.compareWithCurrent")}</Button>
+              </Link>
+            )}
             <Link to="/app/records/$formRecordId" params={{ formRecordId }}>
               <Button>{t("formRecords.version.openCurrent")}</Button>
             </Link>
@@ -127,6 +136,13 @@ export function RecordVersionPage() {
           </div>
         )}
       </div>
+      {Number(data.retentionDisposedValueCount ?? 0) > 0 ? (
+        <div className="mb-4">
+          <StatusMessage tone="info" title={t("formRecords.version.disposedTitle")}>
+            {t("formRecords.version.disposedBody", { count: String(data.retentionDisposedValueCount) })}
+          </StatusMessage>
+        </div>
+      ) : null}
       <Card title={t("formRecords.version.about")} aria-label={t("formRecords.version.about")} className="mb-4">
         <div className="flex flex-wrap gap-2">
           <Badge tone="neutral">{t("formRecords.version.badgeVersion", { version: String(revision) })}</Badge>
@@ -184,9 +200,15 @@ export function RecordVersionPage() {
                           <span className="text-muted">
                             <RegionMessage message={t("formRecords.version.documentVersion", { version: String(document.currentVersionNumber) })} label={null} fallbackLabel="" text={text} />
                           </span>
-                          <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${document.currentVersionNumber}`} download={document.originalFileName} className="underline underline-offset-4" aria-label={t("formRecords.version.downloadLabel", { fileName: document.originalFileName, version: String(document.currentVersionNumber) })}>
-                            <RegionMessage message={t("formRecords.version.download")} label={null} fallbackLabel="" text={text} />
-                          </a>
+                          {document.isDisposedByRetention ? (
+                            <span className="text-muted">
+                              <RegionMessage message={t("formRecords.version.documentDisposed")} label={null} fallbackLabel="" text={text} />
+                            </span>
+                          ) : (
+                            <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${document.currentVersionNumber}`} download={document.originalFileName} className="underline underline-offset-4" aria-label={t("formRecords.version.downloadLabel", { fileName: document.originalFileName, version: String(document.currentVersionNumber) })}>
+                              <RegionMessage message={t("formRecords.version.download")} label={null} fallbackLabel="" text={text} />
+                            </a>
+                          )}
                         </li>
                       ))}
                     </ul>

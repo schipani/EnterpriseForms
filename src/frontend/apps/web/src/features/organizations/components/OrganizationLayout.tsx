@@ -56,6 +56,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
       // C15 outstanding: record passphrase recovery requests (dual control): organization owners and Security Administrators decide; the server re-checks.
       { to: "/app/organization/passphrase-recovery", labelKey: "organizations.layout.item.passphraseRecovery", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
       { to: "/app/organization/search-approvals", labelKey: "organizations.layout.item.searchApprovals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
+      // Phase C16 (PG-067): retention, legal holds and purges (owners and Security Administrators; the server decides every action).
+      { to: "/app/organization/security/retention", labelKey: "organizations.layout.item.retention", icon: NavigationIcons.clipboardCheck, visible: (c) => c.administrator },
     ],
   },
 ];

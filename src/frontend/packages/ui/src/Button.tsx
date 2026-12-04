@@ -18,7 +18,7 @@ const variants: Record<ButtonVariant, string> = {
   // Default primary is #111111 with a white label (ADR-PB-014); organization branding only overrides validated tokens.
   primary: "bg-primary text-primary-foreground border border-primary hover:opacity-90",
   secondary: "bg-secondary text-secondary-foreground border border-secondary-border hover:bg-page",
-  danger: "bg-danger text-white border border-danger hover:opacity-90",
+  danger: "bg-danger text-[var(--ui-danger-fg)] border border-danger hover:opacity-90",
   ghost: "bg-transparent text-body border border-transparent hover:bg-page underline-offset-4 hover:underline",
 };
 // md: every button next to or below a field (the control height). sm: table rows and dense toolbars only.

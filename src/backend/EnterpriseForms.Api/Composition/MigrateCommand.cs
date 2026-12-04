@@ -27,6 +27,13 @@ public static class MigrateCommand
         using var context = new BusinessDbContext(new DbContextOptionsBuilder<BusinessDbContext>().UseNpgsql(connectionString).Options);
         context.Database.Migrate();
         BusinessRuntimeGrants.Apply(context, runtimeRole);
+        // Phase C16: the retention purge role exists only where the bootstrap created it (its own credential); without it purges fail closed.
+        if (configuration["Database:RetentionPurgeRoleName"] is { Length: > 0 } purgeRole)
+        {
+            Console.WriteLine(EnterpriseForms.Infrastructure.Features.Organizations.Retention.RetentionPurgeGrants.Apply(context, purgeRole)
+                ? $"Retention purge grants applied to role '{purgeRole}'."
+                : $"Retention purge role '{purgeRole}' does not exist; retention purges fail closed until it is created.");
+        }
         Console.WriteLine($"Business migrations applied; runtime grants applied to role '{runtimeRole}'.");
         return true;
     }

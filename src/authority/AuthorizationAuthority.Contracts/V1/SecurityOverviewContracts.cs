@@ -19,7 +19,26 @@ public sealed record SecurityOverviewResponse(
     SecurityOverviewGate? Gate,
     SecurityOverviewCommands? Commands,
     SecurityOverviewArchive? Archive,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    SecurityOverviewTrust? Trust = null);
+
+/// <summary>
+/// Phase C16 (PG-057): the organization's integrity-signing configuration and integrity-failure evidence, as names, versions, counts
+/// and times. No key material, key name, record id or journal body. Read under the same Effective-edge rule as <c>gate</c>.
+/// </summary>
+/// <param name="SigningProviderName">The provider recorded on the organization's row-integrity key registration (for example LocalHmac,
+/// VaultTransit, AzureManagedHsm), or null when no key is registered.</param>
+/// <param name="QuarantinedRecordCount">Record content heads currently quarantined (a count only).</param>
+/// <param name="IntegrityIncidentCount">IntegrityVerificationFailed entries in the content journal.</param>
+public sealed record SecurityOverviewTrust(
+    string? SigningProviderName,
+    int? CurrentSigningKeyVersion,
+    int? MinimumVerificationKeyVersion,
+    bool? KeyUsagePaused,
+    int QuarantinedRecordCount,
+    int IntegrityIncidentCount,
+    DateTimeOffset? LatestIntegrityIncidentOn,
+    string TrustStatement);
 
 /// <param name="GateState">The organization gate as the Authority evaluates it (Ready, AwaitingProjection, AwaitingArchive, Quarantined).</param>
 public sealed record SecurityOverviewGate(
@@ -116,7 +135,10 @@ public static class SecurityOverviewSections
     public const string Commands = "commands";
     public const string Archive = "archive";
 
-    public static readonly IReadOnlyList<string> All = [Gate, Commands, Archive];
+    /// <summary>Phase C16 (PG-057): signing provider, key versions, quarantined records and journaled integrity failures (counts).</summary>
+    public const string Trust = "trust";
+
+    public static readonly IReadOnlyList<string> All = [Gate, Commands, Archive, Trust];
 }
 
 public static class SecurityCoverageAttestationStates

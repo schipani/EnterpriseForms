@@ -92,7 +92,7 @@ describe("organizations in French", () => {
   });
 
   it("resolves navigation labels when built, not when the module loaded", () => {
-    expect(organizationNavigation((c) => c === "security.administer").flatMap((g) => g.items.map((i) => i.label))).toEqual(["Vue d'ensemble", "Personnes", "Équipes", "Protection des données", "Administrateurs de la sécurité", "Récupération des phrases de passe", "Approbations de recherche"]);
+    expect(organizationNavigation((c) => c === "security.administer").flatMap((g) => g.items.map((i) => i.label))).toEqual(["Vue d'ensemble", "Personnes", "Équipes", "Protection des données", "Administrateurs de la sécurité", "Récupération des phrases de passe", "Approbations de recherche", "Conservation et suspensions pour litige"]);
     resetLanguageSource();
     expect(organizationNavigation((c) => c === "security.administer")[0]!.title).toBe("Organization");
   });

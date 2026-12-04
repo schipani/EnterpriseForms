@@ -185,3 +185,26 @@ public sealed class ImportDuplicateMacKeyConfiguration : IEntityTypeConfiguratio
         builder.ToTable(t => t.HasCheckConstraint("ck_import_duplicate_mac_keys_version", "duplicate_mac_key_version >= 1 AND octet_length(wrapped_mac_key_bytes) > 0"));
     }
 }
+
+/// <summary>
+/// Phase C16 (OD-AI-10): the Worker's bookkeeping of record ids nominated to the Authority's AbandonRecordRegistration transition (an
+/// untrusted hint; one row per tenant and record). Runtime: SELECT, INSERT and the column-level UPDATE of the answer columns (no DELETE).
+/// </summary>
+public sealed class RecordRegistrationAbandonmentCheckConfiguration : IEntityTypeConfiguration<RecordRegistrationAbandonmentCheck>
+{
+    public void Configure(EntityTypeBuilder<RecordRegistrationAbandonmentCheck> builder)
+    {
+        builder.MapSnakeCase("record_registration_abandonment_checks");
+        builder.HasKey(c => c.RecordRegistrationAbandonmentCheckId);
+        builder.Property(c => c.AbandonmentOutcomeName).HasMaxLength(20);
+        builder.Property(c => c.AbandonmentReasonCode).HasMaxLength(64);
+        builder.HasIndex(c => new { c.TenantId, c.FormRecordId }).IsUnique().HasDatabaseName("uq_record_registration_abandonment_checks_record");
+        builder.HasIndex(c => new { c.AbandonmentOutcomeName, c.AbandonmentCheckedOn }).HasDatabaseName("ix_record_registration_abandonment_checks_outcome");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_record_registration_abandonment_checks_tenant");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_record_registration_abandonment_checks_outcome", "abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned','NotEligible') AND abandonment_check_count >= 1");
+            t.HasCheckConstraint("ck_record_registration_abandonment_checks_cleanup", "business_cleanup_completed_on IS NULL OR abandonment_outcome_name IN ('Abandoned','AlreadyAbandoned')");
+        });
+    }
+}

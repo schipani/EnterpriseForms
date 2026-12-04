@@ -226,7 +226,7 @@ public sealed class SecurityOverviewTests
         }
 
         await Coverage().ReadAsync(Actor(Admin), new SecurityCoverageRequest(Org, Guid.CreateVersion7()), Ct);
-        Assert.Equal(4, store.ReadOnlyScopeCount);
+        Assert.Equal(SecurityOverviewSections.All.Count + 1, store.ReadOnlyScopeCount); // one per section (Phase C16 added trust) plus coverage
         Assert.Equal(0, store.ScopeCount);
     }
 

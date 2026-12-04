@@ -93,4 +93,16 @@ export const fr = {
   "userPreferences.availability.storedValue": "Choix enregistré",
   "userPreferences.availability.otherPage": "Votre organisation a désactivé la valeur que vous aviez choisie sur une autre page ({setting}). Chaque enregistrement la comprend ; rien ne peut donc être enregistré ici tant qu'elle n'est pas remplacée sur cette page.",
   "userPreferences.availability.otherPageLink": "Ouvrir la page {page}",
+
+  // Thème de couleur (C16)
+  "userPreferences.theme.title": "Thème de couleur",
+  "userPreferences.theme.intro": "Choisissez une apparence claire ou sombre, ou suivez votre appareil. Ce choix ne s'applique qu'à vous et est mémorisé sur cet appareil.",
+  "userPreferences.theme.legend": "Thème de couleur",
+  "userPreferences.theme.light": "Clair",
+  "userPreferences.theme.dark": "Sombre",
+  "userPreferences.theme.system": "Utiliser le réglage de mon appareil",
+  "userPreferences.theme.current": "Le thème {theme} est actuellement affiché.",
+  "userPreferences.theme.currentLight": "clair",
+  "userPreferences.theme.currentDark": "sombre",
+  "userPreferences.theme.brandingNote": "Les couleurs de boutons de votre organisation ne sont utilisées dans le thème sombre que si elles y restent lisibles.",
 } as const satisfies Translation<typeof en>;

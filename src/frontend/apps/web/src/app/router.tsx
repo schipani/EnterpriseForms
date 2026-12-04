@@ -1,8 +1,9 @@
 import { Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, type RouterHistory } from "@tanstack/react-router";
 import { parseHelpSearch } from "../features/support/help/routeSearch";
+import { parseConflictSearch, parseUnavailableSearch } from "../features/support/routeSearch";
 import { parseNewExportSearch } from "../features/exports/routeSearch";
 import { parseImportCenterSearch } from "../features/imports/routeSearch";
-import { parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
+import { parseRecordCompareSearch, parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
 import { AppShellLayout, AuthenticatedLayout, LandingRedirect } from "./AppShellLayout";
 
 /**
@@ -36,6 +37,15 @@ const appRoute = createRoute({
 const dashboardRoute = createRoute({ getParentRoute: () => appRoute, path: "/dashboard", component: lazyRouteComponent(() => import("../features/dashboard"), "DashboardPage") });
 const formsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms", component: lazyRouteComponent(() => import("../features/form-catalog"), "FormsPage") });
 const newFormRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/new", component: lazyRouteComponent(() => import("../features/form-catalog"), "NewFormPage") });
+// C16: PG-013 published form details; PG-014 /forms/:id/new is the address of the new-record flow (an alias, not a second page).
+const formDetailsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId", component: lazyRouteComponent(() => import("../features/form-catalog"), "FormDetailsPage") });
+const newRecordAliasRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/forms/$formDefinitionId/new",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/app/forms/$formDefinitionId/records/new", params: { formDefinitionId: params.formDefinitionId }, replace: true });
+  },
+});
 const designerRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId/design", component: lazyRouteComponent(() => import("../features/form-designer"), "DesignerPage") });
 // C14 PG-036 (R-PG036-1): form translations, beside the designer.
 const translationsRoute = createRoute({ getParentRoute: () => appRoute, path: "/forms/$formDefinitionId/translations", component: lazyRouteComponent(() => import("../features/form-designer"), "TranslationsPage") });
@@ -44,6 +54,8 @@ const newRecordRoute = createRoute({ getParentRoute: () => appRoute, path: "/for
 const recordRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId", component: lazyRouteComponent(() => import("../features/form-records"), "RecordPage"), validateSearch: parseRecordTabSearch });
 const editRecordRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/edit", component: lazyRouteComponent(() => import("../features/form-records"), "EditRecordPage") });
 const recordVersionRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/versions/$contentRevision", component: lazyRouteComponent(() => import("../features/form-records"), "RecordVersionPage") });
+// Phase C16 FR-C6-06: two versions of a record side by side.
+const recordCompareRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/compare", component: lazyRouteComponent(() => import("../features/form-records"), "RecordComparePage"), validateSearch: parseRecordCompareSearch });
 const recordSharingRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/sharing", component: lazyRouteComponent(() => import("../features/sharing"), "RecordSharingPage") });
 const shareDetailsRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/sharing/$recordShareId", component: lazyRouteComponent(() => import("../features/sharing"), "ShareDetailsPage") });
 const ownershipTransferRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/ownership", component: lazyRouteComponent(() => import("../features/sharing"), "OwnershipTransferPage") });
@@ -55,11 +67,18 @@ const helpRoute = createRoute({ getParentRoute: () => appRoute, path: "/help", c
 const welcomeRoute = createRoute({ getParentRoute: () => appRoute, path: "/welcome", component: lazyRouteComponent(() => import("../features/support"), "WelcomePage") });
 const myAccessRoute = createRoute({ getParentRoute: () => appRoute, path: "/me/access", component: lazyRouteComponent(() => import("../features/sharing"), "MyAccessPage") });
 const newChildRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/related/$formRelationshipDefinitionId/new", component: lazyRouteComponent(() => import("../features/related-forms"), "NewChildRecordPage") });
+// C16: PG-018 full related-records list; PG-062 service degraded / quarantine; PG-063 concurrent edit conflict; PG-064 organization setup.
+const relatedCollectionRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/related/$formRelationshipDefinitionId", component: lazyRouteComponent(() => import("../features/related-forms"), "RelatedCollectionPage") });
+const unavailableRoute = createRoute({ getParentRoute: () => appRoute, path: "/unavailable", component: lazyRouteComponent(() => import("../features/support"), "UnavailableRoutePage"), validateSearch: parseUnavailableSearch });
+const conflictRoute = createRoute({ getParentRoute: () => appRoute, path: "/conflict", component: lazyRouteComponent(() => import("../features/support"), "ConflictRoutePage"), validateSearch: parseConflictSearch });
+const organizationSetupRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/setup", component: lazyRouteComponent(() => import("../features/organizations"), "SetupPage") });
 const uploadsRoute = createRoute({ getParentRoute: () => appRoute, path: "/uploads", component: lazyRouteComponent(() => import("../features/jobs"), "UploadCenterPage") });
 // Phase C12 (WP-0 §5 "Pages"): PG-068 authorized export builder (exports) and PG-026 personal exports and jobs (jobs).
 const newExportRoute = createRoute({ getParentRoute: () => appRoute, path: "/exports/new", component: lazyRouteComponent(() => import("../features/exports"), "NewExportPage"), validateSearch: parseNewExportSearch });
 // Phase C13 (WP-0 §3.2, OD-C13-6 A): PG-076 Import Center (imports); import cards on PG-026 (jobs).
 const importCenterRoute = createRoute({ getParentRoute: () => appRoute, path: "/imports/new", component: lazyRouteComponent(() => import("../features/imports"), "ImportCenterPage"), validateSearch: parseImportCenterSearch });
+// Phase C16 (C13 WP-0 §18 R4, R14): the import operator page of Security Administrators and Organization Owners (part of PG-076).
+const importOperationsRoute = createRoute({ getParentRoute: () => appRoute, path: "/imports/operations", component: lazyRouteComponent(() => import("../features/imports"), "ImportOperationsPage") });
 const jobsRoute = createRoute({ getParentRoute: () => appRoute, path: "/jobs", component: lazyRouteComponent(() => import("../features/jobs"), "JobsPage") });
 const activityRoute = createRoute({ getParentRoute: () => appRoute, path: "/activity", component: lazyRouteComponent(() => import("../features/audit"), "MyActivityPage") });
 const brandingRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/branding", component: lazyRouteComponent(() => import("../features/organizations"), "BrandingPage") });
@@ -71,6 +90,7 @@ const organizationCataloguesRoute = createRoute({ getParentRoute: () => appRoute
 const organizationCatalogueDependenciesRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/catalogs/dependencies", component: lazyRouteComponent(() => import("../features/organizations"), "CatalogueDependenciesPage") });
 const organizationTextSizeRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/text-size", component: lazyRouteComponent(() => import("../features/organizations"), "TextSizeSettingsPage") });
 const organizationDataProtectionRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/data-protection", component: lazyRouteComponent(() => import("../features/organizations"), "DataProtectionPage") });
+const organizationRetentionRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/security/retention", component: lazyRouteComponent(() => import("../features/organizations"), "RetentionPage") }); // Phase C16 (PG-067)
 const organizationSecurityAdministratorsRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/security-administrators", component: lazyRouteComponent(() => import("../features/organizations"), "SecurityAdministratorsPage") });
 const organizationPeopleRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/users", component: lazyRouteComponent(() => import("../features/identity"), "PeopleDirectoryPage") });
 const organizationTeamsRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/teams", component: lazyRouteComponent(() => import("../features/teams"), "TeamsPage") });
@@ -83,6 +103,9 @@ const searchApprovalsRoute = createRoute({ getParentRoute: () => appRoute, path:
 const securityHomeRoute = createRoute({ getParentRoute: () => appRoute, path: "/security", component: lazyRouteComponent(() => import("../features/security-operations"), "SecurityHomePage") });
 const securityIncidentsRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/incidents", component: lazyRouteComponent(() => import("../features/security-operations"), "SecurityIncidentsPage") });
 const securityIncidentRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/incidents/$securityIncidentId", component: lazyRouteComponent(() => import("../features/security-operations"), "SecurityIncidentPage") });
+// Phase C16: PG-057 Authority consistency and trust health, PG-059 job and queue operations (read-only; Security Administrators).
+const securityAuthorityRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/authority", component: lazyRouteComponent(() => import("../features/security-operations"), "SecurityAuthorityPage") });
+const securityOperationsRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/operations", component: lazyRouteComponent(() => import("../features/security-operations"), "SecurityJobOperationsPage") });
 // PG-054/PG-055 audit explorer and event detail (audit, C8 M4-2): Security Auditors only; every page is authorized and recorded by the Authority.
 const auditExplorerRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/audit", component: lazyRouteComponent(() => import("../features/audit"), "AuditExplorerPage") });
 const auditEventRoute = createRoute({ getParentRoute: () => appRoute, path: "/security/audit/$auditEventId", component: lazyRouteComponent(() => import("../features/audit"), "AuditEventPage") });
@@ -120,7 +143,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   publicHelpRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, passphraseRecoveryRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordCompareRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, importOperationsRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationRetentionRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, passphraseRecoveryRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, securityAuthorityRoute, securityOperationsRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

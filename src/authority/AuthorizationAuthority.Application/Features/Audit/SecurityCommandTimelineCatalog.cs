@@ -76,6 +76,10 @@ public static partial class SecurityCommandTimelineCatalog
 
     private static KindRule Rule(params FieldRule[] fields) => new(fields);
 
+    private static KindRule ImportOperatorApprovalRule() => Rule(Id("import_operator_approval_id"), Code("operator_action"), Id("import_job_id"), Count("expected_mac_key_version"), Id("authority_user_id"),
+        Id("requested_by_authority_user_id"), Id("decided_by_authority_user_id"), Code("approval_status"), Time("expires_on"), Count("completed_mac_key_version"), Count("released_ledger_entry_count"),
+        Id("correlation_id"));
+
     /// <summary>Included command kinds and their envelopes (contract §5.2; R-2: UpdateShareScope and PublishFormSecurityRevision).</summary>
     public static IReadOnlyDictionary<string, KindRule> CommandKinds { get; } = new Dictionary<string, KindRule>(StringComparer.Ordinal)
     {
@@ -103,6 +107,9 @@ public static partial class SecurityCommandTimelineCatalog
         [nameof(SecurityCommandKind.UpdateRecordExporters)] = Rule(Id("form_definition_id"), Principals("added_exporters", "grant_user_ids", "grant_team_ids"), Principals("removed_exporters", "revoke_user_ids", "revoke_team_ids")),
         // Phase C13 WP1: import permission (users only; as the export permission).
         [nameof(SecurityCommandKind.UpdateRecordImporters)] = Rule(Id("form_definition_id"), Principals("added_importers", "grant_user_ids", "grant_team_ids"), Principals("removed_importers", "revoke_user_ids", "revoke_team_ids")),
+        // Phase C16 (OD-AI-7): form archive and unarchive (the form only; the step-up evidence is stripped from the payload).
+        [nameof(SecurityCommandKind.ArchiveFormDefinition)] = Rule(Id("form_definition_id")),
+        [nameof(SecurityCommandKind.UnarchiveFormDefinition)] = Rule(Id("form_definition_id")),
         [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
@@ -131,6 +138,8 @@ public static partial class SecurityCommandTimelineCatalog
         "RecoverOrganizationOwners",
         // C10 M1-WP6: the Authority-internal convergence command; its allowlisted ShareExpired audit entry records it.
         "ExpireShare",
+        // Phase C16 (OD-AI-10): the Authority-internal abandonment; its allowlisted RecordRegistrationAbandoned audit entry records it.
+        "AbandonRecordRegistration",
     };
 
     /// <summary>Allowlisted audit-stream kinds and their envelopes (contract §5.2; PD-09 option B for EnvelopeCapabilityRefused).</summary>
@@ -203,6 +212,22 @@ public static partial class SecurityCommandTimelineCatalog
         ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id"),
             Count("approved_item_count"), Count("registered_item_count"), Count("first_content_committed_item_count")),
         ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
+            Count("authorization_revision"), Id("correlation_id")),
+
+        // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals. Identifiers, codes, counts and times only; never the
+        // reason text, a key or a source key.
+        ["ImportOperatorApprovalRequested"] = ImportOperatorApprovalRule(),
+        ["ImportOperatorApprovalApproved"] = ImportOperatorApprovalRule(),
+        ["ImportOperatorApprovalRejected"] = ImportOperatorApprovalRule(),
+        ["ImportOperatorApprovalWithdrawn"] = ImportOperatorApprovalRule(),
+
+        // Phase C16 (C16-AIR-01): Authority-held legal holds. Identifiers, scope and state only; never the reason text.
+        ["RetentionLegalHoldPlaced"] = Rule(Id("retention_legal_hold_id"), Code("hold_scope_name"), Id("form_definition_id"), Id("form_record_id"), Code("hold_status_name"), Id("authority_user_id"), Id("correlation_id")),
+        ["RetentionLegalHoldReleased"] = Rule(Id("retention_legal_hold_id"), Code("hold_scope_name"), Id("form_definition_id"), Id("form_record_id"), Code("hold_status_name"), Id("authority_user_id"), Id("correlation_id")),
+        ["ImportOperatorApprovalCompleted"] = ImportOperatorApprovalRule(),
+
+        // Phase C16 (OD-AI-10): a record registration without accepted content was abandoned.
+        ["RecordRegistrationAbandoned"] = Rule(Id("form_record_id"), Id("security_command_id"), Id("form_definition_id"), Code("abandonment_reason"), Id("import_authorization_id"), Time("registered_on"),
             Count("authorization_revision"), Id("correlation_id")),
 
         // Phase C15: record access challenge evidence. Identifiers, codes, counts, flags and times only; never a passphrase, hash or salt.

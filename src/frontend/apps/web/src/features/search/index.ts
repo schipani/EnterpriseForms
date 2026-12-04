@@ -11,3 +11,6 @@ export { FieldSearchersCard } from "./components/FieldSearchersCard";
 export { RecordExportersCard } from "./components/RecordExportersCard";
 export { SearchApprovalsPage } from "./pages/SearchApprovalsPage";
 export { FieldSearchScopeStatement, fieldSearchScopeText } from "./components/FieldSearchScopeStatement";
+// Phase C16: search across forms (all text fields or a field concept).
+export { CrossFormSearch, type CrossFormSearchProps } from "./components/CrossFormSearch";
+export { crossFormCapabilitiesQueryKey, useCrossFormSearchApi, type CrossFormSearchCapabilities, type CrossFormSearchRequest } from "./api/crossFormSearchApi";

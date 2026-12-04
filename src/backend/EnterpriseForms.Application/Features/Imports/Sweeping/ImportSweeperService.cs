@@ -32,6 +32,12 @@ public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int Eras
         + OpenJobLedgerFailures + EvidenceReconciliationsStopped + UnexpectedJobFailures > 0;
 }
 
+/// <summary>
+/// Phase C16: the result of an operator release: the items the Authority shows committed under the import, the ledger entries written from
+/// their stored MACs, the committed items without a stored MAC (counted, never guessed), and whether nothing was held any more.
+/// </summary>
+public sealed record ImportKeyRelease(Guid ImportJobId, int CommittedItemCount, int LedgerEntryCount, int CommittedWithoutStoredKeyCount, bool AlreadyResolved);
+
 /// <summary>Fourth AI review F7: one unexpected per-job sweeper failure (identifiers and the exception's type name only; no message, no payload).</summary>
 public sealed record ImportSweepUnexpectedFailure(Guid ImportJobId, string SweepPhaseName, string ExceptionTypeName);
 
@@ -671,6 +677,170 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         {
             return false; // counted as a failed attempt instead; the next sweep records the (deduplicated) incident again and retries the stop
         }
+    }
+
+    /// <summary>
+    /// Phase C16 (C13 WP-0 §18 R4; C-221): executes an operator release that a second Security Administrator or Organization Owner approved at
+    /// the Authority (the caller verified the approval there). It releases the source keys an ended import holds — its duplicate ledger is
+    /// marked reconciled and its outcomes evidence-derived — <b>only from the Authority's evidence, never from BusinessDb claims</b>:
+    /// <list type="bullet">
+    /// <item>the job's own authorization is revoked by job (as the workload, reason STOPPED) and must be stated ended by the Authority itself
+    /// (revoked, or past its Authority-held expiry plus <see cref="AuthorityExpirySkew"/>); the Authority's own "no authorization of this job"
+    /// answer is evidence that nothing was imported under the job;</item>
+    /// <item>the evidence is read by job (as the workload) and must be complete; the authorization id the Authority reports is the job's,
+    /// whatever the business-held binding says (a repointed binding is exactly what stops a reconciliation, R1/R7);</item>
+    /// <item>outcome corrections are evidence-driven only; a ledger entry is written for an item only when the Authority shows its first content
+    /// committed under the import, with the MAC stored on its row (an item without a stored MAC is counted, never guessed: a later import of
+    /// that key becomes a new, importer-approved Draft record, the accepted R1 data-quality boundary);</item>
+    /// <item>a job whose rows belong to another organization (a rewritten <c>import_jobs.tenant_id</c>) is refused: its rows keep holding their
+    /// keys in both organizations (fail closed).</item>
+    /// </list>
+    /// Idempotent: a job that holds nothing any more returns its counts unchanged. Throws <see cref="BusinessException"/> with
+    /// <c>IMPORT_RELEASE_EVIDENCE_UNAVAILABLE</c> (retryable) or <c>IMPORT_RELEASE_TENANT_MISMATCH</c>.
+    /// </summary>
+    public async Task<ImportKeyRelease> ReleaseHeldKeysAsync(RequestContext context, Guid importJobId, Guid importOperatorApprovalId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var tenantId = context.OrganizationId;
+        ImportJob job;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            job = await scope.FindImportJobOfTenantAsync(tenantId, importJobId, cancellationToken).ConfigureAwait(false)
+                  ?? throw new BusinessException(ImportErrorCodes.NotFound, 404, "import job not found");
+            if ((await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false)).Any(r => r.TenantId != tenantId))
+            {
+                throw new BusinessException(ImportErrorCodes.ReleaseTenantMismatch, 409, "the import's rows belong to another organization; its keys stay held");
+            }
+        }
+
+        if (!ImportJobStates.IsTerminal(job.ImportJobState))
+        {
+            throw new BusinessException(ImportErrorCodes.StateInvalid, 409, "only an ended import can be released");
+        }
+
+        if (job.OutcomeEvidenceReadOn is not null && (!job.DuplicateDetectionEnabled || job.LedgerReconciledOn is not null))
+        {
+            return new ImportKeyRelease(job.ImportJobId, job.CommittedItemCount, 0, 0, AlreadyResolved: true);
+        }
+
+        // C16-AIR-11: the Authority is always asked by job; only its own "no authorization for this job" answer means empty evidence.
+        // Nothing in the business job row (authorization id, approval time, state) can make the release skip the Authority's evidence.
+        var evidence = await OperatorEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+
+        var ledgerEntries = 0;
+        var withoutKey = 0;
+        var committed = evidence.Count(e => e.FirstContentCommittedUnderImport);
+        bool erased;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await scope.AcquireImportOrganizationLockAsync(tenantId, cancellationToken).ConfigureAwait(false);
+            var tracked = await scope.FindImportJobOfTenantAsync(tenantId, importJobId, cancellationToken).ConfigureAwait(false)
+                          ?? throw new BusinessException(ImportErrorCodes.NotFound, 404, "import job not found");
+            var rows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
+            if (rows.Any(r => r.TenantId != tenantId))
+            {
+                throw new BusinessException(ImportErrorCodes.ReleaseTenantMismatch, 409, "the import's rows belong to another organization; its keys stay held");
+            }
+
+            var now = clock.GetUtcNow();
+            // The recorded outcome counts are a business projection bound to the job's authorization (schema rule
+            // ck_import_jobs_outcome_evidence); the ledger below is staged from the Authority's evidence either way (C16-AIR-11).
+            if (tracked.OutcomeEvidenceReadOn is null && tracked.AuthorityImportAuthorizationId is not null)
+            {
+                var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, correctionOnly: true, now: now);
+                tracked.CommittedItemCount = totals.CommittedItemCount;
+                tracked.RegisteredOnlyItemCount = totals.RegisteredOnlyItemCount;
+                tracked.NotStartedItemCount = totals.NotStartedItemCount;
+                tracked.CommittedDocumentVersionCount = totals.CommittedDocumentVersionCount;
+                tracked.OutcomeEvidenceReadOn = now;
+            }
+
+            if (tracked.DuplicateDetectionEnabled && tracked.LedgerReconciledOn is null)
+            {
+                var keyed = rows.Where(r => r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion is >= 1).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
+                withoutKey = evidence.Count(e => e.FirstContentCommittedUnderImport && !keyed.Contains(e.ItemPath));
+                ledgerEntries = await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, tracked, rows, evidence, now, cancellationToken).ConfigureAwait(false);
+                tracked.LedgerReconciledOn = now;
+            }
+
+            ImportJobLifecycle.Touch(tracked, now);
+            erased = tracked.ArtifactsErasedOn is not null;
+            reconciler.Record(scope, context, tracked, AuditActions.ImportSourceKeysReleased, "an operator release of an ended import's source keys was executed from the Authority's evidence", new
+            {
+                importJobId = tracked.ImportJobId, importOperatorApprovalId, committedItemCount = committed, ledgerEntryCount = ledgerEntries, committedWithoutStoredKeyCount = withoutKey,
+                reconciliationStopped = tracked.EvidenceReconciliationStoppedOn is not null,
+            });
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (erased)
+        {
+            await ClearUncommittedMacsAsync(job, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new ImportKeyRelease(job.ImportJobId, committed, ledgerEntries, withoutKey, AlreadyResolved: false);
+    }
+
+    /// <summary>
+    /// Phase C16: the job's complete Authority evidence for an operator release (as the workload, by job). The authorization must be stated
+    /// ended by the Authority; the Authority's "no authorization of this job" answer yields no evidence (nothing was imported under it).
+    /// </summary>
+    private async Task<List<AuthorityImportItemEvidence>> OperatorEvidenceAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        static BusinessException Unavailable() => new(ImportErrorCodes.ReleaseEvidenceUnavailable, 409, "the Authority has not confirmed that the import's authorization ended, or its evidence is incomplete; try again later");
+        try
+        {
+            await authority.RevokeAsWorkloadAsync(ImportRevocations.ForJob(job.TenantId, job, ImportRevocations.Stopped), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+        {
+            return [];
+        }
+        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+        {
+            if (!await AuthorizationEndedAsync(job, cancellationToken).ConfigureAwait(false))
+            {
+                throw Unavailable();
+            }
+        }
+
+        var items = new ImportEvidenceItems();
+        Guid? authorizationId = null;
+        int? offset = 0;
+        try
+        {
+            while (offset is { } next)
+            {
+                var page = await authority.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(job.TenantId, job.ImportJobId, next, 250), cancellationToken).ConfigureAwait(false);
+                if (page.ImportJobId != job.ImportJobId || (authorizationId is { } seen && page.ImportAuthorizationId != seen))
+                {
+                    throw Unavailable();
+                }
+
+                authorizationId = page.ImportAuthorizationId;
+                items.AddRange(page.Items);
+                items.ObserveApprovedItemCount(page.ApprovedItemCount);
+                items.ObserveAuthorizationState(page);
+                offset = page.NextOffset is { } n && n > next ? n : null;
+            }
+        }
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+        {
+            return [];
+        }
+        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+        {
+            throw Unavailable();
+        }
+
+        var ended = items.AuthorizationRevokedOn is not null
+                    || (items.AuthorizationExpiresOn is { } expires && expires > DateTimeOffset.UnixEpoch && clock.GetUtcNow() >= expires + AuthorityExpirySkew);
+        if (!ended || !items.IsComplete)
+        {
+            throw Unavailable();
+        }
+
+        return items;
     }
 
     /// <summary>C-221: the <c>IMPORT_RECONCILIATION_UNRESOLVED</c> event of a terminal job (ids, the condition and the attempt count only).</summary>
