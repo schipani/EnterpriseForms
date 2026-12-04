@@ -47,6 +47,11 @@ export const ENDPOINTS = {
   "organization.searchApprovals": { method: "GET", path: "/api/v1/organization/search-approvals" },
   "organization.securityAdministrators": { method: "GET", path: "/api/v1/organization/security-administrators" },
   "organization.ownerRecoveryNotice": { method: "GET", path: "/api/v1/organization/owner-recovery" },
+  // C17 organization offboarding (feature organization-offboarding).
+  "organizationOffboarding.get": { method: "GET", path: "/api/v1/organization/offboarding" },
+  "organizationOffboarding.request": { method: "POST", path: "/api/v1/organization/offboarding" },
+  "organizationOffboarding.withdraw": { method: "POST", path: "/api/v1/organization/offboarding/{caseId}/withdraw" },
+  "organizationOffboarding.receipt": { method: "GET", path: "/api/v1/organization/offboarding/{caseId}/receipt" },
   "organization.objectToOwnerRecovery": { method: "POST", path: "/api/v1/organization/owner-recovery/{caseId}/objections" },
   "organization.appointSecurityAdministrator": { method: "POST", path: "/api/v1/organization/security-administrators" },
   "organization.removeSecurityAdministrator": { method: "POST", path: "/api/v1/organization/security-administrators/{userId}/remove" },
