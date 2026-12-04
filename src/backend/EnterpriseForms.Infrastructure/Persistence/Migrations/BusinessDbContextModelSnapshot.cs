@@ -633,9 +633,17 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_on");
 
+                    b.Property<Guid?>("DataGovernanceGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("data_governance_grant_id");
+
                     b.Property<bool>("DocumentsIncluded")
                         .HasColumnType("boolean")
                         .HasColumnName("documents_included");
+
+                    b.Property<int>("ExcludedChallengedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_challenged_record_count");
 
                     b.Property<DateTimeOffset?>("ExpiresOn")
                         .HasColumnType("timestamp with time zone")
@@ -731,6 +739,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ready_on");
 
+                    b.Property<bool>("RecordHistoryIncluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("record_history_included");
+
                     b.Property<string>("RecordSetDigestHex")
                         .HasMaxLength(64)
                         .HasColumnType("character(64)")
@@ -810,13 +822,13 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_export_jobs_format", "export_format_name IN ('JsonArchive','Csv')");
 
-                            t.HasCheckConstraint("ck_export_jobs_intent", "export_intent_name = 'AuthorizedProjection'");
+                            t.HasCheckConstraint("ck_export_jobs_intent", "export_intent_name IN ('AuthorizedProjection','FullTenantAuthorized','MigrationPackage') AND (export_intent_name = 'AuthorizedProjection') = (data_governance_grant_id IS NULL) AND (record_history_included = FALSE OR export_intent_name = 'MigrationPackage') AND excluded_challenged_record_count >= 0");
 
                             t.HasCheckConstraint("ck_export_jobs_ready", "export_job_state <> 'Ready' OR (ready_on IS NOT NULL AND expires_on IS NOT NULL AND manifest_sha256_hex IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_export_jobs_scope", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_export_jobs_scope_kind", "export_scope_kind_name IN ('Form','RecordList')");
+                            t.HasCheckConstraint("ck_export_jobs_scope_kind", "export_scope_kind_name IN ('Form','RecordList','Organization') AND (export_scope_kind_name <> 'Organization' OR data_governance_grant_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_export_jobs_state", "export_job_state IN ('Admitted','Generating','Publishing','Ready','Cancelled','Failed','Invalidated','Expired')");
 

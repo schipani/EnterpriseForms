@@ -95,6 +95,8 @@ public static class BusinessRuntimeGrants
             "authority_export_authorization_id", "scope_digest_hex", "record_set_digest_hex", "export_job_state", "job_revision_number", "job_lease_owner_text", "job_lease_expires_on",
             "total_record_count", "processed_record_count", "publication_cursor_number", "committed_part_count", "artifact_plaintext_bytes", "exported_document_count", "manifest_sha256_hex",
             "last_error_code", "consecutive_failure_count", "invalidation_reason_code", "generation_deadline_on", "scope_expires_on", "ready_on", "expires_on", "terminal_on", "job_modified_on",
+            // Phase C17: the challenged-record count the Authority returned at submission (the grant id and history flag are insert-only).
+            "excluded_challenged_record_count",
         ],
         ["export_job_records"] = ["export_job_part_id"],
         ["export_job_parts"] = ["wrapped_data_key_bytes", "part_committed_on", "part_purged_on"],

@@ -1,6 +1,6 @@
 # C17 MigrationPackage format and data-governance export grant
 
-- **Status:** Phase C17 (lane L-MIGX), Development/Testing implementation. AI-authored; not independently reviewed; not a production
+- **Status:** Phase C17 (lane L-MIGX), Development/Testing implementation (revision 2: `parentLink` replaces `childLinks`; subject claim added). AI-authored; not independently reviewed; not a production
   approval. Decisions: PLAN OD-AI-15 (data-governance approval), OD-AI-16 (identity mapping on import). Sources: ADR-PB-013,
   `PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md`, C12 WP-0 §3.1/§3.8/§3.8.1 and OD-C12-2, PB13-12/14/15/16/17/18.
 - **Extends, does not replace,** the C12 `JsonArchive` artifact: the same ZIP of stored entries, the same AEAD part cipher and framed
@@ -108,8 +108,9 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
 ```
 
 - `records[].merkleRoot`/`leafCount` are present for every record (governance exports are complete projections).
-- `definitions` lists every form of the record set (child forms included) with **every published version** (ascending `versionNumber`);
-  each record's `formVersionId` appears in its form's `versions`.
+- `definitions` lists every form of the authorization (Organization scope: every active form of the organization, with or without records;
+  Form scope: the form and the forms of its exported children) with **every published version** (ascending `versionNumber`); each
+  record's `formVersionId` appears in its form's `versions`, and every version number the Authority registered for the form is listed.
 - `histories` (MigrationPackage with history only, otherwise `[]`): per record its earlier accepted revisions, ascending, each strictly below
   the record's exported `contentRevision`; at most `Exports:MaximumHistoryRevisionsPerRecord` (default 50, newest kept) per record.
 - Every `entryName` above appears exactly once in `entries`.
@@ -128,7 +129,7 @@ The C12 entry (header, form version, content revision, committed operation, type
 | `projection` | always `Complete` |
 | `ownerClaim` | `{ "principalKind": "User" \| "Team", "sourcePrincipalId": "uuid" }` or null — a **claim** |
 | `createdByClaim` | `{ "principalKind": "User", "sourcePrincipalId": "uuid" }` or null — a claim |
-| `childLinks` | `[{ "childFormRecordId", "formRelationshipDefinitionId", "listSortOrder" }]` of the exported children |
+| `parentLink` | on an exported **child**: `{ "parentFormRecordId", "formRelationshipDefinitionId", "listSortOrder" }` from the child's own signed header (null for a top-level record); the parent's `childFormRecordIds` lists the exported children as in C12 |
 
 Claims are taken from the source organization's business projection; **they confer nothing**. An importer maps them to principals of the
 target organization only through its reviewed identity mapping (OD-AI-16) and turns approved mappings into normal Authority commands
@@ -169,18 +170,21 @@ no record values.
 
 ```json
 { "schemaVersion": 1,
-  "users": [ { "sourceUserId": "uuid", "displayNameClaim": "…", "emailAddressClaim": "… | null" } ],
+  "users": [ { "sourceUserId": "uuid", "displayNameClaim": "…", "emailAddressClaim": "… | null", "subjectIdentifierClaim": "… | null" } ],
   "teams": [ { "sourceTeamId": "uuid", "teamNameClaim": "…" } ] }
 ```
 
-Exactly the principals referenced by `ownerClaim`, `createdByClaim` and history `actorClaim` values. Claims only (OD-AI-16): an email or
+Exactly the principals referenced by `ownerClaim`, `createdByClaim` and history `actorClaim` values (a principal the source directory no
+longer knows has empty claims). Claims only (OD-AI-16): an email or
 name is never a key that grants anything; the importer resolves them to active principals of the target organization and requires
 OrganizationOwner approval for owner-type mappings.
 
 ## 8. `history/{formRecordId}/{contentRevision}.json` (MigrationPackage)
 
-The same shape as `records/{id}.json` schema 2 for an earlier accepted revision (values and document **references** of that revision;
-document bytes are exported only for versions that are also listed in `manifest.documents`), plus provenance:
+`{ "schemaVersion": 1, "formRecordId", "formDefinitionId", "formVersionId", "contentRevision", "committedOperationId", "recordStatus",
+"submittedOn", "dateTimeTimeZone", "values": [same value objects as records/*.json], "documents": [{ "fileAttachmentId", "versionNumber",
+"fieldDefinitionId" }], "acceptedOn", "actorKind", "actorClaim" }` for an earlier accepted revision (document **references** only; bytes
+are exported only for versions also listed in `manifest.documents`). Provenance members:
 
 | Member | Meaning |
 |---|---|
