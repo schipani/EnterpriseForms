@@ -2034,6 +2034,81 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportIdentityMappingApproval", b =>
+                {
+                    b.Property<Guid>("ImportIdentityMappingApprovalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_identity_mapping_approval_id");
+
+                    b.Property<DateTimeOffset>("ApprovalExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_expires_on");
+
+                    b.Property<Guid>("ApprovedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_authority_user_id");
+
+                    b.Property<Guid>("ApprovedByIdentityBindingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_identity_binding_id");
+
+                    b.Property<string>("ApprovedMappingJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("approved_mapping_json");
+
+                    b.Property<DateTimeOffset>("ApprovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_on");
+
+                    b.Property<int>("MappedTargetCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("mapped_target_count");
+
+                    b.Property<byte[]>("MappingDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("mapping_digest");
+
+                    b.Property<Guid>("MigrationImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("migration_import_job_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("OwnerMappingCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_mapping_count");
+
+                    b.Property<byte[]>("PackageManifestSha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("package_manifest_sha256");
+
+                    b.Property<Guid>("SourceExportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_export_authorization_id");
+
+                    b.HasKey("ImportIdentityMappingApprovalId");
+
+                    b.HasIndex("ApprovedByIdentityBindingId");
+
+                    b.HasIndex("OrganizationId", "MigrationImportJobId", "ApprovedOn")
+                        .HasDatabaseName("ix_import_identity_mapping_approval_job");
+
+                    b.ToTable("import_identity_mapping_approvals", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_identity_mapping_approval_counts", "mapped_target_count >= 0 AND owner_mapping_count >= 0");
+
+                            t.HasCheckConstraint("ck_import_identity_mapping_approval_digests", "octet_length(mapping_digest) = 32 AND octet_length(package_manifest_sha256) = 32");
+
+                            t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>
                 {
                     b.Property<Guid>("ImportOperatorApprovalId")
@@ -7715,6 +7790,24 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RegisteredBySecurityCommandId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_import_authorization_item_registered_command");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportIdentityMappingApproval", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.IdentityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByIdentityBindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_identity_mapping_approval_binding");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_identity_mapping_approval_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportOperatorApproval", b =>

@@ -681,7 +681,7 @@
         "tags": [
           "SecurityOverview"
         ],
-        "summary": "AC-8.4: one section (gate, commands or archive) of the organization's security overview for the delegated user. Authorized by the Effective-edge rule (enabled binding, current organization role edge, Effective granting command) in one REPEATABLE READ READ ONLY snapshot, without SpiceDB, so it answers while the gate is closed: gate and commands need system_administrator; archive needs system_administrator or security_auditor. Counts, codes, kinds, revisions and times only; no payload, target or free text. Otherwise 404.",
+        "summary": "AC-8.4: one section (gate, commands, archive or trust) of the organization's security overview for the delegated user. Authorized by the Effective-edge rule (enabled binding, current organization role edge, Effective granting command) in one REPEATABLE READ READ ONLY snapshot, without SpiceDB, so it answers while the gate is closed: gate, commands and trust (Phase C16: signing provider, key versions, quarantined-record and integrity-failure counts) need system_administrator; archive needs system_administrator or security_auditor. Counts, codes, kinds, revisions and times only; no payload, target or free text. Otherwise 404.",
         "operationId": "ReadSecurityOverview",
         "parameters": [
           {
@@ -807,6 +807,189 @@
         }
       }
     },
+    "/internal/v1/integrity-incidents/query": {
+      "post": {
+        "tags": [
+          "SecurityOverview"
+        ],
+        "summary": "Phase C16 (SD-1): one page of the organization's IntegrityVerificationFailed content-journal entries, newest first (record id, accepted revision, failure code, observer, journal stream/revision, entry digest, archive state). Read-only; view_security_incidents (Security Administrators and Security Auditors), otherwise 403. No record content.",
+        "operationId": "QueryIntegrityIncidents",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrityIncidentQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityIncidentPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/integrity-incidents/dispositions": {
+      "post": {
+        "tags": [
+          "SecurityOverview"
+        ],
+        "summary": "Phase C16 (SD-1): journals one investigation disposition of a security incident (status, investigator, SHA-256 of the resolution text, incident revision, actor) in the organization's audit stream (hash-chained, archived). administer_security, otherwise 403. Changes no authorization or content state; never lifts a quarantine.",
+        "operationId": "RecordIncidentDisposition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordIncidentDispositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDispositionRecorded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/integrity-incidents/dispositions/query": {
+      "post": {
+        "tags": [
+          "SecurityOverview"
+        ],
+        "summary": "Phase C16 (SD-1): the journaled dispositions of one security incident, newest first (at most 100). Read-only; view_security_incidents, otherwise 403.",
+        "operationId": "QueryIncidentDispositions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentDispositionQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDispositionHistory"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/verifier/protection-coverage": {
       "post": {
         "tags": [
@@ -862,6 +1045,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordImportersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/record-registrations/abandon": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16 (OD-AI-10): the business workload alone nominates up to 100 record ids; the Authority abandons only Active form_record registrations without accepted content (revision 0), registered at least Imports:RegistrationAbandonmentMinimumAgeHours ago, without children or shares, and (import-registered) whose import authorization is revoked or expired. One AbandonRecordRegistration security command per record (edges removed, registry Abandoned, journal RecordRegistrationAbandoned); later content Prepare/Commit 409 RECORD_REGISTRATION_ABANDONED. Idempotent per record.",
+        "operationId": "AbandonRecordRegistrations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbandonRecordRegistrationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbandonRecordRegistrationsResult"
                 }
               }
             }
@@ -2490,7 +2704,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Phase C17 (step-up): approves a migration import's identity mapping digest. Every target must be available (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE); owner-type targets require an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Journal ImportIdentityMappingApproved on the audit stream; grants nothing and never advances the authorization revision.",
+        "summary": "Phase C17 (step-up): approves a migration import's identity mapping digest. Every target must be available (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE); owner-type targets require an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). The per-claim mapping is persisted, bound to the Authority-published package (422 IMPORT_IDENTITY_PACKAGE_NOT_RECOGNIZED); owner-type is classified by the Authority; a migration TransferOwnership is accepted only for an owner-type entry of it. Journal ImportIdentityMappingApproved on the audit stream; grants nothing and never advances the authorization revision.",
         "operationId": "ApproveImportIdentityMapping",
         "requestBody": {
           "content": {
@@ -2509,6 +2723,278 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportIdentityMappingApproval"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A Security Administrator or Organization Owner requests a two-person approval: ReleaseImportSourceKeys (an import job) or RotateImportDuplicateMacKey (the current MAC key version). Reason 10..500 characters. One open approval per action and job (409 IMPORT_OPERATOR_APPROVAL_CONFLICT). Expires 24 h after the request. Journal ImportOperatorApprovalRequested.",
+        "operationId": "RequestImportOperatorApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/list": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the organization's import operator approvals (open only by default; newest first, at most 200), for Security Administrators and Organization Owners only (403). Records nothing.",
+        "operationId": "ListImportOperatorApprovals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportOperatorApprovalsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/state": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: one approval (404 for another organization's or none). Security Administrators and Organization Owners only. Records nothing.",
+        "operationId": "GetImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A different Security Administrator or Organization Owner approves a Requested, unexpired approval (the requester: 403 IMPORT_OPERATOR_APPROVAL_NOT_ALLOWED). Journal ImportOperatorApprovalApproved.",
+        "operationId": "ApproveImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/reject": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16, step-up. A different Security Administrator or Organization Owner rejects a Requested approval. Journal ImportOperatorApprovalRejected.",
+        "operationId": "RejectImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/withdraw": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the requester withdraws an open approval. Journal ImportOperatorApprovalWithdrawn.",
+        "operationId": "WithdrawImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-operator-approvals/{importOperatorApprovalId}/complete": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C16: the business reports the execution of an Approved, unexpired approval (requester or approver; counts only). Idempotent. Journal ImportOperatorApprovalCompleted.",
+        "operationId": "CompleteImportOperatorApproval",
+        "parameters": [
+          {
+            "name": "importOperatorApprovalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteImportOperatorApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOperatorApprovalState"
                 }
               }
             }
@@ -3559,7 +4045,7 @@
         "tags": [
           "Retention"
         ],
-        "summary": "Phase C16: the state of a purge authorization (workload read for the retention worker).",
+        "summary": "Phase C16: the state and approved scope of a purge authorization (retention worker identity only).",
         "operationId": "GetRetentionPurgeAuthorization",
         "parameters": [
           {
@@ -3588,6 +4074,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetentionPurgeAuthorizationState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/active-legal-holds": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): the organization's Active Authority-held legal holds, for the retention worker's metadata categories (retention worker identity only).",
+        "operationId": "GetRetentionActiveLegalHolds",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RetentionLegalHoldState"
+                  }
                 }
               }
             }
@@ -3672,6 +4202,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DisposeFieldHistoryResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-purge-authorizations/{retentionPurgeAuthorizationId}/dispose-attachment-version": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-02): records the disposal of one attachment version that left the record before the authorized cut-off (never a version of the current head), journaled as RecordAttachmentVersionDisposed. Retention worker identity only.",
+        "operationId": "DisposeAttachmentVersion",
+        "parameters": [
+          {
+            "name": "retentionPurgeAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisposeAttachmentVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisposeAttachmentVersionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-legal-holds": {
+      "get": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16: the organization's legal holds (Organization Owner or Security Administrator).",
+        "operationId": "GetRetentionLegalHolds",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RetentionLegalHoldState"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): places an Authority-held legal hold on the organization, a form or a record (step-up; idempotent per id). Every later disposition in its scope is refused with 409 RETENTION_LEGAL_HOLD_ACTIVE.",
+        "operationId": "PlaceRetentionLegalHold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceRetentionLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionLegalHoldState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/retention-legal-holds/{retentionLegalHoldId}/release": {
+      "post": {
+        "tags": [
+          "Retention"
+        ],
+        "summary": "Phase C16 (C16-AIR-01): releases an Authority-held legal hold (step-up; idempotent).",
+        "operationId": "ReleaseRetentionLegalHold",
+        "parameters": [
+          {
+            "name": "retentionLegalHoldId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseRetentionLegalHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionLegalHoldState"
                 }
               }
             }
@@ -5408,7 +6086,7 @@
         "tags": [
           "OrganizationOffboarding"
         ],
-        "summary": "C17 (business workload only): cases whose disposition two operators authorized and no complete report was recorded.",
+        "summary": "C17 (retention worker identity only): cases whose disposition two operators authorized and no complete report was recorded.",
         "operationId": "GetPendingOffboardingDispositions",
         "requestBody": {
           "content": {
@@ -5439,7 +6117,7 @@
         "tags": [
           "OrganizationOffboarding"
         ],
-        "summary": "C17 (business workload only): the retention purge engine's count-only disposition report; moves the case to Disposed or Retained once. 422 OFFBOARDING_DISPOSITION_REPORT_INVALID.",
+        "summary": "C17 (retention worker identity only): the retention purge engine's count-only disposition report. The Authority verifies it against its own facts (C17-M3): a mismatch moves the case to Failed (recorded false); otherwise Disposed or Retained once. 422 OFFBOARDING_DISPOSITION_REPORT_INVALID.",
         "operationId": "ReportOffboardingDisposition",
         "parameters": [
           {
@@ -5698,6 +6376,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FieldSearchCapabilitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/field-search/searchable-forms": {
+      "post": {
+        "tags": [
+          "FieldSearch"
+        ],
+        "summary": "Phase C16 (C16-AIR-06): the live forms of the organization with an Active field-search approval on which the delegated user holds query_fields, while plaintext search is permitted, at one authorization revision (503 AUTHORITY_NOT_READY if it moved). Search across forms takes its candidate forms only from this list. Ids only.",
+        "operationId": "GetSearchableForms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchableFormsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchableFormsResponse"
                 }
               }
             }
@@ -6160,6 +6869,34 @@
   },
   "components": {
     "schemas": {
+      "AbandonedRecordRegistration": {
+        "required": [
+          "form_record_id",
+          "outcome_name",
+          "reason_code",
+          "security_command_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome_name": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "security_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "AbandonOrganizationCatalogCommandRequest": {
         "required": [
           "organization_id",
@@ -6173,6 +6910,45 @@
           },
           "reason_code": {
             "type": "string"
+          }
+        }
+      },
+      "AbandonRecordRegistrationsRequest": {
+        "required": [
+          "organization_id",
+          "form_record_ids"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "AbandonRecordRegistrationsResult": {
+        "required": [
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbandonedRecordRegistration"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -6203,6 +6979,19 @@
             }
           },
           "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "package_manifest_sha256_hex": {
             "type": [
               "null",
               "string"
@@ -7065,6 +7854,38 @@
           }
         }
       },
+      "CompleteImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id",
+          "completed_mac_key_version",
+          "released_ledger_entry_count"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "released_ledger_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ConfigureRecordChallengeRequest": {
         "required": [
           "organization_id",
@@ -7203,6 +8024,28 @@
           },
           "is_current": {
             "type": "boolean"
+          },
+          "operation_intent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restored_from_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "restored_from_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -7604,6 +8447,24 @@
           }
         }
       },
+      "DecideImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DecideRecordChallengeRecoveryRequest": {
         "required": [
           "organization_id"
@@ -7699,6 +8560,88 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DisposeAttachmentVersionRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DisposeAttachmentVersionResult": {
+        "required": [
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number",
+          "already_disposed"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "already_disposed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DisposedAttachmentVersion": {
+        "required": [
+          "file_attachment_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -9626,6 +10569,20 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "import_identity_mapping_approval_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "approval_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -9678,6 +10635,19 @@
           },
           "is_owner_mapping": {
             "type": "boolean"
+          },
+          "source_principal_kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_principal_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -9796,6 +10766,159 @@
           }
         }
       },
+      "ImportOperatorApprovalList": {
+        "required": [
+          "items",
+          "can_request_and_decide",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportOperatorApprovalState"
+            }
+          },
+          "can_request_and_decide": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportOperatorApprovalsQuery": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "open_only": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "ImportOperatorApprovalState": {
+        "required": [
+          "import_operator_approval_id",
+          "operator_action_name",
+          "import_job_id",
+          "expected_mac_key_version",
+          "requested_by_user_id",
+          "approval_request_reason",
+          "approval_requested_on",
+          "approval_expires_on",
+          "approval_status_name",
+          "decided_by_user_id",
+          "approval_decided_on",
+          "approval_completed_on",
+          "completed_mac_key_version",
+          "released_ledger_entry_count",
+          "is_caller_requester",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "import_operator_approval_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operator_action_name": {
+            "type": "string"
+          },
+          "import_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expected_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approval_request_reason": {
+            "type": "string"
+          },
+          "approval_requested_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_status_name": {
+            "type": "string"
+          },
+          "decided_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "approval_decided_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "approval_completed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completed_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "released_ledger_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "is_caller_requester": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_caller_decider": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "ImportPermissionResult": {
         "required": [
           "allowed",
@@ -9814,6 +10937,171 @@
               "string"
             ],
             "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IncidentDispositionEntry": {
+        "required": [
+          "journal_stream_revision",
+          "recorded_on",
+          "incident_status_name",
+          "assigned_to_user_id",
+          "resolution_explanation_digest_present",
+          "resolution_explanation_digest_hex",
+          "incident_revision",
+          "actor_user_id",
+          "journal_entry_digest_hex",
+          "archive_delivery_state"
+        ],
+        "type": "object",
+        "properties": {
+          "journal_stream_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recorded_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "incident_status_name": {
+            "type": "string"
+          },
+          "assigned_to_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "resolution_explanation_digest_present": {
+            "type": "boolean"
+          },
+          "resolution_explanation_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incident_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_entry_digest_hex": {
+            "type": "string"
+          },
+          "archive_delivery_state": {
+            "type": "string"
+          },
+          "security_incident_note_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "investigation_note_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "IncidentDispositionHistory": {
+        "required": [
+          "organization_id",
+          "security_incident_id",
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_incident_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentDispositionEntry"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IncidentDispositionQueryRequest": {
+        "required": [
+          "organization_id",
+          "security_incident_id",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_incident_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IncidentDispositionRecorded": {
+        "required": [
+          "organization_id",
+          "security_incident_id",
+          "journal_stream_revision",
+          "journal_entry_digest_hex",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_incident_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_stream_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "journal_entry_digest_hex": {
+            "type": "string"
           },
           "correlation_id": {
             "type": "string",
@@ -10341,6 +11629,172 @@
             ],
             "format": "int32",
             "default": 0
+          }
+        }
+      },
+      "IntegrityIncidentPage": {
+        "required": [
+          "organization_id",
+          "items",
+          "next_before_stream_revision",
+          "total_incident_count",
+          "content_integrity_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrityJournalIncident"
+            }
+          },
+          "next_before_stream_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "total_incident_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "content_integrity_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntegrityIncidentQueryRequest": {
+        "required": [
+          "organization_id",
+          "page_size",
+          "before_stream_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page_size": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "before_stream_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntegrityJournalIncident": {
+        "required": [
+          "form_record_id",
+          "committed_content_revision",
+          "failure_reason_code",
+          "observer_kind",
+          "observed_by_user_id",
+          "observed_by_workload_name",
+          "correlation_id",
+          "journal_stream_name",
+          "journal_stream_revision",
+          "journal_entry_digest_hex",
+          "archive_delivery_state",
+          "journal_created_on"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "failure_reason_code": {
+            "type": "string"
+          },
+          "observer_kind": {
+            "type": "string"
+          },
+          "observed_by_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "observed_by_workload_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "journal_stream_name": {
+            "type": "string"
+          },
+          "journal_stream_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "journal_entry_digest_hex": {
+            "type": "string"
+          },
+          "archive_delivery_state": {
+            "type": "string"
+          },
+          "journal_created_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -15614,6 +17068,49 @@
           }
         }
       },
+      "PlaceRetentionLegalHoldRequest": {
+        "required": [
+          "organization_id",
+          "retention_legal_hold_id",
+          "hold_scope_name",
+          "form_definition_id",
+          "form_record_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retention_legal_hold_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_scope_name": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PlatformApprovalStatus": {
         "required": [
           "recorded",
@@ -17003,6 +18500,19 @@
             "items": {
               "$ref": "#/components/schemas/CatalogPolicyFenceEntry"
             }
+          },
+          "operation_intent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restored_from_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -17119,7 +18629,11 @@
           "organization_id",
           "retention_purge_authorization_id",
           "disposition_basis",
-          "authorization_scope_digest_hex"
+          "authorization_scope_digest_hex",
+          "scope_kind",
+          "form_definition_id",
+          "category_names",
+          "cutoffs"
         ],
         "type": "object",
         "properties": {
@@ -17136,6 +18650,28 @@
           },
           "authorization_scope_digest_hex": {
             "type": "string"
+          },
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCutoff"
+            }
           }
         }
       },
@@ -17660,7 +19196,10 @@
       "PurgeRecordContentRequest": {
         "required": [
           "organization_id",
-          "form_record_id"
+          "form_record_id",
+          "category_name",
+          "expected_committed_operation_id",
+          "observed_items"
         ],
         "type": "object",
         "properties": {
@@ -17671,6 +19210,19 @@
           "form_record_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "category_name": {
+            "type": "string"
+          },
+          "expected_committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observed_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StagedContentItem"
+            }
           }
         }
       },
@@ -18052,6 +19604,69 @@
           }
         }
       },
+      "RecordIncidentDispositionRequest": {
+        "required": [
+          "organization_id",
+          "security_incident_id",
+          "incident_status_name",
+          "assigned_to_user_id",
+          "resolution_explanation_digest_hex",
+          "incident_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_incident_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "incident_status_name": {
+            "type": "string"
+          },
+          "assigned_to_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "resolution_explanation_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incident_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "security_incident_note_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "investigation_note_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RecordSecurityChange": {
         "required": [
           "change_kind",
@@ -18230,6 +19845,24 @@
           }
         }
       },
+      "ReleaseRetentionLegalHoldRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReportOrganizationCatalogMismatchRequest": {
         "required": [
           "organization_id",
@@ -18332,8 +19965,54 @@
           "ViewOrganizationSettings",
           "ManageOrganizationSettings",
           "ManageOrganizationCatalog",
-          "ManageOrganizationLocalization"
+          "ManageOrganizationLocalization",
+          "ViewSecuritySummary",
+          "ViewSecurityIncidents"
         ]
+      },
+      "RequestImportOperatorApprovalRequest": {
+        "required": [
+          "organization_id",
+          "operator_action_name",
+          "import_job_id",
+          "expected_mac_key_version",
+          "approval_request_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operator_action_name": {
+            "type": "string"
+          },
+          "import_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expected_mac_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approval_request_reason": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "ResolveImportIdentityMappingRequest": {
         "required": [
@@ -18385,6 +20064,89 @@
           }
         }
       },
+      "RetentionCategoryCutoff": {
+        "required": [
+          "category_name",
+          "cutoff_on"
+        ],
+        "type": "object",
+        "properties": {
+          "category_name": {
+            "type": "string"
+          },
+          "cutoff_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RetentionLegalHoldState": {
+        "required": [
+          "retention_legal_hold_id",
+          "organization_id",
+          "hold_scope_name",
+          "form_definition_id",
+          "form_record_id",
+          "hold_status_name",
+          "placed_by_authority_user_id",
+          "hold_placed_on",
+          "released_by_authority_user_id",
+          "hold_released_on"
+        ],
+        "type": "object",
+        "properties": {
+          "retention_legal_hold_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_scope_name": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hold_status_name": {
+            "type": "string"
+          },
+          "placed_by_authority_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_placed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "released_by_authority_user_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hold_released_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "RetentionPurgeAuthorizationState": {
         "required": [
           "retention_purge_authorization_id",
@@ -18396,7 +20158,11 @@
           "authorization_proposed_on",
           "decided_by_authority_user_id",
           "authorization_decided_on",
-          "authorization_expires_on"
+          "authorization_expires_on",
+          "scope_kind",
+          "form_definition_id",
+          "category_names",
+          "cutoffs"
         ],
         "type": "object",
         "properties": {
@@ -18442,6 +20208,28 @@
           "authorization_expires_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cutoffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionCategoryCutoff"
+            }
           }
         }
       },
@@ -18571,6 +20359,52 @@
           "in_current_version": {
             "type": "boolean",
             "default": true
+          }
+        }
+      },
+      "SearchableFormsRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SearchableFormsResponse": {
+        "required": [
+          "organization_id",
+          "authorization_revision",
+          "form_definition_ids",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "form_definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -19738,7 +21572,9 @@
           "ResolveFormVersionPublication",
           "UpdateRecordExporters",
           "UpdateRecordImporters",
-          "RegisterImportedRecords"
+          "RegisterImportedRecords",
+          "ArchiveFormDefinition",
+          "UnarchiveFormDefinition"
         ]
       },
       "SecurityCommandOutcome": {
@@ -20836,6 +22672,16 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "trust": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SecurityOverviewTrust"
+              }
+            ]
           }
         }
       },
@@ -20856,6 +22702,77 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SecurityOverviewTrust": {
+        "required": [
+          "signing_provider_name",
+          "current_signing_key_version",
+          "minimum_verification_key_version",
+          "key_usage_paused",
+          "quarantined_record_count",
+          "integrity_incident_count",
+          "latest_integrity_incident_on",
+          "trust_statement"
+        ],
+        "type": "object",
+        "properties": {
+          "signing_provider_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "current_signing_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "minimum_verification_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "key_usage_paused": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "quarantined_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "integrity_incident_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "latest_integrity_incident_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "trust_statement": {
+            "type": "string"
           }
         }
       },
@@ -21438,6 +23355,25 @@
             ],
             "items": {
               "$ref": "#/components/schemas/VerifiedProjectionItem"
+            }
+          },
+          "retention_disposed_attachment_versions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DisposedAttachmentVersion"
+            }
+          },
+          "retention_disposed_field_definition_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         }

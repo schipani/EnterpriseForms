@@ -13551,7 +13551,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: owners are applied later as ordinary ownership transfers.",
+        "summary": "Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: the Authority persists the mapping, bound to the package it published, and later accepts ownership transfers only for its owner-type entries.",
         "operationId": "ApproveMigrationImport",
         "parameters": [
           {
@@ -26626,6 +26626,59 @@
           }
         }
       },
+      "RecordVersionImportProvenanceResponse": {
+        "required": [
+          "migrationImportJobId",
+          "sourceOrganizationId",
+          "sourceContentRevision",
+          "sourceActorKind",
+          "sourceAcceptedOn",
+          "mappedActorUserId",
+          "mappedActorDisplayName"
+        ],
+        "type": "object",
+        "properties": {
+          "migrationImportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceOrganizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceContentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "sourceActorKind": {
+            "type": "string"
+          },
+          "sourceAcceptedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "mappedActorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "mappedActorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RecordVersionItemResponse": {
         "required": [
           "contentRevision",
@@ -26702,6 +26755,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "importedProvenance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordVersionImportProvenanceResponse"
+              }
             ]
           }
         }

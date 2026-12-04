@@ -4135,7 +4135,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: owners are applied later as ordinary ownership transfers. */
+        /** Approves the saved mapping with the Authority (step-up; If-Match). Owner mappings need an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Approval grants nothing: the Authority persists the mapping, bound to the package it published, and later accepts ownership transfers only for its owner-type entries. */
         post: operations["ApproveMigrationImport"];
         delete?: never;
         options?: never;
@@ -7375,6 +7375,20 @@ export interface components {
             /** Format: date-time */
             unlockExpiresOn: string;
         };
+        RecordVersionImportProvenanceResponse: {
+            /** Format: uuid */
+            migrationImportJobId: string;
+            /** Format: uuid */
+            sourceOrganizationId: string;
+            /** Format: int64 */
+            sourceContentRevision: number | string;
+            sourceActorKind: string;
+            /** Format: date-time */
+            sourceAcceptedOn: null | string;
+            /** Format: uuid */
+            mappedActorUserId: null | string;
+            mappedActorDisplayName: null | string;
+        };
         RecordVersionItemResponse: {
             /** Format: int64 */
             contentRevision: number | string;
@@ -7392,6 +7406,7 @@ export interface components {
             /** Format: int64 */
             restoredFromVersion?: null | number | string;
             actorNameKind?: null | string;
+            importedProvenance?: null | components["schemas"]["RecordVersionImportProvenanceResponse"];
         };
         RecordVersionListResponse: {
             /** Format: uuid */
