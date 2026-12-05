@@ -1358,66 +1358,23 @@ public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacP
         Guid correlationId,
         CancellationToken cancellationToken)
     {
-        var resource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, formRecordId, cancellationToken).ConfigureAwait(false);
-        var head = await scope.FindContentHeadAsync(state.OrganizationId, formRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
-        if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active || head is null)
-        {
-            throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        }
-
+        var gate = await EvaluateRecordReadGateAsync(scope, state, snapshot, bound, formRecordId, requestedAction, expectedCommittedOperationId, cancellationToken).ConfigureAwait(false);
+        var head = gate.Head;
+        var fullRead = gate.FullRead;
         var subject = bound.AuthorityUserId.ToString("D");
-        var recordId = formRecordId.ToString("D");
-        var fullRead = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, requestedAction == RequestedAction.Edit ? "edit" : "read", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false) == SpiceDbCheckOutcome.Allowed;
-        // Phase C17: a governance export's record (read action only) is read completely through its executed data-governance grant.
-        if (!fullRead && requestedAction == RequestedAction.Read && await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false))
+        switch (gate.FailureReasonCode)
         {
-            fullRead = true;
-        }
-        if (!fullRead)
-        {
-            var discover = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, "discover", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false);
-            if (discover != SpiceDbCheckOutcome.Allowed)
-            {
-                throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-            }
-        }
-
-        // Phase C16 (OD-AI-9): a record purged by an approved retention purge is reported as purged (its business rows are gone by
-        // design): nothing is verified, nothing is quarantined, nothing is released.
-        if (head.ContentHeadPurgedOn is not null)
-        {
-            return (new VerifyRecordProjectionResult(false, RetentionErrorCodes.RecordPurged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
-        }
-
-        // Phase C15: after the caller's access was established, a challenged record releases nothing (no items, no readable or
-        // downloadable subset) without the caller's own unlock in the presented session.
-        await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
-
-        if (head.ContentHeadQuarantined)
-        {
-            throw AuthorityException.Quarantined("record content is quarantined");
-        }
-
-        if (head.CommittedContentRevision == 0 || head.CurrentRecordManifestCommitId is null)
-        {
-            return (new VerifyRecordProjectionResult(false, "NO_COMMITTED_CONTENT", 0, null, state.AuthorizationRevision, [], fullRead, correlationId), false);
-        }
-
-        if (expectedCommittedOperationId is { } expectedOperation && head.CommittedOperationId != expectedOperation)
-        {
-            return (new VerifyRecordProjectionResult(false, HeadChanged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
-        }
-
-        // Protected bytes are never released before the content checkpoint holds its archive receipt (SEC-P12).
-        var checkpointJournal = await FindContentJournalForHeadAsync(scope, state.OrganizationId, head, cancellationToken).ConfigureAwait(false);
-        if (!await ContentCheckpointReceipts.IsDeliveredAsync(scope, head, checkpointJournal, cancellationToken).ConfigureAwait(false))
-        {
-            throw AuthorityException.AwaitingArchive(); // E-7: trusted receipt, not the row state (C-235: typed reason)
+            case RetentionErrorCodes.RecordPurged:
+                return (new VerifyRecordProjectionResult(false, RetentionErrorCodes.RecordPurged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
+            case NoCommittedContent:
+                return (new VerifyRecordProjectionResult(false, NoCommittedContent, 0, null, state.AuthorizationRevision, [], fullRead, correlationId), false);
+            case HeadChanged:
+                return (new VerifyRecordProjectionResult(false, HeadChanged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
         }
 
         // Target manifest: the current head, or (historic document versions) the accepted manifest of an earlier operation of the
         // same record. Historic verification needs full read permission now; partial readers only ever see the current head.
-        var manifestCommitId = head.CurrentRecordManifestCommitId.Value;
+        var manifestCommitId = head.CurrentRecordManifestCommitId!.Value;
         var verifiedRevision = head.CommittedContentRevision;
         var verifiedOperationId = head.CommittedOperationId!.Value;
         var verifiedRoot = head.CommittedManifestRoot;
@@ -1533,6 +1490,92 @@ public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacP
         var attachmentLevels = await ProjectionLevelsAsync(scope, state.OrganizationId, authorized.Concat(readable), cancellationToken).ConfigureAwait(false);
         return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed,
             disposedAttachments.Count == 0 ? null : disposedAttachments, disposedFieldIds.Count == 0 ? null : disposedFieldIds.Order().ToList(), attachmentLevels), false);
+    }
+
+    /// <summary>A record whose head has no accepted content (a verification failure reason).</summary>
+    private const string NoCommittedContent = "NO_COMMITTED_CONTENT";
+
+    /// <summary>
+    /// The outcome of the shared record read gate: the head and whether the caller reads the record completely; a non-null
+    /// <c>FailureReasonCode</c> (<see cref="RetentionErrorCodes.RecordPurged"/>, <see cref="NoCommittedContent"/> or
+    /// <see cref="HeadChanged"/>) means nothing may be released, and the caller reports it in its own shape.
+    /// </summary>
+    private sealed record RecordReadGate(RecordContentHead Head, bool FullRead, string? FailureReasonCode);
+
+    /// <summary>
+    /// The record gate every verified content read passes (<see cref="VerifyRecordCoreAsync"/> and the document content-release decision),
+    /// in this order: registered active record and head; the caller's permission (read or edit, a governance export's complete read, otherwise
+    /// discover; concealment-safe 404); purged (C16); the record challenge (C15, after access was established); quarantine; accepted content
+    /// present; the expected head (batch); the content checkpoint's archive receipt (SEC-P12). Throws the typed failures; returns the others.
+    /// </summary>
+    private async Task<RecordReadGate> EvaluateRecordReadGateAsync(
+        IAuthorityScope scope,
+        OrganizationAuthorizationState state,
+        VerifiedProjectionSnapshot snapshot,
+        BoundActor bound,
+        Guid formRecordId,
+        RequestedAction requestedAction,
+        Guid? expectedCommittedOperationId,
+        CancellationToken cancellationToken)
+    {
+        var resource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, formRecordId, cancellationToken).ConfigureAwait(false);
+        var head = await scope.FindContentHeadAsync(state.OrganizationId, formRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
+        if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active || head is null)
+        {
+            throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
+        }
+
+        var subject = bound.AuthorityUserId.ToString("D");
+        var recordId = formRecordId.ToString("D");
+        var fullRead = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, requestedAction == RequestedAction.Edit ? "edit" : "read", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false) == SpiceDbCheckOutcome.Allowed;
+        // Phase C17: a governance export's record (read action only) is read completely through its executed data-governance grant.
+        if (!fullRead && requestedAction == RequestedAction.Read && await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false))
+        {
+            fullRead = true;
+        }
+        if (!fullRead)
+        {
+            var discover = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, "discover", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false);
+            if (discover != SpiceDbCheckOutcome.Allowed)
+            {
+                throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
+            }
+        }
+
+        // Phase C16 (OD-AI-9): a record purged by an approved retention purge is reported as purged (its business rows are gone by
+        // design): nothing is verified, nothing is quarantined, nothing is released.
+        if (head.ContentHeadPurgedOn is not null)
+        {
+            return new RecordReadGate(head, fullRead, RetentionErrorCodes.RecordPurged);
+        }
+
+        // Phase C15: after the caller's access was established, a challenged record releases nothing (no items, no readable or
+        // downloadable subset) without the caller's own unlock in the presented session.
+        await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
+
+        if (head.ContentHeadQuarantined)
+        {
+            throw AuthorityException.Quarantined("record content is quarantined");
+        }
+
+        if (head.CommittedContentRevision == 0 || head.CurrentRecordManifestCommitId is null)
+        {
+            return new RecordReadGate(head, fullRead, NoCommittedContent);
+        }
+
+        if (expectedCommittedOperationId is { } expectedOperation && head.CommittedOperationId != expectedOperation)
+        {
+            return new RecordReadGate(head, fullRead, HeadChanged);
+        }
+
+        // Protected bytes are never released before the content checkpoint holds its archive receipt (SEC-P12).
+        var checkpointJournal = await FindContentJournalForHeadAsync(scope, state.OrganizationId, head, cancellationToken).ConfigureAwait(false);
+        if (!await ContentCheckpointReceipts.IsDeliveredAsync(scope, head, checkpointJournal, cancellationToken).ConfigureAwait(false))
+        {
+            throw AuthorityException.AwaitingArchive(); // E-7: trusted receipt, not the row state (C-235: typed reason)
+        }
+
+        return new RecordReadGate(head, fullRead, null);
     }
 
     /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>

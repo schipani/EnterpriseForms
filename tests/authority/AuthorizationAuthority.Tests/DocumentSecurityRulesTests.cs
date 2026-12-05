@@ -236,7 +236,7 @@ public sealed class DocumentSecurityRulesTests
     [Theory]
     [InlineData(new[] { S, P }, S, null)]
     [InlineData(new[] { S }, S, null)]
-    [InlineData(new[] { P }, S, null)]
+    [InlineData(new[] { P }, S, DocumentSecurityErrorCodes.LevelUnavailable)] // finding 4: no permitted level is available in DS-1
     [InlineData(new[] { S, P, X }, S, DocumentSecurityErrorCodes.LevelUnavailable)]
     [InlineData(new[] { X }, X, DocumentSecurityErrorCodes.LevelUnavailable)]
     [InlineData(new[] { P }, P, DocumentSecurityErrorCodes.LevelUnavailable)]
@@ -255,6 +255,15 @@ public sealed class DocumentSecurityRulesTests
         {
             Assert.Equal(expectedCode, Assert.Throws<AuthorityException>(() => DocumentSecurityRules.ValidateProposedPolicy(permitted, minimum, DocumentSecurityAvailability.SecuredOnly)).ErrorCode);
         }
+    }
+
+    [Fact]
+    public void APermittedSetWithoutAnAvailableLevelIsRefusedOnlyWhileNoneIsAvailable()
+    {
+        Assert.Equal(DocumentSecurityErrorCodes.LevelUnavailable,
+            Assert.Throws<AuthorityException>(() => DocumentSecurityRules.ValidateProposedPolicy([P], S, DocumentSecurityAvailability.SecuredOnly)).ErrorCode);
+        // Once Protected is available the same policy is valid.
+        Assert.Equal(DocumentSecurityRules.Canonical([P]), DocumentSecurityRules.ValidateProposedPolicy([P], S, new(true, false)).PermittedLevels);
     }
 
     [Fact]

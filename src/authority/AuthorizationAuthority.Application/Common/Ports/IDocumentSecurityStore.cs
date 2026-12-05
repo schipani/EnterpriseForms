@@ -38,9 +38,22 @@ public interface IDocumentSecurityStore
 
     /// <summary>
     /// Every attachment leaf of every record's current accepted manifest in the organization, as (record, attachment) pairs (read-only).
-    /// Used by the Phase 2 activation (legacy set) and the impact preview counts.
+    /// Used by the impact preview counts (the legacy set is built from every accepted manifest, <see cref="GetAcceptedAttachmentLeavesPageAsync"/>).
     /// </summary>
     Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetCurrentAttachmentLeavesAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One page of the distinct (record, attachment) pairs of the attachment leaves of EVERY accepted manifest commit of the organization (so an
+    /// attachment deleted or replaced before the cut-over is included), read-only, ordered by attachment id then record id and starting after
+    /// <paramref name="after"/> (keyset; null for the first page); at most <paramref name="limit"/> pairs. Used by the Phase 2 activation.
+    /// </summary>
+    Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetAcceptedAttachmentLeavesPageAsync(Guid organizationId, (Guid FileAttachmentId, Guid FormRecordId)? after, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Phase 2 readiness (counts only): the attachment leaves of current, not purged heads that carry no accepted version evidence (accepted
+    /// before C10), and the number of records they belong to.
+    /// </summary>
+    Task<(int AttachmentCount, int RecordCount)> CountCurrentAttachmentsWithoutVersionEvidenceAsync(Guid organizationId, CancellationToken cancellationToken);
 
     /// <summary>Every registration of the organization (read-only; impact preview counts).</summary>
     Task<List<DocumentSecurityRegistration>> GetOrganizationRegistrationsAsync(Guid organizationId, CancellationToken cancellationToken);

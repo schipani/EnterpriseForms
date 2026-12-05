@@ -128,6 +128,8 @@ public sealed class DocumentSecurityPolicyCommandTests
     [InlineData(new[] { "Secured", "Protected", "Sealed" }, "Secured", DocumentSecurityErrorCodes.LevelUnavailable)]
     [InlineData(new[] { "Sealed" }, "Sealed", DocumentSecurityErrorCodes.LevelUnavailable)]
     [InlineData(new[] { "Protected" }, "Protected", DocumentSecurityErrorCodes.LevelUnavailable)]
+    // Finding 4: a permitted set with no currently available level would accept no new document anywhere in the organization.
+    [InlineData(new[] { "Protected" }, "Secured", DocumentSecurityErrorCodes.LevelUnavailable)]
     [InlineData(new string[0], "Secured", DocumentSecurityErrorCodes.PolicyInvalid)]
     [InlineData(new[] { "Secured" }, "Protected", DocumentSecurityErrorCodes.PolicyInvalid)]
     [InlineData(new[] { "Secured", "Secured" }, "Secured", DocumentSecurityErrorCodes.PolicyInvalid)]

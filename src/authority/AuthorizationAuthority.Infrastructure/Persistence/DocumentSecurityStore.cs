@@ -91,6 +91,32 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
         return [.. rows.Select(r => (r.FormRecordId, r.ManifestItemId))];
     }
 
+    public async Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetAcceptedAttachmentLeavesPageAsync(Guid organizationId, (Guid FileAttachmentId, Guid FormRecordId)? after, int limit, CancellationToken cancellationToken)
+    {
+        var pairs = (from commit in context.ManifestCommits
+                     join leaf in context.ManifestLeaves on commit.RecordManifestCommitId equals leaf.RecordManifestCommitId
+                     where commit.OrganizationId == organizationId && leaf.ManifestItemKindCode == AttachmentKindCode
+                     select new { commit.FormRecordId, FileAttachmentId = leaf.ManifestItemId })
+            .Distinct();
+        if (after is { } last)
+        {
+            pairs = pairs.Where(p => p.FileAttachmentId.CompareTo(last.FileAttachmentId) > 0 || (p.FileAttachmentId == last.FileAttachmentId && p.FormRecordId.CompareTo(last.FormRecordId) > 0));
+        }
+
+        var rows = await pairs.OrderBy(p => p.FileAttachmentId).ThenBy(p => p.FormRecordId).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(r => (r.FormRecordId, r.FileAttachmentId))];
+    }
+
+    public async Task<(int AttachmentCount, int RecordCount)> CountCurrentAttachmentsWithoutVersionEvidenceAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var rows = await (from head in context.ContentHeads
+                          join leaf in context.ManifestLeaves on head.CurrentRecordManifestCommitId equals leaf.RecordManifestCommitId
+                          where head.OrganizationId == organizationId && head.ContentHeadPurgedOn == null && leaf.ManifestItemKindCode == AttachmentKindCode && leaf.AttachmentVersionNumber == null
+                          select new { head.FormRecordId, leaf.ManifestItemId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return (rows.Select(r => r.ManifestItemId).Distinct().Count(), rows.Select(r => r.FormRecordId).Distinct().Count());
+    }
+
     public async Task<List<DocumentSecurityRegistration>> GetOrganizationRegistrationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
         await context.DocumentSecurityRegistrations.Where(r => r.OrganizationId == organizationId).ToListAsync(cancellationToken).ConfigureAwait(false);
 
