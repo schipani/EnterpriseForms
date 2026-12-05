@@ -143,6 +143,11 @@
       "bytes": 2649
     },
     {
+      "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
+      "sha256": "cc1ecd1f2bbab84621eed19f0e8f8ee22276f24be45112d6df2fc4343dfff0e4",
+      "bytes": 6456
+    },
+    {
       "path": "docs/architecture/C16_SEARCH_DISPOSITION.md",
       "sha256": "54e0568c07ee2af84f352bec48b9caf8dbbf2ae29db36b5fb847368002112ed1",
       "bytes": 4114
@@ -434,8 +439,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "8f3091a8e62b993c07fbdfe0e4a6e2d6c4b3862f9c6d14c89931956211a07dec",
-      "bytes": 212819
+      "sha256": "78b912cb49610e4a25a116172a44867401d5f6b9634751eb898d6a504ec26273",
+      "bytes": 213197
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -589,8 +594,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "148fed643084f9d5cdbc6faeb0c4e240c093d9dfb2f884dd12031d523127a7a1",
-      "bytes": 453125
+      "sha256": "845b73e4240f193ab7497cc1f09fe31af07c87a24594cce54d193195ac89d40c",
+      "bytes": 455657
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1039,8 +1044,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "b962ebaeddc7be4cca6d4140e9fe4c919091331743bfa3ad65b1f40005f46f8b",
-      "bytes": 14530
+      "sha256": "4b953f95436f0997ab398db743e6a97bec72fc1024aaf14363d1c4dd0ab67654",
+      "bytes": 14987
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
@@ -1119,8 +1124,8 @@
     },
     {
       "path": "docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md",
-      "sha256": "e965ba263c4a127151c4c297e95736791dc401d39ffc8b81cfd261d90ed40023",
-      "bytes": 10678
+      "sha256": "bb4834742a1b71c772048132dcfeb4d2a9ee64ddede2d3390a0551773ac655cb",
+      "bytes": 10695
     },
     {
       "path": "docs/ui/PB14_COLOR_CONTRAST.reference.ts",
@@ -1154,8 +1159,8 @@
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
-      "sha256": "bc82a1cf2e6bb283e16d0c617e7a33d66345bd5132e7d9207c68ab8e38e7b377",
-      "bytes": 14650
+      "sha256": "69e92c5a494af8faa7f05e51da369b07965d80d6ade81997299c45fb72eb0919",
+      "bytes": 14848
     },
     {
       "path": "docs/ui/c1-designer-rebuild/ACCEPTANCE_TEST_MATRIX.md",
@@ -1234,8 +1239,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "0c71cb5ec6ae1f7d931b29de19527b53c6efd1407ef46e29f9482ccbcaf6c8b1",
-      "bytes": 5692
+      "sha256": "59fa6314f1697fd7b47841c923c4118b1e906b754b5e24234f64eb1ee444e549",
+      "bytes": 5775
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",

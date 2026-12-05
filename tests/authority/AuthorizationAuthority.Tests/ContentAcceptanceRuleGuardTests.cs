@@ -242,6 +242,13 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-LANG-01 (C-245): the per-organization language entitlement table, its guard trigger and runtime grants (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements", ids[^1]);
+        var languageEntitlements = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, languageEntitlements, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", languageEntitlements, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // C17 re-review 2 (N-1, N-4, N-6): the bound hold ids written only with a re-evaluation, the grant guard bounding a target approval
         // by the request and the database clock, and the approval-time source owners (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261204192625_AuthorityC17HoldIdsAndOwnerSnapshot", ids[^1]);
