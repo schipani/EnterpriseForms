@@ -3367,6 +3367,37 @@
         }
       }
     },
+    "/internal/v1/organization-catalogs/language-entitlement/enable": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "BL-LANG-01 (delegated user; organization owner: manage_organization_localization). Clears the awaiting-enablement flag of permitted languages (the organization accepts them) with CAS on the entitlement revision. A language that is not permitted is refused (422 LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION); a stale revision is 409 LANGUAGE_ENTITLEMENT_REVISION_STALE; languages already accepted are an idempotent success. The accepted languages still need the existing LANGUAGE catalogue policy to be enabled. Journalled on the audit stream before the response.",
+        "operationId": "EnableOrganizationLanguages",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnableOrganizationLanguagesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLanguageEntitlement"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations/{organizationId}/catalog-heads/reconciliation": {
       "post": {
         "tags": [
@@ -3402,6 +3433,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrganizationCatalogReconciliationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/platform/organizations/{organizationId}/language-entitlement": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "BL-LANG-01: the organization's permitted and awaiting-enablement languages, its default language and the entitlement revision (no row = unrestricted: all ten supported languages permitted, none awaiting). Read-only; not audited (configuration, not personal data).",
+        "operationId": "GetOrganizationLanguageEntitlement",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLanguageEntitlementView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "BL-LANG-01: replaces the permitted languages (must contain en and the organization's default language; 422 LANGUAGE_ENTITLEMENT_INVALID / LANGUAGE_ENTITLEMENT_DEFAULT_REQUIRED). Newly permitted languages start awaiting enablement; withdrawn ones leave the awaiting set; stored translations, form versions and preferences are untouched. CAS on expected_entitlement_revision (0 without a row; 409 LANGUAGE_ENTITLEMENT_REVISION_STALE). Refused while the organization is offboarding (423). Journalled on the organization's audit stream and committed before the response.",
+        "operationId": "SetOrganizationLanguageEntitlement",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrganizationLanguageEntitlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLanguageEntitlementView"
                 }
               }
             }
@@ -8768,6 +8871,34 @@
           }
         }
       },
+      "EnableOrganizationLanguagesRequest": {
+        "required": [
+          "organization_id",
+          "language_codes",
+          "expected_entitlement_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_entitlement_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ErrorResponse": {
         "required": [
           "error_code",
@@ -13874,6 +14005,16 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "language_entitlement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationLanguageEntitlement"
+              }
+            ]
           }
         }
       },
@@ -14440,6 +14581,99 @@
             "type": "string"
           },
           "key_custody_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationLanguageEntitlement": {
+        "required": [
+          "permitted_language_codes",
+          "awaiting_enablement_language_codes",
+          "entitlement_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "permitted_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "awaiting_enablement_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entitlement_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "OrganizationLanguageEntitlementView": {
+        "required": [
+          "organization_id",
+          "default_language_code",
+          "supported_language_codes",
+          "permitted_language_codes",
+          "awaiting_enablement_language_codes",
+          "entitlement_revision",
+          "is_restricted",
+          "modified_on",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "default_language_code": {
+            "type": "string"
+          },
+          "supported_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permitted_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "awaiting_enablement_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entitlement_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "is_restricted": {
+            "type": "boolean"
+          },
+          "modified_on": {
             "type": [
               "null",
               "string"
@@ -15150,6 +15384,15 @@
           },
           "default_number_format_preset_key": {
             "type": "string"
+          },
+          "permitted_language_codes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -22990,6 +23233,33 @@
           }
         }
       },
+      "SetOrganizationLanguageEntitlementRequest": {
+        "required": [
+          "permitted_language_codes",
+          "expected_entitlement_revision",
+          "justification"
+        ],
+        "type": "object",
+        "properties": {
+          "permitted_language_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_entitlement_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "justification": {
+            "type": "string"
+          }
+        }
+      },
       "ShareDetails": {
         "required": [
           "record_share_id",
@@ -23644,13 +23914,13 @@
       "name": "Operator"
     },
     {
+      "name": "Platform"
+    },
+    {
       "name": "RecordChallenges"
     },
     {
       "name": "Retention"
-    },
-    {
-      "name": "Platform"
     },
     {
       "name": "Membership"

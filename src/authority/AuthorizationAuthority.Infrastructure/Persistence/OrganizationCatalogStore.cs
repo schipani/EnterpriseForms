@@ -38,6 +38,12 @@ internal sealed class OrganizationCatalogStore(AuthorityDbContext context) : IOr
 
     public void AddRevision(OrganizationCatalogHeadRevision revision) => context.OrganizationCatalogHeadRevisions.Add(revision);
 
+    public async Task<OrganizationLanguageEntitlementRow?> GetLanguageEntitlementAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        context.OrganizationLanguageEntitlements.Local.FirstOrDefault(e => e.OrganizationId == organizationId)
+        ?? await context.OrganizationLanguageEntitlements.AsTracking().FirstOrDefaultAsync(e => e.OrganizationId == organizationId, cancellationToken).ConfigureAwait(false);
+
+    public void AddLanguageEntitlement(OrganizationLanguageEntitlementRow row) => context.OrganizationLanguageEntitlements.Add(row);
+
     public Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
         context.FormVersionPublications.AsNoTracking()
             .Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == AuthorizationAuthority.Domain.Features.FieldSearch.FormVersionPublicationStates.Registered)

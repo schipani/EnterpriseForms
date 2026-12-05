@@ -173,6 +173,7 @@ public sealed class Program
         // CM-2: trust-on-first-use bootstrap only when the Authority itself runs in Development or Testing (never configurable by a request).
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(builder.Environment.EnvironmentName));
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationLanguageEntitlementService>(); // BL-LANG-01
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogReconciliationService>();
         // Phase C15: record access challenges (Authority-held passphrase hashes, unlocks and throttling; no security command, no revision change).
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IChallengeSecretHasher, AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>();
@@ -278,6 +279,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.Imports.ImportIdentityMappingEndpoints.MapImportIdentityMappingEndpoints(app); // Phase C17 (OD-AI-16)
         AuthorizationAuthority.Api.Features.Imports.ImportOperatorEndpoints.MapImportOperatorEndpoints(app); // Phase C16
         AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationCatalogEndpoints.MapOrganizationCatalogEndpoints(app); // Phase C14b
+        AuthorizationAuthority.Api.Features.OrganizationCatalogs.OrganizationLanguageEntitlementEndpoints.MapOrganizationLanguageEntitlementEndpoints(app); // BL-LANG-01
         AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeEndpoints.MapRecordChallengeEndpoints(app); // Phase C15
         AuthorizationAuthority.Api.Features.Retention.RetentionEndpoints.MapRetentionEndpoints(app); // Phase C16
         app.MapOperatorEndpoints();
