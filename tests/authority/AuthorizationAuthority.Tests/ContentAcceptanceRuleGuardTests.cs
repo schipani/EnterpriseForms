@@ -242,6 +242,16 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-1 review 2 B-m5 (C-253): the Import intent shape admits a later imported version (check constraint only; no
+        // function, trigger or privilege); no content acceptance floor.
+        Assert.Equal("20261205172525_AuthorityBlDocSec01ImportVersionIntents", ids[^1]);
+        var importVersionIntents = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205172525_AuthorityBlDocSec01ImportVersionIntents.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importVersionIntents, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importVersionIntents, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importVersionIntents, StringComparison.Ordinal);
+        Assert.Contains("(replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL", importVersionIntents, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 review note 7 (C-253): the legacy set cannot grow after the activation (guard trigger only; not SECURITY
         // DEFINER, not executable by PUBLIC); no content acceptance floor.
         Assert.Equal("20261205162028_AuthorityBlDocSec01LegacySetGuard", ids[^1]);

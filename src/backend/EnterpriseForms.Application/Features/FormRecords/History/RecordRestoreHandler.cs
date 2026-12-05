@@ -167,7 +167,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             {
                 // BL-DOCSEC-01 DS-1 (§10.4, §11.1): each restored document version has an Authority Restore intent naming the verified source
                 // version; the Authority reads the source row back, binds its digest and, for a re-added document, allocates the new id.
-                var document = await RegisterRestoreIntentAsync(context, formRecordId, loaded.Source, planned, intents, cancellationToken).ConfigureAwait(false);
+                var document = await RegisterRestoreIntentAsync(context, formRecordId, current, loaded.Source, planned, intents, cancellationToken).ConfigureAwait(false);
                 restoredDocuments.Add(await documentWriter.WriteAsync(document, context.LocalUserId, restoreAttempt, cancellationToken).ConfigureAwait(false));
             }
         }
@@ -328,9 +328,10 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
     /// BL-DOCSEC-01 DS-1: registers the Restore intent of one planned document. The source is the verified historic attachment row (its
     /// canonical bytes and signature as the historic manifest accepted them). A re-added document takes the attachment id the Authority
     /// allocated; a replaced one must be exactly the next version of the current attachment. A head accepted before C10 records no accepted
-    /// version number, so the Authority refuses an in-place restore intent there (DOCUMENT_INTENT_INVALID); nothing works around it.
+    /// version number on its leaf; an in-place restore then presents the attachment's current row from the verified current snapshot, which
+    /// the Authority accepts only when it is byte-for-byte the accepted leaf (the version is read from that verified row).
     /// </summary>
-    private async Task<RestoreDocumentPlanner.DocumentRestore> RegisterRestoreIntentAsync(RequestContext context, Guid formRecordId, VerifiedRecord source, RestoreDocumentPlanner.DocumentRestore planned, List<Guid> intents, CancellationToken cancellationToken)
+    private async Task<RestoreDocumentPlanner.DocumentRestore> RegisterRestoreIntentAsync(RequestContext context, Guid formRecordId, VerifiedRecord current, VerifiedRecord source, RestoreDocumentPlanner.DocumentRestore planned, List<Guid> intents, CancellationToken cancellationToken)
     {
         var version = planned.Source;
         var observed = source.ObservedItems.FirstOrDefault(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == version.FileAttachmentId)
@@ -340,7 +341,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         {
             intent = await documentSecurity.RegisterDocumentIntentAsync(context.ToDelegatedUser(), new RegisterDocumentIntentRequest(context.OrganizationId, formRecordId, version.FieldDefinitionId, DocumentIntentKinds.Restore,
                 version.PlaintextSizeBytes, "record-restore:" + formRecordId.ToString("N"), RestoreSource: new DocumentRestoreSource(version.FileAttachmentId, version.VersionNumber, observed.CanonicalBytesBase64, observed.RowSignatureBase64),
-                RestoreIntoNewAttachment: planned.Readded), cancellationToken).ConfigureAwait(false);
+                RestoreIntoNewAttachment: planned.Readded, CurrentAttachmentRow: planned.Readded ? null : DocumentCurrentAttachmentRow.From(current.ObservedItems, planned.TargetFileAttachmentId)), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
@@ -367,7 +368,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         {
             try
             {
-                await documentSecurity.AbandonDocumentIntentAsync(context.ToDelegatedUser(), new AbandonDocumentIntentRequest(context.OrganizationId, intentId, "RESTORE_NOT_COMMITTED"), CancellationToken.None).ConfigureAwait(false);
+                await documentSecurity.AbandonDocumentIntentAsync(context.ToDelegatedUser(), new AbandonDocumentIntentRequest(context.OrganizationId, intentId, DocumentIntentAbandonReasons.RestoreNotCommitted), CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
             {

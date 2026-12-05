@@ -275,6 +275,10 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.IntentStateName == "Open" && fileAttachmentIds.Contains(i.FileAttachmentId))
                 .OrderBy(i => i.DocumentAttachmentIntentId).ToList());
 
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetConsumedIntentsForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.IntentStateName == "Consumed")
+                .OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
         public Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.DocumentIntents.Any(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.ReplacedAttachmentVersionNumber == null));
 

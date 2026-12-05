@@ -18,7 +18,8 @@ public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommitt
 public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinitionId, Guid? FormRecordGroupId, string FieldDataType, string InvariantText, Guid? FieldOptionId, string? OptionLabel);
 
 /// <summary>How to stream one admitted document version (used within the same step only; never persisted).</summary>
-public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope);
+/// <param name="RetainedVersion">True for a retained earlier version (its release decision names its version number).</param>
+public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope, bool RetainedVersion = false);
 
 /// <summary>BL-DOCSEC-01 DS-1: what one export content-release decision names (recorded values only for <c>ExportDownload</c>).</summary>
 public sealed record ExportDocumentReleaseRequest(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, bool RetainedVersion, string ReleasePurpose, Guid ExportAuthorizationId,
@@ -357,6 +358,12 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         {
             // BL-DOCSEC-01 DS-1 (§5.5): nothing is decrypted without a released decision of the Authority.
             throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, document.FormRecordId);
+        }
+
+        if (!release.Covers(document.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
+        {
+            // Defence in depth (C-253 review 2, B-m4): a released decision about another record, attachment or version opens nothing.
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, DocumentSecurityErrorCodes.DecisionUnavailable, document.FormRecordId);
         }
 
         Stream opened;
@@ -761,7 +768,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
 
     private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained) =>
         new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
-            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version)));
+            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained));
 }
 
 /// <summary>Detection sources of export security incidents (codes only).</summary>

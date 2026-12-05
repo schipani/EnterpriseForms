@@ -116,7 +116,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         // BL-DOCSEC-01 DS-1 (§4.3 Phase 1, §11.1): every Begin registers an Authority intent; the Authority allocates the new attachment's
         // id, checks Edit or share-Replace, the record challenge and the level. A refused or failed registration refuses the Begin (fail
         // closed); nothing is opened without an intent.
-        var intent = await RegisterIntentAsync(context, request, sessionId, serverBinding, cancellationToken).ConfigureAwait(false);
+        var intent = await RegisterIntentAsync(context, request, sessionId, serverBinding, DocumentCurrentAttachmentRow.From(verified.ObservedItems, request.ReplacesFileAttachmentId), cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var chunkCount = (int)Math.Ceiling(request.SizeBytes / (double)UploadLimits.ChunkSizeBytes);
         var session = new UploadSession
@@ -211,19 +211,22 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
 
     /// <summary>
     /// Registers the session's intent with the Authority. Interactive uploads register a NewDocument or Replacement intent (the token is
-    /// returned once); server-bound uploads register an Import intent (C13 first versions) or a NewDocument/Replacement intent bound at once.
+    /// returned once); server-bound uploads register an Import intent (every C13 version: the first, and later versions of the same
+    /// imported attachment, both bound by the Authority to its import evidence) or a NewDocument/Replacement intent bound at once (C17
+    /// migration, which has no Authority import authorization). A replacement presents the attachment's current row from the verified
+    /// snapshot; the Authority uses it only for a head accepted before C10 WP8 and only after checking it is the accepted row.
     /// </summary>
-    private async Task<DocumentAttachmentIntentResult> RegisterIntentAsync(RequestContext context, BeginUploadRequest request, Guid sessionId, ServerDocumentContentBinding? serverBinding, CancellationToken cancellationToken)
+    private async Task<DocumentAttachmentIntentResult> RegisterIntentAsync(RequestContext context, BeginUploadRequest request, Guid sessionId, ServerDocumentContentBinding? serverBinding, DocumentCurrentAttachmentRow? currentRow, CancellationToken cancellationToken)
     {
         var user = context.ToDelegatedUser();
-        var import = serverBinding?.ImportBinding is not null && request.ReplacesFileAttachmentId is null;
+        var import = serverBinding?.ImportBinding is not null;
         var kind = import ? DocumentIntentKinds.Import : request.ReplacesFileAttachmentId is null ? DocumentIntentKinds.NewDocument : DocumentIntentKinds.Replacement;
         DocumentAttachmentIntentResult intent;
         try
         {
             intent = await documentSecurity.RegisterDocumentIntentAsync(user, new RegisterDocumentIntentRequest(context.OrganizationId, request.FormRecordId, request.FieldDefinitionId, kind, request.SizeBytes,
-                "upload-session:" + sessionId.ToString("N"), request.RequestedDocumentSecurityLevel, kind == DocumentIntentKinds.Replacement ? request.ReplacesFileAttachmentId : null,
-                ImportBinding: import ? serverBinding!.ImportBinding : null), cancellationToken).ConfigureAwait(false);
+                "upload-session:" + sessionId.ToString("N"), request.RequestedDocumentSecurityLevel, request.ReplacesFileAttachmentId,
+                ImportBinding: import ? serverBinding!.ImportBinding : null, CurrentAttachmentRow: request.ReplacesFileAttachmentId is null ? null : currentRow), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {

@@ -34,6 +34,12 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<List<DocumentAttachmentIntent>> GetConsumedIntentsForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+        await context.DocumentAttachmentIntents.AsNoTracking()
+            .Where(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.IntentStateName == DocumentIntentStateNames.Consumed)
+            .OrderBy(i => i.DocumentAttachmentIntentId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
     public Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
         context.DocumentAttachmentIntents.AnyAsync(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.ReplacedAttachmentVersionNumber == null, cancellationToken);
 

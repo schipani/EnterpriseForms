@@ -1610,13 +1610,12 @@ public sealed class ImportExecutionService(
             await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
             try
             {
-                // BL-DOCSEC-01 DS-1 (§11.1): the document's intent is bound to the bytes of the approved manifest. A first version is an Import
-                // intent under the live import authorization and its approved item-set digest; a later version is a replacement intent bound
-                // at once to the manifest digest (the import contract has no replacement import). The Authority refuses the Commit if the
-                // processed bytes differ.
-                var binding = new ServerDocumentContentBinding(version.Sha256Hex, version.VersionNumber == 1
-                    ? new DocumentImportBinding(job.AuthorityImportAuthorizationId ?? throw EvidenceMismatch(), approvedItemSetDigestHex, version.Sha256Hex)
-                    : null);
+                // BL-DOCSEC-01 DS-1 (§11.1): every version's intent is an Import intent under the live import authorization and its approved
+                // item-set digest. The Authority checks the approved manifest lists these bytes: as version 1 for a first version; for a later
+                // version, as the next version of the document whose current accepted version an import intent of the same authorization
+                // produced. The Authority refuses the Commit if the processed bytes differ.
+                var binding = new ServerDocumentContentBinding(version.Sha256Hex,
+                    new DocumentImportBinding(job.AuthorityImportAuthorizationId ?? throw EvidenceMismatch(), approvedItemSetDigestHex, version.Sha256Hex));
                 upload = await documents.BeginAsync(context, new BeginUploadRequest(item.FormRecordId, version.FileFieldDefinitionId, version.FileName, version.DeclaredContentType, version.ByteLength,
                     version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, binding, cancellationToken).ConfigureAwait(false);
             }

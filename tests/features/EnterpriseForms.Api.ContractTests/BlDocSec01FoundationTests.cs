@@ -6,6 +6,7 @@ using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.Documents.UploadSessions;
+using EnterpriseForms.Application.Features.Exports.Generation;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Application.Features.Organizations;
 using EnterpriseForms.Contracts.Features;
@@ -354,6 +355,55 @@ public sealed class BlDocSec01FoundationTests
             Assert.DoesNotContain(token, o.ToString()!, StringComparison.Ordinal);
             Assert.Contains("[redacted]", o.ToString()!, StringComparison.Ordinal);
         });
+    }
+
+    // ---- review 2: retention code (B-m1) and the export decision's identity (B-m4) ----
+
+    [Fact]
+    public void AVersionDisposedByRetentionKeepsTheExistingBusinessCodeStatusAndText()
+    {
+        var fromError = Assert.IsType<BusinessException>(DocumentSecurityRefusals.ToBusiness(new AuthorityClientException(DocumentSecurityErrorCodes.VersionDisposedByRetention, 410, false, "authority text")));
+        var fromDecision = DocumentContentRelease.Refused(DocumentSecurityErrorCodes.VersionDisposedByRetention);
+        Assert.All(new[] { fromError, fromDecision }, e =>
+            Assert.Equal(("CONTENT_DISPOSED_BY_RETENTION", 410, "this earlier document version was disposed by retention"), (e.ErrorCode, e.HttpStatusCode, e.Message)));
+    }
+
+    [Theory]
+    [InlineData("record")]
+    [InlineData("attachment")]
+    [InlineData("version")]
+    [InlineData("current-for-retained")]
+    public async Task AnExportReadRefusesAReleasedDecisionAboutAnotherDocument(string mismatch)
+    {
+        var record = Guid.CreateVersion7();
+        var attachment = Guid.CreateVersion7();
+        var retained = mismatch is "version" or "current-for-retained";
+        var document = new ExportDocumentHandle(record, attachment, 2, "documents/key", new VerifiedDocumentEnvelope(2, "AES-256-GCM", 2, "ref", [], [], 0, null, null, null), retained);
+        var decision = new DocumentContentReleaseDecision(true, null, DocumentSecurityLevels.Secured, 1, 1, 1, Guid.CreateVersion7(),
+            mismatch == "record" ? Guid.CreateVersion7() : record, mismatch == "attachment" ? Guid.CreateVersion7() : attachment,
+            mismatch switch { "version" => 1, "current-for-retained" => null, _ => 2 });
+        var opened = 0;
+        var source = new VerifiedExportRecordSource(null!, null!, Stubs.Create<IAuthorizationAuthorityClient>((m, _) => throw new NotSupportedException(m.Name)),
+            Stubs.Create<IFileStorageProvider>((m, _) => { opened++; throw new NotSupportedException(m.Name); }), null!, null!, new BlDocSec01DocumentSecurityFake());
+
+        var refusal = await Assert.ThrowsAsync<ExportRecordException>(() => source.OpenDocumentAsync(Uploader, document, decision, Stream.Null, Ct));
+        Assert.Equal((ExportRecordFailures.AuthorizationChanged, DocumentSecurityErrorCodes.DecisionUnavailable, 0), (refusal.Failure, refusal.DetailCode, opened));
+    }
+
+    [Theory]
+    [InlineData(2, false, true)]
+    [InlineData(null, false, true)]
+    [InlineData(2, true, true)]
+    [InlineData(null, true, false)]
+    [InlineData(3, false, false)]
+    public void ADecisionCoversOnlyItsOwnRecordAttachmentAndVersion(int? decidedVersion, bool retained, bool covered)
+    {
+        var record = Guid.CreateVersion7();
+        var attachment = Guid.CreateVersion7();
+        var decision = new DocumentContentReleaseDecision(true, null, DocumentSecurityLevels.Secured, 1, 1, 1, Guid.CreateVersion7(), record, attachment, decidedVersion);
+        Assert.Equal(covered, decision.Covers(record, attachment, 2, retained));
+        Assert.False(decision.Covers(Guid.CreateVersion7(), attachment, 2, retained));
+        Assert.False(decision.Covers(record, Guid.CreateVersion7(), 2, retained));
     }
 
     // ---- helpers ----

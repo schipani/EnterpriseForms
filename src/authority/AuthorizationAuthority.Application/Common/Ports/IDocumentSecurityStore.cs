@@ -19,6 +19,12 @@ public interface IDocumentSecurityStore
     /// <summary>The Open intents of the organization for the given attachments (tracked).</summary>
     Task<List<DocumentAttachmentIntent>> GetOpenIntentsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The Consumed intents of the organization for one attachment (read-only), ordered by intent id. Used to bind a later imported version
+    /// to the import intent that produced the accepted version before it.
+    /// </summary>
+    Task<List<DocumentAttachmentIntent>> GetConsumedIntentsForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
+
     /// <summary>Whether any intent (any state) of the organization holds this attachment id for a new attachment.</summary>
     Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
 

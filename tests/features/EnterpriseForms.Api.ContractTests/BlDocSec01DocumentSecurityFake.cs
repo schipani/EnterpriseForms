@@ -90,17 +90,17 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
 
         if (ReleaseRefusals.TryGetValue(request.FileAttachmentId, out var code))
         {
-            return Task.FromResult(new DocumentContentReleaseDecision(false, code, Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7()));
+            return Task.FromResult(new DocumentContentReleaseDecision(false, code, Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));
         }
 
         if (request.ReleasePurpose == DocumentContentReleasePurposes.ExportDownload
             && (request.RecordedDocumentSecurityLevel != Level.Level || request.RecordedRegistrationRevision != Level.Revision))
         {
-            return Task.FromResult(new DocumentContentReleaseDecision(false, DocumentSecurityErrorCodes.ExportDocumentSecurityChanged, Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7()));
+            return Task.FromResult(new DocumentContentReleaseDecision(false, DocumentSecurityErrorCodes.ExportDocumentSecurityChanged, Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));
         }
 
         return Task.FromResult(new DocumentContentReleaseDecision(Level.Level == DocumentSecurityLevels.Secured, Level.Level == DocumentSecurityLevels.Secured ? null : DocumentSecurityErrorCodes.WithheldFromExport,
-            Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7()));
+            Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));
     }
 
     /// <summary>The policy every read returns (the default policy at authorization revision 1 unless set).</summary>

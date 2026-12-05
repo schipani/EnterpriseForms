@@ -273,8 +273,23 @@ public sealed record DocumentRestoreSource(
     string SourceCanonicalBytesBase64,
     string SourceRowSignatureBase64);
 
-/// <summary>An import or migration binding: the live import authorization, its verified manifest digest and the document's digest from that manifest.</summary>
+/// <summary>
+/// An import binding: the live import authorization, its verified manifest digest and the document's digest from that manifest. With
+/// <c>ReplacesFileAttachmentId</c> the intent is a later version of an imported attachment: the replaced attachment's accepted version must
+/// have been produced by an import intent of the same authorization, and the approved manifest must list this digest and size as the next
+/// version of the same document.
+/// </summary>
 public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex);
+
+/// <summary>
+/// The current accepted row of the attachment an intent replaces (replacement, in-place restore, later import version), as the verified
+/// snapshot holds it. The Authority uses it only when its own accepted leaf has no version evidence (a head accepted before C10 WP8): the
+/// row must then be byte-for-byte the accepted leaf (canonical digest and row signature) and name this organization, record, field and
+/// attachment; the intent binds the version number read from that verified row. A presented row is always verified when sent.
+/// </summary>
+/// <param name="CanonicalBytesBase64">The canonical signed bytes of the current attachment version row.</param>
+/// <param name="RowSignatureBase64">Its row signature.</param>
+public sealed record DocumentCurrentAttachmentRow(string CanonicalBytesBase64, string RowSignatureBase64);
 
 /// <summary>
 /// Registers an intent for every path that creates an attachment version (§11.1). The Authority checks Edit or share-Replace
@@ -293,7 +308,8 @@ public sealed record RegisterDocumentIntentRequest(
     Guid? ReplacesFileAttachmentId = null,
     DocumentRestoreSource? RestoreSource = null,
     DocumentImportBinding? ImportBinding = null,
-    bool RestoreIntoNewAttachment = false);
+    bool RestoreIntoNewAttachment = false,
+    DocumentCurrentAttachmentRow? CurrentAttachmentRow = null);
 
 /// <summary>
 /// The registered intent. <c>IntentTokenBase64</c> (256 bits) is returned once, only for interactive intents; the Authority keeps its
@@ -362,7 +378,10 @@ public sealed record AuthorizeDocumentContentReleaseRequest(
 /// <summary>
 /// The decision. <c>Released</c> false carries a stable <c>RefusalReasonCode</c>. <c>DocumentSecurityLevel</c> and
 /// <c>RegistrationRevision</c> are returned only once the permission gates passed (never for an unauthorized caller);
-/// <c>RegistrationRevision</c> is 0 for a pre-cut-over (legacy) attachment without a registration.
+/// <c>RegistrationRevision</c> is 0 for a pre-cut-over (legacy) attachment without a registration. <c>FormRecordId</c>,
+/// <c>FileAttachmentId</c> and <c>AttachmentVersionNumber</c> name what the decision is about: the requested version, or for the current
+/// version the accepted leaf's version (null only for a current leaf accepted before C10 WP8 version evidence). A consumer opens content
+/// only when they name exactly the document it is about to open.
 /// </summary>
 public sealed record DocumentContentReleaseDecision(
     bool Released,
@@ -371,7 +390,10 @@ public sealed record DocumentContentReleaseDecision(
     long? RegistrationRevision,
     long AuthorizationRevision,
     long CommittedContentRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    Guid FormRecordId,
+    Guid FileAttachmentId,
+    int? AttachmentVersionNumber);
 
 /// <summary>An attachment's level in the verified projection, returned only alongside an authorized attachment item.</summary>
 /// <param name="RegistrationRevision">0 for an unregistered pre-cut-over attachment (Secured).</param>

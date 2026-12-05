@@ -154,9 +154,10 @@ public sealed partial class ContentService
                 break;
             case DocumentIntentKinds.Replacement:
             {
-                var target = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, request.ReplacesFileAttachmentId!.Value, currentLeaves, cancellationToken).ConfigureAwait(false);
+                var (target, acceptedVersion) = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, request.ReplacesFileAttachmentId!.Value, currentLeaves,
+                    request.CurrentAttachmentRow, cancellationToken).ConfigureAwait(false);
                 intent.FileAttachmentId = target.ManifestItemId;
-                intent.ReplacedAttachmentVersionNumber = target.AttachmentVersionNumber;
+                intent.ReplacedAttachmentVersionNumber = acceptedVersion;
                 var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
                 break;
@@ -182,9 +183,10 @@ public sealed partial class ContentService
                 }
                 else
                 {
-                    var target = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, source.SourceFileAttachmentId, currentLeaves, cancellationToken).ConfigureAwait(false);
+                    var (target, acceptedVersion) = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, source.SourceFileAttachmentId, currentLeaves,
+                        request.CurrentAttachmentRow, cancellationToken).ConfigureAwait(false);
                     intent.FileAttachmentId = target.ManifestItemId;
-                    intent.ReplacedAttachmentVersionNumber = target.AttachmentVersionNumber;
+                    intent.ReplacedAttachmentVersionNumber = acceptedVersion;
                     sourceLevel = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -192,9 +194,26 @@ public sealed partial class ContentService
                 break;
             }
 
+            case DocumentIntentKinds.Import when request.ReplacesFileAttachmentId is { } importedAttachment:
+            {
+                // A later version of an imported attachment: bound to its current accepted version (verified, as a replacement) and to the
+                // import evidence the Authority holds (the version before it was produced by this import; the approved manifest lists the next).
+                var (target, acceptedVersion) = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, importedAttachment, currentLeaves,
+                    request.CurrentAttachmentRow, cancellationToken).ConfigureAwait(false);
+                var (manifestDigest, contentSha256) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now, (importedAttachment, acceptedVersion), cancellationToken).ConfigureAwait(false);
+                intent.FileAttachmentId = target.ManifestItemId;
+                intent.ReplacedAttachmentVersionNumber = acceptedVersion;
+                intent.ImportAuthorizationId = request.ImportBinding!.ImportAuthorizationId;
+                intent.ImportManifestDigest = manifestDigest;
+                intent.BoundContentSha256 = contentSha256;
+                var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                break;
+            }
+
             case DocumentIntentKinds.Import:
             {
-                var (manifestDigest, contentSha256) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
+                var (manifestDigest, contentSha256) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now, null, cancellationToken).ConfigureAwait(false);
                 intent.FileAttachmentId = Guid.CreateVersion7();
                 intent.ImportAuthorizationId = request.ImportBinding!.ImportAuthorizationId;
                 intent.ImportManifestDigest = manifestDigest;
@@ -446,10 +465,13 @@ public sealed partial class ContentService
 
         var shapeValid = request.IntentKind switch
         {
-            DocumentIntentKinds.NewDocument => request.ReplacesFileAttachmentId is null && request.RestoreSource is null && request.ImportBinding is null && !request.RestoreIntoNewAttachment,
+            DocumentIntentKinds.NewDocument => request.ReplacesFileAttachmentId is null && request.RestoreSource is null && request.ImportBinding is null && !request.RestoreIntoNewAttachment && request.CurrentAttachmentRow is null,
             DocumentIntentKinds.Replacement => request.ReplacesFileAttachmentId is { } r && r != Guid.Empty && request.RestoreSource is null && request.ImportBinding is null && !request.RestoreIntoNewAttachment,
-            DocumentIntentKinds.Restore => request.RestoreSource is { SourceAttachmentVersionNumber: >= 1 } s && s.SourceFileAttachmentId != Guid.Empty && request.ReplacesFileAttachmentId is null && request.ImportBinding is null,
-            DocumentIntentKinds.Import => request.ImportBinding is { } b && b.ImportAuthorizationId != Guid.Empty && request.ReplacesFileAttachmentId is null && request.RestoreSource is null && !request.RestoreIntoNewAttachment,
+            DocumentIntentKinds.Restore => request.RestoreSource is { SourceAttachmentVersionNumber: >= 1 } s && s.SourceFileAttachmentId != Guid.Empty && request.ReplacesFileAttachmentId is null && request.ImportBinding is null
+                                           && !(request.RestoreIntoNewAttachment && request.CurrentAttachmentRow is not null),
+            // A later version of an imported attachment names the attachment it replaces; a first version never carries a current row.
+            DocumentIntentKinds.Import => request.ImportBinding is { } b && b.ImportAuthorizationId != Guid.Empty && request.ReplacesFileAttachmentId != Guid.Empty && request.RestoreSource is null && !request.RestoreIntoNewAttachment
+                                          && (request.ReplacesFileAttachmentId is not null || request.CurrentAttachmentRow is null),
             _ => false,
         };
         if (!shapeValid)
@@ -458,8 +480,14 @@ public sealed partial class ContentService
         }
     }
 
-    /// <summary>The current accepted leaf of an attachment of the record and field (the field from the Authority's identity binding).</summary>
-    private static async Task<RecordManifestLeaf> RequireCurrentAttachmentAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, Guid fieldDefinitionId, Guid fileAttachmentId, IReadOnlyList<RecordManifestLeaf> currentLeaves, CancellationToken cancellationToken)
+    /// <summary>
+    /// The current accepted leaf of an attachment of the record and field (the field from the Authority's identity binding) and its accepted
+    /// version number. The version is the leaf's own evidence; for a leaf accepted before C10 WP8 (no version evidence) it is read from the
+    /// presented current row, which must be byte-for-byte that accepted leaf (<see cref="VerifyCurrentAttachmentRow"/>). Without either,
+    /// the intent is refused: an unverified business version is never trusted. A presented row is verified whenever it is sent.
+    /// </summary>
+    private static async Task<(RecordManifestLeaf Leaf, int AcceptedVersion)> RequireCurrentAttachmentAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, Guid fieldDefinitionId, Guid fileAttachmentId,
+        IReadOnlyList<RecordManifestLeaf> currentLeaves, DocumentCurrentAttachmentRow? presented, CancellationToken cancellationToken)
     {
         var leaf = currentLeaves.FirstOrDefault(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && l.ManifestItemId == fileAttachmentId);
         var identity = leaf is null ? null : (await scope.FindItemIdentitiesAsync([fileAttachmentId], cancellationToken).ConfigureAwait(false)).FirstOrDefault(i => i.OrganizationId == organizationId && i.FormRecordId == formRecordId);
@@ -468,12 +496,58 @@ public sealed partial class ContentService
             throw new AuthorityException(DocumentSecurityErrorCodes.IntentInvalid, 422, false, "the attachment is not a current document of this record and field");
         }
 
-        if (leaf.AttachmentVersionNumber is not >= 1)
+        int? verified = presented is null ? null : VerifyCurrentAttachmentRow(presented, leaf, organizationId, formRecordId, fieldDefinitionId, fileAttachmentId);
+        if (leaf.AttachmentVersionNumber is { } own and >= 1)
         {
-            throw new AuthorityException(DocumentSecurityErrorCodes.IntentInvalid, 422, false, "the attachment's accepted version is not recorded; it cannot be replaced through an intent");
+            return verified is { } read && read != own
+                ? throw new AuthorityException(DocumentSecurityErrorCodes.IntentInvalid, 422, false, "the presented current row is not the attachment's accepted version")
+                : (leaf, own);
         }
 
-        return leaf;
+        // C10 WP8: a head accepted before version evidence existed. Its accepted version is the one the verified current row carries.
+        return verified is { } version
+            ? (leaf, version)
+            : throw new AuthorityException(DocumentSecurityErrorCodes.IntentInvalid, 422, false, "the attachment's accepted version is not recorded; present its current verified row");
+    }
+
+    /// <summary>
+    /// A presented current attachment row: canonical, of this organization, record, field and attachment, carrying a version number, and
+    /// byte-for-byte the accepted leaf (its canonical payload digest and row signature, compared in fixed time). Returns its version number.
+    /// </summary>
+    private static int VerifyCurrentAttachmentRow(DocumentCurrentAttachmentRow presented, RecordManifestLeaf leaf, Guid organizationId, Guid formRecordId, Guid fieldDefinitionId, Guid fileAttachmentId)
+    {
+        static AuthorityException Unverified(string detail) => new(DocumentSecurityErrorCodes.IntentInvalid, 422, false, detail);
+        byte[] bytes;
+        byte[] signature;
+        RowCanonicalDocument document;
+        try
+        {
+            bytes = Convert.FromBase64String(presented.CanonicalBytesBase64 ?? string.Empty);
+            signature = Convert.FromBase64String(presented.RowSignatureBase64 ?? string.Empty);
+            document = RowCanonicalDecoder.Decode(bytes);
+        }
+        catch (Exception ex) when (ex is FormatException or IntegrityFormatException)
+        {
+            throw Unverified("the presented current attachment row is not canonical");
+        }
+
+        var digest = SHA256.HashData(bytes);
+        if (!CryptographicOperations.FixedTimeEquals(digest, leaf.CanonicalPayloadDigest) || signature.Length != leaf.RowSignature.Length || !CryptographicOperations.FixedTimeEquals(signature, leaf.RowSignature))
+        {
+            throw Unverified("the presented current attachment row is not the accepted row");
+        }
+
+        var version = document.Column("version_number")?.AsInt32();
+        if (document.Column("file_attachment_id")?.AsUuid() != fileAttachmentId
+            || document.Column(ContentDeltaRules.RecordColumn)?.AsUuid() != formRecordId
+            || document.Column(ContentDeltaRules.FieldColumn)?.AsUuid() != fieldDefinitionId
+            || RowCanonicalHeader.Parse(bytes).OrganizationId != organizationId
+            || version is not >= 1)
+        {
+            throw Unverified("the presented current attachment row is not a version of this record's field and attachment");
+        }
+
+        return version.Value;
     }
 
     /// <summary>
@@ -564,9 +638,14 @@ public sealed partial class ContentService
     /// <summary>
     /// Import binding (§11.1): a live import authorization of this organization requested by the caller, under which this record was
     /// approved; <c>VerifiedManifestDigestHex</c> is the authorization's approved item-set digest; the record's approved item lists a document
-    /// entry for this field with exactly the bound content digest and the declared size.
+    /// entry for this field with exactly the bound content digest and the declared size: version 1 for a new attachment. For a later version
+    /// (<paramref name="replaced"/>: the attachment and its verified accepted version N-1) the accepted version N-1 must have been produced
+    /// by a consumed import intent of the same authorization, and the approved manifest must list, for the same document (attachment
+    /// ordinal) whose version N-1 has exactly that intent's bound digest, version N with the bound digest and declared size. A business-held
+    /// digest alone never binds a later imported version.
     /// </summary>
-    private static async Task<(byte[] ManifestDigest, byte[] ContentSha256)> VerifyImportBindingAsync(IAuthorityScope scope, Guid organizationId, RegisterDocumentIntentRequest request, Guid actorUserId, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<(byte[] ManifestDigest, byte[] ContentSha256)> VerifyImportBindingAsync(IAuthorityScope scope, Guid organizationId, RegisterDocumentIntentRequest request, Guid actorUserId, DateTimeOffset now,
+        (Guid FileAttachmentId, int AcceptedVersion)? replaced, CancellationToken cancellationToken)
     {
         static AuthorityException Unverified(string detail) => new(DocumentSecurityErrorCodes.ImportBindingUnverified, 422, false, detail);
         var binding = request.ImportBinding!;
@@ -589,11 +668,37 @@ public sealed partial class ContentService
             throw Unverified("the record was not approved under this import");
         }
 
-        var entries = System.Text.Json.JsonSerializer.Deserialize<List<ImportDocumentEntry>>(item.DocumentEntriesJson, CanonicalJson.Options) ?? [];
+        var entries = (System.Text.Json.JsonSerializer.Deserialize<List<ImportDocumentEntry>>(item.DocumentEntriesJson, CanonicalJson.Options) ?? [])
+            .Where(e => e.FileFieldDefinitionId == request.FieldDefinitionId).ToList();
         var expectedHex = Convert.ToHexStringLower(contentSha256);
-        if (!entries.Any(e => e.FileFieldDefinitionId == request.FieldDefinitionId && string.Equals(e.ManifestSha256Hex, expectedHex, StringComparison.OrdinalIgnoreCase) && e.DocumentSizeBytes == request.DeclaredContentSizeBytes))
+        bool Lists(ImportDocumentEntry e, int version) =>
+            e.DocumentVersionNumber == version && string.Equals(e.ManifestSha256Hex, expectedHex, StringComparison.OrdinalIgnoreCase) && e.DocumentSizeBytes == request.DeclaredContentSizeBytes;
+        if (replaced is not { } previous)
         {
-            throw Unverified("the approved import lists no such document for this field");
+            if (!entries.Any(e => Lists(e, 1)))
+            {
+                throw Unverified("the approved import lists no such first document version for this field");
+            }
+
+            return ([.. authorization.ApprovedItemSetDigest], contentSha256);
+        }
+
+        // The accepted version N-1 was produced by this import: a consumed import intent of the same authorization for this attachment whose
+        // produced version is N-1 (version numbers of one attachment are accepted once each), with the digest it was bound to.
+        var producer = (await scope.DocumentSecurity.GetConsumedIntentsForAttachmentAsync(organizationId, previous.FileAttachmentId, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(i => i.IntentKindName == DocumentIntentKinds.Import && i.ImportAuthorizationId == authorization.ImportAuthorizationId && i.FormRecordId == request.FormRecordId
+                && (i.ReplacedAttachmentVersionNumber ?? 0) + 1 == previous.AcceptedVersion && i.BoundContentSha256 is { Length: 32 });
+        if (producer is null)
+        {
+            throw Unverified("the attachment's accepted version was not produced by this import");
+        }
+
+        var producedHex = Convert.ToHexStringLower(producer.BoundContentSha256!);
+        var ordinals = entries.Where(e => e.DocumentVersionNumber == previous.AcceptedVersion && string.Equals(e.ManifestSha256Hex, producedHex, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.AttachmentOrdinal).ToHashSet();
+        if (!entries.Any(e => ordinals.Contains(e.AttachmentOrdinal) && Lists(e, previous.AcceptedVersion + 1)))
+        {
+            throw Unverified("the approved import lists no such next version of this document");
         }
 
         return ([.. authorization.ApprovedItemSetDigest], contentSha256);
@@ -742,7 +847,7 @@ public sealed partial class ContentService
 
             var effective = DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, DocumentAvailability);
             var level = matched.IntendedDocumentSecurityLevel;
-            if (matched.IntentKindName is DocumentIntentKinds.NewDocument or DocumentIntentKinds.Import)
+            if (matched.ReplacedAttachmentVersionNumber is null && matched.IntentKindName is DocumentIntentKinds.NewDocument or DocumentIntentKinds.Import)
             {
                 DocumentSecurityRules.RequireNewDocumentLevel(level, effective, DocumentAvailability);
             }
@@ -795,8 +900,8 @@ public sealed partial class ContentService
             return DocumentSecurityErrorCodes.CommitIntentMismatch;
         }
 
-        // A new attachment of an interactive or restore intent starts at version 1 (an import keeps the version its approved manifest lists).
-        if (intent.ReplacedAttachmentVersionNumber is null && intent.IntentKindName != DocumentIntentKinds.Import && version != 1)
+        // A new attachment of every intent kind starts at version 1 (a first import version is bound to its manifest's version 1 entry).
+        if (intent.ReplacedAttachmentVersionNumber is null && version != 1)
         {
             return DocumentSecurityErrorCodes.CommitIntentMismatch;
         }
@@ -1002,7 +1107,8 @@ public sealed partial class ContentService
         // 4. The level.
         var level = (await AttachmentLevelsAsync(scope, state.OrganizationId, [request.FileAttachmentId], cancellationToken).ConfigureAwait(false))[request.FileAttachmentId];
         DocumentContentReleaseDecision Decide(bool released, string? reason) =>
-            new(released, reason, level.RegistrationMissing ? null : level.DocumentSecurityLevel, level.RegistrationMissing ? null : level.RegistrationRevision, state.AuthorizationRevision, head.CommittedContentRevision, correlationId);
+            new(released, reason, level.RegistrationMissing ? null : level.DocumentSecurityLevel, level.RegistrationMissing ? null : level.RegistrationRevision, state.AuthorizationRevision, head.CommittedContentRevision, correlationId,
+                request.FormRecordId, request.FileAttachmentId, releasedVersion);
 
         if (level.RegistrationMissing)
         {

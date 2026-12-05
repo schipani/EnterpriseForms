@@ -53,6 +53,12 @@ public static class DocumentSecurityErrorCodes
     public const string IntentTokenInvalid = "DOCUMENT_INTENT_TOKEN_INVALID";
     public const string IntentInvalid = "DOCUMENT_INTENT_INVALID";
 
+    /// <summary>The Authority's code for a version whose content an approved retention purge disposed (mapped to <see cref="ContentDisposedByRetention"/>).</summary>
+    public const string VersionDisposedByRetention = "DOCUMENT_VERSION_DISPOSED_BY_RETENTION";
+
+    /// <summary>The existing business code (C16) of an earlier document version disposed by retention.</summary>
+    public const string ContentDisposedByRetention = "CONTENT_DISPOSED_BY_RETENTION";
+
     /// <summary>The business code of a document whose content-release decision could not be obtained (fail closed).</summary>
     public const string DecisionUnavailable = "DOCUMENT_SECURITY_DECISION_UNAVAILABLE";
 }
@@ -66,8 +72,25 @@ public sealed record EffectiveDocumentSecuritySettings(IReadOnlyList<string> Eff
 /// <summary>A C16 restore source: the accepted attachment version row the Authority reads back and verifies.</summary>
 public sealed record DocumentRestoreSource(Guid SourceFileAttachmentId, int SourceAttachmentVersionNumber, string SourceCanonicalBytesBase64, string SourceRowSignatureBase64);
 
-/// <summary>A C13 import binding: the live import authorization, its approved item-set digest and the document's manifest digest.</summary>
+/// <summary>
+/// A C13 import binding: the live import authorization, its approved item-set digest and the document's manifest digest. With
+/// <c>ReplacesFileAttachmentId</c> it registers a later version of an imported attachment, which the Authority binds to the import
+/// intent that produced the version before it and to the approved manifest's next version of the same document (never a business digest).
+/// </summary>
 public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex);
+
+/// <summary>
+/// The current accepted row of the attachment an intent replaces, from the verified snapshot. The Authority uses it only for a head
+/// accepted before C10 WP8 (no version evidence on its leaf), after checking it is byte-for-byte the accepted leaf.
+/// </summary>
+public sealed record DocumentCurrentAttachmentRow(string CanonicalBytesBase64, string RowSignatureBase64)
+{
+    /// <summary>The row of an attachment in a verified snapshot, or null when the snapshot does not hold it.</summary>
+    public static DocumentCurrentAttachmentRow? From(IEnumerable<StagedContentItem> observedItems, Guid? fileAttachmentId) =>
+        fileAttachmentId is { } id && observedItems.FirstOrDefault(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == id) is { } item
+            ? new DocumentCurrentAttachmentRow(item.CanonicalBytesBase64, item.RowSignatureBase64)
+            : null;
+}
 
 /// <summary>Registers an intent for a path that creates an attachment version (§11.1).</summary>
 public sealed record RegisterDocumentIntentRequest(
@@ -81,7 +104,8 @@ public sealed record RegisterDocumentIntentRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReplacesFileAttachmentId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRestoreSource? RestoreSource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentImportBinding? ImportBinding = null,
-    bool RestoreIntoNewAttachment = false);
+    bool RestoreIntoNewAttachment = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentCurrentAttachmentRow? CurrentAttachmentRow = null);
 
 /// <summary>The registered intent. <c>IntentTokenBase64</c> is returned once for interactive intents; it is never persisted or logged.</summary>
 public sealed record DocumentAttachmentIntentResult(
@@ -138,7 +162,11 @@ public sealed record AuthorizeDocumentContentReleaseRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordedDocumentSecurityLevel = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RecordedRegistrationRevision = null);
 
-/// <summary>The decision. <c>Released</c> false carries a stable refusal code.</summary>
+/// <summary>
+/// The decision. <c>Released</c> false carries a stable refusal code. <c>FormRecordId</c>, <c>FileAttachmentId</c> and
+/// <c>AttachmentVersionNumber</c> name the document version the Authority decided about (the version is null only for a current version
+/// accepted before C10 WP8); content is opened only under a decision naming exactly that document.
+/// </summary>
 public sealed record DocumentContentReleaseDecision(
     bool Released,
     string? RefusalReasonCode,
@@ -146,7 +174,18 @@ public sealed record DocumentContentReleaseDecision(
     long? RegistrationRevision,
     long AuthorizationRevision,
     long CommittedContentRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    Guid FormRecordId,
+    Guid FileAttachmentId,
+    int? AttachmentVersionNumber)
+{
+    /// <summary>
+    /// Whether this decision is about exactly <paramref name="fileAttachmentId"/> version <paramref name="versionNumber"/> of
+    /// <paramref name="formRecordId"/>. A decision without a version (a current pre-C10 version) only covers the current version.
+    /// </summary>
+    public bool Covers(Guid formRecordId, Guid fileAttachmentId, int versionNumber, bool retainedVersion) =>
+        FormRecordId == formRecordId && FileAttachmentId == fileAttachmentId && (AttachmentVersionNumber is { } version ? version == versionNumber : !retainedVersion);
+}
 
 /// <summary>An attachment's level in the verified projection (only alongside an authorized attachment).</summary>
 public sealed record AttachmentDocumentSecurity(Guid FileAttachmentId, string DocumentSecurityLevel, long RegistrationRevision, bool RegistrationMissing = false);
@@ -201,8 +240,14 @@ public static class DocumentSecurityRefusals
             return ex;
         }
 
-        return ex.HttpStatusCode >= 500
-            ? new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; try again shortly")
+        if (ex.HttpStatusCode >= 500)
+        {
+            return new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; try again shortly");
+        }
+
+        // G-P1: a version disposed by retention keeps the existing business code, status and text (C16-AIR-02).
+        return ex.ErrorCode == DocumentSecurityErrorCodes.VersionDisposedByRetention
+            ? DocumentContentRelease.DisposedByRetention()
             : new BusinessException(ex.ErrorCode, ex.HttpStatusCode is >= 400 and < 500 ? ex.HttpStatusCode : 409, ex.Message);
     }
 }
@@ -238,10 +283,19 @@ public static class DocumentContentRelease
         return decision.Released ? decision : throw Refused(decision.RefusalReasonCode);
     }
 
+    /// <summary>G-P1: the existing business error of a version disposed by retention (code, status and text unchanged, C16-AIR-02).</summary>
+    public static BusinessException DisposedByRetention() =>
+        new(DocumentSecurityErrorCodes.ContentDisposedByRetention, 410, "this earlier document version was disposed by retention");
+
     /// <summary>The business error of a refused release (the Authority's stable code; never a document identity or level detail).</summary>
     public static BusinessException Refused(string? refusalReasonCode)
     {
         var code = string.IsNullOrWhiteSpace(refusalReasonCode) ? DocumentSecurityErrorCodes.DecisionUnavailable : refusalReasonCode;
+        if (code == DocumentSecurityErrorCodes.VersionDisposedByRetention)
+        {
+            return DisposedByRetention();
+        }
+
         var status = code switch
         {
             DocumentSecurityErrorCodes.RegistrationMissing => 423,

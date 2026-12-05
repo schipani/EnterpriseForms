@@ -9463,7 +9463,10 @@
           "registration_revision",
           "authorization_revision",
           "committed_content_revision",
-          "correlation_id"
+          "correlation_id",
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number"
         ],
         "type": "object",
         "properties": {
@@ -9510,6 +9513,38 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DocumentCurrentAttachmentRow": {
+        "required": [
+          "canonical_bytes_base64",
+          "row_signature_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "canonical_bytes_base64": {
+            "type": "string"
+          },
+          "row_signature_base64": {
+            "type": "string"
           }
         }
       },
@@ -21285,6 +21320,16 @@
           "restore_into_new_attachment": {
             "type": "boolean",
             "default": false
+          },
+          "current_attachment_row": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentCurrentAttachmentRow"
+              }
+            ]
           }
         }
       },

@@ -278,4 +278,35 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         Assert.Contains("written once", await DocSecRefusalAsync(LegacyInsert, org, Guid.CreateVersion7()), StringComparison.Ordinal);
     }
+
+    private static string ImportIntentInsert(string replaced) =>
+        "INSERT INTO authority.document_attachment_intents (document_attachment_intent_id, organization_id, form_record_id, form_definition_id, field_definition_id, file_attachment_id, "
+        + "intent_kind_name, upload_session_reference, intended_document_security_level, intent_creator_user_id, declared_content_size_bytes, replaced_attachment_version_number, "
+        + "import_authorization_id, import_manifest_digest, bound_content_sha256, intent_state_name, intent_authorization_revision, intent_created_on, intent_expires_on) "
+        + "VALUES (@row, @org, '0199a2b3-c4d5-7e6f-8123-456789abcd01', gen_random_uuid(), gen_random_uuid(), '0199a2b3-c4d5-7e6f-8123-456789abcd02', 'Import', 'import-1', 'Secured', "
+        + "gen_random_uuid(), 1000, " + replaced + ", gen_random_uuid(), decode(repeat('42', 32), 'hex'), decode(repeat('09', 32), 'hex'), 'Open', 1, now(), now() + interval '1 hour')";
+
+    [Fact]
+    public async Task DocSecLaterImportVersionIntentsFitTheShapeAndTheirConsumedChainIsReadBack()
+    {
+        // C-253 review 2 B-m5: an Import intent may name the attachment version it follows (>= 1, never 0) under the migrated shape
+        // constraint; the runtime store reads back the consumed intents of an attachment (the Authority-held evidence of an import chain).
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ImportIntentInsert("NULL"), org, first));
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ImportIntentInsert("1"), org, second));
+        Assert.StartsWith("23514", await DocSecRefusalAsync(ImportIntentInsert("0"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(
+            "UPDATE authority.document_attachment_intents SET intent_state_name = 'Consumed', intent_closed_on = now(), consumed_by_content_change_operation_id = gen_random_uuid() WHERE document_attachment_intent_id = @row",
+            org, first));
+
+        var store = RuntimeStore();
+        await using var scope = await store.BeginScopeAsync(Ct);
+        var consumed = await scope.DocumentSecurity.GetConsumedIntentsForAttachmentAsync(org, Guid.Parse("0199a2b3-c4d5-7e6f-8123-456789abcd02"), Ct);
+        var only = Assert.Single(consumed);
+        Assert.Equal((first, "Import", (int?)null), (only.DocumentAttachmentIntentId, only.IntentKindName, only.ReplacedAttachmentVersionNumber));
+        Assert.Empty(await scope.DocumentSecurity.GetConsumedIntentsForAttachmentAsync(Guid.CreateVersion7(), Guid.Parse("0199a2b3-c4d5-7e6f-8123-456789abcd02"), Ct));
+    }
 }

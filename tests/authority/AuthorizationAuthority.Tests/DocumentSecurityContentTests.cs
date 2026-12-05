@@ -576,27 +576,107 @@ public sealed class DocumentSecurityContentTests
         Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, restore).IntentStateName);
     }
 
-    [Fact]
-    public async Task APreC10HeadRestoreHasADefinedResult()
+    /// <summary>Removes the C10 WP8 version evidence from every leaf of the document (a head accepted before WP8).</summary>
+    private static void StripVersionEvidence(H h)
     {
-        // A head accepted before the C10 version evidence: no replacement or in-place restore intent (its accepted version is unknown),
-        // while a restore into a new attachment verifies by the source's digest and signature and is accepted.
-        var h = await WorldAsync();
         foreach (var leaf in h.Store.ManifestLeaves.Where(l => l.ManifestItemId == h.Document))
         {
             leaf.AttachmentVersionNumber = null;
             leaf.AttachmentContentFingerprint = null;
         }
-
-        var source = SourceOf(h);
-        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r", RestoreSource: source))));
-        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h))));
-        var restore = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r", RestoreSource: source, RestoreIntoNewAttachment: true));
-        Assert.Equal(DocumentSecurityLevels.Secured, restore.IntendedDocumentSecurityLevel);
-        Assert.True(restore.ContentBound);
     }
 
-    private static ImportAuthorization Import(H h, Guid requestedBy, long size = 1000, byte fill = 9, bool revoked = false)
+    private static RecordManifestLeaf CurrentLeaf(H h) => h.Store.ManifestLeaves.Single(l => l.ManifestItemId == h.Document && l.RecordManifestCommitId == h.Head.CurrentRecordManifestCommitId);
+
+    /// <summary>The attachment's current accepted row and signature, as the business presents it from its verified snapshot.</summary>
+    private static DocumentCurrentAttachmentRow CurrentRow(H h, Guid? attachment = null)
+    {
+        var (row, signature) = h.Accepted.Single(a => a.Row.ItemId == (attachment ?? h.Document));
+        return new DocumentCurrentAttachmentRow(row.Base64, Convert.ToBase64String(signature));
+    }
+
+    [Fact]
+    public async Task APreC10HeadIsReplacedInPhase1ThroughItsVerifiedCurrentRow()
+    {
+        // C-253 review 2 B-M1: a head accepted before the C10 version evidence. The presented current row is verified against the accepted
+        // leaf (canonical payload digest and row signature) and its version number is bound; without it the version is unknown and refused.
+        var h = await WorldAsync();
+        StripVersionEvidence(h);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h))));
+
+        var intent = await RegisterAsync(h, ReplacementIntent(h) with { CurrentAttachmentRow = CurrentRow(h) });
+        Assert.Equal(h.Document, intent.FileAttachmentId);
+        Assert.Equal(1, intent.ReplacedAttachmentVersionNumber);
+        Assert.Equal(1, Stored(h, intent).ReplacedAttachmentVersionNumber);
+        await BindAsync(h, intent, 4);
+        await WriteAsync(h, Replaced(h, fill: 4));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, intent).IntentStateName);
+        Assert.Equal(2, h.Head.CommittedContentRevision);
+        Assert.Equal(2, CurrentLeaf(h).AttachmentVersionNumber);
+    }
+
+    [Fact]
+    public async Task APreC10HeadIsRestoredInPlaceInPhase1ThroughItsVerifiedCurrentRow()
+    {
+        var h = await WorldAsync();
+        var source = SourceOf(h);
+        await WriteAsync(h, Replaced(h, fill: 4)); // version 2 is current (Phase 1, no intent)
+        StripVersionEvidence(h);
+        var inPlace = new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "restore-pre-c10", RestoreSource: source);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, inPlace)));
+
+        var restore = await RegisterAsync(h, inPlace with { CurrentAttachmentRow = CurrentRow(h) });
+        Assert.Equal(h.Document, restore.FileAttachmentId);
+        Assert.Equal(2, restore.ReplacedAttachmentVersionNumber);
+        await WriteAsync(h, Replaced(h, fill: 9, version: 3));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, restore).IntentStateName);
+
+        // A restore into a new attachment carries no current row (its target does not exist yet).
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, inPlace with { RestoreIntoNewAttachment = true, CurrentAttachmentRow = CurrentRow(h) })));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, NewIntent(h) with { CurrentAttachmentRow = CurrentRow(h) })));
+    }
+
+    public static TheoryData<string> Tampering() => ["signature", "other-row", "forged-version", "malformed", "empty"];
+
+    [Theory]
+    [MemberData(nameof(Tampering))]
+    public async Task ATamperedPresentedCurrentRowIsRefusedAndBindsNothing(string tamper)
+    {
+        var h = await WorldAsync();
+        StripVersionEvidence(h);
+        var genuine = CurrentRow(h);
+        var presented = tamper switch
+        {
+            "signature" => genuine with { RowSignatureBase64 = Convert.ToBase64String(new byte[32]) },
+            "other-row" => CurrentRow(h, h.Other),
+            // The same attachment, re-encoded claiming version 7, with the genuine signature: not the accepted bytes.
+            "forged-version" => genuine with { CanonicalBytesBase64 = h.Stage([Doc(h, h.Document, version: 7)], Guid.CreateVersion7()).Single().Base64 },
+            "malformed" => genuine with { CanonicalBytesBase64 = Convert.ToBase64String([1, 2, 3]) },
+            _ => new DocumentCurrentAttachmentRow(string.Empty, string.Empty),
+        };
+
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h) with { CurrentAttachmentRow = presented })));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h,
+            new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r", RestoreSource: SourceOf(h), CurrentAttachmentRow: presented))));
+        Assert.Empty(h.Store.DocumentIntents);
+    }
+
+    [Fact]
+    public async Task APresentedRowIsVerifiedEvenWhenTheLeafCarriesItsVersion()
+    {
+        var h = await WorldAsync();
+        Assert.Equal(1, (await RegisterAsync(h, ReplacementIntent(h) with { CurrentAttachmentRow = CurrentRow(h) })).ReplacedAttachmentVersionNumber);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h) with { CurrentAttachmentRow = CurrentRow(h, h.Other) })));
+
+        // Leaf evidence and the verified row disagree (a defective or tampered leaf): refused, neither is chosen.
+        CurrentLeaf(h).AttachmentVersionNumber = 5;
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h) with { CurrentAttachmentRow = CurrentRow(h) })));
+    }
+
+    private static ImportAuthorization Import(H h, Guid requestedBy, long size = 1000, byte fill = 9, bool revoked = false) =>
+        Import(h, requestedBy, [new(0, 1, Ids.DocumentField, Hex(fill), size)], revoked);
+
+    private static ImportAuthorization Import(H h, Guid requestedBy, List<ImportDocumentEntry> entries, bool revoked = false)
     {
         var authorization = new ImportAuthorization
         {
@@ -607,7 +687,7 @@ public sealed class DocumentSecurityContentTests
         h.Store.ImportItems.Add(new ImportAuthorizationItem
         {
             ImportAuthorizationItemId = Guid.CreateVersion7(), ImportAuthorizationId = authorization.ImportAuthorizationId, OrganizationId = h.Org, DerivedFormRecordId = h.Record, FormDefinitionId = Ids.Form,
-            DocumentEntriesJson = JsonSerializer.Serialize(new List<ImportDocumentEntry> { new(0, 1, Ids.DocumentField, Hex(fill), size) }, CanonicalJson.Options), DocumentEntryCount = 1,
+            DocumentEntriesJson = JsonSerializer.Serialize(entries, CanonicalJson.Options), DocumentEntryCount = entries.Count,
         });
         return authorization;
     }
@@ -633,6 +713,81 @@ public sealed class DocumentSecurityContentTests
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, live, size: 999))));
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, Import(h, h.Owner, revoked: true)))));
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, Import(h, h.Contributor)))));
+    }
+
+    private static RegisterDocumentIntentRequest NextImportIntent(H h, ImportAuthorization authorization, Guid attachment, byte fill, bool withRow = true) =>
+        new(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Import, 1000, "import-next", ReplacesFileAttachmentId: attachment,
+            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, Hex(0x42), Hex(fill)), CurrentAttachmentRow: withRow ? CurrentRow(h, attachment) : null);
+
+    [Fact]
+    public async Task ALaterImportedVersionIsBoundToTheAuthoritysImportEvidenceAndAHostileSwapIsRefused()
+    {
+        // C-253 review 2 B-m5: version 2 of an imported document is an Import intent bound to the previous accepted version (produced by a
+        // consumed import intent of the same authorization) and to the approved manifest entry for version 2, never a business-held digest.
+        var h = await WorldAsync();
+        var authorization = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
+        var first = await RegisterAsync(h, ImportIntent(h, authorization));
+        var attachment = first.FileAttachmentId;
+        await WriteAsync(h, [.. h.Rows(), Doc(h, attachment)]);
+
+        // The bytes the manifest does not list for version 2 are refused at registration.
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, authorization, attachment, 7))));
+
+        var second = await RegisterAsync(h, NextImportIntent(h, authorization, attachment, 4));
+        Assert.Equal((attachment, 1, true, (string?)null), (second.FileAttachmentId, second.ReplacedAttachmentVersionNumber, second.ContentBound, second.IntentTokenBase64));
+        Assert.Equal(Fill(32, 4), Stored(h, second).BoundContentSha256);
+        Assert.Equal(authorization.ImportAuthorizationId, Stored(h, second).ImportAuthorizationId);
+
+        // A hostile swap of the version-2 bytes (another digest staged under the intent) is refused at Commit; nothing is accepted.
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, attachment, fill: 7, version: 2)])));
+        Assert.Equal(2, h.Head.CommittedContentRevision);
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, second).IntentStateName);
+
+        await WriteAsync(h, [.. h.Rows(), Doc(h, attachment, fill: 4, version: 2)]);
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, second).IntentStateName);
+        Assert.Equal(DocumentSecurityLevels.Secured, h.Store.DocumentRegistrations.Single(r => r.FileAttachmentId == attachment).DocumentSecurityLevel);
+
+        // The manifest lists no version 3: the chain ends.
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, authorization, attachment, 4))));
+    }
+
+    [Fact]
+    public async Task ALaterImportedVersionNeedsAnAuthorityVerifiedChain()
+    {
+        var h = await WorldAsync();
+        // h.Document version 1 was accepted without an import intent: a manifest listing its version 2 does not extend it.
+        var notImported = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, notImported, h.Document, 5))));
+
+        // A version produced by one import authorization is not extended by another (even listing the same bytes).
+        var producing = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
+        var first = await RegisterAsync(h, ImportIntent(h, producing));
+        await WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId)]);
+        var other = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, other, first.FileAttachmentId, 4))));
+
+        // Version 2 listed for another document (another ordinal whose version 1 has other bytes) does not bind.
+        var crossed = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(1, 1, Ids.DocumentField, Hex(8), 1000), new(1, 2, Ids.DocumentField, Hex(6), 1000)]);
+        var crossedFirst = await RegisterAsync(h, ImportIntent(h, crossed) with { UploadSessionReference = "import-crossed" });
+        await WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId), Doc(h, crossedFirst.FileAttachmentId)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, crossed, crossedFirst.FileAttachmentId, 6))));
+
+        // A current row without a replaced attachment is refused (the shape of a first version).
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, producing) with { CurrentAttachmentRow = CurrentRow(h) })));
+
+        // A first imported version must be the manifest's version 1.
+        var secondOnly = Import(h, h.Owner, [new(0, 2, Ids.DocumentField, Hex(3), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, secondOnly, fill: 3))));
+    }
+
+    [Fact]
+    public async Task ANewAttachmentIsAcceptedThroughAnIntentOnlyAsItsVersion1()
+    {
+        var h = await WorldAsync();
+        var intent = await BoundNewAsync(h, 3);
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId, 3, version: 2)])));
+        var imported = await RegisterAsync(h, ImportIntent(h, Import(h, h.Owner, fill: 5), fill: 5));
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, imported.FileAttachmentId, 5, version: 2)])));
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------
@@ -766,6 +921,8 @@ public sealed class DocumentSecurityContentTests
         Assert.Equal(recordedLevel, decision.DocumentSecurityLevel);
         Assert.Equal(recordedRevision, decision.RegistrationRevision);
         Assert.Equal(h.Head.CommittedContentRevision, decision.CommittedContentRevision);
+        // C-253 review 2 B-m4: the decision names the record, attachment and accepted version it is about.
+        Assert.Equal((h.Record, h.Document, (int?)1), (decision.FormRecordId, decision.FileAttachmentId, decision.AttachmentVersionNumber));
     }
 
     [Fact]
