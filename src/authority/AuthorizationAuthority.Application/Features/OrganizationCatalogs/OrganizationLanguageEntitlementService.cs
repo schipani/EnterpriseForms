@@ -66,7 +66,7 @@ public sealed class OrganizationLanguageEntitlementService(IAuthorityStore store
             // The default language is unknown (the organization has no committed defaults head): a set that could withdraw it cannot be verified.
             var existing = await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(organizationId, cancellationToken).ConfigureAwait(false);
             var current = existing?.PermittedLanguageCodes ?? [.. OrganizationLanguageEntitlementRules.SupportedLanguageCodes];
-            if (request.PermittedLanguageCodes is null || current.Except(request.PermittedLanguageCodes, StringComparer.Ordinal).Any())
+            if (request.PermittedLanguageCodes is not null && current.Except(request.PermittedLanguageCodes, StringComparer.Ordinal).Any())
             {
                 throw new AuthorityException(OrganizationCatalogErrorCodes.HeadMissing, 409, false, "the organization has no catalogue head for its defaults; it is not bootstrapped, so the permitted languages cannot be narrowed");
             }

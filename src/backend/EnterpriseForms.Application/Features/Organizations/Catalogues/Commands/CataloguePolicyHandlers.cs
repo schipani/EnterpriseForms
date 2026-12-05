@@ -230,6 +230,7 @@ public sealed class CataloguePolicyHandlers(
 
         // Accepting is the LAST step: every other validation (and the policy command) has passed first, so a refused request never leaves
         // a language accepted. A retry after a failure here replays the policy command idempotently and accepts again (idempotent too).
+        // (Accept-only requests carry no expected-head check: the Authority checks the entitlement revision, and a retry after a failed accept must not be refused for heads its own policy command advanced.)
         if (accepted)
         {
             await AcceptLanguagesAsync(context, accepting, cancellationToken).ConfigureAwait(false);
