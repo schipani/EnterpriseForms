@@ -15,8 +15,8 @@ const JUSTIFICATION_MAX = 500;
 /**
  * BL-LANG-01 (PG-072 details): the languages the platform permits for one organization. Shows the permitted set, the languages that
  * await the organization's own enablement, and — for any active operator — an editor with the shared checklist and a justification.
- * Newly permitted languages never become available by themselves; stored data is never changed. The Authority audits each view and
- * change and refuses a stale revision (reload) or an invalid set (its code is shown localized).
+ * Newly permitted languages never become available by themselves; stored data is never changed. The Authority audits each change and
+ * refuses a stale revision (reload) or an invalid set (its code is shown localized).
  */
 export function OrganizationLanguagesCard({ organizationId }: { organizationId: string }) {
   const t = useText();

@@ -36,7 +36,7 @@ export function CheckboxGroup({ legend, options, onCheckedChange, helpText, erro
   const errorId = `${id}-error`;
   const describedBy = [helpText ? helpId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1" aria-describedby={describedBy} aria-invalid={error ? true : undefined}>
+    <fieldset className="flex min-w-0 flex-col gap-1" aria-describedby={describedBy}>
       <legend className={`mb-1 ${legendClass}`}>
         {legend}
         {required ? <RequiredMarker /> : null}

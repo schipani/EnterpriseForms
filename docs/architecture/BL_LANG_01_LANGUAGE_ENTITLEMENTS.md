@@ -25,8 +25,10 @@ engine, translation catalogues, form translations and the §4F fallback chain ar
 3. The default language (ORGANIZATION_DEFAULTS, or `en` without settings) must be effective: not awaiting, not disabled; refused otherwise
    (`LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION` / existing `DEFAULT_DISABLED`).
 4. Withdrawing a language that is the default is refused (`LANGUAGE_ENTITLEMENT_DEFAULT_REQUIRED`) — no invalid effective configuration.
-5. An organization manager cannot enable a language that is not permitted (`LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION`) and cannot touch another
-   organization's entitlement (delegated actor binding).
+5. An organization manager cannot enable a language that is not permitted (`LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION`). The Authority enable
+   command acts only on the organization of the verified delegated actor binding, needs the localization-manage permission, and is refused
+   while the organization is quarantined or its gate is closed. Narrowing the permitted set while the organization has no committed defaults
+   head is refused (`CATALOG_HEAD_MISSING`): the default language cannot be verified.
 6. Stored data is never changed: translations, published form versions, historical records, user preference rows and form source languages stay as
    stored. A language that is no longer effective resolves through the existing fallback (disabled-language behaviour of C14b, OD-C14b-6);
    existing translations stay visible read-only (“Disabled by organization”); re-permitting and re-enabling restores them.
@@ -49,6 +51,10 @@ engine, translation catalogues, form translations and the §4F fallback chain ar
 
 * The entitlement row is Authority state outside the security-command journal: an AuthorityDb restore from an older backup would restore an older
   entitlement (not an authorization rollback; narrowing is re-applied by the platform operator). Journal replay for it is a production item.
-* Enabling = Authority enable command followed by the existing LANGUAGE policy command; a failure between them leaves the language accepted but
-  still policy-disabled (retry is idempotent).
+* Enabling = the existing LANGUAGE policy command first (all validation, stale-revision and idempotency checks), then the Authority accept
+  command as the last step. A failure between them leaves the policy row removed but the language still awaiting (still unavailable); a retry
+  replays the policy command idempotently and accepts. An accept-only request (no policy row to remove) is checked against the entitlement
+  revision read with the request, not against the caller's LANGUAGE head revision; a retry after a lost successful response reports
+  `CATALOG_NO_CHANGE`.
 * The platform operation is a single-operator audited action (no two-person approval); acceptable for configuration of availability only.
+* Review residuals (recorded): the PG-044 policies listing cursor is not bound to the entitlement revision (a page boundary may straddle an entitlement change; the next request re-reads the effective state); the entitlement GET is a read and is not audited; permitting/accepting does not by itself notify the organization's administrators.

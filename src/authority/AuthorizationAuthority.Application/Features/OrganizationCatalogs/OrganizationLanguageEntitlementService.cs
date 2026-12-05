@@ -43,7 +43,7 @@ public sealed class OrganizationLanguageEntitlementService(IAuthorityStore store
         var state = await scope.ReadOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false, "no such organization");
         var row = await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(organizationId, cancellationToken).ConfigureAwait(false);
-        return View(state.OrganizationId, await DefaultLanguageAsync(scope, organizationId, cancellationToken).ConfigureAwait(false), row, correlationId);
+        return View(state.OrganizationId, (await DefaultLanguageAsync(scope, organizationId, cancellationToken).ConfigureAwait(false)) ?? OrganizationCatalogBodies.SystemDefaults.DefaultLanguageCode, row, correlationId);
     }
 
     /// <summary>Replaces the permitted set (design §2). Committed with its audit event before the response; refused while the organization is offboarding.</summary>
@@ -61,6 +61,19 @@ public sealed class OrganizationLanguageEntitlementService(IAuthorityStore store
         OrganizationWriteFence.Require(state);
 
         var defaultLanguage = await DefaultLanguageAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
+        if (defaultLanguage is null)
+        {
+            // The default language is unknown (the organization has no committed defaults head): a set that could withdraw it cannot be verified.
+            var existing = await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(organizationId, cancellationToken).ConfigureAwait(false);
+            var current = existing?.PermittedLanguageCodes ?? [.. OrganizationLanguageEntitlementRules.SupportedLanguageCodes];
+            if (request.PermittedLanguageCodes is null || current.Except(request.PermittedLanguageCodes, StringComparer.Ordinal).Any())
+            {
+                throw new AuthorityException(OrganizationCatalogErrorCodes.HeadMissing, 409, false, "the organization has no catalogue head for its defaults; it is not bootstrapped, so the permitted languages cannot be narrowed");
+            }
+
+            defaultLanguage = OrganizationCatalogBodies.SystemDefaults.DefaultLanguageCode;
+        }
+
         switch (OrganizationLanguageEntitlementRules.Check(request.PermittedLanguageCodes, defaultLanguage))
         {
             case EntitlementCheck.Invalid:
@@ -140,6 +153,12 @@ public sealed class OrganizationLanguageEntitlementService(IAuthorityStore store
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
         OrganizationWriteFence.Require(state);
+        if (state.IntegrityQuarantineEnabled)
+        {
+            throw AuthorityException.Quarantined("organization quarantined");
+        }
+
+        OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
         if (!OrganizationCatalogPermissions.Holds(graph, state.OrganizationId, bound.AuthorityUserId, OrganizationCatalogPermissions.ManageLocalization))
@@ -227,13 +246,13 @@ public sealed class OrganizationLanguageEntitlementService(IAuthorityStore store
     public static OrganizationLanguageEntitlement? ForHeads(OrganizationLanguageEntitlementRow? row) =>
         row is null ? null : new OrganizationLanguageEntitlement([.. row.PermittedLanguageCodes], [.. row.AwaitingEnablementLanguageCodes], row.EntitlementRevision);
 
-    /// <summary>The organization's default language: the committed ORGANIZATION_DEFAULTS body, or the system default (<c>en</c>) while it has none.</summary>
-    internal static async Task<string> DefaultLanguageAsync(IAuthorityScope scope, Guid organizationId, CancellationToken cancellationToken)
+    /// <summary>The organization's default language: the committed ORGANIZATION_DEFAULTS body, or null while it has no defaults head.</summary>
+    internal static async Task<string?> DefaultLanguageAsync(IAuthorityScope scope, Guid organizationId, CancellationToken cancellationToken)
     {
         var head = (await scope.OrganizationCatalogs.GetHeadsAsync(organizationId, cancellationToken).ConfigureAwait(false)).FirstOrDefault(h => h.CatalogTypeKey == OrganizationCatalogTypeKeys.OrganizationDefaults);
         if (head is null)
         {
-            return OrganizationCatalogBodies.SystemDefaults.DefaultLanguageCode;
+            return null;
         }
 
         var stored = await scope.OrganizationCatalogs.FindRevisionAsync(head.CommittedCatalogCommandId, head.CatalogTypeKey, cancellationToken).ConfigureAwait(false)

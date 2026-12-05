@@ -114,7 +114,7 @@ public sealed class AuthorityPlatformClient(HttpClient http, IOptions<PlatformCo
     public Task<OrganizationDirectoryDetail> GetOrganizationAsync(string subject, Guid organizationId, Guid correlationId, CancellationToken cancellationToken) =>
         SendAsync<OrganizationDirectoryDetail>(HttpMethod.Get, $"internal/v1/platform/organizations/{organizationId:D}", subject, null, correlationId, cancellationToken);
 
-    /// <summary>BL-LANG-01: one organization's language entitlement (the Authority audits the view on the organization's stream).</summary>
+    /// <summary>BL-LANG-01: one organization's language entitlement (a read; only changes are audited).</summary>
     public Task<OrganizationLanguageEntitlementView> GetLanguageEntitlementAsync(string subject, Guid organizationId, Guid correlationId, CancellationToken cancellationToken) =>
         SendAsync<OrganizationLanguageEntitlementView>(HttpMethod.Get, $"internal/v1/platform/organizations/{organizationId:D}/language-entitlement", subject, null, correlationId, cancellationToken);
 

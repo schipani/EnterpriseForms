@@ -185,11 +185,11 @@ public sealed class OrganizationLanguageEntitlementTests
     }
 
     [Fact]
-    public async Task WithoutCatalogueHeadsTheSystemDefaultLanguageEnglishApplies()
+    public async Task WithoutCatalogueHeadsTheSetCannotBeNarrowedBecauseTheDefaultIsUnverifiable()
     {
-        var view = await SetAsync(["en", "it"], 0);
-        Assert.Equal("en", view.DefaultLanguageCode);
-        Assert.Equal(["en", "it"], view.PermittedLanguageCodes);
+        Assert.Equal(OrganizationCatalogErrorCodes.HeadMissing, await RefusedAsync(() => SetAsync(["en", "it"], 0)));
+        Assert.Empty(world.Store.LanguageEntitlements);
+        Assert.Equal(0, Journaled(OrganizationLanguageEntitlementService.ChangedEvent));
     }
 
     [Fact]
@@ -318,6 +318,17 @@ public sealed class OrganizationLanguageEntitlementTests
         await SetAsync(["en", "fr"], 1);
         State.OrganizationWriteFenceEnabled = true;
         Assert.Equal(AuthorityErrorCodes.OrganizationWriteFrozen, await RefusedAsync(() => EnableAsync(world.OrganizationOwner, 2, "fr")));
+        Assert.Equal(["fr"], world.Store.LanguageEntitlements.Single().AwaitingEnablementLanguageCodes);
+    }
+
+    [Fact]
+    public async Task EnablingIsRefusedWhileTheOrganizationIsQuarantined()
+    {
+        await BootstrapAsync();
+        await SetAsync(["en"], 0);
+        await SetAsync(["en", "fr"], 1);
+        State.IntegrityQuarantineEnabled = true;
+        Assert.Equal(AuthorityErrorCodes.IntegrityQuarantine, await RefusedAsync(() => EnableAsync(world.OrganizationOwner, 2, "fr")));
         Assert.Equal(["fr"], world.Store.LanguageEntitlements.Single().AwaitingEnablementLanguageCodes);
     }
 

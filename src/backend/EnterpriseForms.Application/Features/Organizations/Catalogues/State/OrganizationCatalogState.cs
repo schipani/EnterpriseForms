@@ -208,6 +208,9 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
     /// <summary>The entries the organization's own policy rows disable (without the BL-LANG-01 entitlement merge): what PG-044 shows and counts.</summary>
     public bool IsDisabledByPolicy(string catalogTypeKey, Guid entryId) => policyDisabledByType.TryGetValue(catalogTypeKey, out var set) && set.Contains(entryId);
 
+    /// <summary>The number of entries the organization's own policy rows disable (excludes languages unavailable through the platform entitlement).</summary>
+    public int PolicyDisabledCount(string catalogTypeKey) => policyDisabledByType.TryGetValue(catalogTypeKey, out var set) ? set.Count : 0;
+
     public OptionAvailabilityResolution ResolveFieldOption(FieldOptionAvailabilityRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
