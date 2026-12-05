@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_LANG_02_REGIONAL_LANGUAGE_VARIANTS_PROPOSAL.md",
-      "sha256": "702c7b8f590940e6a71320f13fd08ad93328461bd47945c72b0c5c831c9470b6",
-      "bytes": 49518
+      "sha256": "1c6023c9de45ac711b29c3d5ca8cb77c99d46afceae061542aedd1220bb5dbdf",
+      "bytes": 114310
     },
     {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "09e27fc1936905827f32104dfc360e52ea03588fc374da4ff454ec9073d11a66",
-      "bytes": 23996
+      "sha256": "da67b3a16c06d4d6f90fd139aa0446d0cf14ab892f8521c41a9d708176cf7d01",
+      "bytes": 24529
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "64971c2f08b25a2bca7159d9fee0ed017c861bee509f4844550e3efa00e2064e",
-      "bytes": 460625
+      "sha256": "792150f67161ebd086080f18df2837c44e8f3b7551b189838e995d506348d7cf",
+      "bytes": 461326
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1054,8 +1054,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "9afb34c0e92963f2a298327f14ff9c87c8da3c372272ea1951c301a422971259",
-      "bytes": 16345
+      "sha256": "88445cddd40d122c1b5801d73046b0225754e7b0b31139530025ba0b6880cfba",
+      "bytes": 16497
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
