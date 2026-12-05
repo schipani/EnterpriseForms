@@ -333,6 +333,14 @@ public sealed class ExportGenerationService(
                     throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, record.FormRecordId);
                 }
 
+                if (!release.Covers(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion)
+                    && release.FormRecordId == record.FormRecordId && release.FileAttachmentId == document.FileAttachmentId)
+                {
+                    // C-253 N-5: the decision released another version of this very document: it was replaced after the record was read. That
+                    // is a content change (the same invalidation; nothing is decrypted), not an authorization change.
+                    throw new ExportRecordException(ExportRecordFailures.ContentChanged, "EXPORT_DOCUMENT_REPLACED", record.FormRecordId);
+                }
+
                 releases[(document.FileAttachmentId, document.VersionNumber)] = release;
                 var streamed = await writer.WriteStreamAsync(item.EntryName, document.ByteLength, (sink, ct) => source.OpenDocumentAsync(context, document.Handle, release, sink, ct), cancellationToken).ConfigureAwait(false);
                 if (streamed.Sha256 != document.Sha256Hex)

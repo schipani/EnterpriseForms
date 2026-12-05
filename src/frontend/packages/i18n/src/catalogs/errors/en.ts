@@ -116,6 +116,7 @@ export const en = {
   "errors.code.EXPORT_AUTHORIZATION_NOT_AVAILABLE": "The export authorization is not available",
   "errors.code.EXPORT_AUTHORIZATION_REVOKED": "The export's authorization was withdrawn",
   "errors.code.EXPORT_BUSY": "Another export submission is still being set up",
+  "errors.code.EXPORT_DOCUMENT_REPLACED": "A document in this export was replaced while the export was being prepared; the export is no longer available",
   "errors.code.EXPORT_DOCUMENT_SECURITY_CHANGED": "The security of a document in this export changed; the export is no longer available",
   "errors.code.EXPORT_DOWNLOAD_AUTHORIZATION_INVALID": "The download link is no longer valid",
   "errors.code.EXPORT_EXPIRED": "The export has expired",

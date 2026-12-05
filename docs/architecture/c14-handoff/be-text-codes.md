@@ -133,6 +133,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DOCUMENT_SECURITY_REGISTRATION_MISSING` | — | — | This document has no document security registration; its content is not released | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_SECURITY_WITHHELD` | — | — | This document's security level does not allow it to be exported | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `EXPORT_DOCUMENT_SECURITY_CHANGED` | — | — | The security of a document in this export changed after it was prepared; the export was invalidated | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `EXPORT_DOCUMENT_REPLACED` | — | — | A document in this export was replaced while the export was being prepared; the export was invalidated | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-1, C-253 N-5) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
 | `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
 | `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |

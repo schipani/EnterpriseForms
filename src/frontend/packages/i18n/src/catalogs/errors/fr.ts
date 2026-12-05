@@ -112,6 +112,7 @@ export const fr = {
   "errors.code.EXPORT_AUTHORIZATION_NOT_AVAILABLE": "L'autorisation d'exportation n'est pas disponible",
   "errors.code.EXPORT_AUTHORIZATION_REVOKED": "L'autorisation de l'exportation a été retirée",
   "errors.code.EXPORT_BUSY": "Une autre demande d'exportation est encore en cours de préparation",
+  "errors.code.EXPORT_DOCUMENT_REPLACED": "Un document de cette exportation a été remplacé pendant sa préparation, l'exportation n'est plus disponible",
   "errors.code.EXPORT_DOCUMENT_SECURITY_CHANGED": "La sécurité d'un document de cette exportation a changé, l'exportation n'est plus disponible",
   "errors.code.EXPORT_DOWNLOAD_AUTHORIZATION_INVALID": "Le lien de téléchargement n'est plus valide",
   "errors.code.EXPORT_EXPIRED": "L'exportation a expiré",

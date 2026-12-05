@@ -64,6 +64,31 @@ public sealed class BlDocSec01ExportReleaseTests
     }
 
     [Fact]
+    public async Task ADocumentReplacedBeforeItsReleaseDecisionIsAContentChangeNotAnAuthorizationChange()
+    {
+        // C-253 N-5: the record was read at version 1 of its document; the Authority's decision (current version) releases version 2. The
+        // export is invalidated as before, labelled ContentChanged, and nothing is decrypted.
+        var world = new C12ExportWorld(records: 1, documents: true);
+        var attachment = world.Source.Records.Values.Single().Documents.Single().FileAttachmentId;
+        world.Source.DocumentSecurity.CurrentVersions[attachment] = 2;
+        var job = await world.SubmitAsync(documents: true);
+
+        var refusal = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
+
+        Assert.Equal(409, refusal.HttpStatusCode);
+        Assert.Equal((ExportJobStates.Invalidated, ExportInvalidationReasons.ContentChanged), (world.Store.Jobs.Single().ExportJobState, world.Store.Jobs.Single().InvalidationReasonCode));
+        Assert.Empty(world.Source.Opened);
+
+        // A refused decision is still an authorization change.
+        var refused = new C12ExportWorld(records: 1, documents: true);
+        var refusedAttachment = refused.Source.Records.Values.Single().Documents.Single().FileAttachmentId;
+        refused.Source.DocumentSecurity.ReleaseRefusals[refusedAttachment] = DocumentSecurityErrorCodes.WithheldFromExport;
+        var refusedJob = await refused.SubmitAsync(documents: true);
+        await Assert.ThrowsAsync<BusinessException>(() => refused.RunToEndAsync(As(Owner), refusedJob.ExportJobId));
+        Assert.Equal(ExportInvalidationReasons.AuthorizationChanged, refused.Store.Jobs.Single().InvalidationReasonCode);
+    }
+
+    [Fact]
     public async Task AnUndecidableReleaseAtGenerationIsATransientPauseNotARelease()
     {
         var world = new C12ExportWorld(records: 1, documents: true);

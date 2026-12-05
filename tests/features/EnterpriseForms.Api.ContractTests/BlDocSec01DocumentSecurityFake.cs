@@ -22,6 +22,9 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
     /// <summary>Refusal code per attachment (the decision is returned unreleased with this code).</summary>
     public ConcurrentDictionary<Guid, string> ReleaseRefusals { get; } = new();
 
+    /// <summary>The current version a release reports per attachment (a document replaced since it was read); otherwise the requested one.</summary>
+    public ConcurrentDictionary<Guid, int> CurrentVersions { get; } = new();
+
     /// <summary>Thrown by the next registration (an unavailable or refusing Authority).</summary>
     public Exception? RegisterThrows { get; set; }
 
@@ -99,8 +102,9 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
             return Task.FromResult(new DocumentContentReleaseDecision(false, DocumentSecurityErrorCodes.ExportDocumentSecurityChanged, Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));
         }
 
+        var version = request.AttachmentVersionNumber ?? (CurrentVersions.TryGetValue(request.FileAttachmentId, out var current) ? current : null);
         return Task.FromResult(new DocumentContentReleaseDecision(Level.Level == DocumentSecurityLevels.Secured, Level.Level == DocumentSecurityLevels.Secured ? null : DocumentSecurityErrorCodes.WithheldFromExport,
-            Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));
+            Level.Level, Level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, version));
     }
 
     /// <summary>The policy every read returns (the default policy at authorization revision 1 unless set).</summary>
