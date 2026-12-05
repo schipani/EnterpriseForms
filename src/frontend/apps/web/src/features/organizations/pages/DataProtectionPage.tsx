@@ -10,9 +10,12 @@ export function DataProtectionPage() {
   const session = useSession();
   return (
     <OrganizationLayout title={t("organizations.pages.dataProtection.title")} lead={t("organizations.pages.dataProtection.lead")}>
-      <SecurityPolicyCard />
-      {/* C15: the record passphrase policy is an organization-owner setting (the server decides who may read or change it). */}
-      {session.hasCapability("organization.manage") ? <OrganizationRecordSecurityPolicyCard /> : null}
+      {/* The two policy cards are stacked with the standard section gap (the page had no spacing between them). */}
+      <div className="flex min-w-0 flex-col gap-4">
+        <SecurityPolicyCard />
+        {/* C15: the record passphrase policy is an organization-owner setting (the server decides who may read or change it). */}
+        {session.hasCapability("organization.manage") ? <OrganizationRecordSecurityPolicyCard /> : null}
+      </div>
     </OrganizationLayout>
   );
 }

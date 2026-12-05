@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
-      "sha256": "98ac56f74122da2d17e8ce2135ed759065a8517012519eae9353908635890826",
-      "bytes": 6088
+      "sha256": "6fa185d9951f99bd260da12ec335857d31784451af55697e9da2eb67a889b2a2",
+      "bytes": 7860
     },
     {
       "path": "docs/architecture/C16_SEARCH_DISPOSITION.md",
@@ -599,8 +599,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "4109f2403794e13d245b98bd228ccf490656c12d4248d9ad28efe4708f2a018e",
-      "bytes": 457621
+      "sha256": "708320101185f46587c9eef3b4e27d9d5ccca0374150417ab103fe91eca09daf",
+      "bytes": 459099
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1049,8 +1049,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "ef08e64831aeb6f44281aebb8e0b0e88a3a21956ea70537bcad869c06dae3bd4",
-      "bytes": 15517
+      "sha256": "065b2eee571886fd72c9c89ae7f1c4f03b6319f9cca488edc5972ecda59c087b",
+      "bytes": 15874
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",

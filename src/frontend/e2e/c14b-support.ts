@@ -196,6 +196,10 @@ export async function snapshotOrganization(api: RawApi, types: readonly CatalogT
 
 export const CATALOGUES_PATH = "/app/organization/catalogs";
 export const DEPENDENCIES_PATH = "/app/organization/catalogs/dependencies";
+// BL-UX-02 follow-up: PG-045 sections (the base path above redirects to the first).
+export const DEPENDENCIES_REGION_PATH = `${DEPENDENCIES_PATH}/countries-by-region`;
+export const DEPENDENCIES_SUBDIVISION_PATH = `${DEPENDENCIES_PATH}/subdivisions-by-country`;
+export const DEPENDENCIES_LISTS_PATH = `${DEPENDENCIES_PATH}/dependent-lists`;
 
 /** One card of PG-045 (the `data-testid` of the card body is `catalog-card-<TYPE>`). PG-044 is the workspace below (BL-UX-02). */
 export function cardOf(page: Page, catalogType: CatalogType): Locator {

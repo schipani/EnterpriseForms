@@ -1,5 +1,5 @@
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
-import { ActionIcons, Badge, Button, Card, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, VisuallyHidden } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, VisuallyHidden } from "@enterpriseforms/ui";
 import { useApi } from "@enterpriseforms/app-runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -7,7 +7,9 @@ import { ErrorPanel } from "../../../support";
 import { readListOptions } from "../../../user-preferences";
 import { useText } from "../../i18n";
 import { newIdempotencyKey, useCatalogueApi, type ListOptionDependencyResponse, type UpdateListDependenciesRequest } from "../../api/catalogueApi";
+import { CardFrame } from "./CardFrame";
 import { CatalogWriteProblem } from "./CatalogWriteProblem";
+import { useReportUnsavedChanges } from "./unsavedChanges";
 import { availabilityText, isTransientFailure, useOrganizationKey } from "./catalogText";
 import { PreviewList } from "./PickerPreview";
 
@@ -43,7 +45,7 @@ async function readAllDependencies(api: ReturnType<typeof useCatalogueApi>, pare
  * associations across scopes are refused by the server (`DEPENDENCY_CYCLE`, `DEPENDENCY_SCOPE_INVALID`). Stored record values never change.
  * A preview shows the dependent picker for a chosen parent, with the children disabled by the organization marked.
  */
-export function ListDependencyEditor() {
+export function ListDependencyEditor({ embedded }: { embedded?: boolean } = {}) {
   const api = useCatalogueApi();
   const sharedApi = useApi();
   const t = useText();
@@ -119,6 +121,8 @@ export function ListDependencyEditor() {
   const globalRows = useMemo(() => (dependencies.data?.dependencies ?? []).filter((d) => d.dependencyScope === "Global"), [dependencies.data]);
   const original = useMemo(() => (dependencies.data?.dependencies ?? []).filter((d) => d.dependencyScope !== "Global").map((d) => `${d.parentOptionListItemId}>${d.childOptionListItemId}`), [dependencies.data]);
   const dirty = rows !== null && JSON.stringify(rows.map((r) => `${r.parentItemId}>${r.childItemId}`)) !== JSON.stringify(original);
+
+  useReportUnsavedChanges("dependent-list", dirty ? 1 : 0);
 
   const save = useMutation({
     mutationFn: () => {
@@ -237,13 +241,11 @@ export function ListDependencyEditor() {
   }, [globalRows, rows]);
 
   return (
-    <Card
-      title={
-        <span id={headingId} ref={headingRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-focus">
-          {t("organizations.dependencies.editor.title")}
-        </span>
-      }
-      aria-labelledby={headingId}
+    <CardFrame
+      embedded={embedded}
+      headingId={headingId}
+      headingRef={headingRef}
+      title={t("organizations.dependencies.editor.title")}
       actions={
         <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={maps.isFetching || dependencies.isFetching} aria-label={t("organizations.catalogs.card.refresh", { title: t("organizations.dependencies.editor.title") })} onClick={() => void Promise.all([maps.refetch(), map ? dependencies.refetch() : Promise.resolve()])}>
           {t("organizations.catalogs.card.refreshShort")}
@@ -251,7 +253,7 @@ export function ListDependencyEditor() {
       }
     >
       <div className="flex min-w-0 flex-col gap-4" data-testid="list-dependency-editor">
-        <p className="m-0 text-sm text-muted">{t("organizations.dependencies.editor.description")}</p>
+        {embedded ? null : <p className="m-0 text-sm text-muted">{t("organizations.dependencies.editor.description")}</p>}
         {maps.isPending ? (
           <LoadingBlock label={t("organizations.dependencies.editor.loading")} />
         ) : maps.isError ? (
@@ -386,7 +388,7 @@ export function ListDependencyEditor() {
           </>
         )}
       </div>
-    </Card>
+    </CardFrame>
   );
 }
 

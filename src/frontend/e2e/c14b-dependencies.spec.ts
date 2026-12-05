@@ -4,7 +4,9 @@ import { messagePattern, text } from "./c14-catalogs";
 import {
   CATALOGUES_PATH,
   COUNTRY_PROVINCES,
+  DEPENDENCIES_LISTS_PATH,
   DEPENDENCIES_PATH,
+  DEPENDENCIES_SUBDIVISION_PATH,
   cardOf,
   createDependentForm,
   entryRow,
@@ -32,7 +34,7 @@ test.describe("C14b PG-045 dependencies and dependent selectors", () => {
   test("the built-in country → subdivision view lists a country's divisions and only offers availability (AC-C14b-13)", async ({ browser }) => {
     const owner = await personaSession(browser, "owner", { locale: "en-CA" });
     try {
-      await openPage(owner.page, DEPENDENCIES_PATH);
+      await openPage(owner.page, DEPENDENCIES_SUBDIVISION_PATH);
       const card = cardOf(owner.page, "ADMINISTRATIVE_DIVISION");
       await expect(card).toBeVisible({ timeout: 60_000 });
       // The country is required before the list loads.
@@ -60,7 +62,7 @@ test.describe("C14b PG-045 dependencies and dependent selectors", () => {
       const entries = await listPolicyEntries(ownerApi, fixture.provinces);
       await setAvailability(ownerApi, "LIST_OPTION", new Map([[entries.get("quebec")!.catalogOptionId, false]]), `disable a child ${run}`, { optionListId: fixture.provinces.optionListId });
 
-      await openPage(owner.page, DEPENDENCIES_PATH);
+      await openPage(owner.page, DEPENDENCIES_LISTS_PATH);
       await owner.page.getByRole("combobox", { name: new RegExp(text("en", "organizations.dependencies.editor.map")) }).click();
       await owner.page.getByRole("option", { name: new RegExp(`C14b Countries Editor ${run}`) }).click();
       // Canada's children, in order, with the disabled one marked.
@@ -151,12 +153,13 @@ test.describe("C14b PG-045 dependencies and dependent selectors", () => {
     }
   });
 
-  test("PG-045 opens by its own address after PG-044 and shows its own title", async ({ browser }) => {
+  test("PG-045 opens by its own address after PG-044 (the base address opens its first section)", async ({ browser }) => {
     const owner = await personaSession(browser, "owner", { locale: "en-CA" });
     try {
       await openPage(owner.page, CATALOGUES_PATH);
       await owner.page.goto(DEPENDENCIES_PATH);
-      await expect(owner.page.getByRole("heading", { level: 1, name: text("en", "organizations.pages.dependencies.title") })).toBeVisible({ timeout: 60_000 });
+      await expect(owner.page.getByRole("heading", { level: 1, name: text("en", "organizations.dependencies.section.regionCountry") })).toBeVisible({ timeout: 60_000 });
+      await expect(owner.page).toHaveURL(/\/catalogs\/dependencies\/countries-by-region$/);
     } finally {
       await owner.context.close();
     }

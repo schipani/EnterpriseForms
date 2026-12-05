@@ -1,6 +1,6 @@
 import { presentError, useApi } from "@enterpriseforms/app-runtime";
 import { statementText, useRenderedLanguage } from "@enterpriseforms/i18n";
-import { ActionIcons, Badge, Button, Card, Checkbox, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, TextInput, VisuallyHidden, useDebouncedValue, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Checkbox, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, TextInput, VisuallyHidden, useDebouncedValue, useFormatter } from "@enterpriseforms/ui";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../../support";
@@ -14,7 +14,9 @@ import {
   type CatalogTypeKey,
   type UpdateCatalogOptionPoliciesRequest,
 } from "../../api/catalogueApi";
+import { CardFrame } from "./CardFrame";
 import { CatalogWriteProblem } from "./CatalogWriteProblem";
+import { useReportUnsavedChanges } from "./unsavedChanges";
 import { CATALOG_CODES, availabilityText, catalogTypeText, classifyWriteFailure, isTransientFailure, useOrganizationKey } from "./catalogText";
 import { PickerPreview } from "./PickerPreview";
 
@@ -46,6 +48,8 @@ export interface CataloguePolicyCardProps {
   groupOf?: ((entry: CatalogOptionPolicyResponse) => { key: string; heading: ReactNode }) | undefined;
   /** Receives the loaded entries (for example to build a filter from the forms the server returned). */
   onEntries?: ((entries: CatalogOptionPolicyResponse[]) => void) | undefined;
+  /** The page already shows the title and description (a section of Catalogue Dependencies): the card renders without its own title frame. */
+  embedded?: boolean | undefined;
 }
 
 type DraftEntry = { entry: CatalogOptionPolicyResponse; enabled: boolean };
@@ -63,7 +67,7 @@ function isLocked(catalogTypeKey: CatalogTypeKey, entry: CatalogOptionPolicyResp
  * A configured default can only be disabled together with its replacement, which is offered here and sent in the same bulk command.
  * Every decision (permission, availability, counts, emptiness, required fields) is the server's; the card only presents it.
  */
-export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices, groupOf, onEntries }: CataloguePolicyCardProps) {
+export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices, groupOf, onEntries, embedded }: CataloguePolicyCardProps) {
   const api = useCatalogueApi();
   const sharedApi = useApi();
   const t = useText();
@@ -114,6 +118,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   }, [entries, onEntries]);
 
   const pending = [...draft.values()].filter((d) => d.enabled !== d.entry.isOptionEnabled);
+  useReportUnsavedChanges(`policy-${catalogTypeKey}`, pending.length);
   const disablesDefault = catalogTypeKey !== "FIELD_OPTION" && pending.some((d) => !d.enabled && d.entry.isDefault);
   const needsReplacement = disablesDefault || serverAskedForReplacement;
   const effectiveEnabled = (entry: CatalogOptionPolicyResponse) => draft.get(entry.catalogOptionId)?.enabled ?? entry.isOptionEnabled;
@@ -301,17 +306,9 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   );
 
   return (
-    <Card
-      title={
-        <span id={headingId} ref={headingRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-focus">
-          {cardTitle}
-        </span>
-      }
-      aria-labelledby={headingId}
-      actions={refreshButton}
-    >
+    <CardFrame embedded={embedded} headingId={headingId} headingRef={headingRef} title={cardTitle} actions={refreshButton}>
       <div className="flex min-w-0 flex-col gap-4" data-testid={`catalog-card-${catalogTypeKey}`}>
-        <p className="m-0 text-sm text-muted">{description}</p>
+        {embedded ? null : <p className="m-0 text-sm text-muted">{description}</p>}
         {filterControl}
         {filterPrompt !== undefined ? (
           <p className="m-0 text-sm">{filterPrompt}</p>
@@ -466,7 +463,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
           </>
         )}
       </div>
-    </Card>
+    </CardFrame>
   );
 }
 

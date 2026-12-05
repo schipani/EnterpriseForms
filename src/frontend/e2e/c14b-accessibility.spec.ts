@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { VIEWPORTS, expectInterfaceLanguage, expectPageAt, openPage, personaSession, setLanguagePreference, tabTo, type PersonaSession } from "./c14-support";
 import { text } from "./c14-catalogs";
-import { CATALOGUES_PATH, DEPENDENCIES_PATH, SECTION_OF, cardOf, workspaceOf } from "./c14b-support";
+import { CATALOGUES_PATH, DEPENDENCIES_LISTS_PATH, DEPENDENCIES_REGION_PATH, DEPENDENCIES_SUBDIVISION_PATH, SECTION_OF, cardOf, workspaceOf } from "./c14b-support";
 
 /**
  * Phase C14b accessibility matrix (AC-C14b-21, -22; WP-0 §3.11, §11): PG-043 regional settings, PG-044 catalogues and availability
@@ -53,17 +53,32 @@ const PAGES: PageCase[] = [
     }),
   ),
   {
-    label: "PG-045 catalogue dependencies",
-    path: DEPENDENCIES_PATH,
+    label: "PG-045 catalogue dependencies, countries by region",
+    path: DEPENDENCIES_REGION_PATH,
+    ready: async (page) => {
+      await settleCards(page, ["COUNTRY"]);
+    },
+  },
+  {
+    label: "PG-045 catalogue dependencies, provinces, territories and states by country",
+    path: DEPENDENCIES_SUBDIVISION_PATH,
     ready: async (page, language) => {
-      await settleCards(page, ["COUNTRY", "ADMINISTRATIVE_DIVISION"]);
-      // Show the lists too: a country's divisions, so the matrix covers entries and not only the prompts.
+      await settleCards(page, ["ADMINISTRATIVE_DIVISION"]);
+      // Show the list too: a country's divisions, so the matrix covers entries and not only the prompt.
       const country = page.getByRole("combobox", { name: new RegExp(text(language, "organizations.catalogs.filter.country")) });
       await country.click();
       // Keyboard selection: at the 200% and 400% zoom sizes the listbox can extend past the viewport top, where a pointer click cannot reach.
       await page.keyboard.type("Canada");
       await page.keyboard.press("Enter");
       await expect(cardOf(page, "ADMINISTRATIVE_DIVISION").locator('[data-testid="catalog-entry"]').first()).toBeVisible({ timeout: 60_000 });
+    },
+  },
+  {
+    label: "PG-045 catalogue dependencies, organization dependent lists",
+    path: DEPENDENCIES_LISTS_PATH,
+    ready: async (page) => {
+      await expect(page.getByTestId("list-dependency-editor")).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
     },
   },
 ];

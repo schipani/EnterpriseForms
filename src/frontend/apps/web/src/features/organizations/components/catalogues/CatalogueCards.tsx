@@ -30,7 +30,7 @@ export function RegionPolicyCard() {
 }
 
 /** Countries, optionally filtered by region (the region → country association is a built-in fact; only availability changes). */
-export function CountryPolicyCard({ title, requireRegion = false }: { title?: string; requireRegion?: boolean }) {
+export function CountryPolicyCard({ title, requireRegion = false, embedded }: { title?: string; requireRegion?: boolean; embedded?: boolean }) {
   const t = useText();
   const regions = useFilterChoices("REGION");
   const [region, setRegion] = useState<string>(ALL);
@@ -53,12 +53,13 @@ export function CountryPolicyCard({ title, requireRegion = false }: { title?: st
       filter={{ parentKey: chosen }}
       filterControl={control}
       filterPrompt={requireRegion && !chosen ? t("organizations.catalogs.filter.chooseRegion") : undefined}
+      embedded={embedded}
     />
   );
 }
 
 /** Provinces, territories and states, filtered by country (the country → subdivision association is built in). */
-export function SubdivisionPolicyCard({ title, requireCountry = false }: { title?: string; requireCountry?: boolean }) {
+export function SubdivisionPolicyCard({ title, requireCountry = false, embedded }: { title?: string; requireCountry?: boolean; embedded?: boolean }) {
   const t = useText();
   const countries = useFilterChoices("COUNTRY");
   const [country, setCountry] = useState<string>(ALL);
@@ -82,6 +83,7 @@ export function SubdivisionPolicyCard({ title, requireCountry = false }: { title
       filterControl={control}
       filterPrompt={requireCountry && !chosen ? t("organizations.catalogs.filter.chooseCountry") : undefined}
       preview={chosen ? { countryCode: chosen } : false}
+      embedded={embedded}
     />
   );
 }
