@@ -1,4 +1,5 @@
 using System.Net;
+using EnterpriseForms.SecurityTests.Harness;
 using EnterpriseForms.StageBTests.Harness;
 using Xunit;
 
@@ -74,26 +75,26 @@ public sealed class BlLang01LanguageEntitlementTests(StageBFixture fixture)
         Assert.Equal(["de", "en", "es", "fr", "it"], (await c.LookupKeysAsync(c.S.Clerk, "catalog/languages")).OrderBy(x => x, StringComparer.Ordinal));
         Assert.True((await c.PutPreferencesAsync(c.S.Clerk, C14bCatalogue.Prefs(language: "Explicit", languageCode: "de"))).IsSuccess);
 
-        // 8, 11: withdrawing the default language, or English, is refused; nothing changes. A stale revision is a conflict.
+        // 8, 11 (the accepted language moved the entitlement to revision 3): withdrawing the default language, or English, is refused; nothing changes. A stale revision is a conflict.
         Assert.True((await c.PutSettingsAsync(c.S.Designer, language: "fr")).IsSuccess);
-        var withdrawDefault = await SetAsync(fixture, org, 2, "en", "es");
+        var withdrawDefault = await SetAsync(fixture, org, 3, "en", "es");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withdrawDefault.Status);
         Assert.Contains("LANGUAGE_ENTITLEMENT_DEFAULT_REQUIRED", withdrawDefault.Body, StringComparison.Ordinal);
-        var withoutEnglish = await SetAsync(fixture, org, 2, "fr", "es");
+        var withoutEnglish = await SetAsync(fixture, org, 3, "fr", "es");
         Assert.Contains("LANGUAGE_ENTITLEMENT_INVALID", withoutEnglish.Body, StringComparison.Ordinal);
         var stale = await SetAsync(fixture, org, 1, "en", "fr");
         Assert.Equal(HttpStatusCode.Conflict, stale.Status);
         Assert.Contains("LANGUAGE_ENTITLEMENT_REVISION_STALE", stale.Body, StringComparison.Ordinal);
-        Assert.Equal(2, (await fixture.Authority.PlatformAsync(HttpMethod.Get, Route(org), await PlatformConsoleHarness.OperatorAssertionAsync(fixture), null)).Root.GetProperty("entitlement_revision").GetInt64());
+        Assert.Equal(3, (await fixture.Authority.PlatformAsync(HttpMethod.Get, Route(org), await PlatformConsoleHarness.OperatorAssertionAsync(fixture), null)).Root.GetProperty("entitlement_revision").GetInt64());
 
         // The settings default language must be effective: a language awaiting enablement or not permitted cannot become the default.
         C14bCatalogue.AssertRefused(await c.PutSettingsAsync(c.S.Designer, language: "ru"), HttpStatusCode.UnprocessableEntity, "LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION");
 
         // 12: another organization's manager cannot enable languages here, and the platform route needs the operator credential.
         var other = await C14bCatalogue.NewAsync(fixture, "bl-lang-01-other");
-        var cross = await c.AuthorityCatalogAsync("/language-entitlement/enable", new { organization_id = org, language_codes = new[] { "de" }, expected_entitlement_revision = 2 }, other.S.Designer);
+        var cross = await c.AuthorityCatalogAsync("/language-entitlement/enable", new { organization_id = org, language_codes = new[] { "de" }, expected_entitlement_revision = 3 }, other.S.Designer);
         Assert.False(cross.IsSuccess, cross.Body);
-        var noAssertion = await fixture.Authority.PlatformAsync(HttpMethod.Put, Route(org), null, new { permitted_language_codes = new[] { "en" }, expected_entitlement_revision = 2, justification = "no operator" });
+        var noAssertion = await fixture.Authority.PlatformAsync(HttpMethod.Put, Route(org), null, new { permitted_language_codes = new[] { "en" }, expected_entitlement_revision = 3, justification = "no operator" });
         Assert.False(noAssertion.IsSuccess, noAssertion.Body);
         Assert.Equal(Ten.Length, (await other.LookupKeysAsync(other.S.Clerk, "catalog/languages")).Count);
     }
@@ -101,7 +102,7 @@ public sealed class BlLang01LanguageEntitlementTests(StageBFixture fixture)
     [Fact]
     public async Task WithdrawingALanguagePreservesItsTranslationsAndRestoringItBringsThemBack()
     {
-        var c = await C14bCatalogue.NewAsync(fixture, "bl-lang-01-translations");
+        var c = await C14bCatalogue.NewAsync(fixture, "bl-lang-01-translations", workspace: true);
         var org = c.S.OrganizationId;
         var h = new C14LocalizationHarness(c.S);
         await h.SetNameTranslationsAsync(c.S.AccusedFormId, "en", ("it", "Imputato", null), ("fr", "Accusé", null));
