@@ -484,6 +484,8 @@ function PolicyRow({ catalogTypeKey, entry, selected, onSelectedChange, desired,
   const language = useRenderedLanguage();
   const statusId = useId();
   const locked = isLocked(catalogTypeKey, entry);
+  // BL-LANG-01: a language the platform permitted that the organization has not yet enabled.
+  const awaiting = entry.availabilityStatus === "AwaitingEnablement";
   const changed = desired !== entry.isOptionEnabled;
   const counts = [
     entry.recordReferenceCount === null || entry.recordReferenceCount === undefined ? null : t("organizations.catalogs.impact.records", { count: Number(entry.recordReferenceCount) }),
@@ -504,7 +506,7 @@ function PolicyRow({ catalogTypeKey, entry, selected, onSelectedChange, desired,
           <code className="text-xs text-muted" dir="ltr">
             {entry.optionKey}
           </code>
-          <Badge tone={entry.availabilityStatus === "Available" ? "success" : "warning"}>{availabilityText(entry.availabilityStatus, language)}</Badge>
+          <Badge tone={entry.availabilityStatus === "Available" ? "success" : awaiting ? "info" : "warning"}>{availabilityText(entry.availabilityStatus, language)}</Badge>
           {entry.isDefault ? <Badge tone="info">{t("organizations.catalogs.row.default")}</Badge> : null}
           {!entry.isGloballyActive ? <Badge tone="neutral">{catalogTypeKey === "FIELD_OPTION" ? t("organizations.catalogs.row.designerInactive") : t("organizations.catalogs.row.globallyInactive")}</Badge> : null}
           {changed ? <Badge tone="warning">{desired ? t("organizations.catalogs.row.willEnable") : t("organizations.catalogs.row.willDisable")}</Badge> : null}
@@ -512,6 +514,7 @@ function PolicyRow({ catalogTypeKey, entry, selected, onSelectedChange, desired,
         </div>
         {context ? <div className="ps-9 text-sm text-muted">{context}</div> : null}
         {locked ? <p className="m-0 ps-9 text-sm text-muted">{t("organizations.catalogs.row.englishLocked")}</p> : null}
+        {awaiting ? <p className="m-0 ps-9 text-sm text-muted">{t("organizations.catalogs.row.awaitingEnablementHelp")}</p> : null}
       </div>
       <Button size="sm" variant={desired ? "secondary" : "primary"} disabled={locked && desired} aria-label={desired ? t("organizations.catalogs.row.disableNamed", { label: entry.label }) : t("organizations.catalogs.row.enableNamed", { label: entry.label })} onClick={onToggle}>
         {desired ? t("organizations.catalogs.row.disable") : t("organizations.catalogs.row.enable")}

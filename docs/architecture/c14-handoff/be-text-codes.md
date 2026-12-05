@@ -466,6 +466,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `KEY_UNAVAILABLE` | — | — | Organization integrity key unavailable | Authority pass-through (AuthorityErrorCodes) |
 | `KIND_NOT_RECONCILABLE` | — | — | The command kind is not reconcilable | Authority pass-through (AuthorityErrorCodes) |
 | `LANGUAGE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this language | WP-A1 (C14b Organizations) |
+| `LANGUAGE_ENTITLEMENT_REVISION_STALE` | — | — | The languages permitted for your organization were changed; reload | BL-LANG-01 (C-245; Authority pass-through, shown as the stale-revision refusal) |
+| `LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION` | — | — | This language is not permitted for your organization | BL-LANG-01 (C-245; Organizations, Authority pass-through) |
 | `LAST_OWNER` | — | — | The last organization owner cannot be removed or disabled | Authority pass-through (AuthorityErrorCodes) |
 | `LAST_SECURITY_ADMINISTRATOR` | — | — | The last Security Administrator cannot be removed or disabled | Authority pass-through (AuthorityErrorCodes) |
 | `LAYOUT_VERSION_FOREIGN` | — | — | Layout version foreign | L-BE-TEXT (Exports) |

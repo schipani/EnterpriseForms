@@ -134,6 +134,41 @@ describe("CataloguePolicyCard (PG-044)", () => {
     expect(screen.getByRole("button", { name: "Disable Français" })).toBeEnabled();
   });
 
+  it("BL-LANG-01: lists only the languages the API returns, shows an awaiting language with its status and helper text, and enables it through the ordinary save flow", async () => {
+    const awaiting = policyEntry({ optionKey: "es", label: "Español", isOptionEnabled: false, availabilityStatus: "AwaitingEnablement" });
+    api.policies.mockResolvedValue(policiesPage("LANGUAGE", [policyEntry({ optionKey: "en", label: "English", isDefault: true }), policyEntry({ optionKey: "fr", label: "Français" }), awaiting]));
+    api.updatePolicies.mockResolvedValue({ results: [], headRevisions: {} });
+    const user = userEvent.setup();
+    const { container } = renderWithClient(<CataloguePolicyCard catalogTypeKey="LANGUAGE" description="Languages" />);
+    const list = await screen.findByRole("list", { name: "Options of Languages" });
+    // A language the platform did not permit is not returned by the API, so it is not shown at all (neither enabled nor disabled).
+    expect(within(list).getAllByTestId("catalog-entry").map((li) => li.getAttribute("data-entry-key"))).toEqual(["en", "fr", "es"]);
+    expect(screen.queryByText("Deutsch")).not.toBeInTheDocument();
+    const row = within(list).getAllByTestId("catalog-entry")[2]!;
+    expect(row).toHaveTextContent("Awaiting enablement");
+    expect(row).toHaveTextContent("Permitted by the platform; enable it to make it available to your users.");
+    expect(within(list).getAllByTestId("catalog-entry")[1]).not.toHaveTextContent("Awaiting enablement");
+    expect(await axeViolations(container)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Enable Español" }));
+    expect(screen.getByText("Will be enabled")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "Accept Spanish");
+    await user.click(screen.getByRole("button", { name: "Apply 1 change" }));
+    await waitFor(() => expect(api.updatePolicies).toHaveBeenCalledTimes(1));
+    expect(api.updatePolicies.mock.calls[0]![1]).toEqual({ changes: [{ entryId: awaiting.catalogOptionId, isOptionEnabled: true }], reasonText: "Accept Spanish" });
+  });
+
+  it("BL-LANG-01: shows the localized refusal when a language is not permitted for the organization", async () => {
+    api.policies.mockResolvedValue(policiesPage("LANGUAGE", [policyEntry({ optionKey: "en", label: "English", isDefault: true }), policyEntry({ optionKey: "es", label: "Español", isOptionEnabled: false, availabilityStatus: "AwaitingEnablement" })]));
+    api.updatePolicies.mockRejectedValue(problem(422, "LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION"));
+    const user = userEvent.setup();
+    renderWithClient(<CataloguePolicyCard catalogTypeKey="LANGUAGE" description="Languages" />);
+    await user.click(await screen.findByRole("button", { name: "Enable Español" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "Accept Spanish");
+    await user.click(screen.getByRole("button", { name: "Apply 1 change" }));
+    expect(await screen.findByText("This language is not permitted for your organization")).toBeInTheDocument();
+  });
+
   it("offers a replacement when the default is disabled and sends both in one bulk command with every validated head", async () => {
     const def = toronto();
     const other = winnipeg();

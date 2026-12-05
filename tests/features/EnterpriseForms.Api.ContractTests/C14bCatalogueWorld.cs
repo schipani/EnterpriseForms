@@ -45,7 +45,7 @@ internal sealed class C14bCatalogueWorld
         Permissions = C14bStubs.Create<IAuthorizationAuthorityClient>(AuthorityClient);
         Readability = new FormReadability(Permissions);
         Lookups = new CatalogueLookupHandlers(StateProvider, Clock, Permissions);
-        Policies = new CataloguePolicyHandlers(Permissions, Store, StateProvider, Executor, Readability, Clock);
+        Policies = new CataloguePolicyHandlers(Permissions, Authority, Store, StateProvider, Executor, Readability, Clock);
         Lists = new ListConfigurationHandlers(Permissions, Store, StateProvider, Executor, Readability, Clock);
         Dependencies = new ListDependencyAndAffinityHandlers(Permissions, StateProvider, Executor, Clock);
         Recovery = new CatalogueRecoveryService(Authority, Store, Reference, Executor, Clock);
@@ -701,6 +701,15 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public int Prepares { get; private set; }
 
+    /// <summary>BL-LANG-01: the language entitlement per organization (absent = no entitlement row = unrestricted).</summary>
+    public Dictionary<Guid, AuthorityLanguageEntitlement> LanguageEntitlements { get; } = [];
+
+    /// <summary>The language codes of every accepted (enable) call, in order.</summary>
+    public List<IReadOnlyList<string>> EnabledLanguageCalls { get; } = [];
+
+    /// <summary>The next enable call fails with this refusal (null: succeeds).</summary>
+    public AuthorityClientException? FailNextLanguageEnable { get; set; }
+
     private readonly Dictionary<string, (string Request, Guid Command)> idempotency = [];
 
     /// <summary>Platform Console onboarding: every head registered, ORGANIZATION_DEFAULTS from <paramref name="defaults"/> (Finalized).</summary>
@@ -770,7 +779,38 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         }
 
         var keys = query.CatalogTypeKeys ?? OrganizationCatalogTypeKeys.All;
-        return Task.FromResult(new AuthorityCatalogHeads(query.OrganizationId, OrganizationCatalogDigestV1.SchemeName, true, [.. keys.Select(k => View(k, map[k]))], Guid.CreateVersion7()));
+        return Task.FromResult(new AuthorityCatalogHeads(query.OrganizationId, OrganizationCatalogDigestV1.SchemeName, true, [.. keys.Select(k => View(k, map[k]))], Guid.CreateVersion7(), LanguageEntitlements.GetValueOrDefault(query.OrganizationId)));
+    }
+
+    public Task<AuthorityLanguageEntitlementResult> EnableLanguagesAsync(DelegatedUserContext user, EnableOrganizationLanguagesRequest request, CancellationToken cancellationToken)
+    {
+        Calls.Add("enable-languages");
+        if (FailNextLanguageEnable is { } failure)
+        {
+            FailNextLanguageEnable = null;
+            throw failure;
+        }
+
+        var current = LanguageEntitlements.GetValueOrDefault(request.OrganizationId);
+        if (current is null)
+        {
+            return Task.FromResult(new AuthorityLanguageEntitlementResult(null, Guid.CreateVersion7()));
+        }
+
+        if (request.ExpectedEntitlementRevision != current.EntitlementRevision)
+        {
+            throw new AuthorityClientException(OrganizationCatalogErrorCodes.LanguageEntitlementRevisionStale, 409, false);
+        }
+
+        if (request.LanguageCodes.Any(c => !current.PermittedLanguageCodes.Contains(c)))
+        {
+            throw new AuthorityClientException(OrganizationCatalogErrorCodes.LanguageNotPermitted, 422, false);
+        }
+
+        EnabledLanguageCalls.Add(request.LanguageCodes);
+        var updated = current with { AwaitingEnablementLanguageCodes = [.. current.AwaitingEnablementLanguageCodes.Except(request.LanguageCodes)], EntitlementRevision = current.EntitlementRevision + 1 };
+        LanguageEntitlements[request.OrganizationId] = updated;
+        return Task.FromResult(new AuthorityLanguageEntitlementResult(updated, Guid.CreateVersion7()));
     }
 
     public Task<AuthorityCatalogHeadBody> GetHeadBodyAsync(DelegatedUserContext? user, OrganizationCatalogHeadBodyQuery query, CancellationToken cancellationToken)

@@ -100,6 +100,12 @@ public sealed class RegionalSettingsHandlers(
                 throw UnknownDefault(type);
             }
 
+            // BL-LANG-01: a language the platform did not permit is refused with its own code (a permitted one awaiting enablement is "disabled").
+            if (type == CatalogTypeKeys.Language && !state.IsLanguagePermitted(key))
+            {
+                throw Catalogues.CatalogueErrors.LanguageNotPermitted();
+            }
+
             // Every default must be globally active and enabled for the organization (§4G; PG-043 "Cannot set disabled default").
             if (!state.ResolveReferenceEntry(type, key).IsAvailable)
             {
