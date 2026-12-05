@@ -1,6 +1,6 @@
 import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/work-queue";
-import { createContentDigest } from "./contentDigest";
+import { createDigestService, type DigestService, type DigestSession } from "./digestService";
 import { uploadFailureText } from "./uploadText";
 
 export type UploadPhase = "Queued" | "Starting" | "Transferring" | "Paused" | "Finalizing" | "Processing" | "Committing" | "Ready" | "Rejected" | "Failed" | "Cancelled";
@@ -45,6 +45,13 @@ export interface UploadManagerOptions {
   maxConcurrentUploads?: number;
   pollIntervalMs?: number;
   now?: () => number;
+  /**
+   * BL-DOCSEC-01 DS-1 (C-253 review 2 B-m3): creates the upload manager's digest worker (`@enterpriseforms/upload-manager/digest-worker`).
+   * Without it, or if it cannot be created, the content digest is computed on the main thread.
+   */
+  createDigestWorker?: () => Worker;
+  /** Tests: a digest service in place of the worker or main-thread one. */
+  digestService?: DigestService;
 }
 
 type Listener = (items: readonly UploadItem[]) => void;
@@ -90,6 +97,7 @@ export class UploadManager {
   private readonly maxConcurrent: number;
   private readonly pollIntervalMs: number;
   private readonly now: () => number;
+  private readonly digests: DigestService;
   private api: ApiClient;
 
   constructor(api: ApiClient, options: UploadManagerOptions = {}) {
@@ -97,6 +105,12 @@ export class UploadManager {
     this.maxConcurrent = options.maxConcurrentUploads ?? 2;
     this.pollIntervalMs = options.pollIntervalMs ?? 1500;
     this.now = options.now ?? (() => Date.now());
+    this.digests = options.digestService ?? createDigestService(options.createDigestWorker);
+  }
+
+  /** Where upload content digests are computed (the digest worker, or the main thread when it is unavailable). */
+  get digestTransport(): "worker" | "main-thread" {
+    return this.digests.transport;
   }
 
   /** Tenant switch / logout: abort everything and forget file handles (ADR-PB-008). */
@@ -273,31 +287,40 @@ export class UploadManager {
         }
         // BL-DOCSEC-01 DS-1 (§5.2 step 4): every chunk goes through the digest in index order, including the ones the server already
         // holds (re-read from the same file in this tab), so the digest always covers the whole file and is never assumed.
-        const digest = bound ? null : createContentDigest();
-        for (let index = 0; index < n(session.expectedChunkCount); index++) {
+        // The digest is computed in the upload manager's worker (main thread when unavailable); it never sees the intent token.
+        const digest: DigestSession | null = bound ? null : this.digests.start();
+        try {
+          for (let index = 0; index < n(session.expectedChunkCount); index++) {
+            if (controller.signal.aborted) {
+              digest?.discard();
+              return;
+            }
+            if (bound && received.has(index)) {
+              continue;
+            }
+            const start = index * n(session.chunkSizeBytes);
+            const end = Math.min(file.size, start + n(session.chunkSizeBytes));
+            const bytes = await readBytes(file.slice(start, end));
+            // Hashed (a copy, in index order) before it is handed to the transport (the coordinator may transfer, and so detach, the buffer).
+            digest?.update(index, new Uint8Array(bytes));
+            if (received.has(index)) {
+              continue;
+            }
+            const receipt = (await this.api.uploads.chunk(session.uploadSessionId, index, bytes)).result;
+            this.patch(clientUploadId, { transferredBytes: n(receipt.receivedBytes), receivedChunks: receipt.receivedChunkIndexes.length });
+          }
           if (controller.signal.aborted) {
+            digest?.discard();
             return;
           }
-          if (bound && received.has(index)) {
-            continue;
+          this.patch(clientUploadId, { phase: "Finalizing" });
+          if (digest) {
+            await this.bind(clientUploadId, session.uploadSessionId, await digest.finish());
           }
-          const start = index * n(session.chunkSizeBytes);
-          const end = Math.min(file.size, start + n(session.chunkSizeBytes));
-          const bytes = await readBytes(file.slice(start, end));
-          // Hashed before it is handed to the transport (the coordinator may transfer, and so detach, the buffer).
-          digest?.update(new Uint8Array(bytes));
-          if (received.has(index)) {
-            continue;
-          }
-          const receipt = (await this.api.uploads.chunk(session.uploadSessionId, index, bytes)).result;
-          this.patch(clientUploadId, { transferredBytes: n(receipt.receivedBytes), receivedChunks: receipt.receivedChunkIndexes.length });
-        }
-        if (controller.signal.aborted) {
-          return;
-        }
-        this.patch(clientUploadId, { phase: "Finalizing" });
-        if (digest) {
-          await this.bind(clientUploadId, session.uploadSessionId, digest.finishHex());
+        } catch (error) {
+          // A failed chunk or digest leaves nothing behind in the digest worker.
+          digest?.discard();
+          throw error;
         }
         session = (await this.api.uploads.complete(session.uploadSessionId)).result;
       }

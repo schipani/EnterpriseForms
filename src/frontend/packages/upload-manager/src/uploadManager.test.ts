@@ -2,6 +2,7 @@ import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-clie
 import { OperationError } from "@enterpriseforms/work-queue";
 import { describe, expect, it, vi } from "vitest";
 import { contentDigestHex } from "./contentDigest";
+import { createDigestService, createMainThreadDigestService, DigestHost, type DigestCommand, type DigestEnvelope, type DigestEvent, type DigestService } from "./digestService";
 import { UploadManager } from "./uploadManager";
 
 const TOKEN = "aW50ZW50LXRva2VuLWZvci10ZXN0cw==";
@@ -321,3 +322,151 @@ describe("UploadManager content binding (BL-DOCSEC-01 DS-1)", () => {
     await waitFor(() => calls.includes("cancel"));
   });
 });
+
+/**
+ * A Worker stand-in running the real digest host: messages cross a structured clone with their transfer list (so a transferred buffer is
+ * detached on the sender's side, as in a browser) and are answered asynchronously.
+ */
+class FakeDigestWorker {
+  onmessage: ((message: MessageEvent<DigestEnvelope<DigestEvent>>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  readonly received: DigestEnvelope<DigestCommand>[] = [];
+  private readonly host = new DigestHost((event) => setTimeout(() => this.onmessage?.({ data: { v: 1, message: event } } as MessageEvent<DigestEnvelope<DigestEvent>>), 0));
+
+  postMessage(data: DigestEnvelope<DigestCommand>, transfer: Transferable[] = []): void {
+    const cloned = structuredClone(data, { transfer });
+    this.received.push(cloned);
+    setTimeout(() => this.host.handle(cloned.message), 0);
+  }
+
+  crash(): void {
+    this.onerror?.(new Event("error"));
+  }
+
+  terminate(): void {}
+}
+
+const ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+async function digestOf(service: DigestService, chunks: Uint8Array[]): Promise<string> {
+  const session = service.start();
+  chunks.forEach((chunk, index) => session.update(index, chunk));
+  return session.finish();
+}
+
+describe("Upload content digest in the upload worker (BL-DOCSEC-01 DS-1, C-253 review 2 B-m3)", () => {
+  const bytes = Uint8Array.from({ length: 10 }, (_, index) => (index * 37 + 11) % 256);
+  const file = () => new File([bytes], "a.bin");
+
+  const paths: [string, () => DigestService][] = [
+    ["worker", () => createDigestService(() => new FakeDigestWorker() as unknown as Worker)],
+    ["main-thread fallback", () => createDigestService()],
+  ];
+
+  it.each(paths)("produces the known SHA-256 vectors on the %s path, chunked equal to one-shot", async (name, create) => {
+    const service = create();
+    expect(service.transport).toBe(name === "worker" ? "worker" : "main-thread");
+    expect(await digestOf(service, [new TextEncoder().encode("abc")])).toBe(ABC);
+    expect(await digestOf(service, [new TextEncoder().encode("a"), new TextEncoder().encode("bc")])).toBe(ABC);
+    expect(await digestOf(service, [])).toBe(EMPTY);
+    expect(await digestOf(service, [new Uint8Array(0)])).toBe(EMPTY);
+    const large = Uint8Array.from({ length: 100_003 }, (_, index) => (index * 7919) % 251);
+    for (const size of [1, 4096, 65_536, 100_003]) {
+      const chunks: Uint8Array[] = [];
+      for (let start = 0; start < large.length; start += size) {
+        chunks.push(large.subarray(start, start + size));
+      }
+      expect(await digestOf(service, chunks)).toBe(contentDigestHex(large));
+    }
+  });
+
+  it.each(paths)("refuses a chunk out of index order on the %s path (nothing is bound)", async (_name, create) => {
+    const service = create();
+    const skipped = service.start();
+    skipped.update(0, new Uint8Array([1]));
+    skipped.update(2, new Uint8Array([2]));
+    await expect(skipped.finish()).rejects.toThrow("OUT_OF_ORDER");
+    const repeated = service.start();
+    repeated.update(0, new Uint8Array([1]));
+    repeated.update(0, new Uint8Array([1]));
+    await expect(repeated.finish()).rejects.toThrow("OUT_OF_ORDER");
+  });
+
+  it("sends the worker a copy of each chunk, never detaching the bytes the transport sends", async () => {
+    const worker = new FakeDigestWorker();
+    const service = createDigestService(() => worker as unknown as Worker);
+    const chunk = new TextEncoder().encode("abc");
+    const session = service.start();
+    session.update(0, chunk);
+    expect(chunk.byteLength).toBe(3); // the original is intact after the transfer of its copy
+    expect(await session.finish()).toBe(ABC);
+    expect(worker.received.map((m) => m.message.type)).toEqual(["start", "update", "finish"]);
+  });
+
+  it("hashes an upload in the worker, binds the digest of the bytes sent and never gives the worker the token", async () => {
+    const { api, bindRequests, sentChunks } = fakeApi({});
+    const worker = new FakeDigestWorker();
+    const manager = new UploadManager(api, { pollIntervalMs: 5, createDigestWorker: () => worker as unknown as Worker });
+    expect(manager.digestTransport).toBe("worker");
+    manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    const sent = Uint8Array.from([...sentChunks.entries()].sort(([a], [b]) => a - b).flatMap(([, chunk]) => [...chunk]));
+    expect(sent).toEqual(bytes);
+    expect(bindRequests).toEqual([{ uploadSessionId: "s1", documentIntentToken: TOKEN, contentSha256Hex: contentDigestHex(bytes) }]);
+    const updates = worker.received.filter((m) => m.message.type === "update").map((m) => (m.message as { index: number }).index);
+    expect(updates).toEqual([0, 1, 2]);
+    const text = JSON.stringify(worker.received.map((m) => ({ ...m.message, bytes: undefined })));
+    expect(text).not.toContain(TOKEN);
+    expect(text).not.toContain("s1");
+  });
+
+  it("re-hashes in the worker, in index order, the chunks the server already holds when an upload resumes", async () => {
+    const { api, calls, bindRequests } = fakeApi({ failChunk: 1 });
+    const worker = new FakeDigestWorker();
+    const manager = new UploadManager(api, { pollIntervalMs: 5, createDigestWorker: () => worker as unknown as Worker });
+    const [id] = manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    manager.retry(id!);
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(calls.filter((c) => c === "chunk0")).toHaveLength(1);
+    expect(bindRequests.map((b) => b.contentSha256Hex)).toEqual([contentDigestHex(bytes)]);
+    // The failed attempt's digest was discarded; the resumed attempt hashed every chunk from 0.
+    const types = worker.received.map((m) => (m.message.type === "update" ? `update${m.message.index}` : m.message.type));
+    expect(types).toEqual(["start", "update0", "update1", "discard", "start", "update0", "update1", "update2", "finish"]);
+  });
+
+  it("falls back to the main thread when the worker cannot be created", async () => {
+    const { api, bindRequests } = fakeApi({});
+    const manager = new UploadManager(api, {
+      pollIntervalMs: 5,
+      createDigestWorker: () => {
+        throw new Error("workers unavailable");
+      },
+    });
+    expect(manager.digestTransport).toBe("main-thread");
+    manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(bindRequests.map((b) => b.contentSha256Hex)).toEqual([contentDigestHex(bytes)]);
+  });
+
+  it("fails an upload whose worker crashed without binding, and the retry hashes on the main thread", async () => {
+    const { api, calls, bindRequests } = fakeApi({ chunkDelayMs: 20 });
+    const worker = new FakeDigestWorker();
+    const manager = new UploadManager(api, { pollIntervalMs: 5, createDigestWorker: () => worker as unknown as Worker });
+    const [id] = manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => calls.includes("chunk0"));
+    worker.crash();
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    expect(bindRequests).toEqual([]);
+    expect(manager.digestTransport).toBe("main-thread");
+    manager.retry(id!);
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(bindRequests.map((b) => b.contentSha256Hex)).toEqual([contentDigestHex(bytes)]);
+  });
+
+  it("the main-thread service is the pre-existing incremental digest", async () => {
+    expect(await digestOf(createMainThreadDigestService(), [new TextEncoder().encode("abc")])).toBe(ABC);
+  });
+});
+

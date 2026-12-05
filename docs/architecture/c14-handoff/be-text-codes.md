@@ -112,9 +112,18 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DATA_GOVERNANCE_GRANT_REQUIRED` | — | — | This export needs an approved data-governance grant | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DATA_GOVERNANCE_GRANT_SELF_APPROVAL` | — | — | You cannot decide your own data-governance request | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
+| `DOCUMENT_IMPORT_BINDING_UNVERIFIED` | — | — | An imported document could not be verified against the approved import; it was not added | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_ALREADY_BOUND` | — | — | This upload was already confirmed; start a new upload for another file | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_CONTENT_UNBOUND` | — | — | The content of this upload was never confirmed; upload the file again | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_HELD_BY_ANOTHER_USER` | — | — | Another person is uploading a version of this document; try again when their upload is finished | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_INTENT_INVALID` | — | — | This upload has no valid document intent; start the upload again | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_MISMATCH` | — | — | The processed file does not match what this upload was started for; it was not added | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_REQUIRED` | — | — | No upload was registered for this document change; upload the file again | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_INTENT_TOKEN_INVALID` | — | — | The upload's content could not be confirmed; start the upload again | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_PIN_REQUIRED` | — | — | This document is Protected; its content is not released without its PIN | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_RELEASE_SESSION_REQUIRED` | — | — | Your session could not be confirmed; sign in again to open this document | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_RESTORE_SOURCE_UNVERIFIED` | — | — | The document version to restore could not be verified; nothing was restored | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SCAN_VERDICT_REJECTED` | — | — | The document did not pass scanning; it was not added to the record | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_SECURITY_DECISION_UNAVAILABLE` | — | — | Whether this document may be released could not be confirmed; nothing was released | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_SECURITY_LEVEL_NOT_PERMITTED` | — | — | This document security level is not permitted for this field | Authority pass-through (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_SECURITY_LEVEL_UNAVAILABLE` | — | — | This document security level is not available | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
