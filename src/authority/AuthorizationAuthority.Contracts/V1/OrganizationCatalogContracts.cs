@@ -46,7 +46,8 @@ public sealed record PendingCatalogCommand(Guid OrganizationCatalogCommandId, st
 public sealed record OrganizationCatalogHeadView(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, PendingCatalogCommand? PendingCommand,
     long? PreviousHeadRevision = null, string? BaselineProvenanceName = null);
 
-public sealed record OrganizationCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<OrganizationCatalogHeadView> Heads, Guid CorrelationId);
+public sealed record OrganizationCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<OrganizationCatalogHeadView> Heads, Guid CorrelationId,
+    OrganizationLanguageEntitlement? LanguageEntitlement = null);
 
 /// <summary>The committed body of a head (default), or the body a given command wrote for it (a candidate, a committed or an abandoned one).</summary>
 public sealed record OrganizationCatalogHeadBodyQuery(Guid OrganizationId, string CatalogTypeKey, Guid? OrganizationCatalogCommandId = null);
