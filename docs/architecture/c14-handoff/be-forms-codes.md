@@ -123,6 +123,7 @@ Meanings use `{parameter}` placeholders.
 | `LAYOUT_INVALID` | `DEFAULT_OPTION_KEYS_INVALID` | — | The default selections must be a list of option keys | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `DEFAULT_OPTION_UNKNOWN` | `fieldKey:key`, `optionKey:key` | Field {fieldKey}: the default {optionKey} is not an option of this field | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `DEFAULT_SELECTION_SINGLE` | `fieldKey:key` | Field {fieldKey} allows one selection, so it can have only one default | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `DOCUMENT_SECURITY_SETTINGS_INVALID` | — | The document security settings of a document field are not valid | L-BE-FORMS (FormDefinitions, FormDesigner; BL-DOCSEC-01 DS-1) |
 | `LAYOUT_INVALID` | `ELEMENT_KIND_UNKNOWN` | `kind:code` | The element kind {kind} is not supported | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `FIELD_GROUP_MISMATCH` | `fieldKey:key`, `inRepeatingSection:boolean`, `sectionKey:key` | Field {fieldKey} cannot be placed in section {sectionKey}: a field belongs to its repeating section, or to none, for life | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `FIELD_NOT_IN_FORM` | — | The layout places a field that does not belong to this form | L-BE-FORMS (FormDefinitions, FormDesigner) |
