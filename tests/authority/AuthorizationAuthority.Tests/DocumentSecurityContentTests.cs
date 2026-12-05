@@ -1,0 +1,819 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using AuthorizationAuthority.Application.Common;
+using AuthorizationAuthority.Application.Common.Ports;
+using AuthorizationAuthority.Application.Features.Content;
+using AuthorizationAuthority.Application.Features.DocumentSecurity;
+using AuthorizationAuthority.Application.Features.SecurityCommands;
+using AuthorizationAuthority.Contracts.V1;
+using AuthorizationAuthority.Domain.Features.Content;
+using AuthorizationAuthority.Domain.Features.DocumentSecurity;
+using AuthorizationAuthority.Domain.Features.Exports;
+using AuthorizationAuthority.Domain.Features.FieldSearch;
+using AuthorizationAuthority.Domain.Features.Imports;
+using AuthorizationAuthority.Domain.Features.Journal;
+using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Infrastructure.Faults;
+using EnterpriseForms.Integrity.Canonical;
+using Xunit;
+using static AuthorizationAuthority.Tests.ContributorWriteFixtures;
+using H = AuthorizationAuthority.Tests.ContributorWriteProtocolTests.Harness;
+
+namespace AuthorizationAuthority.Tests;
+
+/// <summary>
+/// BL-DOCSEC-01 DS-1 with the real <see cref="ContentService"/>, canonical encoding and HMAC provider over the in-memory store: intents
+/// (authorization, refused levels, token, binding, creator, size, expiry backstop, restore and import binding), the Commit rules (§11.2
+/// rules 1, 2, 3, 6 and the rule 5 hook) including the §11.3 hostile-database rows, the two enforcement phases and the activation's legacy
+/// set, the release decision for every purpose and level, and the attachment levels on the verified projection. Existing document
+/// behaviour without intents is unchanged (G-P1; the existing ContributorWriteProtocolTests run unchanged).
+/// </summary>
+public sealed class DocumentSecurityContentTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // World
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A record created in Phase 1 without an intent (its attachment h.Document v1 is unregistered) and a registered File field.</summary>
+    private static async Task<H> WorldAsync(PublishedDocumentSecuritySettings? settings = null, bool publish = true)
+    {
+        var h = await new H().CreatedAsync();
+        if (publish)
+        {
+            Publish(h, 1, settings);
+        }
+
+        return h;
+    }
+
+    private static void Publish(H h, int number, PublishedDocumentSecuritySettings? settings, string dataType = "File") =>
+        h.Store.PublishedVersions.Add(new PublishedFormVersion
+        {
+            PublishedFormVersionId = Guid.CreateVersion7(),
+            OrganizationId = h.Org,
+            FormDefinitionId = Ids.Form,
+            FormVersionNumber = number,
+            LayoutDigest = new byte[32],
+            FieldManifestJson = FieldSearchRules.WriteManifest([new PublishedFieldEntry(Ids.DocumentField, dataType, "Confidential", "ApplicationEncrypted", "Documents", DocumentSecurity: settings)]),
+            RegisteredOn = DateTimeOffset.UtcNow,
+        });
+
+    private static void Pending(H h) => h.Store.Publications.Add(new FormVersionPublication
+    {
+        FormVersionPublicationId = Guid.CreateVersion7(), OrganizationId = h.Org, FormDefinitionId = Ids.Form, FormVersionNumber = 99, BusinessFormVersionId = Guid.CreateVersion7(),
+        LayoutDigest = new byte[32], PublicationStateName = FormVersionPublicationStates.Pending, PreparedOn = DateTimeOffset.UtcNow,
+    });
+
+    private static Row Doc(H h, Guid id, byte fill = 9, long size = 1000, int version = 1, string verdict = "Clean", Guid? field = null) =>
+        Attachment(h.Org, h.Record, id, "objects/" + id.ToString("N") + "/" + version)
+            .With("plaintext_sha256", RowValue.Bytes(Fill(32, fill))).With("plaintext_size_bytes", RowValue.Int64(size))
+            .With("version_number", RowValue.Int32(version)).With("scan_verdict", RowValue.Text(verdict)).With("field_definition_id", RowValue.Uuid(field ?? Ids.DocumentField));
+
+    /// <summary>The existing document's next version (as the C10 replacement tests).</summary>
+    private static List<Row> Replaced(H h, byte fill = 9, long size = 1000, int version = 2, string verdict = "Clean") =>
+        [.. h.Rows().Where(r => r.ItemId != h.Document), Doc(h, h.Document, fill, size, version, verdict)];
+
+    private static string Hex(byte fill) => Convert.ToHexStringLower(Fill(32, fill));
+
+    private static RegisterDocumentIntentRequest NewIntent(H h, long size = 1000, string? level = null, Guid? field = null) =>
+        new(h.Org, h.Record, field ?? Ids.DocumentField, DocumentIntentKinds.NewDocument, size, "upload-session-1", level);
+
+    private static RegisterDocumentIntentRequest ReplacementIntent(H h, long size = 1000, string? level = null) =>
+        new(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Replacement, size, "upload-session-2", level, ReplacesFileAttachmentId: h.Document);
+
+    private static Task<DocumentAttachmentIntentResult> RegisterAsync(H h, RegisterDocumentIntentRequest request, Guid? user = null) =>
+        h.Service.RegisterDocumentIntentAsync(H.Actor(user ?? h.Owner), request, Guid.CreateVersion7(), Ct);
+
+    private static Task<DocumentAttachmentIntentState> BindAsync(H h, DocumentAttachmentIntentResult intent, byte fill = 9, Guid? user = null, string? token = null) =>
+        h.Service.BindDocumentIntentContentAsync(H.Actor(user ?? h.Owner), new BindDocumentIntentContentRequest(h.Org, intent.DocumentAttachmentIntentId, token ?? intent.IntentTokenBase64!, Hex(fill)), Guid.CreateVersion7(), Ct);
+
+    private static async Task<DocumentAttachmentIntentResult> BoundNewAsync(H h, byte fill = 9, long size = 1000)
+    {
+        var intent = await RegisterAsync(h, NewIntent(h, size));
+        await BindAsync(h, intent, fill);
+        return intent;
+    }
+
+    private static DocumentAttachmentIntent Stored(H h, DocumentAttachmentIntentResult intent) => h.Store.DocumentIntents.Single(i => i.DocumentAttachmentIntentId == intent.DocumentAttachmentIntentId);
+
+    private static async Task<string> RefusedAsync(Func<Task> action) => (await Assert.ThrowsAsync<AuthorityException>(action)).ErrorCode;
+
+    private static Task<ContentRevision> WriteAsync(H h, List<Row> rows) => h.WriteAsync(h.Owner, rows, withCurrent: true);
+
+    private static Task<DocumentSecurityEnforcementActivation> ActivateAsync(H h) =>
+        new DocumentSecurityEnforcementService(h.Store, TimeProvider.System).ActivateAsync(h.Org, new ActivateDocumentSecurityEnforcementRequest("DS-1 cut-over"), "operator-one", Guid.CreateVersion7(), Ct);
+
+    private static List<SecurityJournalEntry> Audit(H h, string kind) => h.Store.Journal.Where(e => e.JournalStreamName == JournalStreamNames.Audit && e.JournalEventKind == kind).ToList();
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // Intents
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ANewDocumentIntentAllocatesAVersion7IdAndReturnsTheTokenOnceKeepingOnlyItsDigest()
+    {
+        var h = await WorldAsync();
+        var intent = await RegisterAsync(h, NewIntent(h));
+
+        Assert.Equal(7, intent.FileAttachmentId.Version);
+        Assert.Equal(DocumentSecurityLevels.Secured, intent.IntendedDocumentSecurityLevel);
+        Assert.Equal([DocumentSecurityLevels.Secured], intent.EffectiveSettings.EffectivePermittedLevels);
+        Assert.False(intent.ContentBound);
+        var token = Convert.FromBase64String(intent.IntentTokenBase64!);
+        Assert.Equal(32, token.Length);
+        var stored = Stored(h, intent);
+        Assert.Equal(SHA256.HashData(token), stored.IntentTokenDigest);
+        Assert.Equal(DocumentIntentStateNames.Open, stored.IntentStateName);
+        Assert.Equal(h.Owner, stored.IntentCreatorUserId);
+        Assert.Equal(Ids.Form, stored.FormDefinitionId);
+        Assert.Equal(stored.IntentCreatedOn + ContentService.IntentSessionLifetime, stored.IntentExpiresOn);
+
+        // Journalled on the audit stream with the complete body; never the token.
+        var journal = Assert.Single(Audit(h, ContentService.IntentRegisteredEvent));
+        Assert.DoesNotContain(intent.IntentTokenBase64!, journal.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.Contains(Convert.ToHexStringLower(stored.IntentTokenDigest!), journal.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.Contains(intent.FileAttachmentId.ToString("D"), journal.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(intent.IntentTokenBase64!, intent.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OnlyTheOwnerRegistersNewDocumentsAndAReplaceShareOnlyReplacements()
+    {
+        var h = await WorldAsync();
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => RegisterAsync(h, NewIntent(h), h.Contributor)));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h), h.Contributor)));
+
+        ContributorWriteProtocolTestsAccess.ReplaceShare(h);
+        var replacement = await RegisterAsync(h, ReplacementIntent(h), h.Contributor);
+        Assert.Equal(h.Document, replacement.FileAttachmentId);
+        Assert.Equal(1, replacement.ReplacedAttachmentVersionNumber);
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => RegisterAsync(h, NewIntent(h), h.Contributor)));
+
+        // An unknown record, or one of another organization, is the same concealment-safe 404.
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => RegisterAsync(h, NewIntent(h) with { FormRecordId = Guid.CreateVersion7() })));
+    }
+
+    [Theory]
+    [InlineData(DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.LevelUnavailable)]
+    [InlineData(DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable)]
+    [InlineData("Bogus", DocumentSecurityErrorCodes.LevelNotPermitted)]
+    public async Task ProtectedAndSealedIntentsAreRefusedInDs1(string level, string expected)
+    {
+        var h = await WorldAsync();
+        Assert.Equal(expected, await RefusedAsync(() => RegisterAsync(h, NewIntent(h, level: level))));
+        Assert.Empty(h.Store.DocumentIntents);
+    }
+
+    [Fact]
+    public async Task AProtectedOnlyFieldAcceptsNoNewDocumentsInDs1()
+    {
+        var h = await WorldAsync(new PublishedDocumentSecuritySettings([DocumentSecurityLevels.Protected], DocumentSecurityLevels.Protected, DocumentSecurityLevels.Protected));
+        Assert.Equal(DocumentSecurityErrorCodes.LevelUnavailable, await RefusedAsync(() => RegisterAsync(h, NewIntent(h))));
+
+        // The existing Secured document is below this field's minimum: its replacement is refused too.
+        Assert.Equal(DocumentSecurityErrorCodes.BelowMinimum, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h))));
+    }
+
+    [Fact]
+    public async Task TheGoverningEntryIsTheLatestRegisteredPublicationContainingTheField()
+    {
+        // No registered publication, a non-File field and a pending publication are refused; the latest registered entry governs.
+        var none = await WorldAsync(publish: false);
+        Assert.Equal(DocumentSecurityErrorCodes.FieldNotRegistered, await RefusedAsync(() => RegisterAsync(none, NewIntent(none))));
+
+        var text = await WorldAsync(publish: false);
+        Publish(text, 1, null, dataType: "String");
+        Assert.Equal(DocumentSecurityErrorCodes.FieldNotRegistered, await RefusedAsync(() => RegisterAsync(text, NewIntent(text))));
+
+        var pending = await WorldAsync();
+        Pending(pending);
+        Assert.Equal(AuthorityErrorCodes.FormPublicationPending, await RefusedAsync(() => RegisterAsync(pending, NewIntent(pending))));
+
+        var latest = await WorldAsync(new PublishedDocumentSecuritySettings([DocumentSecurityLevels.Secured], DocumentSecurityLevels.Secured, DocumentSecurityLevels.Secured));
+        Publish(latest, 2, new PublishedDocumentSecuritySettings([DocumentSecurityLevels.Protected], DocumentSecurityLevels.Protected, DocumentSecurityLevels.Protected));
+        Assert.Equal(DocumentSecurityErrorCodes.LevelUnavailable, await RefusedAsync(() => RegisterAsync(latest, NewIntent(latest))));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(ContentService.MaximumDeclaredContentSizeBytes + 1)]
+    public async Task AnImpossibleDeclaredSizeIsRefused(long size)
+    {
+        var h = await WorldAsync();
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, NewIntent(h, size))));
+    }
+
+    [Fact]
+    public async Task BindingNeedsTheTokenOfTheCreatorAndBindsOnce()
+    {
+        var h = await WorldAsync();
+        var intent = await RegisterAsync(h, NewIntent(h));
+        var forged = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentTokenInvalid, await RefusedAsync(() => BindAsync(h, intent, token: forged)));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentTokenInvalid, await RefusedAsync(() => BindAsync(h, intent, token: "not base64!")));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentNotFound, await RefusedAsync(() => BindAsync(h, intent, user: h.Contributor)));
+        Assert.Null(Stored(h, intent).BoundContentSha256);
+
+        var bound = await BindAsync(h, intent, 9);
+        Assert.True(bound.ContentBound);
+        Assert.Equal(Fill(32, 9), Stored(h, intent).BoundContentSha256);
+        Assert.True((await BindAsync(h, intent, 9)).ContentBound); // idempotent for the same digest
+        Assert.Equal(DocumentSecurityErrorCodes.IntentAlreadyBound, await RefusedAsync(() => BindAsync(h, intent, 8)));
+        var journal = Assert.Single(Audit(h, ContentService.IntentContentBoundEvent));
+        Assert.DoesNotContain(intent.IntentTokenBase64!, journal.JournalEventBodyJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AbandonmentIsTheCreatorsAndTheBackstopClosesOnlyLongExpiredIntents()
+    {
+        var h = await WorldAsync();
+        var mine = await RegisterAsync(h, NewIntent(h));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => h.Service.AbandonDocumentIntentAsync(H.Actor(h.Owner), new AbandonDocumentIntentRequest(h.Org, mine.DocumentAttachmentIntentId, "lower case"), Guid.CreateVersion7(), Ct)));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentNotFound, await RefusedAsync(() => h.Service.AbandonDocumentIntentAsync(H.Actor(h.Contributor), new AbandonDocumentIntentRequest(h.Org, mine.DocumentAttachmentIntentId, "CANCELLED"), Guid.CreateVersion7(), Ct)));
+        var abandoned = await h.Service.AbandonDocumentIntentAsync(H.Actor(h.Owner), new AbandonDocumentIntentRequest(h.Org, mine.DocumentAttachmentIntentId, "CANCELLED"), Guid.CreateVersion7(), Ct);
+        Assert.Equal(DocumentIntentStateNames.Abandoned, abandoned.IntentState);
+        Assert.Equal(DocumentIntentStateNames.Abandoned, (await h.Service.AbandonDocumentIntentAsync(H.Actor(h.Owner), new AbandonDocumentIntentRequest(h.Org, mine.DocumentAttachmentIntentId, "CANCELLED"), Guid.CreateVersion7(), Ct)).IntentState);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentNotOpen, await RefusedAsync(() => BindAsync(h, mine)));
+
+        // Expired but within the 48-hour grace: Bind is refused, the backstop leaves it; beyond the grace the backstop abandons it.
+        var recent = await RegisterAsync(h, NewIntent(h));
+        var old = await RegisterAsync(h, NewIntent(h));
+        Stored(h, recent).IntentExpiresOn = DateTimeOffset.UtcNow.AddHours(-1);
+        Stored(h, old).IntentExpiresOn = DateTimeOffset.UtcNow - ContentService.IntentBackstopGrace - TimeSpan.FromMinutes(1);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentNotOpen, await RefusedAsync(() => BindAsync(h, recent)));
+
+        var result = await h.Service.AbandonExpiredDocumentIntentsAsync(100, Guid.CreateVersion7(), Ct);
+        Assert.Equal(1, result.AbandonedIntentCount);
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, recent).IntentStateName);
+        Assert.Equal(DocumentIntentStateNames.Abandoned, Stored(h, old).IntentStateName);
+        Assert.Equal(ContentService.IntentExpiredReason, Stored(h, old).IntentClosureReasonCode);
+        Assert.Equal(2, Audit(h, ContentService.IntentAbandonedEvent).Count);
+        Assert.Equal(0, (await h.Service.AbandonExpiredDocumentIntentsAsync(100, Guid.CreateVersion7(), Ct)).AbandonedIntentCount);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // Commit rules (§11.2) and hostile rows (§11.3)
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Phase1WithoutAnIntentIsUnchangedAndCreatesNoRegistration()
+    {
+        var h = await WorldAsync();
+        var added = Guid.CreateVersion7();
+        var revision = await WriteAsync(h, [.. h.Rows(), Doc(h, added)]);
+        Assert.Equal(2, revision.CommittedContentRevision);
+        Assert.Empty(h.Store.DocumentRegistrations);
+
+        // A replacement without an intent is accepted too (Phase 1).
+        Assert.Equal(3, (await WriteAsync(h, [.. Replaced(h), Doc(h, added)])).CommittedContentRevision);
+        Assert.Empty(h.Store.DocumentRegistrations);
+    }
+
+    [Fact]
+    public async Task Phase1WithAMatchingIntentRegistersTheDocumentAndJournalsIt()
+    {
+        var h = await WorldAsync();
+        var intent = await BoundNewAsync(h);
+        var revision = await WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId)]);
+
+        var registration = Assert.Single(h.Store.DocumentRegistrations);
+        Assert.Equal(intent.FileAttachmentId, registration.FileAttachmentId);
+        Assert.Equal(DocumentSecurityLevels.Secured, registration.DocumentSecurityLevel);
+        Assert.Equal(1, registration.RegistrationRevision);
+        Assert.Equal(revision.CommittedContentRevision, registration.RegisteredOnContentRevision);
+        var stored = Stored(h, intent);
+        Assert.Equal(DocumentIntentStateNames.Consumed, stored.IntentStateName);
+        Assert.Equal(registration.RegisteredByContentChangeOperationId, stored.ConsumedByContentChangeOperationId);
+
+        var checkpoint = h.Store.Journal.Last(e => e.JournalStreamName == JournalStreamNames.Content && e.JournalEventKind == "ContentHeadCommitted");
+        Assert.Contains("document_security_intents_consumed", checkpoint.JournalEventBodyJson, StringComparison.Ordinal);
+        using var body = JsonDocument.Parse(checkpoint.JournalEventBodyJson);
+        var entry = Assert.Single(body.RootElement.GetProperty("body").GetProperty("document_security_intents_consumed").EnumerateArray());
+        Assert.Equal(intent.DocumentAttachmentIntentId, entry.GetProperty("document_attachment_intent_id").GetGuid());
+        Assert.True(entry.GetProperty("registration_created").GetBoolean());
+        Assert.Equal(1, entry.GetProperty("registration_revision").GetInt64());
+
+        // The intent is consumed: the same attachment version cannot be committed again through it.
+        Assert.DoesNotContain(h.Store.DocumentIntents, i => i.IntentStateName == DocumentIntentStateNames.Open);
+    }
+
+    [Fact]
+    public async Task AReplacementThroughAnIntentKeepsTheRegisteredLevelAndCreatesNoSecondRegistration()
+    {
+        var h = await WorldAsync();
+        var intent = await RegisterAsync(h, ReplacementIntent(h));
+        await BindAsync(h, intent, 4);
+        await WriteAsync(h, Replaced(h, fill: 4));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, intent).IntentStateName);
+        Assert.Empty(h.Store.DocumentRegistrations); // a pre-feature document stays unregistered (Secured)
+
+        // A registered document's replacement intent whose level differs from the registration is refused (rule 5 hook).
+        var added = await BoundNewAsync(h, 5);
+        await WriteAsync(h, [.. Replaced(h, fill: 4), Doc(h, added.FileAttachmentId, 5)]);
+        var registration = h.Store.DocumentRegistrations.Single(r => r.FileAttachmentId == added.FileAttachmentId);
+        var next = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Replacement, 1000, "s", ReplacesFileAttachmentId: added.FileAttachmentId));
+        await BindAsync(h, next, 6);
+        registration.DocumentSecurityLevel = DocumentSecurityLevels.Protected; // as if a level change had been accepted
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch,
+            await RefusedAsync(() => WriteAsync(h, [.. Replaced(h, fill: 4), Doc(h, added.FileAttachmentId, 6, version: 2)])));
+        Assert.Equal(1, registration.RegistrationRevision);
+    }
+
+    [Theory]
+    [InlineData("digest")]
+    [InlineData("size")]
+    [InlineData("field")]
+    [InlineData("unbound")]
+    [InlineData("scan")]
+    public async Task AnIntentPresentInPhase1IsFullyEnforced(string tamper)
+    {
+        var h = await WorldAsync();
+        var intent = tamper == "unbound" ? await RegisterAsync(h, NewIntent(h)) : await BoundNewAsync(h);
+        var row = tamper switch
+        {
+            "digest" => Doc(h, intent.FileAttachmentId, fill: 8),
+            "size" => Doc(h, intent.FileAttachmentId, size: 999),
+            "field" => Doc(h, intent.FileAttachmentId, field: h.OtherField),
+            "scan" => Doc(h, intent.FileAttachmentId, verdict: "Infected"),
+            _ => Doc(h, intent.FileAttachmentId),
+        };
+        var expected = tamper switch
+        {
+            "unbound" => DocumentSecurityErrorCodes.CommitIntentUnbound,
+            "scan" => DocumentSecurityErrorCodes.CommitScanVerdict,
+            _ => DocumentSecurityErrorCodes.CommitIntentMismatch,
+        };
+        var before = h.Head.CommittedContentRevision;
+        Assert.Equal(expected, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), row])));
+        Assert.Equal(before, h.Head.CommittedContentRevision);
+        Assert.Empty(h.Store.DocumentRegistrations);
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, intent).IntentStateName);
+        Assert.Equal(ContentService.DocumentSecurityAbortReason, h.Store.Operations.Last().OperationQuarantineReasonCode);
+    }
+
+    [Fact]
+    public async Task AnIntentIsBoundToItsCreator()
+    {
+        // A contributor's replacement intent cannot be consumed by an owner's commit (and vice versa).
+        var h = await WorldAsync();
+        ContributorWriteProtocolTestsAccess.ReplaceShare(h);
+        var intent = await RegisterAsync(h, ReplacementIntent(h), h.Contributor);
+        await BindAsync(h, intent, 4, h.Contributor);
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 4))));
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, intent).IntentStateName);
+    }
+
+    [Fact]
+    public async Task SwappedIdsOrContentBetweenTwoOpenIntentsAreRefused()
+    {
+        var h = await WorldAsync();
+        var first = await BoundNewAsync(h, 1);
+        var second = await BoundNewAsync(h, 2);
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch,
+            await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId, 2), Doc(h, second.FileAttachmentId, 1)])));
+        Assert.Empty(h.Store.DocumentRegistrations);
+
+        // The same content under the right ids commits both.
+        await WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId, 1), Doc(h, second.FileAttachmentId, 2)]);
+        Assert.Equal(2, h.Store.DocumentRegistrations.Count);
+    }
+
+    [Fact]
+    public async Task ASwappedVersionPointerIsRefused()
+    {
+        // A replacement intent for version 1 cannot be consumed by another version (the C10 rule refuses a skipped version first).
+        var h = await WorldAsync();
+        var intent = await RegisterAsync(h, ReplacementIntent(h));
+        await BindAsync(h, intent, 4);
+        await Assert.ThrowsAsync<AuthorityException>(() => WriteAsync(h, Replaced(h, fill: 4, version: 3)));
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, intent).IntentStateName);
+
+        // A new-document intent's id staged as a version 2 of nothing: refused (new attachments start at the intent's shape).
+        var fresh = await BoundNewAsync(h, 5);
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, fresh.FileAttachmentId, 5, version: 2)])));
+    }
+
+    [Fact]
+    public async Task AForgedLevelIsNeverTakenFromTheBusinessAndAnUnavailableIntentLevelIsRefusedAtCommit()
+    {
+        var h = await WorldAsync();
+        var intent = await BoundNewAsync(h);
+        Stored(h, intent).IntendedDocumentSecurityLevel = DocumentSecurityLevels.Protected; // the level only the Authority holds
+        Assert.Equal(DocumentSecurityErrorCodes.LevelUnavailable, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId)])));
+        Assert.Empty(h.Store.DocumentRegistrations);
+    }
+
+    [Fact]
+    public async Task APublicationPendingBetweenIntentAndCommitRefusesTheCommit()
+    {
+        var h = await WorldAsync();
+        var intent = await BoundNewAsync(h);
+        Pending(h);
+        Assert.Equal(AuthorityErrorCodes.FormPublicationPending, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId)])));
+
+        // A Phase 1 write without document changes is unaffected by the pending publication (G-P1).
+        Assert.Equal(2, (await WriteAsync(h, h.Rows("after"))).CommittedContentRevision);
+    }
+
+    [Fact]
+    public async Task TheFieldSettingsViewReadsTheRegisteredEntryAndIgnoresAPendingOrTamperedLayout()
+    {
+        var h = await WorldAsync(new PublishedDocumentSecuritySettings([DocumentSecurityLevels.Secured], DocumentSecurityLevels.Secured, DocumentSecurityLevels.Secured));
+
+        // A pending publication whose manifest claims a looser field (and a tampered layout digest) is not the governing entry.
+        h.Store.Publications.Add(new FormVersionPublication
+        {
+            FormVersionPublicationId = Guid.CreateVersion7(), OrganizationId = h.Org, FormDefinitionId = Ids.Form, FormVersionNumber = 2, BusinessFormVersionId = Guid.CreateVersion7(),
+            LayoutDigest = Fill(32, 0xEE), PublicationStateName = FormVersionPublicationStates.Pending, PreparedOn = DateTimeOffset.UtcNow,
+            FieldManifestJson = FieldSearchRules.WriteManifest([new PublishedFieldEntry(Ids.DocumentField, "File", "Confidential", "ApplicationEncrypted", "Documents",
+                DocumentSecurity: new PublishedDocumentSecuritySettings([DocumentSecurityLevels.Secured, DocumentSecurityLevels.Protected], DocumentSecurityLevels.Secured, DocumentSecurityLevels.Protected))]),
+        });
+
+        var view = await h.Service.GetFieldDocumentSecuritySettingsAsync(H.Actor(h.Owner), h.Org, Ids.Form, Ids.DocumentField, Ct);
+        Assert.Equal(1, view.GoverningFormVersionNumber);
+        Assert.Equal([DocumentSecurityLevels.Secured], view.FieldSettings.PermittedDocumentSecurityLevels);
+        Assert.Equal([DocumentSecurityLevels.Secured], view.EffectiveSettings.EffectivePermittedLevels);
+        Assert.True(view.PublicationPending);
+
+        // A field that is not a File field of a registered publication is not found.
+        Assert.Equal(DocumentSecurityErrorCodes.FieldNotRegistered, await RefusedAsync(() => h.Service.GetFieldDocumentSecuritySettingsAsync(H.Actor(h.Owner), h.Org, Ids.Form, Guid.CreateVersion7(), Ct)));
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // Phase 2
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ActivationWritesTheLegacySetOnceAndJournalsIt()
+    {
+        var h = await WorldAsync();
+        var registered = await BoundNewAsync(h, 3);
+        await WriteAsync(h, [.. h.Rows(), Doc(h, registered.FileAttachmentId, 3)]);
+
+        var activation = await ActivateAsync(h);
+        Assert.False(activation.AlreadyActive);
+        Assert.Equal(DocumentSecurityEnforcementPhases.Enforced, activation.EnforcementPhaseName);
+        Assert.Equal(1, activation.LegacyAttachmentCount);
+        var legacy = Assert.Single(h.Store.DocumentLegacyAttachments);
+        Assert.Equal(h.Document, legacy.FileAttachmentId);
+        Assert.Equal(h.State.ContentIntegrityRevision, activation.CutOverContentIntegrityRevision);
+        Assert.Equal(Convert.ToHexStringLower(DocumentSecurityEnforcementService.LegacySetDigest([(h.Record, h.Document)])), activation.LegacyAttachmentSetDigestHex);
+        var journal = Assert.Single(Audit(h, DocumentSecurityEnforcementService.ActivatedEvent));
+        Assert.Contains(h.Document.ToString("D"), journal.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.Contains(activation.LegacyAttachmentSetDigestHex, journal.JournalEventBodyJson, StringComparison.Ordinal);
+
+        var again = await ActivateAsync(h);
+        Assert.True(again.AlreadyActive);
+        Assert.Equal(activation.LegacyAttachmentSetDigestHex, again.LegacyAttachmentSetDigestHex);
+        Assert.Equal(activation.CutOverContentIntegrityRevision, again.CutOverContentIntegrityRevision);
+        Assert.Single(h.Store.DocumentLegacyAttachments);
+        Assert.Single(Audit(h, DocumentSecurityEnforcementService.ActivatedEvent));
+    }
+
+    [Fact]
+    public async Task Phase2RefusesEveryNewOrChangedAttachmentWithoutAnIntent()
+    {
+        var h = await WorldAsync();
+        await ActivateAsync(h);
+
+        // An unregistered id (no intent names it) and a changed version without an intent (no re-key issuer exists yet).
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMissing, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, Guid.CreateVersion7())])));
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMissing, await RefusedAsync(() => WriteAsync(h, Replaced(h))));
+
+        // Writes that carry the documents unchanged still commit; an intent-backed new document commits and is registered.
+        Assert.Equal(2, (await WriteAsync(h, h.Rows("after"))).CommittedContentRevision);
+        var intent = await BoundNewAsync(h);
+        await WriteAsync(h, [.. h.Rows("after"), Doc(h, intent.FileAttachmentId)]);
+        Assert.Single(h.Store.DocumentRegistrations);
+
+        // A pending publication refuses every Phase 2 document change.
+        var replacement = await RegisterAsync(h, ReplacementIntent(h));
+        await BindAsync(h, replacement, 4);
+        Pending(h);
+        Assert.Equal(AuthorityErrorCodes.FormPublicationPending, await RefusedAsync(() => WriteAsync(h, [.. Replaced(h, fill: 4), Doc(h, intent.FileAttachmentId)])));
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // Restore and import intents
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    private static DocumentRestoreSource SourceOf(H h)
+    {
+        var (row, signature) = h.Accepted.Single(a => a.Row.ItemId == h.Document);
+        return new DocumentRestoreSource(h.Document, 1, row.Base64, Convert.ToBase64String(signature));
+    }
+
+    [Fact]
+    public async Task ARestoreIntentVerifiesTheSourceRowAndBindsItsDigest()
+    {
+        var h = await WorldAsync();
+        var source = SourceOf(h);
+        var restore = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "restore-1", RestoreSource: source, RestoreIntoNewAttachment: true));
+        Assert.True(restore.ContentBound);
+        Assert.Null(restore.IntentTokenBase64);
+        Assert.NotEqual(h.Document, restore.FileAttachmentId);
+        Assert.Equal(Fill(32, 9), Stored(h, restore).BoundContentSha256);
+
+        await WriteAsync(h, [.. h.Rows(), Doc(h, restore.FileAttachmentId)]);
+        Assert.Equal(restore.FileAttachmentId, Assert.Single(h.Store.DocumentRegistrations).FileAttachmentId);
+
+        // A forged signature, another field, a wrong size and malformed bytes are refused.
+        Assert.Equal(DocumentSecurityErrorCodes.RestoreSourceUnverified, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r",
+            RestoreSource: source with { SourceRowSignatureBase64 = Convert.ToBase64String(new byte[32]) }, RestoreIntoNewAttachment: true))));
+        Assert.Equal(DocumentSecurityErrorCodes.RestoreSourceUnverified, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 999, "r",
+            RestoreSource: source, RestoreIntoNewAttachment: true))));
+        Assert.Equal(DocumentSecurityErrorCodes.RestoreSourceUnverified, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r",
+            RestoreSource: source with { SourceCanonicalBytesBase64 = Convert.ToBase64String([1, 2, 3]) }, RestoreIntoNewAttachment: true))));
+        Assert.Equal(DocumentSecurityErrorCodes.RestoreSourceUnverified, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r",
+            RestoreSource: source with { SourceAttachmentVersionNumber = 2 }, RestoreIntoNewAttachment: true))));
+    }
+
+    [Fact]
+    public async Task ARestoreAsTheNextVersionOfTheSameDocumentCommits()
+    {
+        var h = await WorldAsync();
+        var source = SourceOf(h);
+        await WriteAsync(h, Replaced(h, fill: 4)); // version 2 is current (Phase 1, no intent)
+        var restore = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "restore-2", RestoreSource: source));
+        Assert.Equal(h.Document, restore.FileAttachmentId);
+        Assert.Equal(2, restore.ReplacedAttachmentVersionNumber);
+        await WriteAsync(h, Replaced(h, fill: 9, version: 3));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, restore).IntentStateName);
+    }
+
+    [Fact]
+    public async Task APreC10HeadRestoreHasADefinedResult()
+    {
+        // A head accepted before the C10 version evidence: no replacement or in-place restore intent (its accepted version is unknown),
+        // while a restore into a new attachment verifies by the source's digest and signature and is accepted.
+        var h = await WorldAsync();
+        foreach (var leaf in h.Store.ManifestLeaves.Where(l => l.ManifestItemId == h.Document))
+        {
+            leaf.AttachmentVersionNumber = null;
+            leaf.AttachmentContentFingerprint = null;
+        }
+
+        var source = SourceOf(h);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r", RestoreSource: source))));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ReplacementIntent(h))));
+        var restore = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "r", RestoreSource: source, RestoreIntoNewAttachment: true));
+        Assert.Equal(DocumentSecurityLevels.Secured, restore.IntendedDocumentSecurityLevel);
+        Assert.True(restore.ContentBound);
+    }
+
+    private static ImportAuthorization Import(H h, Guid requestedBy, long size = 1000, byte fill = 9, bool revoked = false)
+    {
+        var authorization = new ImportAuthorization
+        {
+            ImportAuthorizationId = Guid.CreateVersion7(), OrganizationId = h.Org, ImportJobId = Guid.CreateVersion7(), RequestedByAuthorityUserId = requestedBy,
+            ApprovedItemSetDigest = Fill(32, 0x42), AuthorizationExpiresOn = DateTimeOffset.UtcNow.AddHours(1), AuthorizationRevokedOn = revoked ? DateTimeOffset.UtcNow : null,
+        };
+        h.Store.ImportAuthorizations.Add(authorization);
+        h.Store.ImportItems.Add(new ImportAuthorizationItem
+        {
+            ImportAuthorizationItemId = Guid.CreateVersion7(), ImportAuthorizationId = authorization.ImportAuthorizationId, OrganizationId = h.Org, DerivedFormRecordId = h.Record, FormDefinitionId = Ids.Form,
+            DocumentEntriesJson = JsonSerializer.Serialize(new List<ImportDocumentEntry> { new(0, 1, Ids.DocumentField, Hex(fill), size) }, CanonicalJson.Options), DocumentEntryCount = 1,
+        });
+        return authorization;
+    }
+
+    private static RegisterDocumentIntentRequest ImportIntent(H h, ImportAuthorization authorization, string? digest = null, byte fill = 9, long size = 1000) =>
+        new(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Import, size, "import-1",
+            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, digest ?? Hex(0x42), Hex(fill)));
+
+    [Fact]
+    public async Task AnImportIntentIsBoundToALiveImportAndItsVerifiedManifest()
+    {
+        var h = await WorldAsync();
+        var live = Import(h, h.Owner);
+        var intent = await RegisterAsync(h, ImportIntent(h, live));
+        Assert.True(intent.ContentBound);
+        Assert.Null(intent.IntentTokenBase64);
+        Assert.Equal(Fill(32, 0x42), Stored(h, intent).ImportManifestDigest);
+        await WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId)]);
+        Assert.Single(h.Store.DocumentRegistrations);
+
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, live, digest: Hex(0x43)))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, live, fill: 8))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, live, size: 999))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, Import(h, h.Owner, revoked: true)))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, Import(h, h.Contributor)))));
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // Release decision and the verified projection
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    private sealed class Releasing
+    {
+        public Releasing(H h)
+        {
+            h.State.WithJournalDigest();
+            var proxy = DispatchProxy.Create<ISpiceDbProjection, ContentHistoryTests.SpiceDb>();
+            Spice = (ContentHistoryTests.SpiceDb)(object)proxy;
+            Spice.Markers = org => TestProjection.MarkerFor(h.Store.Organizations.Single(o => o.OrganizationId == org));
+            Spice.Allowed.Add(("read", h.Owner.ToString("D")));
+            Spice.Allowed.Add(("discover", h.Owner.ToString("D")));
+            Service = new ContentService(h.Store, h.Signer, TestProjection.Verifier(h.Store, proxy), new NoOpFaultInjector(), TimeProvider.System, h.Switch);
+            this.h = h;
+        }
+
+        private readonly H h;
+
+        public ContentService Service { get; }
+
+        public ContentHistoryTests.SpiceDb Spice { get; }
+
+        public Task<DocumentContentReleaseDecision> DecideAsync(Guid attachment, string purpose, Guid? user = null, Guid? export = null, string? level = null, long? revision = null, int? version = null)
+        {
+            foreach (var entry in h.Store.Journal)
+            {
+                entry.ArchiveDeliveryState = ArchiveDeliveryStates.Anchored;
+            }
+
+            return Service.AuthorizeDocumentContentReleaseAsync(H.Actor(user ?? h.Owner),
+                new AuthorizeDocumentContentReleaseRequest(h.Org, h.Record, attachment, purpose, version, export, level, revision), Guid.CreateVersion7(), Ct);
+        }
+    }
+
+    private static Guid Export(H h, bool governance = false)
+    {
+        var authorization = new ExportAuthorization
+        {
+            ExportAuthorizationId = Guid.CreateVersion7(), OrganizationId = h.Org, ExportJobId = Guid.CreateVersion7(), RequestedByAuthorityUserId = h.Owner,
+            DataGovernanceGrantId = governance ? Guid.CreateVersion7() : null,
+            ResolvedRecordsJson = JsonSerializer.Serialize(new List<ExportResolvedRecord> { new(h.Record, Ids.Form, Guid.CreateVersion7(), 1, null) }, CanonicalJson.Options),
+        };
+        h.Store.ExportAuthorizations.Add(authorization);
+        return authorization.ExportAuthorizationId;
+    }
+
+    private static void Register(H h, string level) => h.Store.DocumentRegistrations.Add(new DocumentSecurityRegistration
+    {
+        DocumentSecurityRegistrationId = Guid.CreateVersion7(), OrganizationId = h.Org, FormRecordId = h.Record, FileAttachmentId = h.Document, DocumentSecurityLevel = level,
+        RegistrationRevision = 1, RegisteredByContentChangeOperationId = Guid.CreateVersion7(), RegisteredOnContentRevision = 1, RegistrationCreatedOn = DateTimeOffset.UtcNow,
+    });
+
+    public static TheoryData<string, string?, string?> Levels() => new()
+    {
+        // purpose, registered level (null = none, pre-cut-over), expected refusal (null = released)
+        { DocumentContentReleasePurposes.InteractiveDownload, null, null },
+        { DocumentContentReleasePurposes.StreamRecheck, null, null },
+        { DocumentContentReleasePurposes.ExportCreation, null, null },
+        { DocumentContentReleasePurposes.ExportGeneration, null, null },
+        { DocumentContentReleasePurposes.ExportDownload, null, null },
+        { DocumentContentReleasePurposes.GovernancePackage, null, null },
+        { DocumentContentReleasePurposes.InteractiveDownload, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.StreamRecheck, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.ExportCreation, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.ExportGeneration, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.ExportDownload, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.GovernancePackage, DocumentSecurityLevels.Secured, null },
+        { DocumentContentReleasePurposes.InteractiveDownload, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.PinRequired },
+        { DocumentContentReleasePurposes.StreamRecheck, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.PinRequired },
+        { DocumentContentReleasePurposes.ExportCreation, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.WithheldFromExport },
+        { DocumentContentReleasePurposes.ExportGeneration, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.WithheldFromExport },
+        { DocumentContentReleasePurposes.ExportDownload, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.WithheldFromExport },
+        { DocumentContentReleasePurposes.GovernancePackage, DocumentSecurityLevels.Protected, DocumentSecurityErrorCodes.WithheldFromExport },
+        { DocumentContentReleasePurposes.InteractiveDownload, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+        { DocumentContentReleasePurposes.StreamRecheck, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+        { DocumentContentReleasePurposes.ExportCreation, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+        { DocumentContentReleasePurposes.ExportGeneration, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+        { DocumentContentReleasePurposes.ExportDownload, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+        { DocumentContentReleasePurposes.GovernancePackage, DocumentSecurityLevels.Sealed, DocumentSecurityErrorCodes.LevelUnavailable },
+    };
+
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public async Task EveryPurposeAndLevelHasItsDecision(string purpose, string? level, string? refusal)
+    {
+        var h = await WorldAsync();
+        if (level is not null)
+        {
+            Register(h, level);
+        }
+
+        var releasing = new Releasing(h);
+        Guid? export = purpose is DocumentContentReleasePurposes.ExportCreation or DocumentContentReleasePurposes.ExportGeneration or DocumentContentReleasePurposes.ExportDownload
+            ? Export(h)
+            : purpose == DocumentContentReleasePurposes.GovernancePackage ? Export(h, governance: true) : null;
+        var recordedLevel = level ?? DocumentSecurityLevels.Secured;
+        long recordedRevision = level is null ? 0 : 1;
+        var decision = purpose == DocumentContentReleasePurposes.ExportDownload
+            ? await releasing.DecideAsync(h.Document, purpose, export: export, level: recordedLevel, revision: recordedRevision)
+            : await releasing.DecideAsync(h.Document, purpose, export: export);
+
+        Assert.Equal(refusal is null, decision.Released);
+        Assert.Equal(refusal, decision.RefusalReasonCode);
+        Assert.Equal(recordedLevel, decision.DocumentSecurityLevel);
+        Assert.Equal(recordedRevision, decision.RegistrationRevision);
+        Assert.Equal(h.Head.CommittedContentRevision, decision.CommittedContentRevision);
+    }
+
+    [Fact]
+    public async Task UnauthorizedCallersLearnNothingAndExportPurposesNeedTheirAuthorization()
+    {
+        var h = await WorldAsync();
+        Register(h, DocumentSecurityLevels.Protected);
+        var releasing = new Releasing(h);
+
+        // No read, no discover: the same 404 as a missing record; no level is disclosed.
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, user: h.Contributor)));
+        // Discover alone without a downloadable share binding: 404.
+        releasing.Spice.Allowed.Add(("discover", h.Contributor.ToString("D")));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, user: h.Contributor)));
+        // An unknown attachment or historic version: 404.
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(Guid.CreateVersion7(), DocumentContentReleasePurposes.InteractiveDownload)));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, version: 7)));
+
+        // Export purposes: the authorization is required, must be the caller's and unrevoked; a governance package needs a governance one.
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportGeneration)));
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportDownload, export: Export(h))));
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.GovernancePackage, export: Export(h))));
+        var revoked = Export(h);
+        h.Store.ExportAuthorizations.Single(a => a.ExportAuthorizationId == revoked).AuthorizationRevokedOn = DateTimeOffset.UtcNow;
+        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportGeneration, export: revoked)));
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, await RefusedAsync(() => releasing.DecideAsync(h.Document, "Preview")));
+    }
+
+    [Fact]
+    public async Task AnExportDownloadWhoseRecordedLevelOrRevisionChangedIsRefused()
+    {
+        var h = await WorldAsync();
+        var releasing = new Releasing(h);
+        var export = Export(h);
+        var changed = await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportDownload, export: export, level: DocumentSecurityLevels.Secured, revision: 1);
+        Assert.False(changed.Released);
+        Assert.Equal(DocumentSecurityErrorCodes.ExportDocumentSecurityChanged, changed.RefusalReasonCode);
+        Assert.True((await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportDownload, export: export, level: DocumentSecurityLevels.Secured, revision: 0)).Released);
+    }
+
+    [Fact]
+    public async Task AfterTheCutOverALeafWithoutRegistrationIsNotReleasedWhileALegacyAttachmentKeepsSecured()
+    {
+        var h = await WorldAsync();
+        await ActivateAsync(h);
+        var smuggled = Guid.CreateVersion7();
+        // Models a leaf accepted after the cut-over without passing the Commit rules (a hostile or defective path).
+        await h.AcceptDirectlyAsync([.. h.Rows(), Doc(h, smuggled)]);
+        var releasing = new Releasing(h);
+
+        var refused = await releasing.DecideAsync(smuggled, DocumentContentReleasePurposes.InteractiveDownload);
+        Assert.False(refused.Released);
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, refused.RefusalReasonCode);
+        Assert.Null(refused.DocumentSecurityLevel);
+        var evidence = Assert.Single(Audit(h, ContentService.RegistrationMissingEvent));
+        Assert.Contains(smuggled.ToString("D"), evidence.JournalEventBodyJson, StringComparison.Ordinal);
+
+        var legacy = await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload);
+        Assert.True(legacy.Released);
+        Assert.Equal(DocumentSecurityLevels.Secured, legacy.DocumentSecurityLevel);
+        Assert.Equal(0, legacy.RegistrationRevision);
+    }
+
+    [Fact]
+    public async Task TheVerifiedProjectionCarriesLevelsOnlyForAuthorizedAttachments()
+    {
+        var h = await WorldAsync();
+        var intent = await BoundNewAsync(h, 3);
+        await WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId, 3)]);
+        var releasing = new Releasing(h);
+        foreach (var entry in h.Store.Journal)
+        {
+            entry.ArchiveDeliveryState = ArchiveDeliveryStates.Anchored;
+        }
+
+        var observed = h.Accepted.Select(a => new StagedContentItem(a.Row.Kind, a.Row.ItemId, a.Row.Base64, Convert.ToBase64String(a.Signature))).ToList();
+        var projection = await releasing.Service.VerifyProjectionAsync(H.Actor(h.Owner), new VerifyRecordProjectionRequest(h.Org, h.Record, RequestedAction.Read, observed), Guid.CreateVersion7(), Ct);
+        Assert.True(projection.Verified);
+        var levels = projection.AttachmentDocumentSecurityLevels!;
+        Assert.Equal(2, levels.Count);
+        Assert.Equal(new AttachmentDocumentSecurity(intent.FileAttachmentId, DocumentSecurityLevels.Secured, 1), levels.Single(l => l.FileAttachmentId == intent.FileAttachmentId));
+        Assert.Equal(new AttachmentDocumentSecurity(h.Document, DocumentSecurityLevels.Secured, 0), levels.Single(l => l.FileAttachmentId == h.Document));
+
+        // A caller who is not authorized gets the concealment-safe 404 and no levels.
+        await Assert.ThrowsAsync<AuthorityException>(() => releasing.Service.VerifyProjectionAsync(H.Actor(h.Contributor), new VerifyRecordProjectionRequest(h.Org, h.Record, RequestedAction.Read, observed), Guid.CreateVersion7(), Ct));
+    }
+}
+
+/// <summary>The C10 replace-share fixture of <see cref="ContributorWriteProtocolTests"/>, for the DS-1 tests.</summary>
+internal static class ContributorWriteProtocolTestsAccess
+{
+    public static void ReplaceShare(H h)
+    {
+        var id = Guid.CreateVersion7();
+        h.Store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = h.Org, ResourceTypeName = ResourceTypeNames.RecordShare, ResourceEntityId = id, ParentResourceEntityId = h.Record, ResourceLifecycleState = ResourceLifecycleStates.Active });
+        h.Store.ShareMetadata.Add(new AuthorizationAuthority.Domain.Features.Sharing.ShareResourceMetadata { OrganizationId = h.Org, RecordShareId = id, DelegationDepth = 1 });
+        h.Edge(ResourceTypeNames.FormRecord, h.Record, "shared_via", ResourceTypeNames.RecordShare, id);
+        h.Edge(ResourceTypeNames.RecordShare, id, "contributor", ResourceTypeNames.User, h.Contributor);
+        h.Edge(ResourceTypeNames.DocumentItem, h.Document, "shared_via", ResourceTypeNames.RecordShare, id);
+        h.Store.DocumentBindings.Add(new AuthorizationAuthority.Domain.Features.Sharing.ShareDocumentBinding
+        {
+            ShareDocumentBindingId = Guid.CreateVersion7(), OrganizationId = h.Org, RecordShareId = id, FileAttachmentId = h.Document, CanViewDocument = true, CanReplaceDocument = true, SharedThroughVersionNumber = 1,
+        });
+    }
+}

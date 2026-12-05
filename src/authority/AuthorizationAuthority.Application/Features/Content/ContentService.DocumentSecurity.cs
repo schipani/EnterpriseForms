@@ -618,9 +618,10 @@ public sealed partial class ContentService
     /// Nothing is written here; the returned plan is applied after every other abort check of the commit.
     /// </summary>
     private async Task<DocumentSecurityCommitPlan> EvaluateDocumentSecurityAtCommitAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, Guid? formDefinitionId, BoundActor bound,
-        IReadOnlyList<(ManifestItemKind ItemKind, Guid ItemId, RowCanonicalDocument Document)> staged, IReadOnlyList<RecordManifestLeaf> currentLeaves, CancellationToken cancellationToken)
+        IReadOnlyList<(ManifestItemKind ItemKind, Guid ItemId, RowCanonicalDocument Document)> staged, Dictionary<Guid, int?> accepted, CancellationToken cancellationToken)
     {
-        var accepted = currentLeaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).ToDictionary(l => l.ManifestItemId, l => l.AttachmentVersionNumber);
+        // `accepted`: every attachment of the current head with the accepted version the C10 version rule used for this commit (the leaf's
+        // own evidence, or for a pre-C10 head the version Prepare observed in the verified snapshot); that rule has already passed.
         var produced = new List<(Guid FileAttachmentId, int? AcceptedVersion, RowCanonicalDocument Document)>();
         foreach (var (kind, itemId, document) in staged)
         {
@@ -749,6 +750,12 @@ public sealed partial class ContentService
 
         var version = document.Column("version_number")?.AsInt32();
         if (intent.ReplacedAttachmentVersionNumber is { } replaced ? version != replaced + 1 || acceptedVersion != replaced : acceptedVersion is not null)
+        {
+            return DocumentSecurityErrorCodes.CommitIntentMismatch;
+        }
+
+        // A new attachment of an interactive or restore intent starts at version 1 (an import keeps the version its approved manifest lists).
+        if (intent.ReplacedAttachmentVersionNumber is null && intent.IntentKindName != DocumentIntentKinds.Import && version != 1)
         {
             return DocumentSecurityErrorCodes.CommitIntentMismatch;
         }

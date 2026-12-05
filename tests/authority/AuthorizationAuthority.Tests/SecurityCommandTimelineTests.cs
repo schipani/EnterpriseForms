@@ -141,11 +141,16 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
         // Phase C16 (OD-AI-7): form archive and unarchive show the form only.
         ["ArchiveFormDefinition"] = ["form_definition_id"],
         ["UnarchiveFormDefinition"] = ["form_definition_id"],
+        // BL-DOCSEC-01 DS-1: the organization document security policy shows its previous and new values.
+        ["UpdateDocumentSecurityPolicy"] = ["permitted_document_security_levels", "minimum_document_security_level", "previous_permitted_document_security_levels", "previous_minimum_document_security_level", "document_security_policy_revision"],
         ["TransferOwnership"] = ["form_record_id", "new_owner"],
         ["CreateShare"] = ["form_record_id", "record_share_id", "recipient", "recipient_role"],
         ["RevokeShare"] = ["form_record_id", "record_share_id"],
         ["UpdateShareScope"] = ["form_record_id", "record_share_id"],
     };
+
+    private static readonly string[] SecuredOnly = ["Secured"];
+    private static readonly string[] SecuredAndProtected = ["Secured", "Protected"];
 
     private static readonly Guid ScopeSentinel = Guid.Parse("5e5e5e5e-5e5e-7e5e-8e5e-5e5e5e5e5e5e");
 
@@ -160,6 +165,8 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
         ["field_definition_id"] = Guid.CreateVersion7(), ["target_classification"] = "Internal", ["required_protection_mode"] = "ApplicationEncrypted", ["field_classification"] = "Confidential",
         ["protection_policy_revision"] = 3, ["form_record_id"] = Guid.CreateVersion7(), ["new_owner_user_id"] = Guid.CreateVersion7(), ["record_share_id"] = Guid.CreateVersion7(),
         ["recipient_team_id"] = Guid.CreateVersion7(), ["recipient_role"] = "Reader",
+        ["permitted_document_security_levels"] = SecuredOnly, ["minimum_document_security_level"] = "Secured", ["previous_permitted_document_security_levels"] = SecuredAndProtected,
+        ["previous_minimum_document_security_level"] = "Secured", ["document_security_policy_revision"] = 2,
         ["reason"] = "SENT-FREE-REASON", ["reason_note"] = "SENT-REASON-NOTE", ["step_up_evidence"] = "SENT-STEP-UP", ["change_reason"] = "SENT-CHANGE-REASON",
         ["display_name_hint"] = "SENT-NAME-HINT", ["approval_reference"] = "SENT-APPROVAL-REF", ["withdrawal_reason"] = "SENT-WITHDRAWAL", ["field_item_ids"] = new[] { ScopeSentinel },
         ["issuer_uri"] = "https://SENT-ISSUER.invalid", ["subject_identifier"] = "SENT-SUBJECT", ["expected_request_digest"] = "SENT-REQUEST-DIGEST", ["operators"] = new List<string> { "SENT-OPERATOR" },

@@ -663,13 +663,14 @@ public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacP
         // C10 (review D-1): the attachment version and content rule, re-derived from the verified staged rows and the accepted evidence
         // (protection migration keeps versions and is not subject to it).
         var stagedFingerprints = stagedDocuments.Where(s => s.ItemKind == ManifestItemKind.Attachment).ToDictionary(s => s.ItemId, s => AttachmentVersionRules.Fingerprint(s.Item3));
+        var attachmentEvidence = AcceptedAttachmentEvidence(currentLeaves, candidateLeaves);
         if (reprotection is null)
         {
             try
             {
                 AttachmentVersionRules.Require(
                     stagedDocuments.Where(s => s.ItemKind == ManifestItemKind.Attachment).Select(s => (s.ItemId, s.Item3.Column("version_number")?.AsInt32(), stagedFingerprints[s.ItemId])),
-                    AcceptedAttachmentEvidence(currentLeaves, candidateLeaves));
+                    attachmentEvidence);
             }
             catch (AuthorityException)
             {
@@ -688,7 +689,7 @@ public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacP
             try
             {
                 documentSecurityPlan = await EvaluateDocumentSecurityAtCommitAsync(scope, state.OrganizationId, request.FormRecordId, registeredFormDefinitionId, bound,
-                    stagedDocuments.Select(s => (s.ItemKind, s.ItemId, s.Item3)).ToList(), currentLeaves, cancellationToken).ConfigureAwait(false);
+                    stagedDocuments.Select(s => (s.ItemKind, s.ItemId, s.Item3)).ToList(), attachmentEvidence.ToDictionary(e => e.Key, e => e.Value.Version), cancellationToken).ConfigureAwait(false);
             }
             catch (AuthorityException)
             {

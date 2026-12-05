@@ -110,8 +110,10 @@ public static class DocumentSecurityRules
         ArgumentNullException.ThrowIfNull(organization);
         ArgumentNullException.ThrowIfNull(availability);
         var settings = FieldSettingsOrDefault(field);
-        var minimumRank = Math.Max(DocumentSecurityLevels.Rank(settings.MinimumDocumentSecurityLevel), DocumentSecurityLevels.Rank(organization.MinimumLevel));
-        if (minimumRank < 0)
+        var fieldMinimumRank = DocumentSecurityLevels.Rank(settings.MinimumDocumentSecurityLevel);
+        var organizationMinimumRank = DocumentSecurityLevels.Rank(organization.MinimumLevel);
+        var minimumRank = Math.Max(fieldMinimumRank, organizationMinimumRank);
+        if (fieldMinimumRank < 0 || organizationMinimumRank < 0)
         {
             // An unknown minimum never widens anything: no level is usable (fail closed).
             return new EffectiveDocumentSecuritySettings([], DocumentSecurityLevels.Sealed, null, DocumentSecurityErrorCodes.LevelUnavailable);

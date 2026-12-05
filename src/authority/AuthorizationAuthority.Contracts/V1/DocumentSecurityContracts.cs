@@ -90,7 +90,7 @@ public static class DocumentSecurityErrorCodes
     /// <summary>The import binding does not name a live import authorization of the organization with that manifest digest.</summary>
     public const string ImportBindingUnverified = "DOCUMENT_IMPORT_BINDING_UNVERIFIED";
 
-    // Commit refusal reasons (recorded on the aborted operation; the commit answers 409 CONTENT_ATTACHMENT_REJECTED with this detail).
+    // Commit refusal reasons: the commit answers 409 with the code itself; the operation is aborted with reason DOCUMENT_SECURITY_INVALID_AT_COMMIT.
 
     /// <summary>A new or changed attachment leaf has no Open intent where one is required.</summary>
     public const string CommitIntentMissing = "DOCUMENT_INTENT_REQUIRED";
@@ -356,7 +356,7 @@ public sealed record AttachmentDocumentSecurity(Guid FileAttachmentId, string Do
 /// <summary>Operator-plane activation of Phase 2 for one organization (§4.3). Idempotent: a second call answers the recorded activation.</summary>
 public sealed record ActivateDocumentSecurityEnforcementRequest(string ChangeReason);
 
-/// <summary>The recorded activation: the cut-over content-integrity revision and the legacy set (count and digest; the list is journaled).</summary>
+/// <summary>The recorded activation: the cut-over content-integrity revision and the legacy set (count and digest; the list is journalled).</summary>
 public sealed record DocumentSecurityEnforcementActivation(
     Guid OrganizationId,
     string EnforcementPhaseName,
