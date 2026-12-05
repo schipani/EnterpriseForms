@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_SEC_HDR_01_SECURITY_HEADERS_REMEDIATION_PLAN.md",
-      "sha256": "3050b02888129b9aa9a05fa0b45882eb71526626b557c2392fc59108e27dec7f",
-      "bytes": 13118
+      "sha256": "ad98bc3d7857c84255fbea7a753bc14a910d1137d0f08a920fec64731d3e86d8",
+      "bytes": 22176
     },
     {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "b04a2034656513c24a8ed6fe81ea89ac987829b2d2ba37c48e87c88340e4fe7e",
-      "bytes": 24202
+      "sha256": "ca724225716980b893fff46c3569911f6a6f22e6ab6d18755ee5223cee9ccfdd",
+      "bytes": 24334
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "30cf25f424a0b161553841314ad672f8f2df8f86db74556fb588bc35ef96029f",
-      "bytes": 460928
+      "sha256": "6949f81db543c64f3efa443566735d2ab3684d316744ae55299920d002def425",
+      "bytes": 461847
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
