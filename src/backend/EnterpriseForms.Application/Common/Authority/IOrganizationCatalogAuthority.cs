@@ -114,6 +114,12 @@ public static class OrganizationCatalogErrorCodes
     public const string HeadNotBlocked = "CATALOG_HEAD_NOT_BLOCKED";
     public const string JournalBodyMismatch = "CATALOG_JOURNAL_BODY_MISMATCH";
     public const string InitialDefaultsRequired = "CATALOG_INITIAL_DEFAULTS_REQUIRED";
+
+    /// <summary>BL-LANG-01 (C-245): a language that is not permitted for the organization cannot be enabled or be its default.</summary>
+    public const string LanguageNotPermitted = "LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION";
+
+    /// <summary>BL-LANG-01 (C-245): the expected language entitlement revision is stale (the permitted set changed; reload).</summary>
+    public const string LanguageEntitlementRevisionStale = "LANGUAGE_ENTITLEMENT_REVISION_STALE";
 }
 
 /// <summary>One head revision a validating write or a command checked against (a fence entry or a multi-head CAS precondition).</summary>
@@ -132,7 +138,22 @@ public sealed record AuthorityPendingCatalogCommand(Guid OrganizationCatalogComm
 public sealed record AuthorityCatalogHead(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, AuthorityPendingCatalogCommand? PendingCommand,
     long? PreviousHeadRevision = null, string? BaselineProvenanceName = null);
 
-public sealed record AuthorityCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<AuthorityCatalogHead> Heads, Guid CorrelationId);
+/// <summary>
+/// BL-LANG-01 (C-245), mirrored from <c>OrganizationLanguageEntitlement</c>: the languages the platform permits for the organization and, of
+/// those, the ones the organization has not yet accepted (<c>AwaitingEnablementLanguageCodes</c> ⊆ <c>PermittedLanguageCodes</c>). A language is
+/// effectively available only when permitted, not awaiting and not disabled by the LANGUAGE policy. Absent (null on the heads): unrestricted.
+/// </summary>
+public sealed record AuthorityLanguageEntitlement(IReadOnlyList<string> PermittedLanguageCodes, IReadOnlyList<string> AwaitingEnablementLanguageCodes, long EntitlementRevision);
+
+/// <remarks><c>LanguageEntitlement</c> (BL-LANG-01): null = no entitlement row = every supported language permitted, none awaiting.</remarks>
+public sealed record AuthorityCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<AuthorityCatalogHead> Heads, Guid CorrelationId,
+    AuthorityLanguageEntitlement? LanguageEntitlement = null);
+
+/// <summary>BL-LANG-01 (C-245): the organization accepts permitted languages (idempotent); mirrored from <c>EnableOrganizationLanguagesRequest</c>.</summary>
+public sealed record EnableOrganizationLanguagesRequest(Guid OrganizationId, IReadOnlyList<string> LanguageCodes, long ExpectedEntitlementRevision);
+
+/// <summary>The entitlement after an enable command.</summary>
+public sealed record AuthorityLanguageEntitlementResult(AuthorityLanguageEntitlement? LanguageEntitlement, Guid CorrelationId);
 
 /// <summary>The committed body of a head (default), or the body a given command wrote for it. The business workload, or a user holding the head's manage permission.</summary>
 public sealed record OrganizationCatalogHeadBodyQuery(Guid OrganizationId, string CatalogTypeKey, Guid? OrganizationCatalogCommandId = null);
@@ -214,6 +235,12 @@ public interface IOrganizationCatalogAuthority
 
     /// <summary>Business workload only.</summary>
     Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// BL-LANG-01 (C-245): clears the awaiting-enablement flag of permitted languages (delegated organization-localization manager). Refused for a
+    /// language that is not permitted; idempotent for languages already accepted, so a retry after a mid-way failure is safe.
+    /// </summary>
+    Task<AuthorityLanguageEntitlementResult> EnableLanguagesAsync(DelegatedUserContext user, EnableOrganizationLanguagesRequest request, CancellationToken cancellationToken);
 
     /// <summary>Business workload only (no user).</summary>
     Task<AuthorityCatalogHeads> BootstrapHeadsAsync(BootstrapOrganizationCatalogueHeadsRequest request, CancellationToken cancellationToken);

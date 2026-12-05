@@ -23,6 +23,10 @@ public static class CatalogueErrors
     public static BusinessException EntryUnavailable() =>
         new(Codes.CatalogEntryUnavailable, 422, "a catalogue entry is unknown or not available to the caller");
 
+    /// <summary>BL-LANG-01: the language is not permitted for the organization (422; one code for enabling, the default and a stored choice).</summary>
+    public static BusinessException LanguageNotPermitted() =>
+        new(Codes.LanguageNotPermittedForOrganization, 422, "the language is not permitted for this organization");
+
     public static BusinessException TypeUnknown() =>
         new("INVALID_REQUEST", 422, "unknown catalogue type") { Reason = ErrorReason.Of("CATALOG_TYPE_UNKNOWN") };
 
@@ -70,7 +74,8 @@ public static class CatalogueErrors
         return exception.ErrorCode switch
         {
             AuthorityCodes.CommandPending or AuthorityCodes.PolicyPending => PolicyPending(headKey ?? "UNKNOWN"),
-            AuthorityCodes.HeadRevisionStale => HeadRevisionStale(),
+            AuthorityCodes.HeadRevisionStale or AuthorityCodes.LanguageEntitlementRevisionStale => HeadRevisionStale(),
+            AuthorityCodes.LanguageNotPermitted => LanguageNotPermitted(),
             AuthorityCodes.PolicyChanged => PolicyChanged(),
             AuthorityCodes.RecoveryBlocked or AuthorityCodes.HeadMissing or AuthorityCodes.IntegrityUnverified or AuthorityCodes.JournalBodyMismatch or AuthorityCodes.InitialDefaultsRequired => IntegrityUnverified(headKey ?? "UNKNOWN"),
             AuthorityCodes.PermissionRequired => Forbidden(),

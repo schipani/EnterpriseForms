@@ -854,6 +854,8 @@ export const fr = {
   "errors.reason.FIELD_SCOPE_CHANGE_REFUSED.FIELD_PUBLISHED": "{fieldKey} fait partie de la version publiée {versionNumber} ; il reste donc dans sa section",
   "errors.reason.INVALID_REQUEST.CATALOG_TYPE_UNKNOWN": "Ce type de catalogue n'est pas reconnu",
   "errors.code.LANGUAGE_DISABLED_BY_ORGANIZATION": "Votre organisation a désactivé cette langue",
+  "errors.code.LANGUAGE_ENTITLEMENT_REVISION_STALE": "Les langues autorisées pour votre organisation ont été modifiées ; rechargez la page",
+  "errors.code.LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION": "Cette langue n'est pas autorisée pour votre organisation",
   "errors.code.LIST_DISABLED_BY_ORGANIZATION": "Votre organisation a désactivé cette liste ; elle ne peut plus être ajoutée à un formulaire",
   "errors.code.ORGANIZATION_DEFAULT_DISABLED": "Une valeur par défaut de l'organisation ne peut être désactivée que si une autre la remplace dans la même modification",
   "errors.reason.ORGANIZATION_OPTION_DISABLED.DESIGNER_DEACTIVATED": "Une option sélectionnée n'est plus disponible dans ce formulaire ; choisissez une autre option",

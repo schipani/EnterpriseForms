@@ -178,6 +178,7 @@ export const fr = {
   "presentation.availability.DisabledByOrganization": "Désactivée par l'organisation",
   "presentation.availability.DeactivatedByDesigner": "N'est plus disponible",
   "presentation.availability.IncompatibleWithParent": "Ne correspond pas à la valeur parente sélectionnée",
+  "presentation.availability.AwaitingEnablement": "En attente d'activation",
   "presentation.catalogType.REGION": "Régions",
   "presentation.catalogType.COUNTRY": "Pays",
   "presentation.catalogType.ADMINISTRATIVE_DIVISION": "Provinces, territoires et États",

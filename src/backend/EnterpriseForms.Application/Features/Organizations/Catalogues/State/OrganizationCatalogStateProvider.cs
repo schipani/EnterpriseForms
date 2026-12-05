@@ -164,7 +164,7 @@ public sealed class OrganizationCatalogStateProvider(
                 Statistics.Hit();
                 CacheCounter.Add(1, new KeyValuePair<string, object?>("outcome", "hit"));
                 var cachedRows = cached.Rows with { OrganizationLists = lists, OrganizationListItems = items };
-                return (new OrganizationCatalogState(organizationId, reference, cachedRows, [.. keys.Select(k => cached.Verified[k] with { Head = requested.Heads.First(h => h.CatalogTypeKey == k) })]), true);
+                return (new OrganizationCatalogState(organizationId, reference, cachedRows, [.. keys.Select(k => cached.Verified[k] with { Head = requested.Heads.First(h => h.CatalogTypeKey == k) })], requested.LanguageEntitlement), true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -250,7 +250,8 @@ public sealed class OrganizationCatalogStateProvider(
 
         var byKey = verified.ToDictionary(v => v.HeadKey, StringComparer.Ordinal);
         Remember(organizationId, reference, rows!, byKey);
-        return (new OrganizationCatalogState(organizationId, reference, rows!, [.. keys.Select(k => byKey[k])]), false);
+        // BL-LANG-01: the entitlement is Authority state read with the heads of THIS request (never cached with the rows): the latest read wins.
+        return (new OrganizationCatalogState(organizationId, reference, rows!, [.. keys.Select(k => byKey[k])], heads.LanguageEntitlement ?? requested.LanguageEntitlement), false);
     }
 
     /// <summary>The pure per-head verification rule (exposed for tests).</summary>

@@ -23,6 +23,7 @@ namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Commands
 /// </summary>
 public sealed class CataloguePolicyHandlers(
     IAuthorizationAuthorityClient authorityClient,
+    IOrganizationCatalogAuthority catalogAuthority,
     IOrganizationCatalogueStore store,
     OrganizationCatalogStateProvider stateProvider,
     CatalogueCommandExecutor executor,
@@ -124,12 +125,16 @@ public sealed class CataloguePolicyHandlers(
                 // Phase C14b (§3.8): member preference usage per entry (organization administration data: counts only, no member named);
                 // null for types that are never preferences.
                 var preferenceCounts = await store.CountExplicitPreferencesAsync(context.OrganizationId, catalogTypeKey, cancellationToken).ConfigureAwait(false);
-                foreach (var e in reference.EntriesOf(catalogTypeKey).Where(e => query.ParentKey is null || e.ParentKey == query.ParentKey))
+                // BL-LANG-01: only the languages the platform permitted for the organization are listed (the others are omitted, not shown
+                // disabled); a permitted one the organization has not yet accepted is "awaiting enablement" (not enabled, enable it to use it).
+                foreach (var e in reference.EntriesOf(catalogTypeKey).Where(e => query.ParentKey is null || e.ParentKey == query.ParentKey)
+                             .Where(e => catalogTypeKey != CatalogTypeKeys.Language || state.IsLanguagePermitted(e.Key)))
                 {
                     var enabled = !state.IsDisabled(catalogTypeKey, e.EntryId);
                     var (label, _) = reference.Label(catalogTypeKey, e.EntryId, language, e.Key);
+                    var awaiting = catalogTypeKey == CatalogTypeKeys.Language && state.IsLanguageAwaitingEnablement(e.Key);
                     entries.Add(new CatalogOptionPolicyResponse(e.EntryId, e.Key, label, e.DatabaseSortOrder, e.IsGloballyActive, enabled, e.EntryId == defaultId,
-                        Status(e.IsGloballyActive, enabled), ParentKey: e.ParentKey, PolicyModifiedOn: Modified(state, catalogTypeKey, e.EntryId),
+                        awaiting ? OptionAvailabilityStatuses.AwaitingEnablement : Status(e.IsGloballyActive, enabled), ParentKey: e.ParentKey, PolicyModifiedOn: Modified(state, catalogTypeKey, e.EntryId),
                         PreferenceReferenceCount: preferenceCounts is null ? null : preferenceCounts.GetValueOrDefault(e.Key)));
                 }
 
@@ -197,11 +202,28 @@ public sealed class CataloguePolicyHandlers(
         }
 
         var requestDigest = CatalogueCommandExecutor.RequestDigest(new { changes = changes.OrderBy(c => c.CatalogTypeKey, StringComparer.Ordinal).ThenBy(c => c.EntryId), replacements, reason, expected = expected.OrderBy(e => e.Key, StringComparer.Ordinal) });
-        var outcome = await executor.ExecuteAsync(context, idempotencyKey, requestDigest, heads,
-            (state, changeId) => BuildPlanAsync(context, state, changeId, changes, replacements, reason, expected, cancellationToken), cancellationToken).ConfigureAwait(false);
-        if (outcome.NoChange)
+
+        // BL-LANG-01 (C-245): language entitlement. Enabling a language the platform did not permit is refused; enabling one that is awaiting
+        // the organization's acceptance first asks the Authority to clear the flag (idempotent: a retry after a mid-way failure is safe), then
+        // the ordinary policy command removes any disabled row. Disabling an awaiting (or non-permitted) language is a no-op.
+        var languageChanges = changes.Where(c => c.CatalogTypeKey == CatalogTypeKeys.Language).ToList();
+        var accepted = false;
+        var acceptedOnly = new List<CatalogPolicyEntryChange>();
+        if (languageChanges.Count > 0)
         {
-            throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
+            (changes, accepted, acceptedOnly) = await ApplyLanguageEntitlementAsync(context, changes, languageChanges, expected, cancellationToken).ConfigureAwait(false);
+        }
+
+        CatalogueCommandOutcome? outcome = null;
+        if (changes.Count > 0 || replacements.Count > 0)
+        {
+            var planChanges = changes;
+            outcome = await executor.ExecuteAsync(context, idempotencyKey, requestDigest, heads,
+                (state, changeId) => BuildPlanAsync(context, state, changeId, planChanges, replacements, reason, expected, cancellationToken), cancellationToken).ConfigureAwait(false);
+            if (outcome.NoChange && !accepted)
+            {
+                throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
+            }
         }
 
         // The response describes the committed state (a fresh verified read; never the request's own claims).
@@ -209,11 +231,97 @@ public sealed class CataloguePolicyHandlers(
         var results = types.Select(t =>
         {
             var disabled = after.IsVerified(t) ? after.DisabledEntries(t).Count : 0;
-            var revision = outcome.HeadRevisions.TryGetValue(t, out var r) ? r : after.IsVerified(t) ? after.HeadRevision(t) : 0;
+            var revision = outcome is not null && outcome.HeadRevisions.TryGetValue(t, out var r) ? r : after.IsVerified(t) ? after.HeadRevision(t) : 0;
             var replacement = replacements.FirstOrDefault(x => x.CatalogTypeKey == t);
-            return new CatalogPolicyTypeResult(t, revision, changes.Count(c => c.CatalogTypeKey == t), changes.Count(c => c.CatalogTypeKey == t && c.IsOptionEnabled), disabled, replacement?.DefaultOptionId);
+            return new CatalogPolicyTypeResult(t, revision, changes.Concat(acceptedOnly).Count(c => c.CatalogTypeKey == t), changes.Concat(acceptedOnly).Count(c => c.CatalogTypeKey == t && c.IsOptionEnabled), disabled, replacement?.DefaultOptionId);
         }).ToList();
-        return new CatalogPolicyUpdateResponse(results, outcome.HeadRevisions);
+        return new CatalogPolicyUpdateResponse(results, outcome?.HeadRevisions ?? new Dictionary<string, long>());
+    }
+
+    /// <summary>
+    /// BL-LANG-01 (C-245): applies the language entitlement to the LANGUAGE changes of a request. Returns the changes the policy command still
+    /// has to carry (a no-op change is dropped), whether the Authority accepted languages for the organization in this call, and the
+    /// accept-only changes (counted as applied although no policy row changes).
+    /// <list type="bullet">
+    /// <item>Enabling a language that is not permitted: refused <c>LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION</c> (422), nothing changed.</item>
+    /// <item>Enabling an awaiting language: the Authority's enable command first (delegated manager; the entitlement revision read with this
+    /// request is the precondition, a stale one is refused as a stale revision); a language without a disabled policy row then needs no policy change.</item>
+    /// <item>Disabling an awaiting or non-permitted language: dropped (nothing to disable; it is already unavailable).</item>
+    /// </list>
+    /// An unknown language entry is left to the policy command (<c>CATALOG_ENTRY_UNAVAILABLE</c>).
+    /// </summary>
+    private async Task<(List<CatalogPolicyEntryChange> Changes, bool Accepted, List<CatalogPolicyEntryChange> AcceptedOnly)> ApplyLanguageEntitlementAsync(RequestContext context, List<CatalogPolicyEntryChange> changes, List<CatalogPolicyEntryChange> languageChanges, IReadOnlyDictionary<string, long> expected, CancellationToken cancellationToken)
+    {
+        string[] heads = [CatalogTypeKeys.Language, CatalogHeadKeys.OrganizationDefaults];
+        var state = await stateProvider.GetStateAsync(context.ToDelegatedUser(), context.OrganizationId, heads, context.LocalUserId, cancellationToken).ConfigureAwait(false);
+        state.RequireVerified(heads);
+        if (expected.Any(e => heads.Contains(e.Key, StringComparer.Ordinal) && state.HeadRevision(e.Key) != e.Value))
+        {
+            // The policy command would refuse a stale expected revision; accepting languages must not run ahead of that check.
+            throw CatalogueErrors.HeadRevisionStale();
+        }
+
+        var awaiting = new List<string>();
+        var acceptedOnly = new List<CatalogPolicyEntryChange>();
+        var remaining = changes.ToList();
+        foreach (var change in languageChanges)
+        {
+            if (state.Reference!.Find(CatalogTypeKeys.Language, change.EntryId) is not { } entry)
+            {
+                continue;
+            }
+
+            if (!state.IsLanguagePermitted(entry.Key))
+            {
+                if (change.IsOptionEnabled)
+                {
+                    throw CatalogueErrors.LanguageNotPermitted();
+                }
+
+                remaining.Remove(change);
+                continue;
+            }
+
+            if (!state.IsLanguageAwaitingEnablement(entry.Key))
+            {
+                continue;
+            }
+
+            if (!change.IsOptionEnabled)
+            {
+                remaining.Remove(change);
+                continue;
+            }
+
+            awaiting.Add(entry.Key);
+            if (!state.IsDisabledByPolicy(CatalogTypeKeys.Language, entry.EntryId))
+            {
+                // Accepting is the whole change: no policy row to remove.
+                remaining.Remove(change);
+                acceptedOnly.Add(change);
+            }
+        }
+
+        if (awaiting.Count == 0)
+        {
+            return (remaining, false, acceptedOnly);
+        }
+
+        try
+        {
+            await catalogAuthority.EnableLanguagesAsync(context.ToDelegatedUser(),
+                new EnableOrganizationLanguagesRequest(context.OrganizationId, awaiting, state.LanguageEntitlement?.EntitlementRevision ?? 0), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw CatalogueErrors.FromAuthority(ex, CatalogTypeKeys.Language);
+        }
+        catch (HttpRequestException)
+        {
+            throw CatalogueErrors.AuthorityUnavailable();
+        }
+
+        return (remaining, true, acceptedOnly);
     }
 
     private async Task<CatalogueCommandPlan?> BuildPlanAsync(RequestContext context, OrganizationCatalogState state, Guid changeId, List<CatalogPolicyEntryChange> changes,
@@ -348,6 +456,20 @@ public sealed class CataloguePolicyHandlers(
             }
 
             var entry = reference.Find(replacement.CatalogTypeKey, replacement.DefaultOptionId) ?? throw CatalogueErrors.EntryUnavailable();
+            if (replacement.CatalogTypeKey == CatalogTypeKeys.Language)
+            {
+                // BL-LANG-01: the default language must be effective: permitted by the platform and accepted by the organization.
+                if (!state.IsLanguagePermitted(entry.Key))
+                {
+                    throw CatalogueErrors.LanguageNotPermitted();
+                }
+
+                if (state.IsLanguageAwaitingEnablement(entry.Key))
+                {
+                    throw new BusinessException(Codes.OrganizationDefaultDisabled, 422, "a default is not available for the organization");
+                }
+            }
+
             candidateDefaults = replacement.CatalogTypeKey switch
             {
                 CatalogTypeKeys.Country => candidateDefaults with { DefaultCountryCode = entry.Key },

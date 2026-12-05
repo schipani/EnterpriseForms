@@ -68,7 +68,13 @@ public static class OptionAvailabilityStatuses
     public const string DeactivatedByDesigner = "DeactivatedByDesigner";
     public const string IncompatibleWithParent = "IncompatibleWithParent";
 
-    public static IReadOnlyList<string> All { get; } = [Available, DisabledByOrganization, DeactivatedByDesigner, IncompatibleWithParent];
+    /// <summary>
+    /// BL-LANG-01 (C-245): a language the platform permitted for the organization that the organization has not yet enabled. It is not available
+    /// to users; only the PG-044 LANGUAGE listing and the manager's "unavailable" lookup group carry this status.
+    /// </summary>
+    public const string AwaitingEnablement = "AwaitingEnablement";
+
+    public static IReadOnlyList<string> All { get; } = [Available, DisabledByOrganization, DeactivatedByDesigner, IncompatibleWithParent, AwaitingEnablement];
 }
 
 /// <summary>
