@@ -11,6 +11,7 @@ using AuthorizationAuthority.Application.Features.SecurityCommands;
 using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Keys;
+using AuthorizationAuthority.Domain.Features.OrganizationCatalogs;
 using AuthorizationAuthority.Domain.Features.Organizations;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
@@ -534,6 +535,13 @@ public sealed partial class OrganizationOnboardingService(
             var defaults = System.Text.Json.JsonSerializer.Deserialize<OrganizationOnboardingInitialDefaults>(defaultsJson, CanonicalJson.Options)
                            ?? throw new InvalidOperationException("stored initial organization defaults are empty");
             (catalogs ?? throw new InvalidOperationException("the organization catalogue service is not composed")).RegisterOnboardingHeads(c.Scope, state, ToDefaultsRow(defaults), c.CorrelationId);
+
+            // BL-LANG-01 (C-245): an approved explicit permitted-language set becomes the organization's language entitlement in the same
+            // transaction (everything but en and the default language awaits the organization's acceptance). Absent: unrestricted, no row.
+            if (defaults.PermittedLanguageCodes is { } permittedLanguages)
+            {
+                catalogs.RegisterOnboardingLanguageEntitlement(c.Scope, state, permittedLanguages, defaults.DefaultLanguageCode, c.Me.PlatformOperatorId, c.CorrelationId);
+            }
         }
 
         c.Request.OnboardingStateName = OrganizationOnboardingStates.Initialized;
@@ -988,6 +996,22 @@ public sealed partial class OrganizationOnboardingService(
         catch (EnterpriseForms.Integrity.IntegrityFormatException)
         {
             throw AuthorityException.Invalid("initial_organization_defaults: a country code, an optional region id, an IANA time zone, a language and two preset keys (1..64 printable ASCII characters)");
+        }
+
+        // BL-LANG-01 (C-245): an explicit permitted-language set is a duplicate-free subset of the ten supported languages that contains
+        // en and the default language; it is frozen in the statement in catalogue order. Absent (null) stays absent: unrestricted, and the
+        // statement of a request without it is byte-identical to before.
+        if (defaults.PermittedLanguageCodes is { } permitted)
+        {
+            switch (OrganizationLanguageEntitlementRules.Check(permitted, defaults.DefaultLanguageCode))
+            {
+                case EntitlementCheck.Invalid:
+                    throw new AuthorityException(OrganizationLanguageEntitlementErrorCodes.PermittedSetInvalid, 422, false, "initial_organization_defaults.permitted_language_codes: a non-empty set of supported languages without duplicates that includes en");
+                case EntitlementCheck.DefaultLanguageWithdrawn:
+                    throw new AuthorityException(OrganizationLanguageEntitlementErrorCodes.DefaultLanguageWithdrawn, 422, false, "initial_organization_defaults.permitted_language_codes must include the default language");
+            }
+
+            return defaults with { PermittedLanguageCodes = OrganizationLanguageEntitlementRules.Ordered(permitted) };
         }
 
         return defaults;

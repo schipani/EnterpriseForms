@@ -181,6 +181,9 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision> OrganizationCatalogHeadRevisions => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>();
 
+    /// <summary>BL-LANG-01 (C-245): the organization language pack entitlements (no row = unrestricted).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow> OrganizationLanguageEntitlements => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow>();
+
     /// <summary>Phase C15: Authority-held record access challenges, their unlocks and the durable attempt counters (evidence, never security commands).</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge> RecordAccessChallenges => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge>();
 
