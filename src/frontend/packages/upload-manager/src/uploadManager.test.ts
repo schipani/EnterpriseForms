@@ -2,12 +2,13 @@ import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-clie
 import { OperationError } from "@enterpriseforms/work-queue";
 import { describe, expect, it, vi } from "vitest";
 import { contentDigestHex } from "./contentDigest";
-import { createDigestService, createMainThreadDigestService, DigestHost, type DigestCommand, type DigestEnvelope, type DigestEvent, type DigestService } from "./digestService";
+import { createDigestService, createMainThreadDigestService, DIGEST_WORKER_MAX_OUTSTANDING_BYTES, DigestHost, type DigestCommand, type DigestEnvelope, type DigestEvent, type DigestService } from "./digestService";
 import { UploadManager } from "./uploadManager";
 
 const TOKEN = "aW50ZW50LXRva2VuLWZvci10ZXN0cw==";
 
-function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; conflictOnce?: boolean; chunkDelayMs?: number; layoutChanged?: boolean; bindRefusal?: OperationError; failCompleteOnce?: boolean; noToken?: boolean }) {
+function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; conflictOnce?: boolean; chunkDelayMs?: number; layoutChanged?: boolean; bindRefusal?: OperationError; failCompleteOnce?: boolean; noToken?: boolean; size?: number }) {
+  const size = script.size ?? 10;
   const calls: string[] = [];
   const beginRequests: unknown[] = [];
   const bindRequests: { uploadSessionId: string; documentIntentToken: string; contentSha256Hex: string }[] = [];
@@ -40,7 +41,7 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         if (script.layoutChanged) {
           throw new OperationError({ type: "failed", operationId: "x", status: 409, errorCode: "EDIT_LAYOUT_CHANGED", retryable: false, problem: { title: "conflict", detail: "the form layout this record is edited with has changed" } });
         }
-        return { result: { ...session("s1", 10), documentIntentToken: script.noToken ? null : TOKEN, documentContentBound: false }, status: 201 };
+        return { result: { ...session("s1", size), documentIntentToken: script.noToken ? null : TOKEN, documentContentBound: false }, status: 201 };
       },
       chunk: async (_id: string, index: number, bytes: ArrayBuffer) => {
         calls.push(`chunk${index}`);
@@ -61,7 +62,7 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         if (script.bindRefusal) {
           throw script.bindRefusal;
         }
-        return { result: { ...session("s1", 10), documentContentBound: true }, status: 200 };
+        return { result: { ...session("s1", size), documentContentBound: true }, status: 200 };
       },
       complete: async () => {
         calls.push("complete");
@@ -70,7 +71,7 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
           throw new Error("network");
         }
         state.state = "Processing";
-        return { result: session("s1", 10), status: 200 };
+        return { result: session("s1", size), status: 200 };
       },
       get: async () => {
         calls.push("get");
@@ -78,7 +79,7 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         if (state.state === "Processing" && state.polls >= 2) {
           state.state = script.verdict === "Infected" ? "Rejected" : "Processed";
         }
-        return { result: { ...session("s1", 10), receivedChunkIndexes: [...state.received].filter((i) => i !== 99) }, status: 200 };
+        return { result: { ...session("s1", size), receivedChunkIndexes: [...state.received].filter((i) => i !== 99) }, status: 200 };
       },
       commit: async () => {
         calls.push("commit");
@@ -87,11 +88,11 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
           throw new OperationError({ type: "failed", operationId: "x", status: 409, errorCode: "CONTENT_REVISION_CONFLICT", retryable: false });
         }
         state.state = "Committed";
-        return { result: session("s1", 10), status: 200 };
+        return { result: session("s1", size), status: 200 };
       },
       cancel: async () => {
         calls.push("cancel");
-        return { result: session("s1", 10), status: 200 };
+        return { result: session("s1", size), status: 200 };
       },
       mine: async () => ({ result: [], status: 200 }),
     },
@@ -325,18 +326,37 @@ describe("UploadManager content binding (BL-DOCSEC-01 DS-1)", () => {
 
 /**
  * A Worker stand-in running the real digest host: messages cross a structured clone with their transfer list (so a transferred buffer is
- * detached on the sender's side, as in a browser) and are answered asynchronously.
+ * detached on the sender's side, as in a browser) and are answered asynchronously, each message handled `processingDelayMs` after it
+ * was posted. It measures the chunk bytes posted and not yet acknowledged back to the sender (C-253 N-3).
  */
 class FakeDigestWorker {
   onmessage: ((message: MessageEvent<DigestEnvelope<DigestEvent>>) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   readonly received: DigestEnvelope<DigestCommand>[] = [];
-  private readonly host = new DigestHost((event) => setTimeout(() => this.onmessage?.({ data: { v: 1, message: event } } as MessageEvent<DigestEnvelope<DigestEvent>>), 0));
+  outstandingBytes = 0;
+  maxOutstandingBytes = 0;
+  private readonly processingDelayMs: number;
+  private readonly host = new DigestHost((event) =>
+    setTimeout(() => {
+      if (event.type === "acknowledged") {
+        this.outstandingBytes -= event.byteLength;
+      }
+      this.onmessage?.({ data: { v: 1, message: event } } as MessageEvent<DigestEnvelope<DigestEvent>>);
+    }, 0),
+  );
+
+  constructor(processingDelayMs = 0) {
+    this.processingDelayMs = processingDelayMs;
+  }
 
   postMessage(data: DigestEnvelope<DigestCommand>, transfer: Transferable[] = []): void {
+    if (data.message.type === "update") {
+      this.outstandingBytes += data.message.bytes.byteLength;
+      this.maxOutstandingBytes = Math.max(this.maxOutstandingBytes, this.outstandingBytes);
+    }
     const cloned = structuredClone(data, { transfer });
     this.received.push(cloned);
-    setTimeout(() => this.host.handle(cloned.message), 0);
+    setTimeout(() => this.host.handle(cloned.message), this.processingDelayMs);
   }
 
   crash(): void {
@@ -351,7 +371,9 @@ const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 async function digestOf(service: DigestService, chunks: Uint8Array[]): Promise<string> {
   const session = service.start();
-  chunks.forEach((chunk, index) => session.update(index, chunk));
+  for (const [index, chunk] of chunks.entries()) {
+    await session.update(index, chunk);
+  }
   return session.finish();
 }
 
@@ -364,32 +386,44 @@ describe("Upload content digest in the upload worker (BL-DOCSEC-01 DS-1, C-253 r
     ["main-thread fallback", () => createDigestService()],
   ];
 
-  it.each(paths)("produces the known SHA-256 vectors on the %s path, chunked equal to one-shot", async (name, create) => {
-    const service = create();
-    expect(service.transport).toBe(name === "worker" ? "worker" : "main-thread");
-    expect(await digestOf(service, [new TextEncoder().encode("abc")])).toBe(ABC);
-    expect(await digestOf(service, [new TextEncoder().encode("a"), new TextEncoder().encode("bc")])).toBe(ABC);
-    expect(await digestOf(service, [])).toBe(EMPTY);
-    expect(await digestOf(service, [new Uint8Array(0)])).toBe(EMPTY);
-    const large = Uint8Array.from({ length: 100_003 }, (_, index) => (index * 7919) % 251);
-    for (const size of [1, 4096, 65_536, 100_003]) {
-      const chunks: Uint8Array[] = [];
-      for (let start = 0; start < large.length; start += size) {
-        chunks.push(large.subarray(start, start + size));
-      }
-      expect(await digestOf(service, chunks)).toBe(contentDigestHex(large));
+  const chunked = (content: Uint8Array, size: number): Uint8Array[] => {
+    const chunks: Uint8Array[] = [];
+    for (let start = 0; start < content.length; start += size) {
+      chunks.push(content.subarray(start, start + size));
     }
-  });
+    return chunks;
+  };
+
+  // C-253 N-4: deterministic and fast. The one-byte chunking path covers 4,099 bytes (64 SHA-256 blocks and a partial one) rather than
+  // 100,003 one-byte worker round trips; the larger chunk sizes keep the 100,003-byte content. A generous explicit timeout remains.
+  it.each(paths)(
+    "produces the known SHA-256 vectors on the %s path, chunked equal to one-shot",
+    async (name, create) => {
+      const service = create();
+      expect(service.transport).toBe(name === "worker" ? "worker" : "main-thread");
+      expect(await digestOf(service, [new TextEncoder().encode("abc")])).toBe(ABC);
+      expect(await digestOf(service, [new TextEncoder().encode("a"), new TextEncoder().encode("bc")])).toBe(ABC);
+      expect(await digestOf(service, [])).toBe(EMPTY);
+      expect(await digestOf(service, [new Uint8Array(0)])).toBe(EMPTY);
+      const large = Uint8Array.from({ length: 100_003 }, (_, index) => (index * 7919) % 251);
+      const small = large.subarray(0, 4_099);
+      expect(await digestOf(service, chunked(small, 1))).toBe(contentDigestHex(small));
+      for (const size of [4096, 65_536, 100_003]) {
+        expect(await digestOf(service, chunked(large, size))).toBe(contentDigestHex(large));
+      }
+    },
+    30_000,
+  );
 
   it.each(paths)("refuses a chunk out of index order on the %s path (nothing is bound)", async (_name, create) => {
     const service = create();
     const skipped = service.start();
-    skipped.update(0, new Uint8Array([1]));
-    skipped.update(2, new Uint8Array([2]));
+    await skipped.update(0, new Uint8Array([1]));
+    await skipped.update(2, new Uint8Array([2]));
     await expect(skipped.finish()).rejects.toThrow("OUT_OF_ORDER");
     const repeated = service.start();
-    repeated.update(0, new Uint8Array([1]));
-    repeated.update(0, new Uint8Array([1]));
+    await repeated.update(0, new Uint8Array([1]));
+    await repeated.update(0, new Uint8Array([1]));
     await expect(repeated.finish()).rejects.toThrow("OUT_OF_ORDER");
   });
 
@@ -398,7 +432,7 @@ describe("Upload content digest in the upload worker (BL-DOCSEC-01 DS-1, C-253 r
     const service = createDigestService(() => worker as unknown as Worker);
     const chunk = new TextEncoder().encode("abc");
     const session = service.start();
-    session.update(0, chunk);
+    await session.update(0, chunk);
     expect(chunk.byteLength).toBe(3); // the original is intact after the transfer of its copy
     expect(await session.finish()).toBe(ABC);
     expect(worker.received.map((m) => m.message.type)).toEqual(["start", "update", "finish"]);
@@ -464,6 +498,33 @@ describe("Upload content digest in the upload worker (BL-DOCSEC-01 DS-1, C-253 r
     await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
     expect(bindRequests.map((b) => b.contentSha256Hex)).toEqual([contentDigestHex(bytes)]);
   });
+
+  it("bounds the bytes waiting in the digest worker when a resumed upload re-reads many held chunks (C-253 N-3)", async () => {
+    expect(DIGEST_WORKER_MAX_OUTSTANDING_BYTES).toBe(24 * 1024 * 1024);
+    const content = Uint8Array.from({ length: 64 }, (_, index) => (index * 53 + 7) % 256);
+    const bound = 12; // three 4-byte chunks
+    const resumed = async (maxOutstandingBytes: number) => {
+      // 16 chunks; the first attempt fails at chunk 14, so the resume re-reads and hashes the 14 chunks the server holds back-to-back.
+      const { api, calls, bindRequests } = fakeApi({ failChunk: 14, size: content.length });
+      const worker = new FakeDigestWorker(40);
+      const manager = new UploadManager(api, { pollIntervalMs: 5, digestService: createDigestService(() => worker as unknown as Worker, { maxOutstandingBytes }) });
+      const [id] = manager.enqueue([new File([content], "a.bin")], { formRecordId: "rec", fieldDefinitionId: "fld" });
+      await waitFor(() => manager.snapshot()[0]?.phase === "Failed", 10_000);
+      manager.retry(id!);
+      await waitFor(() => manager.snapshot()[0]?.phase === "Ready", 10_000);
+      expect(calls.filter((c) => c === "chunk0")).toHaveLength(1);
+      expect(bindRequests.map((b) => b.contentSha256Hex)).toEqual([contentDigestHex(content)]);
+      expect(worker.outstandingBytes).toBe(0);
+      return worker.maxOutstandingBytes;
+    };
+
+    // Without a bound the sender runs ahead of the worker (the scenario really queues bytes) ...
+    expect(await resumed(Number.POSITIVE_INFINITY)).toBeGreaterThan(bound);
+    // ... with one, the unacknowledged bytes never exceed it, and the sender still fills it before waiting.
+    const bounded = await resumed(bound);
+    expect(bounded).toBeLessThanOrEqual(bound);
+    expect(bounded).toBeGreaterThan(4);
+  }, 30_000);
 
   it("the main-thread service is the pre-existing incremental digest", async () => {
     expect(await digestOf(createMainThreadDigestService(), [new TextEncoder().encode("abc")])).toBe(ABC);

@@ -6,7 +6,14 @@ import { createContentDigest, type ContentDigest } from "./contentDigest";
  * index order (the host refuses a gap, a repeat or a reordering), and returns only the lower-case hexadecimal digest. It never receives
  * the upload's intent token, which stays in the upload manager's memory on the main thread. Where no worker can be created, or after
  * the worker failed, the same digest is computed on the main thread (the pre-existing path).
+ *
+ * Backpressure (C-253 N-3): the worker acknowledges every processed chunk, and the sender waits while the bytes posted and not yet
+ * acknowledged would exceed {@link DIGEST_WORKER_MAX_OUTSTANDING_BYTES}, so a resumed upload re-reading many chunks the server already
+ * holds never queues the whole file in the worker's message queue.
  */
+
+/** The most chunk bytes posted to the digest worker and not yet acknowledged (C-253 N-3: 24 MiB, within the 16–32 MB bound). */
+export const DIGEST_WORKER_MAX_OUTSTANDING_BYTES = 24 * 1024 * 1024;
 
 /** Versioned envelope of the digest worker (v1). */
 export type DigestCommand =
@@ -15,7 +22,11 @@ export type DigestCommand =
   | { type: "finish"; digestId: string }
   | { type: "discard"; digestId: string };
 
-export type DigestEvent = { type: "finished"; digestId: string; hex: string } | { type: "failed"; digestId: string; reason: DigestFailureReason };
+export type DigestEvent =
+  | { type: "finished"; digestId: string; hex: string }
+  | { type: "failed"; digestId: string; reason: DigestFailureReason }
+  /** One update processed (or skipped: unknown, poisoned or out of order); carries its byte count only, never content. */
+  | { type: "acknowledged"; digestId: string; byteLength: number };
 
 /** Why a digest could not be finished: never content, only the protocol state. */
 export type DigestFailureReason = "UNKNOWN_DIGEST" | "OUT_OF_ORDER" | "WORKER_UNAVAILABLE";
@@ -27,7 +38,11 @@ export interface DigestEnvelope<T> {
 
 /** One upload's digest. Chunks are added with their index, once each, from 0 upwards. */
 export interface DigestSession {
-  update(index: number, bytes: Uint8Array): void;
+  /**
+   * Adds the next chunk. The returned promise settles when the sender may continue: at once on the main thread; on the worker path,
+   * once the chunk is posted without exceeding the outstanding-bytes bound. It never rejects (a failure surfaces in {@link finish}).
+   */
+  update(index: number, bytes: Uint8Array): Promise<void>;
   /** The digest of everything added; rejects if a chunk was out of order or the worker failed (the upload then fails, nothing is bound). */
   finish(): Promise<string>;
   /** Forgets the session (an aborted upload); the partial state is dropped. */
@@ -61,15 +76,16 @@ export class DigestHost {
         return;
       case "update": {
         const digest = this.digests.get(command.digestId);
-        if (!digest || digest.poisoned) {
-          return;
+        if (digest && !digest.poisoned) {
+          if (command.index !== digest.next) {
+            digest.poisoned = true;
+          } else {
+            digest.hash.update(new Uint8Array(command.bytes));
+            digest.next++;
+          }
         }
-        if (command.index !== digest.next) {
-          digest.poisoned = true;
-          return;
-        }
-        digest.hash.update(new Uint8Array(command.bytes));
-        digest.next++;
+        // Every update is acknowledged, whatever its state, so the sender's outstanding count always drains.
+        this.emit({ type: "acknowledged", digestId: command.digestId, byteLength: command.bytes.byteLength });
         return;
       }
       case "finish": {
@@ -101,15 +117,15 @@ export function createMainThreadDigestService(): DigestService {
       let poisoned = false;
       return {
         update: (index, bytes) => {
-          if (poisoned) {
-            return;
+          if (!poisoned) {
+            if (index !== next) {
+              poisoned = true;
+            } else {
+              hash.update(bytes);
+              next++;
+            }
           }
-          if (index !== next) {
-            poisoned = true;
-            return;
-          }
-          hash.update(bytes);
-          next++;
+          return Promise.resolve();
         },
         finish: () => (poisoned ? Promise.reject(new DigestFailedError("OUT_OF_ORDER")) : Promise.resolve(hash.finishHex())),
         discard: () => undefined,
@@ -125,7 +141,8 @@ let digestSequence = 0;
  * never detached or shared. If the worker fails, its open digests fail (their uploads are retried by the person) and later uploads are
  * hashed on the main thread.
  */
-export function createDigestService(createWorker?: () => Worker): DigestService {
+export function createDigestService(createWorker?: () => Worker, options: { maxOutstandingBytes?: number } = {}): DigestService {
+  const maxOutstandingBytes = options.maxOutstandingBytes ?? DIGEST_WORKER_MAX_OUTSTANDING_BYTES;
   let worker: Worker | undefined;
   if (createWorker) {
     try {
@@ -141,12 +158,25 @@ export function createDigestService(createWorker?: () => Worker): DigestService 
 
   const pending = new Map<string, { resolve: (hex: string) => void; reject: (error: Error) => void }>();
   let failed = false;
+  // Bytes posted to the worker and not yet acknowledged (all digests: the bound is on the worker's queue), and the senders waiting.
+  let outstanding = 0;
+  let waiters: (() => void)[] = [];
+  const wake = () => {
+    const woken = waiters;
+    waiters = [];
+    woken.forEach((resolve) => resolve());
+  };
   const live = worker;
   live.onmessage = (message: MessageEvent<DigestEnvelope<DigestEvent>>) => {
     if (message.data?.v !== 1) {
       return;
     }
     const event = message.data.message;
+    if (event.type === "acknowledged") {
+      outstanding = Math.max(0, outstanding - event.byteLength);
+      wake();
+      return;
+    }
     const waiting = pending.get(event.digestId);
     if (!waiting) {
       return;
@@ -160,6 +190,8 @@ export function createDigestService(createWorker?: () => Worker): DigestService 
   };
   live.onerror = () => {
     failed = true;
+    outstanding = 0;
+    wake();
     for (const waiting of pending.values()) {
       waiting.reject(new DigestFailedError("WORKER_UNAVAILABLE"));
     }
@@ -179,11 +211,16 @@ export function createDigestService(createWorker?: () => Worker): DigestService 
       let closed = false;
       post({ type: "start", digestId });
       return {
-        update: (index, bytes) => {
+        update: async (index, bytes) => {
+          // Wait while this chunk would take the unacknowledged bytes over the bound (a single larger chunk waits for an empty queue).
+          while (!closed && !failed && outstanding > 0 && outstanding + bytes.byteLength > maxOutstandingBytes) {
+            await new Promise<void>((resolve) => waiters.push(resolve));
+          }
           if (closed || failed) {
             return;
           }
           const copy = bytes.slice().buffer as ArrayBuffer;
+          outstanding += copy.byteLength;
           post({ type: "update", digestId, index, bytes: copy }, [copy]);
         },
         finish: () => {

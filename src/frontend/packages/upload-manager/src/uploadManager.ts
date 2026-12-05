@@ -302,7 +302,8 @@ export class UploadManager {
             const end = Math.min(file.size, start + n(session.chunkSizeBytes));
             const bytes = await readBytes(file.slice(start, end));
             // Hashed (a copy, in index order) before it is handed to the transport (the coordinator may transfer, and so detach, the buffer).
-            digest?.update(index, new Uint8Array(bytes));
+            // C-253 N-3: waits while the digest worker holds too many unacknowledged bytes (a resume re-reads held chunks back-to-back).
+            await digest?.update(index, new Uint8Array(bytes));
             if (received.has(index)) {
               continue;
             }
