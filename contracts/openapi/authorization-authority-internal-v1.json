@@ -7208,6 +7208,35 @@
           }
         }
       },
+      "AttachmentDocumentSecurity": {
+        "required": [
+          "file_attachment_id",
+          "document_security_level",
+          "registration_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_security_level": {
+            "type": "string"
+          },
+          "registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "registration_missing": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "AuditAccessDecision": {
         "required": [
           "allowed",
@@ -21984,7 +22013,8 @@
           "UpdateRecordImporters",
           "RegisterImportedRecords",
           "ArchiveFormDefinition",
-          "UnarchiveFormDefinition"
+          "UnarchiveFormDefinition",
+          "UpdateDocumentSecurityPolicy"
         ]
       },
       "SecurityCommandOutcome": {
@@ -23811,6 +23841,15 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "attachment_document_security_levels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AttachmentDocumentSecurity"
             }
           }
         }
