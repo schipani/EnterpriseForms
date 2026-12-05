@@ -84,7 +84,7 @@
     {
       "name": "catalogues",
       "title": "Organization Catalogues and Availability",
-      "classes": ["C14bAvailabilityScenarioTests", "C14bWritePathTests", "C14bDependentMappingTests", "C14bTenantIsolationTests", "C14bCatalogueAuthorizationTests", "C14bVersionComparisonTests", "C14bLanguageAvailabilityTests", "C14bPerformanceMeasurementTests"]
+      "classes": ["C14bAvailabilityScenarioTests", "C14bWritePathTests", "C14bDependentMappingTests", "C14bTenantIsolationTests", "C14bCatalogueAuthorizationTests", "C14bVersionComparisonTests", "C14bLanguageAvailabilityTests", "BlLang01LanguageEntitlementTests", "C14bPerformanceMeasurementTests"]
     },
     {
       "name": "catalogue-integrity",
