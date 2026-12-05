@@ -95,6 +95,12 @@ public sealed class DocumentAttachmentIntent
     /// <summary>The verified import manifest digest (32 bytes) presented with the import authorization.</summary>
     public byte[]? ImportManifestDigest { get; set; }
 
+    /// <summary>
+    /// The approved import manifest's document ordinal an Import intent is bound to (C-253 N-2): a first version claims the document's version 1
+    /// entry once per import, record and field; every later version of the same attachment names the same document. Null for every other kind.
+    /// </summary>
+    public int? ImportAttachmentOrdinal { get; set; }
+
     public string IntentStateName { get; set; } = DocumentIntentStateNames.Open;
 
     /// <summary>The organization authorization revision when the intent was registered (journal ordering, §5.8).</summary>

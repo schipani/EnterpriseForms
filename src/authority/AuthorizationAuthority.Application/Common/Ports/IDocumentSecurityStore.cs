@@ -25,6 +25,15 @@ public interface IDocumentSecurityStore
     /// </summary>
     Task<List<DocumentAttachmentIntent>> GetConsumedIntentsForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The Consumed Import intents of one import authorization for one record (read-only), ordered by intent id: the documents of the approved
+    /// manifest that attachments of this import already hold (C-253 N-2).
+    /// </summary>
+    Task<List<DocumentAttachmentIntent>> GetConsumedImportIntentsAsync(Guid organizationId, Guid importAuthorizationId, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>Whether any intent (any kind, any state) of the organization names this attachment (C-253 N-1: the Phase 1 import fallback).</summary>
+    Task<bool> AnyIntentForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
+
     /// <summary>Whether any intent (any state) of the organization holds this attachment id for a new attachment.</summary>
     Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
 

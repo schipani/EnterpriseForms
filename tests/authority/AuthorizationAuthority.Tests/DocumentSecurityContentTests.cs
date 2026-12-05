@@ -692,9 +692,9 @@ public sealed class DocumentSecurityContentTests
         return authorization;
     }
 
-    private static RegisterDocumentIntentRequest ImportIntent(H h, ImportAuthorization authorization, string? digest = null, byte fill = 9, long size = 1000) =>
+    private static RegisterDocumentIntentRequest ImportIntent(H h, ImportAuthorization authorization, string? digest = null, byte fill = 9, long size = 1000, int? ordinal = 0) =>
         new(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Import, size, "import-1",
-            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, digest ?? Hex(0x42), Hex(fill)));
+            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, digest ?? Hex(0x42), Hex(fill), ordinal));
 
     [Fact]
     public async Task AnImportIntentIsBoundToALiveImportAndItsVerifiedManifest()
@@ -715,9 +715,9 @@ public sealed class DocumentSecurityContentTests
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, Import(h, h.Contributor)))));
     }
 
-    private static RegisterDocumentIntentRequest NextImportIntent(H h, ImportAuthorization authorization, Guid attachment, byte fill, bool withRow = true) =>
+    private static RegisterDocumentIntentRequest NextImportIntent(H h, ImportAuthorization authorization, Guid attachment, byte fill, bool withRow = true, int ordinal = 0) =>
         new(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Import, 1000, "import-next", ReplacesFileAttachmentId: attachment,
-            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, Hex(0x42), Hex(fill)), CurrentAttachmentRow: withRow ? CurrentRow(h, attachment) : null);
+            ImportBinding: new DocumentImportBinding(authorization.ImportAuthorizationId, Hex(0x42), Hex(fill), ordinal), CurrentAttachmentRow: withRow ? CurrentRow(h, attachment) : null);
 
     [Fact]
     public async Task ALaterImportedVersionIsBoundToTheAuthoritysImportEvidenceAndAHostileSwapIsRefused()
@@ -754,30 +754,115 @@ public sealed class DocumentSecurityContentTests
     [Fact]
     public async Task ALaterImportedVersionNeedsAnAuthorityVerifiedChain()
     {
+        // C-253 N-1, Phase 1 with no prior intent: h.Document version 1 was committed (by an import before DS-1) without any intent. Its
+        // later version is accepted through the Phase 1 fallback, bound to the verified current row and the approved document's next version.
         var h = await WorldAsync();
-        // h.Document version 1 was accepted without an import intent: a manifest listing its version 2 does not extend it.
-        var notImported = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
-        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, notImported, h.Document, 5))));
+        var preDs1 = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        // The fallback needs the verified current row (it carries version 1's digest) and the document's version 1 must be those bytes.
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, preDs1, h.Document, 5, withRow: false))));
+        var otherBytes = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(8), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, otherBytes, h.Document, 5))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, preDs1, h.Document, 7))));
+        Assert.Empty(h.Store.DocumentIntents);
+
+        var fallback = await RegisterAsync(h, NextImportIntent(h, preDs1, h.Document, 5));
+        Assert.Equal((h.Document, 1, true), (fallback.FileAttachmentId, fallback.ReplacedAttachmentVersionNumber, fallback.ContentBound));
+        Assert.Equal((DocumentIntentKinds.Import, (int?)0, preDs1.ImportAuthorizationId), (Stored(h, fallback).IntentKindName, Stored(h, fallback).ImportAttachmentOrdinal, Stored(h, fallback).ImportAuthorizationId));
+        await WriteAsync(h, Replaced(h, fill: 5));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(h, fallback).IntentStateName);
+
+        // C-253 N-1, Phase 1 with a prior intent but no matching chain: once any intent names the attachment, the fallback is closed.
+        var withIntent = await WorldAsync();
+        var abandoned = await RegisterAsync(withIntent, ReplacementIntent(withIntent));
+        await withIntent.Service.AbandonDocumentIntentAsync(H.Actor(withIntent.Owner), new AbandonDocumentIntentRequest(withIntent.Org, abandoned.DocumentAttachmentIntentId, "CANCELLED"), Guid.CreateVersion7(), Ct);
+        var listed = Import(withIntent, withIntent.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(withIntent, NextImportIntent(withIntent, listed, withIntent.Document, 5))));
+
+        // C-253 N-1, Phase 2: there is no grandfathering path (§4.3), even for a legacy attachment without any intent.
+        var phase2 = await WorldAsync();
+        await ActivateAsync(phase2);
+        var phase2Import = Import(phase2, phase2.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(phase2, NextImportIntent(phase2, phase2Import, phase2.Document, 5))));
+        Assert.Empty(phase2.Store.DocumentIntents);
 
         // A version produced by one import authorization is not extended by another (even listing the same bytes).
+        h = await WorldAsync();
         var producing = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
         var first = await RegisterAsync(h, ImportIntent(h, producing));
         await WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId)]);
         var other = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, other, first.FileAttachmentId, 4))));
 
-        // Version 2 listed for another document (another ordinal whose version 1 has other bytes) does not bind.
+        // Version 2 listed for another document (another ordinal whose version 1 has other bytes) does not bind, under either ordinal.
         var crossed = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(1, 1, Ids.DocumentField, Hex(8), 1000), new(1, 2, Ids.DocumentField, Hex(6), 1000)]);
         var crossedFirst = await RegisterAsync(h, ImportIntent(h, crossed) with { UploadSessionReference = "import-crossed" });
         await WriteAsync(h, [.. h.Rows(), Doc(h, first.FileAttachmentId), Doc(h, crossedFirst.FileAttachmentId)]);
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, crossed, crossedFirst.FileAttachmentId, 6))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, crossed, crossedFirst.FileAttachmentId, 6, ordinal: 1))));
 
-        // A current row without a replaced attachment is refused (the shape of a first version).
+        // A current row without a replaced attachment is refused (the shape of a first version), and so is an import naming no document.
         Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, producing) with { CurrentAttachmentRow = CurrentRow(h) })));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, producing, ordinal: null))));
+        Assert.Equal(DocumentSecurityErrorCodes.IntentInvalid, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, producing, ordinal: -1))));
 
         // A first imported version must be the manifest's version 1.
         var secondOnly = Import(h, h.Owner, [new(0, 2, Ids.DocumentField, Hex(3), 1000)]);
         Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, secondOnly, fill: 3))));
+    }
+
+    [Fact]
+    public async Task AnImportedAttachmentKeepsItsManifestDocumentAcrossVersions()
+    {
+        // C-253 N-2, the reviewer's scenario: two documents with the same version 1 bytes X and different version 2 bytes (Y, Z). Each
+        // attachment holds its own document, so the attachment of document 0 can never take document 1's version 2.
+        var h = await WorldAsync();
+        var authorization = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000),
+            new(1, 1, Ids.DocumentField, Hex(9), 1000), new(1, 2, Ids.DocumentField, Hex(6), 1000)]);
+        var a = await RegisterAsync(h, ImportIntent(h, authorization, ordinal: 0));
+        await WriteAsync(h, [.. h.Rows(), Doc(h, a.FileAttachmentId)]);
+        Assert.Equal(0, Stored(h, a).ImportAttachmentOrdinal);
+        var registered = Assert.Single(Audit(h, ContentService.IntentRegisteredEvent), j => j.JournalEventBodyJson.Contains(a.DocumentAttachmentIntentId.ToString("D"), StringComparison.Ordinal));
+        Assert.Contains("\"import_attachment_ordinal\":0", registered.JournalEventBodyJson, StringComparison.Ordinal);
+
+        // Document 0 is held by attachment a: a second first version cannot claim it.
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, ImportIntent(h, authorization, ordinal: 0))));
+        var b = await RegisterAsync(h, ImportIntent(h, authorization, ordinal: 1));
+        await WriteAsync(h, [.. h.Rows(), Doc(h, a.FileAttachmentId), Doc(h, b.FileAttachmentId)]);
+        Assert.Equal(1, Stored(h, b).ImportAttachmentOrdinal);
+
+        // Attachment a (document 0) cannot take Z: document 0 lists no Z, and document 1 is not a's document (and is held by b).
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, authorization, a.FileAttachmentId, 6, ordinal: 0))));
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, authorization, a.FileAttachmentId, 6, ordinal: 1))));
+        // Nor b take Y.
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => RegisterAsync(h, NextImportIntent(h, authorization, b.FileAttachmentId, 4, ordinal: 1))));
+
+        var aNext = await RegisterAsync(h, NextImportIntent(h, authorization, a.FileAttachmentId, 4, ordinal: 0));
+        var bNext = await RegisterAsync(h, NextImportIntent(h, authorization, b.FileAttachmentId, 6, ordinal: 1));
+        await WriteAsync(h, [.. h.Rows(), Doc(h, a.FileAttachmentId, fill: 4, version: 2), Doc(h, b.FileAttachmentId, fill: 6, version: 2)]);
+        Assert.Equal((DocumentIntentStateNames.Consumed, DocumentIntentStateNames.Consumed), (Stored(h, aNext).IntentStateName, Stored(h, bNext).IntentStateName));
+        Assert.Equal((0, 1), (Stored(h, aNext).ImportAttachmentOrdinal!.Value, Stored(h, bNext).ImportAttachmentOrdinal!.Value));
+    }
+
+    [Fact]
+    public async Task CommitRefusesASecondAttachmentForOneImportDocument()
+    {
+        // C-253 N-2 at Commit: two first-version intents registered for the same document before either commits. Only one attachment may
+        // hold it, whether both are committed together or one after the other.
+        var h = await WorldAsync();
+        var authorization = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000)]);
+        var one = await RegisterAsync(h, ImportIntent(h, authorization));
+        var two = await RegisterAsync(h, ImportIntent(h, authorization) with { UploadSessionReference = "import-retry" });
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, one.FileAttachmentId), Doc(h, two.FileAttachmentId)])));
+        Assert.All(h.Store.DocumentIntents, i => Assert.Equal(DocumentIntentStateNames.Open, i.IntentStateName));
+
+        await WriteAsync(h, [.. h.Rows(), Doc(h, one.FileAttachmentId)]);
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, one.FileAttachmentId), Doc(h, two.FileAttachmentId)])));
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, two).IntentStateName);
+
+        // An Import intent registered before the ordinal existed (none recorded) is never consumed.
+        var legacy = await RegisterAsync(h, ImportIntent(h, Import(h, h.Owner, fill: 3), fill: 3));
+        Stored(h, legacy).ImportAttachmentOrdinal = null;
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, one.FileAttachmentId), Doc(h, legacy.FileAttachmentId, fill: 3)])));
     }
 
     [Fact]

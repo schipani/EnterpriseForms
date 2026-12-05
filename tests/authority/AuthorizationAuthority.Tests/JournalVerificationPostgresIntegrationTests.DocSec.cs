@@ -309,4 +309,55 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         Assert.Equal((first, "Import", (int?)null), (only.DocumentAttachmentIntentId, only.IntentKindName, only.ReplacedAttachmentVersionNumber));
         Assert.Empty(await scope.DocumentSecurity.GetConsumedIntentsForAttachmentAsync(Guid.CreateVersion7(), Guid.Parse("0199a2b3-c4d5-7e6f-8123-456789abcd02"), Ct));
     }
+
+    private const string OrdinalImport = "0199a2b3-c4d5-7e6f-8123-456789abcd11";
+    private const string OrdinalField = "0199a2b3-c4d5-7e6f-8123-456789abcd12";
+    private const string OrdinalRecord = "0199a2b3-c4d5-7e6f-8123-456789abcd13";
+
+    private static string OrdinalIntentInsert(string kind, string attachment, string replaced, string ordinal) =>
+        "INSERT INTO authority.document_attachment_intents (document_attachment_intent_id, organization_id, form_record_id, form_definition_id, field_definition_id, file_attachment_id, "
+        + "intent_kind_name, upload_session_reference, intended_document_security_level, intent_creator_user_id, declared_content_size_bytes, replaced_attachment_version_number, "
+        + "import_authorization_id, import_manifest_digest, import_attachment_ordinal, bound_content_sha256, intent_token_digest, intent_state_name, intent_authorization_revision, intent_created_on, intent_expires_on) "
+        + "VALUES (@row, @org, '" + OrdinalRecord + "', gen_random_uuid(), '" + OrdinalField + "', '" + attachment + "', '" + kind + "', 'import-ordinal', 'Secured', "
+        + "gen_random_uuid(), 1000, " + replaced + ", " + (kind == "Import" ? "'" + OrdinalImport + "', decode(repeat('42', 32), 'hex')" : "NULL, NULL") + ", " + ordinal + ", "
+        + "decode(repeat('09', 32), 'hex'), " + (kind == "Import" ? "NULL" : "decode(repeat('07', 32), 'hex')") + ", 'Open', 1, now(), now() + interval '1 hour')";
+
+    private const string ConsumeIntent =
+        "UPDATE authority.document_attachment_intents SET intent_state_name = 'Consumed', intent_closed_on = now(), consumed_by_content_change_operation_id = gen_random_uuid() WHERE document_attachment_intent_id = @row";
+
+    [Fact]
+    public async Task DocSecImportIntentsHoldOneManifestDocumentEach()
+    {
+        // C-253 N-2: an Import intent records its approved manifest document; each (document, version) of an import, record and field is
+        // consumed once (NULLS NOT DISTINCT for a first version); only Import intents carry an ordinal, never a negative one.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        var aFirst = Guid.CreateVersion7();
+        var bFirst = Guid.CreateVersion7();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(OrdinalIntentInsert("Import", a.ToString(), "NULL", "0"), org, aFirst));
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(OrdinalIntentInsert("Import", b.ToString(), "NULL", "0"), org, bFirst)); // Open: a retry may coexist
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ConsumeIntent, org, aFirst));
+        Assert.StartsWith("23505", await DocSecRefusalAsync(ConsumeIntent, org, bFirst), StringComparison.Ordinal); // the document is held by a
+
+        // The next version of the same document by the same attachment is consumed normally; another document is free.
+        var aSecond = Guid.CreateVersion7();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(OrdinalIntentInsert("Import", a.ToString(), "1", "0"), org, aSecond));
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ConsumeIntent, org, aSecond));
+        var bOther = Guid.CreateVersion7();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(OrdinalIntentInsert("Import", Guid.CreateVersion7().ToString(), "NULL", "1"), org, bOther));
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ConsumeIntent, org, bOther));
+
+        Assert.StartsWith("23514", await DocSecRefusalAsync(OrdinalIntentInsert("Import", Guid.CreateVersion7().ToString(), "NULL", "-1"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.StartsWith("23514", await DocSecRefusalAsync(OrdinalIntentInsert("Replacement", a.ToString(), "2", "0"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+
+        var store = RuntimeStore();
+        await using var scope = await store.BeginScopeAsync(Ct);
+        var held = await scope.DocumentSecurity.GetConsumedImportIntentsAsync(org, Guid.Parse(OrdinalImport), Guid.Parse(OrdinalRecord), Ct);
+        Assert.Equal([(aFirst, (int?)0), (aSecond, 0), (bOther, 1)], held.Select(i => (i.DocumentAttachmentIntentId, i.ImportAttachmentOrdinal)).OrderBy(x => x.DocumentAttachmentIntentId).ToList());
+        Assert.True(await scope.DocumentSecurity.AnyIntentForAttachmentAsync(org, b, Ct));
+        Assert.False(await scope.DocumentSecurity.AnyIntentForAttachmentAsync(org, Guid.CreateVersion7(), Ct));
+        Assert.Empty(await scope.DocumentSecurity.GetConsumedImportIntentsAsync(Guid.CreateVersion7(), Guid.Parse(OrdinalImport), Guid.Parse(OrdinalRecord), Ct));
+    }
 }

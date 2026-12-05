@@ -53,6 +53,12 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
         // A new attachment id is allocated once: at most one new-attachment intent (any state) per attachment id in an organization.
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId }).IsUnique().HasFilter("replaced_attachment_version_number IS NULL").HasDatabaseName("uq_document_attachment_intent_new_attachment");
         builder.HasIndex(e => new { e.IntentStateName, e.IntentExpiresOn }).HasDatabaseName("ix_document_attachment_intent_expiry");
+        // C-253 N-2: one attachment per approved import document. Each (document, version) of an import, record and field is consumed at most
+        // once (a first version's null replaced version included: NULLS NOT DISTINCT); intents registered before the ordinal existed are not covered.
+        builder.HasIndex(e => new { e.OrganizationId, e.ImportAuthorizationId, e.FormRecordId, e.FieldDefinitionId, e.ImportAttachmentOrdinal, e.ReplacedAttachmentVersionNumber })
+            .IsUnique().AreNullsDistinct(false)
+            .HasFilter("intent_state_name = 'Consumed' AND import_attachment_ordinal IS NOT NULL")
+            .HasDatabaseName("uq_document_attachment_intent_import_document");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_attachment_intent_org");
         builder.ToTable(t =>
         {
@@ -70,6 +76,7 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
                 + " OR (intent_kind_name = 'Replacement' AND intent_token_digest IS NOT NULL AND replaced_attachment_version_number >= 1 AND restore_source_file_attachment_id IS NULL AND import_authorization_id IS NULL)"
                 + " OR (intent_kind_name = 'Restore' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND restore_source_file_attachment_id IS NOT NULL AND restore_source_attachment_version_number >= 1 AND import_authorization_id IS NULL)"
                 + " OR (intent_kind_name = 'Import' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND (replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL AND import_manifest_digest IS NOT NULL)");
+            t.HasCheckConstraint("ck_document_attachment_intent_import_ordinal", "import_attachment_ordinal IS NULL OR (intent_kind_name = 'Import' AND import_attachment_ordinal >= 0)");
             t.HasCheckConstraint("ck_document_attachment_intent_size", "declared_content_size_bytes >= 0 AND intent_expires_on > intent_created_on AND intent_authorization_revision >= 0");
         });
     }

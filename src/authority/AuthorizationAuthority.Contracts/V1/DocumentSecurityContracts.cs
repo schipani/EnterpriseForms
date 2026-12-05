@@ -277,9 +277,10 @@ public sealed record DocumentRestoreSource(
 /// An import binding: the live import authorization, its verified manifest digest and the document's digest from that manifest. With
 /// <c>ReplacesFileAttachmentId</c> the intent is a later version of an imported attachment: the replaced attachment's accepted version must
 /// have been produced by an import intent of the same authorization, and the approved manifest must list this digest and size as the next
-/// version of the same document.
+/// version of the same document. <c>AttachmentOrdinal</c> (required) names the approved manifest's document: a first version claims that
+/// document's version 1 entry (one attachment per document of an import), and every later version of the attachment must name the same document.
 /// </summary>
-public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex);
+public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex, int? AttachmentOrdinal = null);
 
 /// <summary>
 /// The current accepted row of the attachment an intent replaces (replacement, in-place restore, later import version), as the verified

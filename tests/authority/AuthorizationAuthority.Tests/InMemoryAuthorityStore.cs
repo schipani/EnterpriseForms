@@ -279,6 +279,13 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.IntentStateName == "Consumed")
                 .OrderBy(i => i.DocumentAttachmentIntentId).ToList());
 
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetConsumedImportIntentsAsync(Guid organizationId, Guid importAuthorizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.ImportAuthorizationId == importAuthorizationId && i.FormRecordId == formRecordId
+                && i.IntentKindName == "Import" && i.IntentStateName == "Consumed").OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
+        public Task<bool> AnyIntentForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Any(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId));
+
         public Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.DocumentIntents.Any(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.ReplacedAttachmentVersionNumber == null));
 

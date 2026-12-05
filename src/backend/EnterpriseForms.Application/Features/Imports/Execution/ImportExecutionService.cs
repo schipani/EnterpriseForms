@@ -1613,9 +1613,10 @@ public sealed class ImportExecutionService(
                 // BL-DOCSEC-01 DS-1 (§11.1): every version's intent is an Import intent under the live import authorization and its approved
                 // item-set digest. The Authority checks the approved manifest lists these bytes: as version 1 for a first version; for a later
                 // version, as the next version of the document whose current accepted version an import intent of the same authorization
-                // produced. The Authority refuses the Commit if the processed bytes differ.
+                // produced. The Authority refuses the Commit if the processed bytes differ. The document's manifest ordinal binds every version
+                // of one attachment to the same approved document (a first version claims it once).
                 var binding = new ServerDocumentContentBinding(version.Sha256Hex,
-                    new DocumentImportBinding(job.AuthorityImportAuthorizationId ?? throw EvidenceMismatch(), approvedItemSetDigestHex, version.Sha256Hex));
+                    new DocumentImportBinding(job.AuthorityImportAuthorizationId ?? throw EvidenceMismatch(), approvedItemSetDigestHex, version.Sha256Hex, version.AttachmentOrdinal));
                 upload = await documents.BeginAsync(context, new BeginUploadRequest(item.FormRecordId, version.FileFieldDefinitionId, version.FileName, version.DeclaredContentType, version.ByteLength,
                     version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, binding, cancellationToken).ConfigureAwait(false);
             }

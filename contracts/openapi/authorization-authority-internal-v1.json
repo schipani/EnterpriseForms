@@ -9565,6 +9565,15 @@
           },
           "content_sha256_hex": {
             "type": "string"
+          },
+          "attachment_ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

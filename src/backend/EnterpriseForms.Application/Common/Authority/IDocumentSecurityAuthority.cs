@@ -76,8 +76,10 @@ public sealed record DocumentRestoreSource(Guid SourceFileAttachmentId, int Sour
 /// A C13 import binding: the live import authorization, its approved item-set digest and the document's manifest digest. With
 /// <c>ReplacesFileAttachmentId</c> it registers a later version of an imported attachment, which the Authority binds to the import
 /// intent that produced the version before it and to the approved manifest's next version of the same document (never a business digest).
+/// <c>AttachmentOrdinal</c> is the approved manifest's document ordinal; every version of one attachment names the same document.
 /// </summary>
-public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex);
+public sealed record DocumentImportBinding(Guid ImportAuthorizationId, string VerifiedManifestDigestHex, string ContentSha256Hex,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AttachmentOrdinal = null);
 
 /// <summary>
 /// The current accepted row of the attachment an intent replaces, from the verified snapshot. The Authority uses it only for a head

@@ -242,6 +242,18 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-1 AI review N-2 (C-253): an Import intent records its approved manifest document (one nullable column, one partial
+        // unique index, one check constraint; no function, trigger or privilege); no content acceptance floor.
+        Assert.Equal("20261205181000_AuthorityBlDocSec01ImportAttachmentOrdinal", ids[^1]);
+        var importAttachmentOrdinal = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205181000_AuthorityBlDocSec01ImportAttachmentOrdinal.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("migrationBuilder.Sql(", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.Contains("\"import_attachment_ordinal\"", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.Contains("uq_document_attachment_intent_import_document", importAttachmentOrdinal, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 review 2 B-m5 (C-253): the Import intent shape admits a later imported version (check constraint only; no
         // function, trigger or privilege); no content acceptance floor.
         Assert.Equal("20261205172525_AuthorityBlDocSec01ImportVersionIntents", ids[^1]);

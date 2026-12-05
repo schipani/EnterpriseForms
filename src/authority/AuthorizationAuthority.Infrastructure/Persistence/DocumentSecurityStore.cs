@@ -40,6 +40,16 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
             .OrderBy(i => i.DocumentAttachmentIntentId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
+    public async Task<List<DocumentAttachmentIntent>> GetConsumedImportIntentsAsync(Guid organizationId, Guid importAuthorizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+        await context.DocumentAttachmentIntents.AsNoTracking()
+            .Where(i => i.OrganizationId == organizationId && i.ImportAuthorizationId == importAuthorizationId && i.FormRecordId == formRecordId
+                && i.IntentKindName == AuthorizationAuthority.Contracts.V1.DocumentIntentKinds.Import && i.IntentStateName == DocumentIntentStateNames.Consumed)
+            .OrderBy(i => i.DocumentAttachmentIntentId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    public Task<bool> AnyIntentForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+        context.DocumentAttachmentIntents.AnyAsync(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId, cancellationToken);
+
     public Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
         context.DocumentAttachmentIntents.AnyAsync(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.ReplacedAttachmentVersionNumber == null, cancellationToken);
 

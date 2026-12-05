@@ -1052,6 +1052,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("form_record_id");
 
+                    b.Property<int?>("ImportAttachmentOrdinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("import_attachment_ordinal");
+
                     b.Property<Guid?>("ImportAuthorizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_authorization_id");
@@ -1142,9 +1146,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "FileAttachmentId", "IntentStateName")
                         .HasDatabaseName("ix_document_attachment_intent_attachment");
 
+                    b.HasIndex("OrganizationId", "ImportAuthorizationId", "FormRecordId", "FieldDefinitionId", "ImportAttachmentOrdinal", "ReplacedAttachmentVersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_attachment_intent_import_document")
+                        .HasFilter("intent_state_name = 'Consumed' AND import_attachment_ordinal IS NOT NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "ImportAuthorizationId", "FormRecordId", "FieldDefinitionId", "ImportAttachmentOrdinal", "ReplacedAttachmentVersionNumber"), false);
+
                     b.ToTable("document_attachment_intents", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_document_attachment_intent_digests", "(intent_token_digest IS NULL OR octet_length(intent_token_digest) = 32) AND (bound_content_sha256 IS NULL OR octet_length(bound_content_sha256) = 32) AND (import_manifest_digest IS NULL OR octet_length(import_manifest_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_import_ordinal", "import_attachment_ordinal IS NULL OR (intent_kind_name = 'Import' AND import_attachment_ordinal >= 0)");
 
                             t.HasCheckConstraint("ck_document_attachment_intent_kind", "intent_kind_name IN ('NewDocument','Replacement','Restore','Import')");
 
