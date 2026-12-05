@@ -1,0 +1,156 @@
+no public port '5432' published for msg0-busdb
+no public port '5432' published for msg0-authdb
+{
+  "case1_busdb_killed_after_authority_commit": {
+    "finalize_error": "CalledProcessError",
+    "busdb_restart_s": 1.31,
+    "before_reconcile": {
+      "business": [
+        "Staged",
+        null
+      ],
+      "leaf_seq": 6,
+      "tombstone": false
+    },
+    "reconciler": [
+      "finalized"
+    ],
+    "after": {
+      "business": [
+        "Committed",
+        6
+      ],
+      "leaf_seq": 6,
+      "tombstone": false
+    },
+    "converged": true
+  },
+  "case2_authdb_killed_before_commit": {
+    "commit_error": "CalledProcessError",
+    "authdb_restart_s": 0.69,
+    "reconciler": [
+      "aborted+expired"
+    ],
+    "after": {
+      "business": [
+        "Expired",
+        null
+      ],
+      "leaf_seq": null,
+      "tombstone": true
+    },
+    "late_commit_retry": "Aborted",
+    "converged": true
+  },
+  "case3_authdb_killed_during_commit": {
+    "api_observed": "OperationalError",
+    "reconciler": [
+      "aborted+expired"
+    ],
+    "after": {
+      "business": [
+        "Expired",
+        null
+      ],
+      "leaf_seq": null,
+      "tombstone": true
+    },
+    "chain": {
+      "leaves": 6,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1
+    }
+  },
+  "case4_busdb_restored_behind": {
+    "lost_sequences": [
+      7,
+      8,
+      9,
+      10
+    ],
+    "detection": {
+      "authority_head": 10,
+      "business_max": 6,
+      "missing_in_business": [
+        7,
+        8,
+        9,
+        10
+      ],
+      "business_beyond_authority_head": [],
+      "id_mismatch": []
+    }
+  },
+  "case5_authdb_restored_behind": {
+    "lost_authority_leaves": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "restored_authority_head": 5,
+    "archived_checkpoint_head": 8,
+    "detection_by_business_head": {
+      "authority_head": 5,
+      "business_max": 11,
+      "missing_in_business": [],
+      "business_beyond_authority_head": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "id_mismatch": []
+    },
+    "detection_by_checkpoint": true,
+    "no_skip": {
+      "new_seqs": [
+        6,
+        7,
+        8
+      ],
+      "duplicate_business_sequences": [
+        [
+          6,
+          2
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          8,
+          2
+        ]
+      ]
+    },
+    "skip_checkpoint_plus_2": {
+      "new_seqs": [
+        11,
+        12,
+        13
+      ],
+      "duplicate_business_sequences": [
+        [
+          11,
+          2
+        ]
+      ]
+    },
+    "skip_max(checkpoint,business_max)+1e6": {
+      "new_seqs": [
+        1000012,
+        1000013,
+        1000014
+      ],
+      "duplicate_business_sequences": []
+    }
+  }
+}

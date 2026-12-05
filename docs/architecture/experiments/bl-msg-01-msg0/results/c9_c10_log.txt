@@ -1,0 +1,336 @@
+{
+  "a_after_commit_and_order": {
+    "received_before_commit": 0,
+    "received_after_commit": [
+      "pre-commit-1",
+      "pre-commit-2"
+    ],
+    "rolled_back_delivered": false,
+    "ordered_200": true
+  },
+  "b_payload_limit": {
+    "7999_bytes": true,
+    "8000_bytes": "InvalidParameterValue: payload string too long"
+  },
+  "c_same_txn_duplicates": {
+    "sent": "5x dup-same + 1x dup-other in one txn",
+    "received": [
+      "dup-same",
+      "dup-other"
+    ]
+  },
+  "d_rates": {
+    "10": {
+      "offered": 200,
+      "committed": 200,
+      "achieved_per_s": 10.0,
+      "sender_errors": 0,
+      "queue_usage_after": 0.0,
+      "listeners": {
+        "r0": {
+          "received": 200,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 200,
+            "mean": 4.82,
+            "p50": 4.7,
+            "p95": 5.84,
+            "p99": 8.04,
+            "max": 9.46
+          },
+          "latency_from_commit_return_ms": {
+            "n": 200,
+            "mean": -0.08,
+            "p50": -0.09,
+            "p95": 0.18,
+            "p99": 0.31,
+            "max": 0.54
+          }
+        },
+        "r1": {
+          "received": 200,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 200,
+            "mean": 4.83,
+            "p50": 4.67,
+            "p95": 5.75,
+            "p99": 8.09,
+            "max": 9.52
+          },
+          "latency_from_commit_return_ms": {
+            "n": 200,
+            "mean": -0.07,
+            "p50": -0.08,
+            "p95": 0.18,
+            "p99": 0.27,
+            "max": 0.46
+          }
+        },
+        "r2": {
+          "received": 200,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 200,
+            "mean": 4.83,
+            "p50": 4.7,
+            "p95": 5.74,
+            "p99": 7.96,
+            "max": 9.56
+          },
+          "latency_from_commit_return_ms": {
+            "n": 200,
+            "mean": -0.07,
+            "p50": -0.08,
+            "p95": 0.19,
+            "p99": 0.3,
+            "max": 0.59
+          }
+        }
+      }
+    },
+    "100": {
+      "offered": 2000,
+      "committed": 2000,
+      "achieved_per_s": 100.0,
+      "sender_errors": 0,
+      "queue_usage_after": 0.0,
+      "listeners": {
+        "r0": {
+          "received": 2000,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 2000,
+            "mean": 6.32,
+            "p50": 4.82,
+            "p95": 13.79,
+            "p99": 39.88,
+            "max": 78.08
+          },
+          "latency_from_commit_return_ms": {
+            "n": 2000,
+            "mean": -0.09,
+            "p50": -0.11,
+            "p95": 0.19,
+            "p99": 0.42,
+            "max": 11.19
+          }
+        },
+        "r1": {
+          "received": 2000,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 2000,
+            "mean": 6.31,
+            "p50": 4.82,
+            "p95": 13.96,
+            "p99": 38.72,
+            "max": 78.15
+          },
+          "latency_from_commit_return_ms": {
+            "n": 2000,
+            "mean": -0.1,
+            "p50": -0.11,
+            "p95": 0.17,
+            "p99": 0.56,
+            "max": 4.61
+          }
+        },
+        "r2": {
+          "received": 2000,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 2000,
+            "mean": 6.32,
+            "p50": 4.83,
+            "p95": 14.29,
+            "p99": 38.62,
+            "max": 76.83
+          },
+          "latency_from_commit_return_ms": {
+            "n": 2000,
+            "mean": -0.1,
+            "p50": -0.11,
+            "p95": 0.17,
+            "p99": 0.55,
+            "max": 9.8
+          }
+        }
+      }
+    },
+    "500": {
+      "offered": 10000,
+      "committed": 6129,
+      "achieved_per_s": 306.4,
+      "sender_errors": 0,
+      "queue_usage_after": 0.0,
+      "listeners": {
+        "r0": {
+          "received": 6129,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 6129,
+            "mean": 15.41,
+            "p50": 14.31,
+            "p95": 22.2,
+            "p99": 28.78,
+            "max": 62.58
+          },
+          "latency_from_commit_return_ms": {
+            "n": 6129,
+            "mean": -0.1,
+            "p50": -0.13,
+            "p95": 0.31,
+            "p99": 0.59,
+            "max": 21.87
+          }
+        },
+        "r1": {
+          "received": 6129,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 6129,
+            "mean": 15.43,
+            "p50": 14.32,
+            "p95": 22.11,
+            "p99": 28.71,
+            "max": 120.6
+          },
+          "latency_from_commit_return_ms": {
+            "n": 6129,
+            "mean": -0.08,
+            "p50": -0.15,
+            "p95": 0.32,
+            "p99": 0.66,
+            "max": 70.85
+          }
+        },
+        "r2": {
+          "received": 6129,
+          "lost_while_connected": 0,
+          "latency_from_commit_call_ms": {
+            "n": 6129,
+            "mean": 15.4,
+            "p50": 14.32,
+            "p95": 22.14,
+            "p99": 28.89,
+            "max": 63.0
+          },
+          "latency_from_commit_return_ms": {
+            "n": 6129,
+            "mean": -0.11,
+            "p50": -0.14,
+            "p95": 0.31,
+            "p99": 0.63,
+            "max": 3.88
+          }
+        }
+      }
+    }
+  },
+  "e_disconnect": {
+    "notified_during_disconnect": 100,
+    "received_after_reconnect": 0,
+    "users_with_updates": 42,
+    "users_detected_behind_by_catchup": 42,
+    "repaired_fraction": 1.0
+  },
+  "f_queue_usage": {
+    "notifications_~930B": 10000,
+    "usage_while_stalled": [
+      0.0002384185791015625,
+      0.000476837158203125,
+      0.0007152557373046875,
+      0.00095367431640625,
+      0.00119209
+{
+  "replica_kill": {
+    "rep0": {
+      "pre": 50,
+      "post": 0,
+      "error": "OperationalError"
+    },
+    "rep1": {
+      "pre": 50,
+      "post": 50,
+      "error": null
+    },
+    "rep2": {
+      "pre": 50,
+      "post": 50,
+      "error": null
+    }
+  },
+  "storm_no_jitter": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 769.05,
+      "p50": 745.39,
+      "p95": 1033.06,
+      "p99": 1119.51,
+      "max": 1130.6
+    },
+    "wall_s": 1.51
+  },
+  "storm_jitter_5s": {
+    "clients": 500,
+    "jitter_s": 5.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 1188.05,
+      "p50": 728.25,
+      "p95": 3692.21,
+      "p99": 4135.04,
+      "max": 4414.81
+    },
+    "wall_s": 5.0
+  },
+  "storm_no_jitter_repeat": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 1026.24,
+      "p50": 1049.16,
+      "p95": 1333.38,
+      "p99": 1401.3,
+      "max": 1488.82
+    },
+    "wall_s": 1.69
+  },
+  "db_counters_delta_3_storms": {
+    "xact_commit": 1746,
+    "blks_hit": 73707,
+    "blks_read": 14,
+    "tup_returned": 3060423
+  },
+  "explain_changes": [
+    "Sort  (cost=42.00..42.07 rows=27 width=12) (actual time=0.297..0.299 rows=27.00 loops=1)",
+    "  Sort Key: p.conv_id",
+    "  Sort Method: quicksort  Memory: 25kB",
+    "  Buffers: shared hit=17",
+    "  ->  Hash Join  (cost=5.10..41.36 rows=27 width=12) (actual time=0.064..0.277 rows=27.00 loops=1)",
+    "        Hash Cond: (h.conv_id = p.conv_id)",
+    "        Buffers: shared hit=14",
+    "        ->  Seq Scan on business_conv_heads h  (cost=0.00..31.00 rows=2000 width=12) (actual time=0.006..0.112 rows=2000.00 loops=1)",
+    "              Buffers: shared hit=11",
+    "        ->  Hash  (cost=4.76..4.76 rows=27 width=4) (actual time=0.033..0.034 rows=27.00 loops=1)",
+    "              Buckets: 1024  Batches: 1  Memory Usage: 9kB",
+    "              Buffers: shared hit=3",
+    "              ->  Index Only Scan using participant_projection_pkey on participant_projection p  (cost=0.29..4.76 rows=27 width=4) (actual time=0.019..0.021 rows=27.00 loops=1)",
+    "                    Index Cond: (user_id = 42)",
+    "                    Heap Fetches: 0",
+    "                    Index Searches: 1",
+    "                    Buffers: shared hit=3",
+    "Planning:",
+    "  Buffers: shared hit=136",
+    "Planning Time: 0.486 ms",
+    "Execution Time: 0.353 ms"
+  ],
+  "pooler": "NOT-PERFORMED: no pgbouncer image present locally (not pulled)."
+}

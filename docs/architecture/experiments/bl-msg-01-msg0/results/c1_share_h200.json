@@ -1,0 +1,45 @@
+{
+  "variant": "share",
+  "hold_ms": 200,
+  "offered_rate": 10.0,
+  "offered_msgs_measured_window": 314,
+  "measure_s": 30.0,
+  "record_rate": 2.4,
+  "msgs_committed_measured": 313,
+  "achieved_msgs_per_s": 10.43,
+  "msg_db_ms": {
+    "n": 313,
+    "mean": 114.21,
+    "p50": 34.1,
+    "p95": 433.88,
+    "p99": 603.34,
+    "max": 756.98
+  },
+  "msg_end_to_end_ms_incl_queue": {
+    "n": 313,
+    "mean": 114.9,
+    "p50": 34.81,
+    "p95": 434.65,
+    "p99": 603.67,
+    "max": 757.35
+  },
+  "unprocessed_backlog_after_drain": 0,
+  "record_commits": 55,
+  "record_lock_wait_ms": {
+    "n": 55,
+    "mean": 81.48,
+    "p50": 7.05,
+    "p95": 424.33,
+    "p99": 546.37,
+    "max": 546.37
+  },
+  "record_end_to_end_ms": {
+    "n": 55,
+    "mean": 294.01,
+    "p50": 223.14,
+    "p95": 636.39,
+    "p99": 755.6,
+    "max": 755.6
+  },
+  "errors": {}
+}
