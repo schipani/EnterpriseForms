@@ -161,6 +161,10 @@
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md"
     },
     {
+      "path": "docs/architecture/BL_LANG_02_REGIONAL_LANGUAGE_VARIANTS_PROPOSAL.md",
+      "skipEmphasis": true
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [
