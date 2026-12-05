@@ -1,0 +1,95 @@
+{'0.5': {'cmd_rate': 0.5, 'utilization_rho': 0.169, 'closed_fraction': 0.1643, 'longest_closed_interval_s': 1.85, 'sends': 35542, 'first_attempt_refusal_rate': 0.1684, 'gave_up_after_30s': 0, 'eventual_success_rate': 1.0, 'added_latency_ms': {'n': 35542, 'mean': 97.38, 'p50': 0.0, 'p95': 617.06, 'p99': 1708.25, 'max': 6293.78}}, '1.0': {'cmd_rate': 1.0, 'utilization_rho': 0.339, 'closed_fraction': 0.3292, 'longest_closed_interval_s': 4.36, 'sends': 35519, 'first_attempt_refusal_rate': 0.3292, 'gave_up_after_30s': 0, 'eventual_success_rate': 1.0, 'added_latency_ms': {'n': 35519, 'mean': 306.25, 'p50': 0.0, 'p95': 1854.12, 'p99': 3691.2, 'max': 12310.87}}, '2.4': {'cmd_rate': 2.4, 'utilization_rho': 0.812, 'closed_fraction': 0.8007, 'longest_closed_interval_s': 62.96, 'sends': 35633, 'first_attempt_refusal_rate': 0.8007, 'gave_up_after_30s': 1230, 'eventual_success_rate': 0.96548, 'added_latency_ms': {'n': 35633, 'mean': 6241.12, 'p50': 2936.4, 'p95': 25516.97, 'p99': 30902.19, 'max': 31939.63}}, '3.0': {'cmd_rate': 3.0, 'utilization_rho': 1.016, 'closed_fraction': 0.9934, 'longest_closed_interval_s': 2475.62, 'sends': 35989, 'first_attempt_refusal_rate': 0.9924, 'gave_up_after_30s': 33345, 'eventual_success_rate': 0.07347, 'added_latency_ms': {'n': 35989, 'mean': 29264.87, 'p50': 30528.7, 'p95': 31535.18, 'p99': 31788.05, 'max': 31996.99}}}
+{
+  "model": {
+    "0.5": {
+      "cmd_rate": 0.5,
+      "utilization_rho": 0.169,
+      "closed_fraction": 0.1643,
+      "longest_closed_interval_s": 1.85,
+      "sends": 35542,
+      "first_attempt_refusal_rate": 0.1684,
+      "gave_up_after_30s": 0,
+      "eventual_success_rate": 1.0,
+      "added_latency_ms": {
+        "n": 35542,
+        "mean": 97.38,
+        "p50": 0.0,
+        "p95": 617.06,
+        "p99": 1708.25,
+        "max": 6293.78
+      }
+    },
+    "1.0": {
+      "cmd_rate": 1.0,
+      "utilization_rho": 0.339,
+      "closed_fraction": 0.3292,
+      "longest_closed_interval_s": 4.36,
+      "sends": 35519,
+      "first_attempt_refusal_rate": 0.3292,
+      "gave_up_after_30s": 0,
+      "eventual_success_rate": 1.0,
+      "added_latency_ms": {
+        "n": 35519,
+        "mean": 306.25,
+        "p50": 0.0,
+        "p95": 1854.12,
+        "p99": 3691.2,
+        "max": 12310.87
+      }
+    },
+    "2.4": {
+      "cmd_rate": 2.4,
+      "utilization_rho": 0.812,
+      "closed_fraction": 0.8007,
+      "longest_closed_interval_s": 62.96,
+      "sends": 35633,
+      "first_attempt_refusal_rate": 0.8007,
+      "gave_up_after_30s": 1230,
+      "eventual_success_rate": 0.96548,
+      "added_latency_ms": {
+        "n": 35633,
+        "mean": 6241.12,
+        "p50": 2936.4,
+        "p95": 25516.97,
+        "p99": 30902.19,
+        "max": 31939.63
+      }
+    },
+    "3.0": {
+      "cmd_rate": 3.0,
+      "utilization_rho": 1.016,
+      "closed_fraction": 0.9934,
+      "longest_closed_interval_s": 2475.62,
+      "sends": 35989,
+      "first_attempt_refusal_rate": 0.9924,
+      "gave_up_after_30s": 33345,
+      "eventual_success_rate": 0.07347,
+      "added_latency_ms": {
+        "n": 35989,
+        "mean": 29264.87,
+        "p50": 30528.7,
+        "p95": 31535.18,
+        "p99": 31788.05,
+        "max": 31996.99
+      }
+    }
+  },
+  "measured": {
+    "cmd_rate": 2.4,
+    "duration_s": 30.0,
+    "msg_rate": 10,
+    "sends": 280,
+    "first_attempt_refusal_rate": 0.3643,
+    "gave_up_after_30s": 0,
+    "send_latency_incl_retries_ms": {
+      "n": 280,
+      "mean": 4975.83,
+      "p50": 3854.89,
+      "p95": 14354.07,
+      "p99": 21846.84,
+      "max": 29511.98
+    },
+    "approx_closed_fraction": 0.89,
+    "commands_left_in_queue_at_end": 0
+  }
+}

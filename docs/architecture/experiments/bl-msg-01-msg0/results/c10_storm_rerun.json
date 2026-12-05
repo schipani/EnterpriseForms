@@ -1,0 +1,98 @@
+{
+  "serial_single_connection_round_trip_ms": {
+    "n": 200,
+    "mean": 3.33,
+    "p50": 3.0,
+    "p95": 5.96,
+    "p99": 7.83,
+    "max": 8.39
+  },
+  "no_jitter_r1": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_from_due_time_ms": {
+      "n": 500,
+      "mean": 219.5,
+      "p50": 247.48,
+      "p95": 365.61,
+      "p99": 368.96,
+      "max": 370.4
+    },
+    "query_round_trip_ms": {
+      "n": 500,
+      "mean": 36.6,
+      "p50": 21.42,
+      "p95": 116.36,
+      "p99": 156.39,
+      "max": 184.55
+    },
+    "wall_s": 0.38
+  },
+  "jitter_5s_r1": {
+    "clients": 500,
+    "jitter_s": 5.0,
+    "pool_connections": 60,
+    "latency_from_due_time_ms": {
+      "n": 500,
+      "mean": 3.23,
+      "p50": 2.84,
+      "p95": 5.37,
+      "p99": 7.21,
+      "max": 17.31
+    },
+    "query_round_trip_ms": {
+      "n": 500,
+      "mean": 2.86,
+      "p50": 2.45,
+      "p95": 4.91,
+      "p99": 6.92,
+      "max": 16.84
+    },
+    "wall_s": 5.01
+  },
+  "no_jitter_r2": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_from_due_time_ms": {
+      "n": 500,
+      "mean": 129.54,
+      "p50": 122.86,
+      "p95": 260.06,
+      "p99": 262.27,
+      "max": 262.79
+    },
+    "query_round_trip_ms": {
+      "n": 500,
+      "mean": 20.56,
+      "p50": 14.37,
+      "p95": 57.04,
+      "p99": 72.86,
+      "max": 85.89
+    },
+    "wall_s": 0.27
+  },
+  "jitter_5s_r2": {
+    "clients": 500,
+    "jitter_s": 5.0,
+    "pool_connections": 60,
+    "latency_from_due_time_ms": {
+      "n": 500,
+      "mean": 3.46,
+      "p50": 2.92,
+      "p95": 6.92,
+      "p99": 9.16,
+      "max": 12.3
+    },
+    "query_round_trip_ms": {
+      "n": 500,
+      "mean": 3.09,
+      "p50": 2.56,
+      "p95": 6.42,
+      "p99": 8.67,
+      "max": 11.74
+    },
+    "wall_s": 4.99
+  }
+}

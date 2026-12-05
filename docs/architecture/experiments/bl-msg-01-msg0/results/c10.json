@@ -1,0 +1,91 @@
+{
+  "replica_kill": {
+    "rep0": {
+      "pre": 50,
+      "post": 0,
+      "error": "OperationalError"
+    },
+    "rep1": {
+      "pre": 50,
+      "post": 50,
+      "error": null
+    },
+    "rep2": {
+      "pre": 50,
+      "post": 50,
+      "error": null
+    }
+  },
+  "storm_no_jitter": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 769.05,
+      "p50": 745.39,
+      "p95": 1033.06,
+      "p99": 1119.51,
+      "max": 1130.6
+    },
+    "wall_s": 1.51
+  },
+  "storm_jitter_5s": {
+    "clients": 500,
+    "jitter_s": 5.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 1188.05,
+      "p50": 728.25,
+      "p95": 3692.21,
+      "p99": 4135.04,
+      "max": 4414.81
+    },
+    "wall_s": 5.0
+  },
+  "storm_no_jitter_repeat": {
+    "clients": 500,
+    "jitter_s": 0.0,
+    "pool_connections": 60,
+    "latency_incl_pool_wait_ms": {
+      "n": 500,
+      "mean": 1026.24,
+      "p50": 1049.16,
+      "p95": 1333.38,
+      "p99": 1401.3,
+      "max": 1488.82
+    },
+    "wall_s": 1.69
+  },
+  "db_counters_delta_3_storms": {
+    "xact_commit": 1746,
+    "blks_hit": 73707,
+    "blks_read": 14,
+    "tup_returned": 3060423
+  },
+  "explain_changes": [
+    "Sort  (cost=42.00..42.07 rows=27 width=12) (actual time=0.297..0.299 rows=27.00 loops=1)",
+    "  Sort Key: p.conv_id",
+    "  Sort Method: quicksort  Memory: 25kB",
+    "  Buffers: shared hit=17",
+    "  ->  Hash Join  (cost=5.10..41.36 rows=27 width=12) (actual time=0.064..0.277 rows=27.00 loops=1)",
+    "        Hash Cond: (h.conv_id = p.conv_id)",
+    "        Buffers: shared hit=14",
+    "        ->  Seq Scan on business_conv_heads h  (cost=0.00..31.00 rows=2000 width=12) (actual time=0.006..0.112 rows=2000.00 loops=1)",
+    "              Buffers: shared hit=11",
+    "        ->  Hash  (cost=4.76..4.76 rows=27 width=4) (actual time=0.033..0.034 rows=27.00 loops=1)",
+    "              Buckets: 1024  Batches: 1  Memory Usage: 9kB",
+    "              Buffers: shared hit=3",
+    "              ->  Index Only Scan using participant_projection_pkey on participant_projection p  (cost=0.29..4.76 rows=27 width=4) (actual time=0.019..0.021 rows=27.00 loops=1)",
+    "                    Index Cond: (user_id = 42)",
+    "                    Heap Fetches: 0",
+    "                    Index Searches: 1",
+    "                    Buffers: shared hit=3",
+    "Planning:",
+    "  Buffers: shared hit=136",
+    "Planning Time: 0.486 ms",
+    "Execution Time: 0.353 ms"
+  ],
+  "pooler": "NOT-PERFORMED: no pgbouncer image present locally (not pulled)."
+}

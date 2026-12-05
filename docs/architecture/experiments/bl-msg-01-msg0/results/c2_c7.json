@@ -1,0 +1,168 @@
+{
+  "C2": {
+    "fixed_order_membership_vs_proposed_msgs": {
+      "message_ok": 2688,
+      "membership_ok": 353
+    },
+    "fixed_order_membership_vs_naive_msgs(org->conv)": {
+      "membership_ok": 213,
+      "message_ok": 845
+    },
+    "REVERSED_membership(conv->org)_vs_naive_msgs(org->conv)": {
+      "message_ok": 78,
+      "membership_ok": 17,
+      "message_deadlock": 107,
+      "membership_deadlock": 34
+    },
+    "fixed_membership_vs_ANTIPATTERN_msg(conv->org FOR SHARE)": {
+      "message_ok": 62,
+      "message_deadlock": 34,
+      "membership_ok": 8,
+      "membership_deadlock": 34
+    }
+  },
+  "C3": {
+    "N=1": {
+      "leaves": 640,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1,
+      "submitted": 640,
+      "errors": 0,
+      "elapsed_s": 11.98,
+      "single_conversation_commits_per_s": 53.4
+    },
+    "N=4": {
+      "leaves": 640,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1,
+      "submitted": 640,
+      "errors": 0,
+      "elapsed_s": 10.37,
+      "single_conversation_commits_per_s": 61.7
+    },
+    "N=16": {
+      "leaves": 640,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1,
+      "submitted": 640,
+      "errors": 0,
+      "elapsed_s": 10.6,
+      "single_conversation_commits_per_s": 60.4
+    },
+    "N=64": {
+      "leaves": 640,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1,
+      "submitted": 640,
+      "errors": 0,
+      "elapsed_s": 12.7,
+      "single_conversation_commits_per_s": 50.4
+    }
+  },
+  "C4": {
+    "removal_vs_submit": {
+      "iterations": 200,
+      "violations": 0,
+      "leaves_by_target_before_cutoff_total": 0,
+      "refusals_after_cutoff": 0,
+      "samples": []
+    },
+    "binding_disable_vs_submit_FOR_SHARE_on_binding": {
+      "iterations": 200,
+      "violations": 0,
+      "leaves_by_target_before_cutoff_total": 0,
+      "refusals_after_cutoff": 0,
+      "samples": []
+    },
+    "binding_disable_vs_submit_UNLOCKED_binding_read": {
+      "iterations": 200,
+      "violations": 0,
+      "leaves_by_target_before_cutoff_total": 0,
+      "refusals_after_cutoff": 0,
+      "samples": []
+    }
+  },
+  "C5": {
+    "same_identity_same_seq": true,
+    "different_digest_conflict": true,
+    "concurrent_retries": 32,
+    "leaves_created": 1,
+    "distinct_seqs_returned": 1,
+    "replays_reported": 31,
+    "errors": []
+  },
+  "C6": {
+    "abort_before_commit": "Tombstoned",
+    "commit_after_abort": "Aborted",
+    "abort_after_commit": [
+      "Leaf",
+      1
+    ],
+    "commit_seq": 1,
+    "race_iterations": 300,
+    "outcomes": {
+      "tombstone_won": 300
+    },
+    "both_leaf_and_tombstone": 0,
+    "neither": 0,
+    "inconsistent_return_values": 0,
+    "chain": {
+      "leaves": 1,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1
+    }
+  },
+  "C7": {
+    "killed_mid_txn": 10,
+    "rolled_back_mid_txn": 10,
+    "chain_after": {
+      "leaves": 25,
+      "duplicates": 0,
+      "gaps": 0,
+      "chain_breaks": 0,
+      "head_matches": true,
+      "first_seq": 1
+    },
+    "reader_case_missing_and_voided": {
+      "classes": {
+        "1": "present",
+        "2": "present",
+        "3": "present",
+        "4": "unavailable(missing)+integrity_event",
+        "5": "present",
+        "6": "present",
+        "7": "unavailable(voided)",
+        "8": "present",
+        "9": "present",
+        "10": "present"
+      },
+      "page_fail_closed": false
+    },
+    "reader_case_sender_mismatch_and_extra_row": {
+      "classes": {
+        "4": "unavailable(missing)+integrity_event",
+        "7": "unavailable(voided)",
+        "9": "MISMATCH"
+      },
+      "extra_rows": [
+        11
+      ],
+      "page_fail_closed": true
+    }
+  }
+}

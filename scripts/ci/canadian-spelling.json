@@ -170,6 +170,15 @@
     },
     {
       "path": "docs/architecture/BL_MSG_01_SECURE_MESSAGING_PROPOSAL.md"
+    },
+    {
+      "path": "docs/architecture/experiments/bl-msg-01-msg0/CRITERIA.md"
+    },
+    {
+      "path": "docs/architecture/experiments/bl-msg-01-msg0/README.md"
+    },
+    {
+      "path": "docs/architecture/experiments/bl-msg-01-msg0/RESULTS.md"
     }
   ],
   "excludedDirectories": [

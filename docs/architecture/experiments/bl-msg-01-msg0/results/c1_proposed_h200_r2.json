@@ -1,0 +1,44 @@
+{
+  "variant": "proposed",
+  "hold_ms": 200,
+  "offered_rate": 10.0,
+  "measure_s": 30.0,
+  "record_rate": 2.4,
+  "msgs_committed_measured": 307,
+  "achieved_msgs_per_s": 10.23,
+  "msg_db_ms": {
+    "n": 307,
+    "mean": 21.25,
+    "p50": 20.3,
+    "p95": 29.5,
+    "p99": 33.4,
+    "max": 36.55
+  },
+  "msg_end_to_end_ms_incl_queue": {
+    "n": 307,
+    "mean": 21.91,
+    "p50": 20.92,
+    "p95": 30.38,
+    "p99": 34.3,
+    "max": 37.37
+  },
+  "unprocessed_backlog_after_drain": 0,
+  "record_commits": 64,
+  "record_lock_wait_ms": {
+    "n": 64,
+    "mean": 57.87,
+    "p50": 4.17,
+    "p95": 268.06,
+    "p99": 369.45,
+    "max": 369.45
+  },
+  "record_end_to_end_ms": {
+    "n": 64,
+    "mean": 267.73,
+    "p50": 215.27,
+    "p95": 477.79,
+    "p99": 578.51,
+    "max": 578.51
+  },
+  "errors": {}
+}
