@@ -11,8 +11,8 @@ namespace AuthorizationAuthority.Tests;
 /// <c>scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1</c>): the DS-1 tables and the two new publication columns use multiword snake_case
 /// names; the runtime role holds exactly the G08 privileges (registrations and the legacy set are read and insert only, the policy and the
 /// intents are read, insert and update, nothing is deleted or truncated); and the guard triggers refuse, from the runtime role, a policy
-/// change without a revision advance, a decreasing revision, a second activation, a rewritten intent, a second content binding and any
-/// change to a closed intent. Synthetic data only; Development/Testing evidence, not production evidence.
+/// change without a revision advance, a decreasing revision, a second activation, a rewritten intent, a second content binding, any
+/// change to a closed intent and any legacy row after the activation (review note 7). Synthetic data only; Development/Testing evidence, not production evidence.
 /// </summary>
 public sealed partial class JournalVerificationPostgresIntegrationTests
 {
@@ -112,9 +112,14 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         // The guard functions are not executable by PUBLIC.
         await using var functions = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition') AND has_function_privilege('public', p.oid, 'EXECUTE')",
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition', 'guard_document_security_legacy_attachment_insert') AND has_function_privilege('public', p.oid, 'EXECUTE')",
             connection);
         Assert.Equal(0L, (long)(await functions.ExecuteScalarAsync(Ct))!);
+        // ...and none of them runs with its owner's rights.
+        await using var definers = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname LIKE 'guard_%document_security%' AND p.prosecdef",
+            connection);
+        Assert.Equal(0L, (long)(await definers.ExecuteScalarAsync(Ct))!);
     }
 
     [Fact]
@@ -167,5 +172,110 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         Assert.StartsWith("42501", await DocSecRefusalAsync("DELETE FROM authority.document_security_registrations WHERE document_security_registration_id = @row", org, registration), StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("UPDATE authority.document_security_legacy_attachments SET cut_over_content_revision = 0 WHERE organization_id = @org", org, registration), StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("TRUNCATE authority.document_security_legacy_attachments", org, registration), StringComparison.Ordinal);
+    }
+
+    private const string LegacyInsert =
+        "INSERT INTO authority.document_security_legacy_attachments (document_security_legacy_attachment_id, organization_id, form_record_id, file_attachment_id, cut_over_content_revision, "
+        + "legacy_recorded_on) VALUES (@row, @org, gen_random_uuid(), gen_random_uuid(), 4, now())";
+
+    [Fact]
+    public async Task DocSecLegacySetCannotGrowAfterActivation()
+    {
+        // Review note 7 (C-253): the activation writes its legacy rows before its policy becomes Enforced, in one transaction; afterwards
+        // no legacy row is accepted for the organization, from the runtime role. Another organization (not yet Enforced) is unaffected.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var policy = Guid.CreateVersion7();
+        await using (var connection = new NpgsqlConnection(Runtime))
+        {
+            await connection.OpenAsync(Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            async Task<int> RunAsync(string sql, Guid row)
+            {
+                await using var command = new NpgsqlCommand(sql, connection, transaction);
+                command.Parameters.AddWithValue("org", org);
+                command.Parameters.AddWithValue("row", row);
+                return await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            // The activation's order: the legacy set first, then the policy row (inserted here as Enforced).
+            Assert.Equal(1, await RunAsync(LegacyInsert, Guid.CreateVersion7()));
+            Assert.Equal(1, await RunAsync(LegacyInsert, Guid.CreateVersion7()));
+            Assert.Equal(1, await RunAsync(
+                "INSERT INTO authority.organization_document_security_policies (organization_document_security_policy_id, organization_id, permitted_document_security_levels, minimum_document_security_level, "
+                + "document_security_policy_revision, enforcement_phase_name, enforcement_cut_over_content_revision, enforcement_activated_on, enforcement_activated_by_operator_name, policy_updated_on) "
+                + "VALUES (@row, @org, 'Secured,Protected', 'Secured', 0, 'Enforced', 4, now(), 'operator-one', now())", policy));
+            // Within the activating transaction, after the policy became Enforced, the set no longer grows either.
+            await using (var savepoint = new NpgsqlCommand("SAVEPOINT late_legacy_row", connection, transaction))
+            {
+                await savepoint.ExecuteNonQueryAsync(Ct);
+            }
+
+            var late = await Assert.ThrowsAsync<PostgresException>(() => RunAsync(LegacyInsert, Guid.CreateVersion7()));
+            Assert.Contains("written once", late.MessageText, StringComparison.Ordinal);
+            await using (var rollback = new NpgsqlCommand("ROLLBACK TO SAVEPOINT late_legacy_row", connection, transaction))
+            {
+                await rollback.ExecuteNonQueryAsync(Ct);
+            }
+
+            await transaction.CommitAsync(Ct);
+        }
+
+        // After the activation committed: refused from the runtime role, whatever the cut-over the row names.
+        var refusal = await DocSecRefusalAsync(LegacyInsert, org, Guid.CreateVersion7());
+        Assert.StartsWith("23514", refusal, StringComparison.Ordinal);
+        Assert.Contains("written once", refusal, StringComparison.Ordinal);
+        Assert.Contains("written once", await DocSecRefusalAsync(LegacyInsert.Replace(", 4, now())", ", 9, now())", StringComparison.Ordinal), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        await using (var admin = new NpgsqlConnection(Admin))
+        {
+            await admin.OpenAsync(Ct);
+            await using var count = new NpgsqlCommand("SELECT count(*) FROM authority.document_security_legacy_attachments WHERE organization_id = @org", admin);
+            count.Parameters.AddWithValue("org", org);
+            Assert.Equal(2L, (long)(await count.ExecuteScalarAsync(Ct))!);
+        }
+
+        // An organization whose policy is not Enforced still records its legacy set.
+        var other = await DocSecOrganizationAsync();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(LegacyInsert, other, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public async Task DocSecActivationThroughTheRuntimeStoreWritesItsLegacySetBeforeEnforcing()
+    {
+        // The real activation on the runtime role: one historic attachment leaf (no current head) becomes the legacy set; the guard accepts
+        // it because the set is flushed before the policy is Enforced; afterwards the guard refuses any further legacy row.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var commit = Guid.CreateVersion7();
+        var attachment = Guid.CreateVersion7();
+        var record = Guid.CreateVersion7();
+        // Synthetic accepted history, seeded by the administrator with the content guards bypassed (J2 helper): one commit, one attachment leaf.
+        await AdminSqlAsync(
+            "INSERT INTO authority.record_manifest_commits (record_manifest_commit_id, organization_id, form_record_id, committed_operation_id, committed_content_revision, manifest_schema_version, "
+            + "manifest_algorithm_version, row_signature_key_version, manifest_leaf_count, manifest_root_digest, manifest_leaf_index_digest, manifest_committed_on) "
+            + $"VALUES ('{commit:D}', @org, '{record:D}', gen_random_uuid(), 1, 1, 1, 1, 1, decode(repeat('01', 32), 'hex'), decode(repeat('02', 32), 'hex'), now()); "
+            + "INSERT INTO authority.record_manifest_leaves (record_manifest_leaf_id, record_manifest_commit_id, manifest_leaf_position, manifest_item_key, manifest_item_kind_code, manifest_item_id, "
+            + "canonical_payload_digest, row_signature, manifest_leaf_digest, attachment_version_number) "
+            + $"VALUES (gen_random_uuid(), '{commit:D}', 0, decode(repeat('03', 17), 'hex'), 5, '{attachment:D}', decode(repeat('04', 32), 'hex'), decode(repeat('05', 32), 'hex'), decode(repeat('06', 32), 'hex'), 1);",
+            org);
+
+        var activation = await new AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityEnforcementService(RuntimeStore(), TimeProvider.System)
+            .ActivateAsync(org, new AuthorizationAuthority.Contracts.V1.ActivateDocumentSecurityEnforcementRequest("DS-1 cut-over (synthetic)"), "operator-one", Guid.CreateVersion7(), Ct);
+        Assert.False(activation.AlreadyActive);
+        Assert.Equal(1, activation.LegacyAttachmentCount);
+
+        await using (var admin = new NpgsqlConnection(Admin))
+        {
+            await admin.OpenAsync(Ct);
+            await using var legacy = new NpgsqlCommand("SELECT file_attachment_id, form_record_id FROM authority.document_security_legacy_attachments WHERE organization_id = @org", admin);
+            legacy.Parameters.AddWithValue("org", org);
+            await using var reader = await legacy.ExecuteReaderAsync(Ct);
+            Assert.True(await reader.ReadAsync(Ct));
+            Assert.Equal(attachment, reader.GetGuid(0));
+            Assert.Equal(record, reader.GetGuid(1));
+            Assert.False(await reader.ReadAsync(Ct));
+        }
+
+        Assert.Contains("written once", await DocSecRefusalAsync(LegacyInsert, org, Guid.CreateVersion7()), StringComparison.Ordinal);
     }
 }

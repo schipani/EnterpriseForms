@@ -242,6 +242,15 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-1 review note 7 (C-253): the legacy set cannot grow after the activation (guard trigger only; not SECURITY
+        // DEFINER, not executable by PUBLIC); no content acceptance floor.
+        Assert.Equal("20261205162028_AuthorityBlDocSec01LegacySetGuard", ids[^1]);
+        var legacySetGuard = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205162028_AuthorityBlDocSec01LegacySetGuard.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, legacySetGuard, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", legacySetGuard, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_document_security_legacy_attachment_insert() FROM PUBLIC;", legacySetGuard, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 (C-253): document security policy, intents, registrations and legacy set, their guard triggers and the
         // extended publication guard (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261205151807_AuthorityBlDocSec01DocumentSecurityFoundations", ids[^1]);

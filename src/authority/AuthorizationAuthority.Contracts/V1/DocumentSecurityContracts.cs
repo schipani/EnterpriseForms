@@ -106,6 +106,25 @@ public static class DocumentSecurityErrorCodes
 
     /// <summary>The organization's enforcement is already active (activation is idempotent and answers the recorded activation).</summary>
     public const string EnforcementAlreadyActive = "DOCUMENT_SECURITY_ENFORCEMENT_ALREADY_ACTIVE";
+
+    /// <summary>
+    /// Phase 2 cannot be activated yet (409): current attachments were accepted before attachment version evidence existed (pre-C10 heads), so
+    /// after activation they could never be replaced or restored in place. The detail reports counts only; an accepted change of each such
+    /// record (carrying its documents) records the evidence.
+    /// </summary>
+    public const string EnforcementNotReady = "DOCUMENT_SECURITY_ENFORCEMENT_NOT_READY";
+
+    /// <summary>
+    /// The commit changes an attachment for which another user's upload is in progress (that user's Open intent names it), and the committing
+    /// user holds no intent for it (409). Nothing was accepted; commit again once that upload is committed or abandoned.
+    /// </summary>
+    public const string CommitIntentHeldByAnotherUser = "DOCUMENT_INTENT_HELD_BY_ANOTHER_USER";
+
+    /// <summary>The release purpose acts in a browser session and no live Authority session of the caller was presented (401).</summary>
+    public const string ReleaseSessionRequired = "DOCUMENT_RELEASE_SESSION_REQUIRED";
+
+    /// <summary>The requested attachment version's content was disposed by an approved retention purge (410).</summary>
+    public const string VersionDisposed = "DOCUMENT_VERSION_DISPOSED_BY_RETENTION";
 }
 
 /// <summary>Purposes of <see cref="AuthorizeDocumentContentReleaseRequest"/> (§5.5).</summary>
@@ -122,6 +141,12 @@ public static class DocumentContentReleasePurposes
 
     /// <summary>Export and governance purposes withhold Protected and Sealed documents (§10.3 recommended design).</summary>
     public static bool IsExportPurpose(string purpose) => purpose is ExportCreation or ExportGeneration or ExportDownload or GovernancePackage;
+
+    /// <summary>
+    /// §5.5 step 1: the purposes that act in the caller's browser session and require it to be live (<c>X-Delegated-Session-Digest</c>).
+    /// <c>ExportGeneration</c> and <c>GovernancePackage</c> run without a session; their bound evidence is the named export authorization.
+    /// </summary>
+    public static bool RequiresLiveSession(string purpose) => purpose is InteractiveDownload or StreamRecheck or ExportCreation or ExportDownload;
 }
 
 /// <summary>Kinds of <see cref="RegisterDocumentIntentRequest"/> (§11.1).</summary>

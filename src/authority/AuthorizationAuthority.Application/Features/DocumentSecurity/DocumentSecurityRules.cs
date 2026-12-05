@@ -238,7 +238,8 @@ public static class DocumentSecurityRules
 
     /// <summary>
     /// Validates a proposed organization policy (§9.2, §9.4): structurally valid; Sealed is not permitted (the Sealed track is not
-    /// authorized); the minimum is available (a Protected or Sealed minimum is refused before its machinery exists).
+    /// authorized); the minimum is available (a Protected or Sealed minimum is refused before its machinery exists); and at least one
+    /// permitted level is currently available.
     /// </summary>
     public static DocumentSecurityOrganizationPolicy ValidateProposedPolicy(IReadOnlyList<string>? permitted, string? minimum, DocumentSecurityAvailability availability)
     {
@@ -255,6 +256,12 @@ public static class DocumentSecurityRules
         if (!availability.IsAvailable(minimum!))
         {
             throw new AuthorityException(DocumentSecurityErrorCodes.LevelUnavailable, 422, false, $"a {minimum} minimum cannot be set while {minimum} documents are not available");
+        }
+
+        if (!permitted!.Any(availability.IsAvailable))
+        {
+            // A policy whose every permitted level is unavailable would accept no new document anywhere in the organization.
+            throw new AuthorityException(DocumentSecurityErrorCodes.LevelUnavailable, 422, false, "at least one permitted level must be currently available");
         }
 
         return new DocumentSecurityOrganizationPolicy(Canonical(permitted!), minimum!);

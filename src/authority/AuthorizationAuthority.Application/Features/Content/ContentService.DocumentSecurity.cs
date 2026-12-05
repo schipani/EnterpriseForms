@@ -157,7 +157,7 @@ public sealed partial class ContentService
                 var target = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, request.ReplacesFileAttachmentId!.Value, currentLeaves, cancellationToken).ConfigureAwait(false);
                 intent.FileAttachmentId = target.ManifestItemId;
                 intent.ReplacedAttachmentVersionNumber = target.AttachmentVersionNumber;
-                var current = await CurrentLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
+                var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
                 break;
             }
@@ -174,7 +174,7 @@ public sealed partial class ContentService
                 intent.RestoreSourceFileAttachmentId = source.SourceFileAttachmentId;
                 intent.RestoreSourceAttachmentVersionNumber = source.SourceAttachmentVersionNumber;
                 intent.BoundContentSha256 = sourceSha256;
-                var sourceLevel = await CurrentLevelAsync(scope, state.OrganizationId, source.SourceFileAttachmentId, cancellationToken).ConfigureAwait(false);
+                var sourceLevel = await RequireResolvedLevelAsync(scope, state.OrganizationId, source.SourceFileAttachmentId, cancellationToken).ConfigureAwait(false);
                 if (request.RestoreIntoNewAttachment)
                 {
                     // ContentItemIdentityRules I-2: a removed attachment id never returns, so a restored deleted document gets a new id.
@@ -185,7 +185,7 @@ public sealed partial class ContentService
                     var target = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, source.SourceFileAttachmentId, currentLeaves, cancellationToken).ConfigureAwait(false);
                     intent.FileAttachmentId = target.ManifestItemId;
                     intent.ReplacedAttachmentVersionNumber = target.AttachmentVersionNumber;
-                    sourceLevel = await CurrentLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
+                    sourceLevel = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 }
 
                 intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(sourceLevel, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
@@ -476,9 +476,19 @@ public sealed partial class ContentService
         return leaf;
     }
 
-    /// <summary>An attachment's current level: its registration, or Secured (pre-feature and Phase 1 attachments have none).</summary>
-    private static async Task<string> CurrentLevelAsync(IAuthorityScope scope, Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
-        (await scope.DocumentSecurity.GetRegistrationsAsync(organizationId, [fileAttachmentId], cancellationToken).ConfigureAwait(false)).FirstOrDefault()?.DocumentSecurityLevel ?? DocumentSecurityLevels.Secured;
+    /// <summary>
+    /// An attachment's current level through the one resolver (<see cref="AttachmentLevelsAsync"/>): its registration; without one, Secured
+    /// before the cut-over or for a legacy attachment. In Phase 2 an attachment that has neither a registration nor a place in the legacy set
+    /// is refused with <c>DOCUMENT_SECURITY_REGISTRATION_MISSING</c>: no intent may build on it (fail closed, §4.3).
+    /// </summary>
+    private static async Task<string> RequireResolvedLevelAsync(IAuthorityScope scope, Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken)
+    {
+        var level = (await AttachmentLevelsAsync(scope, organizationId, [fileAttachmentId], cancellationToken).ConfigureAwait(false))[fileAttachmentId];
+        return level.RegistrationMissing ? throw RegistrationMissingError() : level.DocumentSecurityLevel;
+    }
+
+    private static AuthorityException RegistrationMissingError() =>
+        new(DocumentSecurityErrorCodes.RegistrationMissing, 409, false, "the attachment has no document security registration and is not a legacy attachment; it is held for reconciliation");
 
     /// <summary>
     /// C16 restore source (§11.1): the presented row must be an accepted attachment leaf of this record (any accepted manifest commit, so a
@@ -650,16 +660,41 @@ public sealed partial class ContentService
         var enforced = DocumentSecurityGoverningEntry.EnforcementActive(policyRow);
         var intents = (await scope.DocumentSecurity.GetOpenIntentsAsync(organizationId, produced.Select(p => p.FileAttachmentId).ToList(), cancellationToken).ConfigureAwait(false))
             .Where(i => i.FormRecordId == formRecordId).ToList();
+        // The one level resolver (registration, legacy set, enforcement) for the attachments that already exist.
+        var levels = await AttachmentLevelsAsync(scope, organizationId, [.. produced.Where(p => accepted.ContainsKey(p.FileAttachmentId)).Select(p => p.FileAttachmentId)], cancellationToken).ConfigureAwait(false);
         var registrations = (await scope.DocumentSecurity.GetRegistrationsAsync(organizationId, produced.Select(p => p.FileAttachmentId).ToList(), cancellationToken).ConfigureAwait(false))
             .ToDictionary(r => r.FileAttachmentId);
+        var now = clock.GetUtcNow();
         var consumed = new List<(DocumentAttachmentIntent, bool, string)>();
         List<Domain.Features.FieldSearch.PublishedFormVersion>? registered = null;
         foreach (var (fileAttachmentId, acceptedVersion, document) in produced)
         {
             var isNew = acceptedVersion is null && !accepted.ContainsKey(fileAttachmentId);
-            var candidates = intents.Where(i => i.FileAttachmentId == fileAttachmentId && (isNew ? i.ReplacedAttachmentVersionNumber is null : i.ReplacedAttachmentVersionNumber == acceptedVersion)).ToList();
-            if (candidates.Count == 0)
+            if (!isNew && levels.TryGetValue(fileAttachmentId, out var existingLevel) && existingLevel.RegistrationMissing)
             {
+                // Phase 2: an existing attachment with neither a registration nor a place in the legacy set takes no new version (§4.3).
+                throw RegistrationMissingError();
+            }
+
+            var candidates = intents.Where(i => i.FileAttachmentId == fileAttachmentId && (isNew ? i.ReplacedAttachmentVersionNumber is null : i.ReplacedAttachmentVersionNumber == acceptedVersion)).ToList();
+            // Only the committing user's intents can be consumed (rule 2: the creator commits); an intent beyond its expiry plus the backstop
+            // window is treated as abandoned even before the backstop has closed it.
+            var mine = candidates.Where(i => i.IntentCreatorUserId == bound.AuthorityUserId).ToList();
+            var mineLive = mine.Where(i => !PastBackstop(i, now)).ToList();
+            if (mineLive.Count == 0)
+            {
+                if (mine.Count > 0)
+                {
+                    throw new AuthorityException(DocumentSecurityErrorCodes.IntentNotOpen, 409, false, "the attachment's Authority intent expired beyond its backstop window; register a new intent");
+                }
+
+                if (candidates.Any(i => !PastBackstop(i, now)))
+                {
+                    // Security-preserving: another user's upload of this document is in progress, so this commit may not change it.
+                    throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentHeldByAnotherUser, 409, false,
+                        "another user's upload of this document is in progress; commit again once it is committed or abandoned");
+                }
+
                 if (enforced)
                 {
                     throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentMissing, 409, false,
@@ -671,7 +706,7 @@ public sealed partial class ContentService
 
             string? failure = null;
             DocumentAttachmentIntent? matched = null;
-            foreach (var intent in candidates)
+            foreach (var intent in mineLive)
             {
                 failure = MatchIntent(intent, document, bound, acceptedVersion);
                 if (failure is null)
@@ -722,7 +757,7 @@ public sealed partial class ContentService
                 throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentMismatch, 409, false, "the attachment id is already registered");
             }
 
-            if (!isNew && registrations.TryGetValue(fileAttachmentId, out var existing) && !string.Equals(existing.DocumentSecurityLevel, level, StringComparison.Ordinal))
+            if (!isNew && levels.TryGetValue(fileAttachmentId, out var resolved) && !string.Equals(resolved.DocumentSecurityLevel, level, StringComparison.Ordinal))
             {
                 // Rule 5 hook: a level change has no issuer in DS-1; a replacement keeps the registered level.
                 throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentMismatch, 409, false, "the intent's level is not the document's registered level");
@@ -734,6 +769,12 @@ public sealed partial class ContentService
 
         return new DocumentSecurityCommitPlan(consumed);
     }
+
+    /// <summary>
+    /// Whether an intent is beyond its session lifetime plus the backstop window: Commit treats it as abandoned, consistently with
+    /// <see cref="AbandonExpiredDocumentIntentsAsync"/> (which closes such intents when it runs).
+    /// </summary>
+    private static bool PastBackstop(DocumentAttachmentIntent intent, DateTimeOffset now) => intent.IntentExpiresOn + IntentBackstopGrace <= now;
 
     /// <summary>Rule 2 and rule 3 for one candidate intent; null when it matches.</summary>
     private static string? MatchIntent(DocumentAttachmentIntent intent, RowCanonicalDocument document, BoundActor bound, int? acceptedVersion)
@@ -865,12 +906,15 @@ public sealed partial class ContentService
     }
 
     /// <summary>
-    /// The one content-release decision (§5.5). Order: tenant and the caller's binding → the existing verified-read permission (full read
-    /// or governance basis; otherwise discover plus a live share binding allowing download of that version) and, for export purposes, the
-    /// export authorization → the record challenge (C15) → the level. Permission failures are concealment-safe 404s; a challenge failure is
-    /// the challenge's own error; level outcomes are returned as refusals. Secured is released; Protected is refused with
-    /// <c>DOCUMENT_PIN_REQUIRED</c> (withheld for export purposes); Sealed is refused. A post-cut-over attachment without a registration is
-    /// refused with <c>DOCUMENT_SECURITY_REGISTRATION_MISSING</c> and a minimal security event.
+    /// The one content-release decision (§5.5). Order: (1) tenant and the caller's binding, and the caller's live session for a purpose that
+    /// acts in one (<see cref="DocumentContentReleasePurposes.RequiresLiveSession"/>; otherwise the purpose's bound evidence, its export
+    /// authorization); (2) the shared record gate of every verified read (<see cref="EvaluateRecordReadGateAsync"/>: permission, purged,
+    /// record challenge, quarantine, accepted content, archive receipt); (3) the document's own permission (full read, or a live share
+    /// binding allowing download of that version; a historic version needs full read), retention-disposed versions and, for export purposes,
+    /// the export authorization; (4) the level. Permission failures are concealment-safe 404s; the gate's failures are its own typed errors;
+    /// level outcomes are returned as refusals. Secured is released; Protected is refused with <c>DOCUMENT_PIN_REQUIRED</c> (withheld for
+    /// export purposes); Sealed is refused. A post-cut-over attachment without a registration is refused with
+    /// <c>DOCUMENT_SECURITY_REGISTRATION_MISSING</c> and a minimal security event.
     /// </summary>
     public async Task<DocumentContentReleaseDecision> AuthorizeDocumentContentReleaseAsync(VerifiedActor actor, AuthorizeDocumentContentReleaseRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -899,35 +943,29 @@ public sealed partial class ContentService
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var snapshot = await verifier.PinAsync(scope, state, organizationLocked: true, correlationId, cancellationToken).ConfigureAwait(false);
 
-        var resource = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormRecord, request.FormRecordId, cancellationToken).ConfigureAwait(false);
-        var head = await scope.FindContentHeadAsync(state.OrganizationId, request.FormRecordId, lockForUpdate: false, cancellationToken).ConfigureAwait(false);
-        if (resource is null || resource.ResourceLifecycleState != ResourceLifecycleStates.Active || head is null)
+        // 1. Tenant (bound above) and the live session the purpose acts in (logout, expiry, idleness and revocation end it).
+        if (DocumentContentReleasePurposes.RequiresLiveSession(request.ReleasePurpose)
+            && await RecordChallenges.RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false) is null)
+        {
+            throw new AuthorityException(DocumentSecurityErrorCodes.ReleaseSessionRequired, 401, false, "this release purpose needs the caller's live session");
+        }
+
+        // 2. The shared record gate (the same checks, in the same order, as every verified read; no parallel path).
+        var gate = await EvaluateRecordReadGateAsync(scope, state, snapshot, bound, request.FormRecordId, RequestedAction.Read, null, cancellationToken).ConfigureAwait(false);
+        var head = gate.Head;
+        var fullRead = gate.FullRead;
+        if (gate.FailureReasonCode == RetentionErrorCodes.RecordPurged)
+        {
+            RequireNotPurged(head);
+        }
+
+        if (gate.FailureReasonCode is not null)
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         }
 
-        // 1. The existing verified-read permission (the same checks as the verified projection; no parallel path).
-        var subject = bound.AuthorityUserId.ToString("D");
-        var recordId = request.FormRecordId.ToString("D");
-        var fullRead = await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, "read", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false) == SpiceDbCheckOutcome.Allowed
-                       || await Exports.GovernanceExportBasis.GrantsCompleteReadAsync(scope, state, bound, request.FormRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
-        if (!fullRead && await verifier.CheckAsync(snapshot, new SpiceDbCheck(ResourceTypeNames.FormRecord, recordId, "discover", ResourceTypeNames.User, subject), cancellationToken).ConfigureAwait(false) != SpiceDbCheckOutcome.Allowed)
-        {
-            throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        }
-
-        RequireNotPurged(head);
-        if (head.ContentHeadQuarantined)
-        {
-            throw AuthorityException.Quarantined("record content is quarantined");
-        }
-
-        if (head.CurrentRecordManifestCommitId is not { } currentCommitId)
-        {
-            throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        }
-
-        var currentLeaves = await scope.GetManifestLeavesAsync(currentCommitId, cancellationToken).ConfigureAwait(false);
+        // 3. The document's own permission (as the verified projection), retention disposal and the export authorization.
+        var currentLeaves = await scope.GetManifestLeavesAsync(head.CurrentRecordManifestCommitId!.Value, cancellationToken).ConfigureAwait(false);
         var leaf = currentLeaves.FirstOrDefault(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && l.ManifestItemId == request.FileAttachmentId);
         var historic = request.AttachmentVersionNumber is { } wanted && (leaf is null || leaf.AttachmentVersionNumber != wanted);
         if (historic || leaf is null)
@@ -947,15 +985,21 @@ public sealed partial class ContentService
             }
         }
 
+        // C16-AIR-02: a version whose ciphertext an approved retention purge disposed has nothing left to release.
+        var releasedVersion = request.AttachmentVersionNumber ?? leaf?.AttachmentVersionNumber;
+        if (releasedVersion is { } disposedCandidate
+            && (await Retention.RetentionPurgeService.DisposedAttachmentVersionsAsync(scope, state.OrganizationId, request.FormRecordId, cancellationToken).ConfigureAwait(false))
+                .Any(d => d.FileAttachmentId == request.FileAttachmentId && d.AttachmentVersionNumber == disposedCandidate))
+        {
+            throw new AuthorityException(DocumentSecurityErrorCodes.VersionDisposed, 410, false, "the document version's content was disposed by retention");
+        }
+
         if (exportPurpose && request.ExportAuthorizationId is { } exportAuthorizationId)
         {
             await RequireExportAuthorizationAsync(scope, state.OrganizationId, exportAuthorizationId, bound.AuthorityUserId, request.FormRecordId, request.ReleasePurpose, cancellationToken).ConfigureAwait(false);
         }
 
-        // 2. The record challenge (C15).
-        await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, request.FormRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
-
-        // 3. The level.
+        // 4. The level.
         var level = (await AttachmentLevelsAsync(scope, state.OrganizationId, [request.FileAttachmentId], cancellationToken).ConfigureAwait(false))[request.FileAttachmentId];
         DocumentContentReleaseDecision Decide(bool released, string? reason) =>
             new(released, reason, level.RegistrationMissing ? null : level.DocumentSecurityLevel, level.RegistrationMissing ? null : level.RegistrationRevision, state.AuthorizationRevision, head.CommittedContentRevision, correlationId);

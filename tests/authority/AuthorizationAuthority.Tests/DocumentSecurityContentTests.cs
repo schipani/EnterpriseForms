@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Content;
@@ -14,6 +15,7 @@ using AuthorizationAuthority.Domain.Features.FieldSearch;
 using AuthorizationAuthority.Domain.Features.Imports;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.Sessions;
 using AuthorizationAuthority.Infrastructure.Faults;
 using EnterpriseForms.Integrity.Canonical;
 using Xunit;
@@ -105,6 +107,34 @@ public sealed class DocumentSecurityContentTests
 
     private static Task<DocumentSecurityEnforcementActivation> ActivateAsync(H h) =>
         new DocumentSecurityEnforcementService(h.Store, TimeProvider.System).ActivateAsync(h.Org, new ActivateDocumentSecurityEnforcementRequest("DS-1 cut-over"), "operator-one", Guid.CreateVersion7(), Ct);
+
+    /// <summary>
+    /// Models a leaf accepted without passing the Commit rules (a hostile or defective path) through the harness's direct acceptance, and
+    /// completes its content checkpoint body (record, revision, operation and root) so the shared read gate treats the head as delivered:
+    /// the release decision then reaches its level check, which is what these tests exercise.
+    /// </summary>
+    private static async Task SmuggleAsync(H h, List<Row> rows)
+    {
+        await h.AcceptDirectlyAsync(rows);
+        var operation = h.Head.CommittedOperationId!.Value;
+        var entry = h.Store.Journal.Last(e => e.JournalStreamName == JournalStreamNames.Content && e.ContentChangeOperationId == operation);
+        var envelope = JsonNode.Parse(entry.JournalEventBodyJson)!.AsObject();
+        var body = envelope["body"]!.AsObject();
+        body["committed_operation_id"] = operation.ToString("D");
+        body["manifest_root_hex"] = Convert.ToHexStringLower(h.Head.CommittedManifestRoot);
+        entry.JournalEventBodyJson = envelope.ToJsonString();
+    }
+
+    /// <summary>A receipt verifier that reports one operation's content checkpoint as not delivered (SEC-P12) and every other entry as delivered.</summary>
+    private sealed class UndeliveredReceipts(Guid operation) : IJournalReceiptVerifier
+    {
+        public Task<JournalReceiptVerdict> VerifyAsync(SecurityJournalEntry entry, CancellationToken cancellationToken) =>
+            Task.FromResult(entry.ContentChangeOperationId == operation
+                ? new JournalReceiptVerdict(JournalReceiptStatus.NotVerified, JournalReceiptCodes.NotDelivered)
+                : new JournalReceiptVerdict(JournalReceiptStatus.Verified, JournalReceiptCodes.Verified));
+
+        public Task<JournalReceiptVerdict> VerifyStreamHeadAsync(SecurityJournalEntry entry, CancellationToken cancellationToken) => VerifyAsync(entry, cancellationToken);
+    }
 
     private static List<SecurityJournalEntry> Audit(H h, string kind) => h.Store.Journal.Where(e => e.JournalStreamName == JournalStreamNames.Audit && e.JournalEventKind == kind).ToList();
 
@@ -363,7 +393,8 @@ public sealed class DocumentSecurityContentTests
         ContributorWriteProtocolTestsAccess.ReplaceShare(h);
         var intent = await RegisterAsync(h, ReplacementIntent(h), h.Contributor);
         await BindAsync(h, intent, 4, h.Contributor);
-        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 4))));
+        // Finding 5: refused with the specific conflict (another user's upload is in progress), not a generic mismatch.
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentHeldByAnotherUser, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 4))));
         Assert.Equal(DocumentIntentStateNames.Open, Stored(h, intent).IntentStateName);
     }
 
@@ -620,6 +651,8 @@ public sealed class DocumentSecurityContentTests
             Spice.Allowed.Add(("discover", h.Owner.ToString("D")));
             Service = new ContentService(h.Store, h.Signer, TestProjection.Verifier(h.Store, proxy), new NoOpFaultInjector(), TimeProvider.System, h.Switch);
             this.h = h;
+            Sessions[h.Owner] = NewSession(h.Owner);
+            Sessions[h.Contributor] = NewSession(h.Contributor);
         }
 
         private readonly H h;
@@ -628,14 +661,35 @@ public sealed class DocumentSecurityContentTests
 
         public ContentHistoryTests.SpiceDb Spice { get; }
 
-        public Task<DocumentContentReleaseDecision> DecideAsync(Guid attachment, string purpose, Guid? user = null, Guid? export = null, string? level = null, long? revision = null, int? version = null)
+        /// <summary>Each user's live session (its digest, base64), sent as the trusted workload's delegated session digest.</summary>
+        public Dictionary<Guid, string> Sessions { get; } = [];
+
+        public string NewSession(Guid user)
+        {
+            var digest = RandomNumberGenerator.GetBytes(32);
+            var binding = h.Store.Bindings.Single(b => b.OrganizationId == h.Org && b.AuthorityUserId == user);
+            h.Store.Sessions.Add(new AuthenticatedSession
+            {
+                AuthenticatedSessionId = Guid.CreateVersion7(), OrganizationId = h.Org, IdentityBindingId = binding.IdentityBindingId, SessionSecretDigest = digest,
+                SessionCreatedOn = DateTimeOffset.UtcNow, SessionExpiresOn = DateTimeOffset.UtcNow.AddHours(8), SessionLastSeenOn = DateTimeOffset.UtcNow,
+                SessionIdleTimeoutSeconds = 1800, CreatedByWorkloadName = "test",
+            });
+            return Convert.ToBase64String(digest);
+        }
+
+        public void RevokeSession(Guid user) =>
+            h.Store.Sessions.Single(s => s.SessionSecretDigest.SequenceEqual(Convert.FromBase64String(Sessions[user]))).SessionRevokedOn = DateTimeOffset.UtcNow;
+
+        public Task<DocumentContentReleaseDecision> DecideAsync(Guid attachment, string purpose, Guid? user = null, Guid? export = null, string? level = null, long? revision = null, int? version = null,
+            bool withSession = true)
         {
             foreach (var entry in h.Store.Journal)
             {
                 entry.ArchiveDeliveryState = ArchiveDeliveryStates.Anchored;
             }
 
-            return Service.AuthorizeDocumentContentReleaseAsync(H.Actor(user ?? h.Owner),
+            var caller = user ?? h.Owner;
+            return Service.AuthorizeDocumentContentReleaseAsync(H.Actor(caller) with { DelegatedSessionDigestBase64 = withSession ? Sessions[caller] : null },
                 new AuthorizeDocumentContentReleaseRequest(h.Org, h.Record, attachment, purpose, version, export, level, revision), Guid.CreateVersion7(), Ct);
         }
     }
@@ -759,7 +813,7 @@ public sealed class DocumentSecurityContentTests
         await ActivateAsync(h);
         var smuggled = Guid.CreateVersion7();
         // Models a leaf accepted after the cut-over without passing the Commit rules (a hostile or defective path).
-        await h.AcceptDirectlyAsync([.. h.Rows(), Doc(h, smuggled)]);
+        await SmuggleAsync(h, [.. h.Rows(), Doc(h, smuggled)]);
         var releasing = new Releasing(h);
 
         var refused = await releasing.DecideAsync(smuggled, DocumentContentReleasePurposes.InteractiveDownload);
@@ -797,6 +851,193 @@ public sealed class DocumentSecurityContentTests
 
         // A caller who is not authorized gets the concealment-safe 404 and no levels.
         await Assert.ThrowsAsync<AuthorityException>(() => releasing.Service.VerifyProjectionAsync(H.Actor(h.Contributor), new VerifyRecordProjectionRequest(h.Org, h.Record, RequestedAction.Read, observed), Guid.CreateVersion7(), Ct));
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------
+    // AI-review findings (C-253)
+    // ------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A Phase 2 attachment with version evidence and identity whose registration is gone (a hostile delete of the row, or a defective path):
+    /// it is neither registered nor legacy.
+    /// </summary>
+    private static async Task<(Guid Attachment, DocumentRestoreSource Source)> UnregisteredAfterCutOverAsync(H h)
+    {
+        await ActivateAsync(h);
+        var intent = await BoundNewAsync(h, 3);
+        await WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId, 3)]);
+        h.Store.DocumentRegistrations.RemoveAll(r => r.FileAttachmentId == intent.FileAttachmentId);
+        Assert.DoesNotContain(h.Store.DocumentLegacyAttachments, l => l.FileAttachmentId == intent.FileAttachmentId);
+        var (row, signature) = h.Accepted.Single(a => a.Row.ItemId == intent.FileAttachmentId);
+        return (intent.FileAttachmentId, new DocumentRestoreSource(intent.FileAttachmentId, 1, row.Base64, Convert.ToBase64String(signature)));
+    }
+
+    [Fact]
+    public async Task InPhase2AnAttachmentWithoutRegistrationIsNeverResolvedAsSecured()
+    {
+        // Finding 1 (the reviewer's probe): replacement, restore into a new attachment and in-place restore intents, the release decision and
+        // an intent-less commit of a new version are all refused; nothing defaults to Secured.
+        var h = await WorldAsync();
+        var (unregistered, source) = await UnregisteredAfterCutOverAsync(h);
+        var intentsBefore = h.Store.DocumentIntents.Count;
+
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, await RefusedAsync(() => RegisterAsync(h,
+            new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Replacement, 1000, "replace-x", ReplacesFileAttachmentId: unregistered))));
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, await RefusedAsync(() => RegisterAsync(h,
+            new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "restore-new", RestoreSource: source, RestoreIntoNewAttachment: true))));
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, await RefusedAsync(() => RegisterAsync(h,
+            new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Restore, 1000, "restore-in-place", RestoreSource: source))));
+        Assert.Equal(intentsBefore, h.Store.DocumentIntents.Count);
+
+        var released = await new Releasing(h).DecideAsync(unregistered, DocumentContentReleasePurposes.InteractiveDownload);
+        Assert.False(released.Released);
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, released.RefusalReasonCode);
+
+        var before = h.Head.CommittedContentRevision;
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing,
+            await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, unregistered, 4, version: 2)])));
+        Assert.Equal(before, h.Head.CommittedContentRevision);
+
+        // The legacy attachment (accepted before the cut-over) still resolves as Secured.
+        var legacy = await RegisterAsync(h, ReplacementIntent(h));
+        Assert.Equal(DocumentSecurityLevels.Secured, legacy.IntendedDocumentSecurityLevel);
+    }
+
+    [Fact]
+    public async Task TheLegacySetCoversEveryAcceptedAttachmentIncludingDeletedAndReplacedOnes()
+    {
+        // Finding 2: built from the attachment leaves of all accepted manifest commits, not only the current heads.
+        var h = await WorldAsync();
+        var deleted = Guid.CreateVersion7();
+        await WriteAsync(h, [.. h.Rows(), Doc(h, deleted, 5)]); // Phase 1, no intent
+        await WriteAsync(h, h.Rows());                         // the attachment is deleted in Phase 1
+        await WriteAsync(h, Replaced(h, fill: 4));             // h.Document v1 is replaced by v2 in Phase 1
+        var registered = await BoundNewAsync(h, 6);
+        await WriteAsync(h, [.. Replaced(h, fill: 4), Doc(h, registered.FileAttachmentId, 6)]);
+
+        var activation = await ActivateAsync(h);
+        var legacy = h.Store.DocumentLegacyAttachments.Where(l => l.OrganizationId == h.Org).Select(l => l.FileAttachmentId).ToList();
+        Assert.Equal(new[] { deleted, h.Document }.Order(), legacy.Order());
+        Assert.DoesNotContain(registered.FileAttachmentId, legacy); // a registered attachment is not legacy
+        Assert.Equal(2, activation.LegacyAttachmentCount);
+
+        var releasing = new Releasing(h);
+        var historicOfDeleted = await releasing.DecideAsync(deleted, DocumentContentReleasePurposes.InteractiveDownload, version: 1);
+        Assert.True(historicOfDeleted.Released);
+        Assert.Equal(DocumentSecurityLevels.Secured, historicOfDeleted.DocumentSecurityLevel);
+        var historicOfReplaced = await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, version: 1);
+        Assert.True(historicOfReplaced.Released);
+        Assert.Equal(DocumentSecurityLevels.Secured, historicOfReplaced.DocumentSecurityLevel);
+
+        // An attachment first accepted after the activation without a registration is still refused.
+        var smuggled = Guid.CreateVersion7();
+        await SmuggleAsync(h, [.. Replaced(h, fill: 4), Doc(h, registered.FileAttachmentId, 6), Doc(h, smuggled)]);
+        var refused = await releasing.DecideAsync(smuggled, DocumentContentReleasePurposes.InteractiveDownload);
+        Assert.False(refused.Released);
+        Assert.Equal(DocumentSecurityErrorCodes.RegistrationMissing, refused.RefusalReasonCode);
+    }
+
+    [Fact]
+    public async Task TheReleaseDecisionRunsTheSharedRecordGate()
+    {
+        // Finding 3: the release decision is the verified read's gate (purge, delivered receipt) plus the session and disposal checks.
+        var h = await WorldAsync();
+        await WriteAsync(h, Replaced(h, fill: 4)); // v2 current, v1 historic
+        var releasing = new Releasing(h);
+        Assert.True((await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload)).Released);
+
+        // A version disposed by retention: 410, nothing released; the current version is unaffected.
+        h.Store.RecordContentDispositions.Add(new AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition
+        {
+            RecordContentDispositionId = Guid.CreateVersion7(), OrganizationId = h.Org, FormRecordId = h.Record,
+            DispositionKindName = AuthorizationAuthority.Domain.Features.Retention.RecordContentDispositionKinds.AttachmentVersionDisposed,
+            DisposedFileAttachmentId = h.Document, DisposedAttachmentVersionNumber = 1, DisposedBeforeContentRevision = h.Head.CommittedContentRevision,
+            RetentionPurgeAuthorizationId = Guid.CreateVersion7(), ContentDisposedOn = DateTimeOffset.UtcNow,
+        });
+        Assert.Equal(DocumentSecurityErrorCodes.VersionDisposed, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, version: 1)));
+        Assert.True((await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload)).Released);
+
+        // No session, or a revoked one, for a purpose that acts in the caller's session: refused before anything else.
+        Assert.Equal(DocumentSecurityErrorCodes.ReleaseSessionRequired, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload, withSession: false)));
+        Assert.Equal(DocumentSecurityErrorCodes.ReleaseSessionRequired, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportCreation, export: Export(h), withSession: false)));
+        // Export generation runs in a job under its export authorization, without the user's session.
+        Assert.True((await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.ExportGeneration, export: Export(h), withSession: false)).Released);
+        releasing.RevokeSession(h.Owner);
+        Assert.Equal(DocumentSecurityErrorCodes.ReleaseSessionRequired, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.StreamRecheck)));
+        releasing.Sessions[h.Owner] = releasing.NewSession(h.Owner);
+
+        // A head whose content checkpoint has no delivered archive receipt (SEC-P12): nothing is released.
+        await WriteAsync(h, Replaced(h, fill: 5, version: 3));
+        h.Store.ReceiptVerifier = new UndeliveredReceipts(h.Head.CommittedOperationId!.Value);
+        var awaiting = await Assert.ThrowsAsync<AuthorityException>(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload));
+        Assert.Equal(AuthorityNotReadyReasons.AwaitingArchive, awaiting.NotReadyReason);
+        h.Store.ReceiptVerifier = null;
+        Assert.True((await releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload)).Released);
+
+        // A purged record: 410 as every verified read.
+        h.Head.ContentHeadPurgedOn = DateTimeOffset.UtcNow;
+        Assert.Equal(RetentionErrorCodes.RecordPurged, await RefusedAsync(() => releasing.DecideAsync(h.Document, DocumentContentReleasePurposes.InteractiveDownload)));
+    }
+
+    [Fact]
+    public async Task AnotherUsersOpenIntentBlocksAnIntentLessCommitOnlyUntilItsBackstopPassed()
+    {
+        // Finding 5: Phase 1, the contributor's open replacement intent for the document; the owner's intent-less commit gets the specific conflict.
+        var h = await WorldAsync();
+        ContributorWriteProtocolTestsAccess.ReplaceShare(h);
+        var intent = await RegisterAsync(h, ReplacementIntent(h), h.Contributor);
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => WriteAsync(h, Replaced(h, fill: 4)));
+        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentHeldByAnotherUser, refused.ErrorCode);
+        Assert.Equal(409, refused.HttpStatusCode);
+
+        // Once the other user's intent is past its expiry and the backstop window, it no longer blocks (Phase 1 allows an intent-less commit).
+        Stored(h, intent).IntentExpiresOn = DateTimeOffset.UtcNow - ContentService.IntentBackstopGrace - TimeSpan.FromMinutes(1);
+        await WriteAsync(h, Replaced(h, fill: 4));
+        Assert.Equal(2, h.Head.CommittedContentRevision);
+    }
+
+    [Fact]
+    public async Task ActivationIsRefusedWhileACurrentAttachmentHasNoVersionEvidence()
+    {
+        // Finding 6: a current attachment on a pre-C10 head could not be replaced or restored in place after the cut-over.
+        var h = await WorldAsync();
+        foreach (var leaf in h.Store.ManifestLeaves.Where(l => l.ManifestItemId == h.Document))
+        {
+            leaf.AttachmentVersionNumber = null;
+            leaf.AttachmentContentFingerprint = null;
+        }
+
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => ActivateAsync(h));
+        Assert.Equal(DocumentSecurityErrorCodes.EnforcementNotReady, refused.ErrorCode);
+        Assert.Equal(409, refused.HttpStatusCode);
+        Assert.StartsWith("1 current attachment(s) on 1 record(s)", refused.Message, StringComparison.Ordinal); // counts only, no ids
+        Assert.DoesNotContain(h.Document.ToString("D"), refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(h.Store.DocumentLegacyAttachments);
+        Assert.DoesNotContain(h.Store.DocumentSecurityPolicies, p => p.OrganizationId == h.Org && p.EnforcementPhaseName == DocumentSecurityEnforcementPhaseNames.Enforced);
+
+        // A new accepted change of the record records the version evidence; activation then succeeds.
+        await WriteAsync(h, [.. h.Rows("after")]);
+        var activation = await ActivateAsync(h);
+        Assert.Equal(1, activation.LegacyAttachmentCount);
+        Assert.Equal(DocumentSecurityLevels.Secured, (await RegisterAsync(h, ReplacementIntent(h))).IntendedDocumentSecurityLevel);
+    }
+
+    [Fact]
+    public async Task ACommitRefusesTheCreatorsIntentPastItsExpiryAndBackstopWindow()
+    {
+        // Finding 8: the backstop scheduler may not have run yet; Commit itself refuses an intent past expiry plus the backstop grace.
+        var h = await WorldAsync();
+        await ActivateAsync(h);
+        var intent = await BoundNewAsync(h, 3);
+        Stored(h, intent).IntentExpiresOn = DateTimeOffset.UtcNow - ContentService.IntentBackstopGrace - TimeSpan.FromMinutes(1);
+        Assert.Equal(DocumentSecurityErrorCodes.IntentNotOpen, await RefusedAsync(() => WriteAsync(h, [.. h.Rows(), Doc(h, intent.FileAttachmentId, 3)])));
+        Assert.Empty(h.Store.DocumentRegistrations);
+
+        // Within the window (expired, backstop not yet due) the commit is accepted as before.
+        var fresh = await BoundNewAsync(h, 3);
+        Stored(h, fresh).IntentExpiresOn = DateTimeOffset.UtcNow - TimeSpan.FromHours(1);
+        await WriteAsync(h, [.. h.Rows(), Doc(h, fresh.FileAttachmentId, 3)]);
+        Assert.Single(h.Store.DocumentRegistrations);
     }
 }
 
