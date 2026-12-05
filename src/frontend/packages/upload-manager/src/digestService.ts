@@ -41,11 +41,13 @@ export interface DigestSession {
   /**
    * Adds the next chunk. The returned promise settles when the sender may continue: at once on the main thread; on the worker path,
    * once the chunk is posted without exceeding the outstanding-bytes bound. It never rejects (a failure surfaces in {@link finish}).
+   * It also settles, without posting, as soon as the session is discarded or `signal` aborts (an aborted upload), so a worker that
+   * stops acknowledging never holds a cancelled upload (C-253 AI review, item 3).
    */
-  update(index: number, bytes: Uint8Array): Promise<void>;
+  update(index: number, bytes: Uint8Array, signal?: AbortSignal): Promise<void>;
   /** The digest of everything added; rejects if a chunk was out of order or the worker failed (the upload then fails, nothing is bound). */
   finish(): Promise<string>;
-  /** Forgets the session (an aborted upload); the partial state is dropped. */
+  /** Forgets the session (an aborted upload); the partial state is dropped and a sender waiting in {@link update} is released. */
   discard(): void;
 }
 
@@ -116,7 +118,10 @@ export function createMainThreadDigestService(): DigestService {
       let next = 0;
       let poisoned = false;
       return {
-        update: (index, bytes) => {
+        update: (index, bytes, signal) => {
+          if (signal?.aborted) {
+            return Promise.resolve();
+          }
           if (!poisoned) {
             if (index !== next) {
               poisoned = true;
@@ -210,13 +215,22 @@ export function createDigestService(createWorker?: () => Worker, options: { maxO
       const digestId = `digest-${++digestSequence}`;
       let closed = false;
       post({ type: "start", digestId });
+      // Releases this session's waiting senders (discard or abort); the other sessions' waiters re-check the bound and wait again.
+      const release = () => wake();
       return {
-        update: async (index, bytes) => {
+        update: async (index, bytes, signal) => {
           // Wait while this chunk would take the unacknowledged bytes over the bound (a single larger chunk waits for an empty queue).
-          while (!closed && !failed && outstanding > 0 && outstanding + bytes.byteLength > maxOutstandingBytes) {
-            await new Promise<void>((resolve) => waiters.push(resolve));
+          // The wait ends on an acknowledgement, a worker failure, this session's discard or the upload's abort (a hung worker never
+          // holds a cancelled upload).
+          signal?.addEventListener("abort", release, { once: true });
+          try {
+            while (!closed && !failed && !signal?.aborted && outstanding > 0 && outstanding + bytes.byteLength > maxOutstandingBytes) {
+              await new Promise<void>((resolve) => waiters.push(resolve));
+            }
+          } finally {
+            signal?.removeEventListener("abort", release);
           }
-          if (closed || failed) {
+          if (closed || failed || signal?.aborted) {
             return;
           }
           const copy = bytes.slice().buffer as ArrayBuffer;
@@ -241,6 +255,7 @@ export function createDigestService(createWorker?: () => Worker, options: { maxO
           if (!failed) {
             post({ type: "discard", digestId });
           }
+          release();
         },
       };
     },

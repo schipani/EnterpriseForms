@@ -289,6 +289,9 @@ export class UploadManager {
         // holds (re-read from the same file in this tab), so the digest always covers the whole file and is never assumed.
         // The digest is computed in the upload manager's worker (main thread when unavailable); it never sees the intent token.
         const digest: DigestSession | null = bound ? null : this.digests.start();
+        // C-253 AI review item 3: cancelling discards the digest at once, which also releases a sender waiting on a hung worker.
+        const discardOnAbort = () => digest?.discard();
+        controller.signal.addEventListener("abort", discardOnAbort, { once: true });
         try {
           for (let index = 0; index < n(session.expectedChunkCount); index++) {
             if (controller.signal.aborted) {
@@ -303,7 +306,11 @@ export class UploadManager {
             const bytes = await readBytes(file.slice(start, end));
             // Hashed (a copy, in index order) before it is handed to the transport (the coordinator may transfer, and so detach, the buffer).
             // C-253 N-3: waits while the digest worker holds too many unacknowledged bytes (a resume re-reads held chunks back-to-back).
-            await digest?.update(index, new Uint8Array(bytes));
+            await digest?.update(index, new Uint8Array(bytes), controller.signal);
+            if (controller.signal.aborted) {
+              digest?.discard();
+              return;
+            }
             if (received.has(index)) {
               continue;
             }
@@ -322,6 +329,8 @@ export class UploadManager {
           // A failed chunk or digest leaves nothing behind in the digest worker.
           digest?.discard();
           throw error;
+        } finally {
+          controller.signal.removeEventListener("abort", discardOnAbort);
         }
         session = (await this.api.uploads.complete(session.uploadSessionId)).result;
       }

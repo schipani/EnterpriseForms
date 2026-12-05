@@ -366,6 +366,23 @@ class FakeDigestWorker {
   terminate(): void {}
 }
 
+/** A digest worker that receives every command and never answers: no acknowledgement, no result (a hung worker). */
+class HungDigestWorker {
+  onmessage: ((message: MessageEvent<DigestEnvelope<DigestEvent>>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  readonly received: DigestEnvelope<DigestCommand>[] = [];
+
+  postMessage(data: DigestEnvelope<DigestCommand>, transfer: Transferable[] = []): void {
+    this.received.push(structuredClone(data, { transfer }));
+  }
+
+  updates(): number[] {
+    return this.received.flatMap((r) => (r.message.type === "update" ? [r.message.index] : []));
+  }
+
+  terminate(): void {}
+}
+
 const ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -525,6 +542,74 @@ describe("Upload content digest in the upload worker (BL-DOCSEC-01 DS-1, C-253 r
     expect(bounded).toBeLessThanOrEqual(bound);
     expect(bounded).toBeGreaterThan(4);
   }, 30_000);
+
+  it("a discarded session or an aborted upload stops waiting on a worker that never acknowledges (C-253 AI review item 3)", async () => {
+    const worker = new HungDigestWorker();
+    const service = createDigestService(() => worker as unknown as Worker, { maxOutstandingBytes: 4 });
+
+    // Discard: the sender waiting for room (chunk 1, nothing ever acknowledged) is released and posts nothing.
+    const discarded = service.start();
+    await discarded.update(0, new Uint8Array([1, 2, 3, 4]));
+    let settled = false;
+    const waiting = discarded.update(1, new Uint8Array([5, 6, 7, 8])).then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    discarded.discard();
+    await waiting;
+    expect(worker.updates()).toEqual([0]);
+    expect(worker.received.at(-1)?.message.type).toBe("discard");
+
+    // Abort: the waiting sender of another session is released by its upload's signal alone, before any discard.
+    const aborted = service.start();
+    const controller = new AbortController();
+    let released = false;
+    const held = aborted.update(0, new Uint8Array([9]), controller.signal).then(() => (released = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(released).toBe(false);
+    controller.abort();
+    await held;
+    expect(worker.updates()).toEqual([0]);
+    // An update after the abort returns at once without posting.
+    await aborted.update(0, new Uint8Array([9]), controller.signal);
+    expect(worker.updates()).toEqual([0]);
+  });
+
+  it("cancelling an upload whose digest worker hangs releases the waiting sender and ends the upload as cancelled", async () => {
+    const content = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
+    const { api, calls, bindRequests } = fakeApi({ size: content.length });
+    const worker = new HungDigestWorker();
+    const inner = createDigestService(() => worker as unknown as Worker, { maxOutstandingBytes: 4 });
+    const settledUpdates: number[] = [];
+    const tracking: DigestService = {
+      get transport() {
+        return inner.transport;
+      },
+      start: () => {
+        const session = inner.start();
+        return {
+          update: (index, bytes, signal) => session.update(index, bytes, signal).then(() => void settledUpdates.push(index)),
+          finish: () => session.finish(),
+          discard: () => session.discard(),
+        };
+      },
+    };
+    const manager = new UploadManager(api, { pollIntervalMs: 5, digestService: tracking });
+    const [id] = manager.enqueue([new File([content], "a.bin")], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    // Chunk 0 is hashed and sent; chunk 1 waits for an acknowledgement that never comes.
+    await waitFor(() => calls.includes("chunk0"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(settledUpdates).toEqual([0]);
+    expect(manager.snapshot()[0]?.phase).toBe("Transferring");
+
+    manager.cancel(id!);
+    await waitFor(() => settledUpdates.length === 2);
+    expect(settledUpdates).toEqual([0, 1]);
+    expect(manager.snapshot()[0]?.phase).toBe("Cancelled");
+    expect(worker.updates()).toEqual([0]);
+    expect(worker.received.some((r) => r.message.type === "discard")).toBe(true);
+    expect(calls.filter((c) => c.startsWith("chunk"))).toEqual(["chunk0"]);
+    expect(bindRequests).toEqual([]);
+  });
 
   it("the main-thread service is the pre-existing incremental digest", async () => {
     expect(await digestOf(createMainThreadDigestService(), [new TextEncoder().encode("abc")])).toBe(ABC);
