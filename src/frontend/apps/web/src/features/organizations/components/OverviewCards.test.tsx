@@ -50,7 +50,7 @@ describe("organizationNavigation", () => {
       "/app/organization/language",
       "/app/organization/text-size",
       "/app/organization/catalogs/countries", // BL-UX-02: the item opens the default section of the Catalogues and Availability workspace
-      "/app/organization/catalogs/dependencies",
+      "/app/organization/catalogs/dependencies/countries-by-region", // BL-UX-02 follow-up: the item opens the first dependency section
       "/app/organization/data-protection",
       "/app/organization/security-administrators",
       "/app/organization/passphrase-recovery",

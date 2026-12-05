@@ -69,3 +69,21 @@ editor); the other cards are no longer rendered by any page and can be removed i
 
 - Each list of list items has its own default, so the review asks for one replacement per list; a staged change is still capped only by the server (2000 changes per command), which refuses a larger save with a typed error.
 - If the final language-acceptance step fails after the policy command committed, the refetch drops the now-applied staged changes of that type with the generic "changed since you chose them" notice; the data is correct, the wording is not specific. Recorded in C19-V-33.
+
+## Follow-up: Catalogue Dependencies sections and Data Protection spacing (BL-UX-02a, 2026-12-05)
+
+Presentation only, owner-requested after reviewing the redesign.
+
+- **Catalogue Dependencies (PG-045)** now uses the same hierarchical navigation. The sidebar item expands (while one of its sections is open)
+  to the three functional sections the page already had, and only the selected one is shown:
+  *Countries by Region* (`/app/organization/catalogs/dependencies/countries-by-region`), *Provinces, Territories and States by Country*
+  (`.../subdivisions-by-country`) and *Organization Dependent Lists* (`.../dependent-lists`). The base address redirects to the first.
+  Each section has the breadcrumb, h1 with icon and description of a Catalogues and Availability section.
+- **Reused:** the optional `children` of the side-nav item, the country and subdivision policy cards and the dependent-list editor, the shared
+  `OwnerOnly`. They gain an optional `embedded` presentation (the page header supplies title and description) and report unsaved changes
+  through a no-op-without-provider hook (`unsavedChanges.tsx`). The availability switch and the staged workspace save of PG-044 were
+  deliberately **not** copied: the dependency editors keep their own draft, reason and save, so mutation semantics are unchanged.
+- **Leaving a section with unsaved changes** asks first (the same Stay / Leave dialogue), because moving between sections now unmounts the draft.
+- **Data Protection:** the two policy cards are stacked in a `gap-4` wrapper on that page only (previously touching).
+- **Not changed:** the Catalogues and Availability workspace, the other Organization pages, the global header and navigation, global styles,
+  the backend, schemas and security policies.

@@ -58,8 +58,8 @@ describe("OrganizationLayout navigation", () => {
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Organization" });
     const icons = [...nav.querySelectorAll("svg")];
-    // 3 group icons, 14 item icons and the chevron of the expandable Catalogues and Availability item
-    expect(icons).toHaveLength(3 + 14 + 1);
+    // 3 group icons, 14 item icons and the chevrons of the two expandable items (Catalogues and Availability, Catalogue Dependencies)
+    expect(icons).toHaveLength(3 + 14 + 2);
     expect(icons.every((i) => i.getAttribute("aria-hidden") === "true" && i.getAttribute("stroke-width") === "2")).toBe(true);
     expect(icons.slice(0, 1)[0]!.getAttribute("width")).toBe("18");
     expect(nav.querySelectorAll("li svg")[0]!.getAttribute("width")).toBe("16");
@@ -73,7 +73,7 @@ describe("OrganizationLayout navigation", () => {
     expect(classes).toEqual([
       "building-complex", // Lucide 1.x registers the specified name "building-2" as an alias of this icon (same glyph)
       "layout-dashboard", "users", "users-round",
-      "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "chevron-right", "globe",
+      "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "chevron-right", "globe", "chevron-right",
       "shield-check", "lock-keyhole", "shield-user", "lock-keyhole", "clipboard-check", "lock-keyhole",
     ]);
   });
@@ -107,15 +107,38 @@ describe("OrganizationLayout catalogue sections (BL-UX-02)", () => {
     expect(within(children).getByRole("link", { name: "Languages" })).toHaveAttribute("href", "/app/organization/catalogs/languages");
   });
 
-  it("leaves every other item as it was: no other item is expandable", () => {
+  it("leaves every other item as it was: only the two catalogue items are expandable, and only the open one is expanded", () => {
     pathname = "/app/organization/catalogs/countries";
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Organization" });
-    expect([...nav.querySelectorAll("[aria-expanded]")]).toHaveLength(1);
+    const expandable = [...nav.querySelectorAll("[aria-expanded]")];
+    expect(expandable.map((e) => e.textContent)).toEqual(["Catalogues and Availability", "Catalogue Dependencies"]);
+    expect(expandable.map((e) => e.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
   });
 
   it("opens the Catalogues and Availability link at the default section", () => {
     renderLayout();
     expect(screen.getByRole("link", { name: "Catalogues and Availability" })).toHaveAttribute("href", "/app/organization/catalogs/countries");
+  });
+});
+
+describe("OrganizationLayout catalogue dependency sections (BL-UX-02 follow-up)", () => {
+  it("lists the dependency sections beneath Catalogue Dependencies only while one of them is open, and collapses Catalogues and Availability", () => {
+    pathname = "/app/organization/catalogs/dependencies/subdivisions-by-country";
+    renderLayout();
+    const nav = screen.getByRole("navigation", { name: "Organization" });
+    expect(within(nav).getByRole("link", { name: "Catalogue Dependencies" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("link", { name: "Catalogues and Availability" })).toHaveAttribute("aria-expanded", "false");
+    const children = within(nav).getByRole("list", { name: "Catalogue Dependencies" });
+    expect(within(children).getAllByRole("link").map((a) => a.textContent)).toEqual(["Countries by Region", "Provinces, Territories and States by Country", "Organization Dependent Lists"]);
+    expect(within(children).getByRole("link", { name: "Organization Dependent Lists" })).toHaveAttribute("href", "/app/organization/catalogs/dependencies/dependent-lists");
+  });
+
+  it("opens the Catalogue Dependencies link at its first section and is collapsed elsewhere", () => {
+    pathname = "/app/organization/branding";
+    renderLayout();
+    const link = screen.getByRole("link", { name: "Catalogue Dependencies" });
+    expect(link).toHaveAttribute("href", "/app/organization/catalogs/dependencies/countries-by-region");
+    expect(link).toHaveAttribute("aria-expanded", "false");
   });
 });

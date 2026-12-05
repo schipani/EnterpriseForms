@@ -2,7 +2,8 @@ import { useSession } from "@enterpriseforms/app-runtime";
 import { NavigationIcons, PageHeader, StatusMessage, type NavigationIconComponent } from "@enterpriseforms/ui";
 import { SideNavLayout } from "../../support";
 import type { PropsWithChildren, ReactNode } from "react";
-import { CATALOGUE_SECTIONS, DEFAULT_CATALOGUE_SECTION, cataloguePath, type CatalogueSection } from "./catalogues/workspace/catalogueSections";
+import { DEFAULT_DEPENDENCY_SECTION, DEPENDENCY_SECTIONS, dependencyPath } from "./catalogues/dependencies/dependencySections";
+import { CATALOGUE_SECTIONS, DEFAULT_CATALOGUE_SECTION, cataloguePath } from "./catalogues/workspace/catalogueSections";
 import { t as currentText, useText, type OrganizationsText, type OrganizationsTextKey } from "../i18n";
 
 export type OrganizationNavChild = { to: string; label: string; exact?: boolean };
@@ -14,7 +15,9 @@ type Capabilities = { manage: boolean; security: boolean; administrator: boolean
 /** One item of the declarative configuration: where it goes, how it is labelled and which capability shows it. */
 /** Labels are catalog keys, resolved in the rendered interface language when the navigation is built (never frozen at load). */
 type NavigationTextKey = Extract<OrganizationsTextKey, `organizations.layout.${"group" | "item"}.${string}`>;
-type ConfiguredItem = Omit<OrganizationNavItem, "label" | "children"> & { labelKey: NavigationTextKey; visible: (c: Capabilities) => boolean; children?: readonly CatalogueSection[] };
+/** The labels of the sections listed beneath an expandable item. */
+type ChildTextKey = Extract<OrganizationsTextKey, `organizations.${"catalogs" | "dependencies"}.section.${string}`>;
+type ConfiguredItem = Omit<OrganizationNavItem, "label" | "children"> & { labelKey: NavigationTextKey; visible: (c: Capabilities) => boolean; children?: readonly { to: string; labelKey: ChildTextKey }[] };
 type ConfiguredGroup = Omit<OrganizationNavGroup, "items" | "title"> & { titleKey: NavigationTextKey; items: ConfiguredItem[] };
 
 /**
@@ -47,8 +50,9 @@ const CONFIGURATION: ConfiguredGroup[] = [
       // Phase C14b (PG-044/PG-045): organization catalogues and their dependencies (OrganizationOwner: manage_organization_catalog /
       // manage_organization_localization, projected as organization.manage or the finer catalogue capabilities when present).
       // BL-UX-02: the catalogue sections are links beneath this item (its own link opens the default section).
-      { to: cataloguePath(DEFAULT_CATALOGUE_SECTION), labelKey: "organizations.layout.item.catalogs", icon: NavigationIcons.clipboardCheck, children: CATALOGUE_SECTIONS, visible: (c) => c.catalog },
-      { to: "/app/organization/catalogs/dependencies", labelKey: "organizations.layout.item.catalogDependencies", icon: NavigationIcons.globe, visible: (c) => c.catalog },
+      { to: cataloguePath(DEFAULT_CATALOGUE_SECTION), labelKey: "organizations.layout.item.catalogs", icon: NavigationIcons.clipboardCheck, children: CATALOGUE_SECTIONS.map((section) => ({ to: cataloguePath(section), labelKey: section.titleKey })), visible: (c) => c.catalog },
+      // BL-UX-02 follow-up: Catalogue Dependencies lists its sections the same way (its own link opens the first one).
+      { to: dependencyPath(DEFAULT_DEPENDENCY_SECTION), labelKey: "organizations.layout.item.catalogDependencies", icon: NavigationIcons.globe, children: DEPENDENCY_SECTIONS.map((section) => ({ to: dependencyPath(section), labelKey: section.titleKey })), visible: (c) => c.catalog },
     ],
   },
   {
@@ -86,7 +90,7 @@ export function organizationNavigation(hasCapability: (capability: string) => bo
         label: text(item.labelKey),
         icon: item.icon,
         ...(item.exact ? { exact: true } : {}),
-        ...(item.children ? { children: item.children.map((section) => ({ to: cataloguePath(section), label: text(section.titleKey) })) } : {}),
+        ...(item.children ? { children: item.children.map((child) => ({ to: child.to, label: text(child.labelKey) })) } : {}),
       })),
   })).filter((group) => group.items.length > 0);
 }
