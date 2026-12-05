@@ -167,6 +167,9 @@
         0,
         4
       ]
+    },
+    {
+      "path": "docs/architecture/BL_MSG_01_SECURE_MESSAGING_PROPOSAL.md"
     }
   ],
   "excludedDirectories": [

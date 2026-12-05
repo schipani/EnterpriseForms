@@ -148,6 +148,11 @@
       "bytes": 6456
     },
     {
+      "path": "docs/architecture/BL_MSG_01_SECURE_MESSAGING_PROPOSAL.md",
+      "sha256": "74a05d3a556f5bba8a21318b0d8972e0591037776199c4d67aa25a112b673236",
+      "bytes": 84232
+    },
+    {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
       "sha256": "6fa185d9951f99bd260da12ec335857d31784451af55697e9da2eb67a889b2a2",
       "bytes": 7860
@@ -164,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "7512b12134f14a4d50cbda9f0f82faa1d5a30dad4f4cae55075886387cb8fd0e",
-      "bytes": 23409
+      "sha256": "b663a0343b809fe47468aa891c994f3e0de8da7b160f2e1406f9b40484d2e0a2",
+      "bytes": 23991
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -503,6 +508,11 @@
       "bytes": 6195
     },
     {
+      "path": "docs/architecture/images/bl-msg-01-owner-reference-mock.png",
+      "sha256": "f630a67c55a7594ce87cae8d6232ea8f7ca1b6eb48accfa958dd6eaed11f5bd6",
+      "bytes": 39603
+    },
+    {
       "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
       "sha256": "3b902c233ce1342d16043adec2dab31ae9398c7b6f799b43fd8beee4b2f86c97",
       "bytes": 17246
@@ -599,8 +609,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "708320101185f46587c9eef3b4e27d9d5ccca0374150417ab103fe91eca09daf",
-      "bytes": 459099
+      "sha256": "59b5b9f55a45c16bdf96fa8e2de34b26d548a11ff9308a7f902e71b54bfc5dbf",
+      "bytes": 460658
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1244,8 +1254,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "91a091829514f7857e6d9acc7e991f5fd49598a34ec5d62844620083cf0e5e11",
-      "bytes": 5854
+      "sha256": "a5724a4e0d682d74fe57f743e1d5ba12bfdc002c00f55b3e33f4cea1911ff61a",
+      "bytes": 5940
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",
