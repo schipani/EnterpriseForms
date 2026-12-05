@@ -155,6 +155,9 @@
       "path": "docs/architecture/C16_SEARCH_DISPOSITION.md"
     },
     {
+      "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [
