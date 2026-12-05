@@ -242,6 +242,16 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-1 (C-253): document security policy, intents, registrations and legacy set, their guard triggers and the
+        // extended publication guard (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261205151807_AuthorityBlDocSec01DocumentSecurityFoundations", ids[^1]);
+        var documentSecurity = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205151807_AuthorityBlDocSec01DocumentSecurityFoundations.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, documentSecurity, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", documentSecurity, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_document_attachment_intent_transition() FROM PUBLIC;", documentSecurity, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_organization_document_security_policy_write() FROM PUBLIC;", documentSecurity, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-LANG-01 (C-245): the per-organization language entitlement table, its guard trigger and runtime grants (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements", ids[^1]);
         var languageEntitlements = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements.cs"));

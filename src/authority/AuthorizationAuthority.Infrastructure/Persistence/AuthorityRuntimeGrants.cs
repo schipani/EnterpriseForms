@@ -18,7 +18,9 @@ public static class AuthorityRuntimeGrants
         // Phase C17 (review C17-M7): migration import identity mapping approvals (a changed mapping is a new row).
         "import_identity_mapping_approvals",
         // C16-AIR-R02: the write-once first encryption upgrade of a field.
-        "field_protection_first_upgrades"];
+        "field_protection_first_upgrades",
+        // BL-DOCSEC-01 DS-1: document security registrations (DS-1 never changes one) and the legacy set (written once at activation).
+        "document_security_registrations", "document_security_legacy_attachments"];
 
     private static readonly string[] AppendOnlyTables =
     [
@@ -65,6 +67,9 @@ public static class AuthorityRuntimeGrants
         "import_operator_approvals",
         // Phase C16 (C16-AIR-01): legal holds (release is an update guarded by a trigger; never deleted by the runtime).
         "retention_legal_holds",
+        // BL-DOCSEC-01 DS-1: the organization document security policy (policy changes and the once-only activation are updates, guarded by a
+        // trigger) and attachment intents (binding, consumption and abandonment are updates, guarded by a trigger); never deleted by the runtime.
+        "organization_document_security_policies", "document_attachment_intents",
     ];
 
     /// <summary>

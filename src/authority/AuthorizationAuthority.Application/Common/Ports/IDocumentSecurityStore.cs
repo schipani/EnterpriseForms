@@ -1,0 +1,50 @@
+using AuthorizationAuthority.Domain.Features.DocumentSecurity;
+
+namespace AuthorizationAuthority.Application.Common.Ports;
+
+/// <summary>
+/// BL-DOCSEC-01 DS-1: the Authority-held document security state (tables organization_document_security_policies,
+/// document_attachment_intents, document_security_registrations, document_security_legacy_attachments), in the scope's transaction.
+/// Reads are tracked: a change to a returned row is written by the scope's commit. Callers hold the organization row lock for writes.
+/// </summary>
+public interface IDocumentSecurityStore
+{
+    /// <summary>The organization's policy row (tracked), or null (the default policy, Phase 1).</summary>
+    Task<OrganizationDocumentSecurityPolicy?> FindPolicyAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    void AddPolicy(OrganizationDocumentSecurityPolicy policy);
+
+    Task<DocumentAttachmentIntent?> FindIntentAsync(Guid organizationId, Guid documentAttachmentIntentId, CancellationToken cancellationToken);
+
+    /// <summary>The Open intents of the organization for the given attachments (tracked).</summary>
+    Task<List<DocumentAttachmentIntent>> GetOpenIntentsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken);
+
+    /// <summary>Whether any intent (any state) of the organization holds this attachment id for a new attachment.</summary>
+    Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken);
+
+    void AddIntent(DocumentAttachmentIntent intent);
+
+    /// <summary>Open intents (any organization) whose expiry is before <paramref name="expiredBefore"/>, at most <paramref name="limit"/>, tracked.</summary>
+    Task<List<DocumentAttachmentIntent>> GetOpenIntentsExpiredBeforeAsync(DateTimeOffset expiredBefore, int limit, CancellationToken cancellationToken);
+
+    Task<List<DocumentSecurityRegistration>> GetRegistrationsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken);
+
+    void AddRegistration(DocumentSecurityRegistration registration);
+
+    /// <summary>The attachment ids among <paramref name="fileAttachmentIds"/> that are in the organization's legacy set.</summary>
+    Task<HashSet<Guid>> GetLegacyAttachmentIdsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken);
+
+    void AddLegacyAttachments(IEnumerable<DocumentSecurityLegacyAttachment> rows);
+
+    /// <summary>
+    /// Every attachment leaf of every record's current accepted manifest in the organization, as (record, attachment) pairs (read-only).
+    /// Used by the Phase 2 activation (legacy set) and the impact preview counts.
+    /// </summary>
+    Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetCurrentAttachmentLeavesAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>Every registration of the organization (read-only; impact preview counts).</summary>
+    Task<List<DocumentSecurityRegistration>> GetOrganizationRegistrationsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>The organization's legacy set (read-only), ordered by attachment id.</summary>
+    Task<List<DocumentSecurityLegacyAttachment>> GetOrganizationLegacyAttachmentsAsync(Guid organizationId, CancellationToken cancellationToken);
+}

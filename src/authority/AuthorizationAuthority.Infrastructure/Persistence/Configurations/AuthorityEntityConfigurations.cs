@@ -563,6 +563,10 @@ public sealed class FormVersionPublicationConfiguration : IEntityTypeConfigurati
             t.HasCheckConstraint("ck_form_version_publication_number", "form_version_number >= 1");
             t.HasCheckConstraint("ck_form_version_publication_digest", "octet_length(layout_digest) = 32");
             t.HasCheckConstraint("ck_form_version_publication_resolution", "(publication_state_name = 'Pending') = (resolved_by_security_command_id IS NULL AND resolved_on IS NULL)");
+            // BL-DOCSEC-01 DS-1 (§9.2): the loosening confirmation is a 32-byte manifest digest with its baseline version, or neither.
+            t.HasCheckConstraint("ck_form_version_publication_document_security",
+                "(document_security_confirmation_digest IS NULL AND document_security_baseline_version_number IS NULL)"
+                + " OR (octet_length(document_security_confirmation_digest) = 32 AND document_security_baseline_version_number >= 0)");
         });
     }
 }

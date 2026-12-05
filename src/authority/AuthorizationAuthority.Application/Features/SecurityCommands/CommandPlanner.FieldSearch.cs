@@ -19,13 +19,19 @@ public static partial class CommandPlanner
     /// fail-closed state. The business publish path uses <see cref="PrepareFormVersionPublicationAsync"/> before it commits and
     /// <see cref="ResolveFormVersionPublicationAsync"/> after, so a version it commits is never current without the Authority knowing.</para>
     /// </summary>
-    private static async Task<CommandPlan> RegisterPublishedFormVersionAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, FieldSearchApprovalGate gate, CancellationToken cancellationToken)
+    private static async Task<CommandPlan> RegisterPublishedFormVersionAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, FieldSearchApprovalGate gate, DocumentSecurity.DocumentSecurityAvailability availability, CancellationToken cancellationToken)
     {
         var payload = CanonicalJson.Deserialize<RegisterPublishedFormVersionPayload>(request.CommandPayload);
         RequireResource(request, ResourceKind.FormDefinition, payload.FormDefinitionId);
         var digest = await ValidatePublicationAsync(scope, organizationId, actor, graph, payload.FormDefinitionId, payload.FormVersionNumber, payload.LayoutDigestHex, payload.Fields, payload.FormTitle, cancellationToken).ConfigureAwait(false);
         await RequireNoPendingPublicationAsync(scope, organizationId, payload.FormDefinitionId, "one-step registration", cancellationToken).ConfigureAwait(false);
-        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload) };
+        // BL-DOCSEC-01 DS-1 (§9.2): the compatibility path applies the same document-security validation and loosening confirmation.
+        if (await ValidateDocumentSecurityAndDetectLooseningAsync(scope, organizationId, payload.FormDefinitionId, payload.Fields, availability, cancellationToken).ConfigureAwait(false))
+        {
+            RequireLooseningConfirmation(gate, payload.StepUpEvidence);
+        }
+
+        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload with { StepUpEvidence = null }) };
         await PlanRegistrationAsync(scope, organizationId, payload.FormDefinitionId, payload.FormVersionNumber, digest, payload.Fields, payload.FormTitle, gate, plan, cancellationToken).ConfigureAwait(false);
         return plan;
     }
@@ -42,7 +48,7 @@ public static partial class CommandPlanner
     /// abandoned (lifting the barrier onto the previous registered manifest). Only <see cref="ResolveFormVersionPublicationAsync"/> naming
     /// it exactly ends the pending state.</para>
     /// </summary>
-    private static async Task<CommandPlan> PrepareFormVersionPublicationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, CancellationToken cancellationToken)
+    private static async Task<CommandPlan> PrepareFormVersionPublicationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, FieldSearchApprovalGate gate, DocumentSecurity.DocumentSecurityAvailability availability, CancellationToken cancellationToken)
     {
         var payload = CanonicalJson.Deserialize<PrepareFormVersionPublicationPayload>(request.CommandPayload);
         RequireResource(request, ResourceKind.FormDefinition, payload.FormDefinitionId);
@@ -54,7 +60,14 @@ public static partial class CommandPlanner
         var digest = await ValidatePublicationAsync(scope, organizationId, actor, graph, payload.FormDefinitionId, payload.FormVersionNumber, payload.LayoutDigestHex, payload.Fields, payload.FormTitle, cancellationToken).ConfigureAwait(false);
         // C-191: a pending publication of the form is resolved first, never superseded.
         await RequireNoPendingPublicationAsync(scope, organizationId, payload.FormDefinitionId, "staging another version", cancellationToken).ConfigureAwait(false);
-        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload) };
+        // BL-DOCSEC-01 DS-1 (§9.2): a loosening of document-security settings is confirmed here, with step-up, bound to the staged manifest.
+        var loosens = await ValidateDocumentSecurityAndDetectLooseningAsync(scope, organizationId, payload.FormDefinitionId, payload.Fields, availability, cancellationToken).ConfigureAwait(false);
+        if (loosens)
+        {
+            RequireLooseningConfirmation(gate, payload.StepUpEvidence);
+        }
+
+        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload with { StepUpEvidence = null }) };
 
         // D-H7 is checked now, so a version that can never be registered is refused before the business commits it; the bindings themselves
         // are written only when the publication is registered.
@@ -76,6 +89,11 @@ public static partial class CommandPlanner
             FormTitleSnapshot = string.IsNullOrWhiteSpace(payload.FormTitle) ? null : payload.FormTitle.Trim(),
             PublicationStateName = FormVersionPublicationStates.Pending,
         };
+        if (loosens)
+        {
+            plan.NewPublication.DocumentSecurityConfirmationDigest = ManifestDigest(plan.NewPublication.FieldManifestJson);
+            plan.NewPublication.DocumentSecurityBaselineVersionNumber = (await scope.FindLatestPublishedFormVersionAsync(organizationId, payload.FormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormVersionNumber ?? 0;
+        }
 
         await AdvanceSearchPolicyAsync(scope, organizationId, plan, cancellationToken).ConfigureAwait(false);
         return plan;
@@ -91,7 +109,7 @@ public static partial class CommandPlanner
     /// committed (<see cref="FormPublicationAbandonmentVerifier"/>); design permission alone leaves the publication pending
     /// (<c>FORM_PUBLICATION_ABANDONMENT_UNVERIFIED</c>). The staged manifest is never changed by either resolution.</para>
     /// </summary>
-    private static async Task<CommandPlan> ResolveFormVersionPublicationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, FieldSearchApprovalGate gate, FormPublicationAbandonmentVerifier abandonment, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<CommandPlan> ResolveFormVersionPublicationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, FieldSearchApprovalGate gate, FormPublicationAbandonmentVerifier abandonment, DateTimeOffset now, DocumentSecurity.DocumentSecurityAvailability availability, CancellationToken cancellationToken)
     {
         var payload = CanonicalJson.Deserialize<ResolveFormVersionPublicationPayload>(request.CommandPayload);
         RequireResource(request, ResourceKind.FormDefinition, payload.FormDefinitionId);
@@ -122,6 +140,8 @@ public static partial class CommandPlanner
 
             var fields = FieldSearchRules.ReadManifest(pending.FieldManifestJson);
             await ValidatePublicationAsync(scope, organizationId, actor, graph, payload.FormDefinitionId, pending.FormVersionNumber, Convert.ToHexStringLower(pending.LayoutDigest), fields, pending.FormTitleSnapshot, cancellationToken).ConfigureAwait(false);
+            // BL-DOCSEC-01 DS-1 (§9.2): re-validated without the publisher present (digest match, unchanged baseline).
+            await RequireConfirmedLooseningAtResolveAsync(scope, organizationId, pending, fields, availability, cancellationToken).ConfigureAwait(false);
             await PlanRegistrationAsync(scope, organizationId, payload.FormDefinitionId, pending.FormVersionNumber, pending.LayoutDigest, fields, pending.FormTitleSnapshot, gate, plan, cancellationToken).ConfigureAwait(false);
             pending.PublicationStateName = FormVersionPublicationStates.Registered;
         }

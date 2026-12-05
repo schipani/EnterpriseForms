@@ -157,6 +157,19 @@ public sealed class FormVersionPublication
     public Guid? ResolvedBySecurityCommandId { get; set; }
 
     public DateTimeOffset? ResolvedOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§9.2): when the staged manifest loosens a field's document-security settings relative to the latest registered
+    /// entry, the SHA-256 of the staged manifest the publisher confirmed with step-up at Prepare; null when nothing was loosened. Resolve
+    /// registers a loosening manifest only if this equals the staged manifest's digest.
+    /// </summary>
+    public byte[]? DocumentSecurityConfirmationDigest { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§9.2): the latest registered version number of the form when the loosening was confirmed (0 when the form had none);
+    /// Resolve refuses if a later version was registered meanwhile. Null exactly when <see cref="DocumentSecurityConfirmationDigest"/> is null.
+    /// </summary>
+    public int? DocumentSecurityBaselineVersionNumber { get; set; }
 }
 
 public static class FormVersionPublicationStates

@@ -20,7 +20,7 @@ namespace AuthorizationAuthority.Application.Features.Content;
 /// commit proves the staged bytes equal the approved candidate and CAS-advances the trusted head, verify compares an
 /// observed projection with the complete accepted leaf index. No generic signing path exists (A9).
 /// </summary>
-public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider macProvider, ProjectionIntegrityVerifier verifier, IFaultInjector faultInjector, TimeProvider clock, ShareContributorWriteSwitch contributorWrites, AuthorizationAuthority.Application.Features.SearchIndex.ContentRevisionCoordinator? revisionCoordinator = null, IOperationTimingObserver? timing = null, EnvelopeV2AcceptanceSwitch? envelopeV2Acceptance = null, EnvelopeCapabilityFloor? envelopeCapabilityFloor = null)
+public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacProvider macProvider, ProjectionIntegrityVerifier verifier, IFaultInjector faultInjector, TimeProvider clock, ShareContributorWriteSwitch contributorWrites, AuthorizationAuthority.Application.Features.SearchIndex.ContentRevisionCoordinator? revisionCoordinator = null, IOperationTimingObserver? timing = null, EnvelopeV2AcceptanceSwitch? envelopeV2Acceptance = null, EnvelopeCapabilityFloor? envelopeCapabilityFloor = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
 {
     /// <summary>
     /// E3-M2f-2 (CAP-O7): the one shared capability check of the seven content entry points; the protection census and the search-index
@@ -680,6 +680,25 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
         }
 
+        // BL-DOCSEC-01 DS-1 (§11.2): the document-security rules on the verified staged attachment rows (protection migration keeps
+        // versions and needs no intent). Evaluated here, applied only after every other abort check below has passed.
+        var documentSecurityPlan = DocumentSecurityCommitPlan.Empty;
+        if (reprotection is null)
+        {
+            try
+            {
+                documentSecurityPlan = await EvaluateDocumentSecurityAtCommitAsync(scope, state.OrganizationId, request.FormRecordId, registeredFormDefinitionId, bound,
+                    stagedDocuments.Select(s => (s.ItemKind, s.ItemId, s.Item3)).ToList(), currentLeaves, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityException)
+            {
+                operation.OperationStateName = ContentOperationStates.Aborted;
+                operation.OperationQuarantineReasonCode = DocumentSecurityAbortReason;
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                throw;
+            }
+        }
+
         // C10 WP8-B: a share editor's attachment replacement, re-derived from the verified staged bytes and the accepted leaves (the
         // next verified version, the same record and organization, a clean scan), and the one authorizing share it extends.
         Domain.Features.Sharing.ShareDocumentBinding? replacingBinding = null;
@@ -797,10 +816,12 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             await scope.FlushAsync(cancellationToken).ConfigureAwait(false);
             faultInjector.CrashIfArmed(FaultNames.CrashAfterSearchIndexDerivation);
         }
+        // BL-DOCSEC-01 DS-1: registrations and consumed intents, in the accepting transaction, recorded in the checkpoint body.
+        var documentSecurityEntries = ApplyDocumentSecurityPlan(scope, documentSecurityPlan, state.OrganizationId, request.FormRecordId, operationId, head.CommittedContentRevision, now);
         // E3-M2e DK-8 (AM-3): the complete tuples of the New groups' bindings, always present from CARV 3 (empty when there are none).
         // Phase C16 AC-3: body version 2 carries the operation's intent and restore source (null when none was stated).
         var checkpointBody = new ContentCheckpointBody(request.FormRecordId, head.CommittedContentRevision, operationId, Convert.ToHexStringLower(head.CommittedManifestRoot), Convert.ToHexStringLower(commit.ManifestLeafIndexDigest), commit.ManifestLeafCount, operation.CandidateKeyVersion, bound.AuthorityUserId, state.AuthorizationRevision, correlationId,
-            DataKeyLedgerRules.ArchiveTuples(newBindings), ContentCheckpointBodies.CurrentVersion, operation.OperationIntentName, operation.RestoredFromOperationId);
+            DataKeyLedgerRules.ArchiveTuples(newBindings), ContentCheckpointBodies.CurrentVersion, operation.OperationIntentName, operation.RestoredFromOperationId, documentSecurityEntries);
         var journal = JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, "ContentHeadCommitted", checkpointBody, null, operationId, clock);
         scope.AddJournalEntry(journal);
         scope.AddContentCheckpoint(new ContentIntegrityCheckpoint
@@ -1507,8 +1528,10 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             authorized = authorized.Where(a => !retentionDisposed.Contains(a)).ToList();
         }
 
+        // BL-DOCSEC-01 DS-1: each attachment's level, only alongside an attachment the caller is authorized to see.
+        var attachmentLevels = await ProjectionLevelsAsync(scope, state.OrganizationId, authorized.Concat(readable), cancellationToken).ConfigureAwait(false);
         return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed,
-            disposedAttachments.Count == 0 ? null : disposedAttachments, disposedFieldIds.Count == 0 ? null : disposedFieldIds.Order().ToList()), false);
+            disposedAttachments.Count == 0 ? null : disposedAttachments, disposedFieldIds.Count == 0 ? null : disposedFieldIds.Order().ToList(), attachmentLevels), false);
     }
 
     /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>
@@ -2111,7 +2134,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
     /// <c>restored_from_operation_id</c> (both nullable, always present); a body without the version is version 1 and carries neither
     /// (<see cref="ContentCheckpointBodies"/> accepts both).</remarks>
     private sealed record ContentCheckpointBody(Guid FormRecordId, long CommittedContentRevision, Guid CommittedOperationId, string ManifestRootHex, string LeafIndexDigestHex, long LeafCount, int KeyVersion, Guid ActorUserId, long AuthorizationRevision, Guid CorrelationId,
-        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings, int ContentCheckpointBodyVersion, string? OperationIntent, Guid? RestoredFromOperationId);
+        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings, int ContentCheckpointBodyVersion, string? OperationIntent, Guid? RestoredFromOperationId,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DocumentSecurityCheckpointEntry>? DocumentSecurityIntentsConsumed = null);
 
     /// <summary>
     /// Phase C16 AC-3: a stated intent must be known and is for user operations only; <c>restored_from_operation_id</c> is required with

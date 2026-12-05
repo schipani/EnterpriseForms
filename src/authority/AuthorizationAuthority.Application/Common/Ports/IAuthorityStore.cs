@@ -81,6 +81,13 @@ public interface IAuthorityScope : IAsyncDisposable
     IRecordChallengeStore RecordChallenges => throw new NotSupportedException("this scope holds no record access challenges");
 
     /// <summary>
+    /// BL-DOCSEC-01 DS-1: the document security policy, intents, registrations and legacy set, in this scope's transaction. Scopes that hold
+    /// no document security state do not implement it: a commit or content release through such a scope fails closed instead of skipping
+    /// the document security rules.
+    /// </summary>
+    IDocumentSecurityStore DocumentSecurity => throw new NotSupportedException("this scope holds no document security state");
+
+    /// <summary>
     /// Phase C16 (OD-AI-9): retention purge authorizations, legal holds and accepted content dispositions, in this scope's transaction.
     /// Scopes that hold no retention state answer "none" (no disposition excuses anything, so a read stays strict) and refuse every write.
     /// </summary>
