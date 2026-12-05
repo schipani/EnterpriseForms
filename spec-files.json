@@ -148,6 +148,11 @@
       "bytes": 6456
     },
     {
+      "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
+      "sha256": "18ae205124024dba3cbb9ea80ec04c32d456824ced318caa42d2e8789890d9fb",
+      "bytes": 5546
+    },
+    {
       "path": "docs/architecture/C16_SEARCH_DISPOSITION.md",
       "sha256": "54e0568c07ee2af84f352bec48b9caf8dbbf2ae29db36b5fb847368002112ed1",
       "bytes": 4114
@@ -594,8 +599,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "845b73e4240f193ab7497cc1f09fe31af07c87a24594cce54d193195ac89d40c",
-      "bytes": 455657
+      "sha256": "4109f2403794e13d245b98bd228ccf490656c12d4248d9ad28efe4708f2a018e",
+      "bytes": 457621
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1044,8 +1049,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "4b953f95436f0997ab398db743e6a97bec72fc1024aaf14363d1c4dd0ab67654",
-      "bytes": 14987
+      "sha256": "ef08e64831aeb6f44281aebb8e0b0e88a3a21956ea70537bcad869c06dae3bd4",
+      "bytes": 15517
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
@@ -1124,8 +1129,8 @@
     },
     {
       "path": "docs/ui/FORM_CONTROL_LAYOUT_STANDARD.md",
-      "sha256": "bb4834742a1b71c772048132dcfeb4d2a9ee64ddede2d3390a0551773ac655cb",
-      "bytes": 10695
+      "sha256": "27882482da1cb31fcbff22577ea7f00ac138553c16f77dc33b31768be50990b6",
+      "bytes": 10705
     },
     {
       "path": "docs/ui/PB14_COLOR_CONTRAST.reference.ts",
@@ -1159,8 +1164,8 @@
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
-      "sha256": "69e92c5a494af8faa7f05e51da369b07965d80d6ade81997299c45fb72eb0919",
-      "bytes": 14848
+      "sha256": "5b4ccddb2fc16ebd38a4d63194e448d1c8a4368cb0e6e8b1ab2de78155070e9c",
+      "bytes": 15163
     },
     {
       "path": "docs/ui/c1-designer-rebuild/ACCEPTANCE_TEST_MATRIX.md",
@@ -1239,8 +1244,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "59fa6314f1697fd7b47841c923c4118b1e906b754b5e24234f64eb1ee444e549",
-      "bytes": 5775
+      "sha256": "91a091829514f7857e6d9acc7e991f5fd49598a34ec5d62844620083cf0e5e11",
+      "bytes": 5854
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",

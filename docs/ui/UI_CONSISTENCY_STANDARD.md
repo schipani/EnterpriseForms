@@ -52,6 +52,7 @@ Further inconsistencies found in the review:
 | `Checkbox` | 40 px row, reference label style, shared help and error styles. |
 | `RadioGroup` | **New.** Native radios in a fieldset with a legend; same styling as Checkbox; optional per-choice details. |
 | `CheckboxGroup` | **New (BL-LANG-01).** A list of the shared `Checkbox` rows in a fieldset with a legend, optional secondary text and per-choice help; same help/error placement as `RadioGroup`. |
+| `Switch` | **New (BL-UX-02).** An on/off setting as a native `button role="switch"`: control height, state by knob side, fill, check mark and visible `onText`/`offText`, `describedBy` for the reason it cannot change. Used by Catalogues and Availability (PG-044); extend it rather than styling a native control. |
 | `Button` | 40 px medium and 36 px small, 8 px radius, 14 px label; `danger` uses the token. New `buttonClass()` for links that must look like buttons. |
 | `IconButton` | **New.** Square icon-only button, 40 px (or 32 px small), accessible name and tooltip from `label`. |
 | `Card` | 12 px radius, 20 px padding, 16 px gap, 16 px semibold title. |

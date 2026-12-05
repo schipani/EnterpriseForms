@@ -7,7 +7,15 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c) }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+let pathname = "/app/organization";
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, className, "aria-expanded": expanded, "aria-controls": controls }: { to: string; children: React.ReactNode; className?: string; "aria-expanded"?: boolean; "aria-controls"?: string }) => (
+    <a href={to} className={className} aria-expanded={expanded} aria-controls={controls}>
+      {children}
+    </a>
+  ),
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) => select({ location: { pathname } }),
+}));
 
 const { OrganizationLayout } = await import("./OrganizationLayout");
 
@@ -20,6 +28,7 @@ const renderLayout = () =>
 
 beforeEach(() => {
   capabilities = ["organization.manage"];
+  pathname = "/app/organization";
 });
 
 describe("OrganizationLayout navigation", () => {
@@ -49,7 +58,8 @@ describe("OrganizationLayout navigation", () => {
     renderLayout();
     const nav = screen.getByRole("navigation", { name: "Organization" });
     const icons = [...nav.querySelectorAll("svg")];
-    expect(icons).toHaveLength(3 + 14);
+    // 3 group icons, 14 item icons and the chevron of the expandable Catalogues and Availability item
+    expect(icons).toHaveLength(3 + 14 + 1);
     expect(icons.every((i) => i.getAttribute("aria-hidden") === "true" && i.getAttribute("stroke-width") === "2")).toBe(true);
     expect(icons.slice(0, 1)[0]!.getAttribute("width")).toBe("18");
     expect(nav.querySelectorAll("li svg")[0]!.getAttribute("width")).toBe("16");
@@ -63,7 +73,7 @@ describe("OrganizationLayout navigation", () => {
     expect(classes).toEqual([
       "building-complex", // Lucide 1.x registers the specified name "building-2" as an alias of this icon (same glyph)
       "layout-dashboard", "users", "users-round",
-      "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "globe",
+      "palette", "paintbrush", "globe", "languages", "accessibility", "clipboard-check", "chevron-right", "globe",
       "shield-check", "lock-keyhole", "shield-user", "lock-keyhole", "clipboard-check", "lock-keyhole",
     ]);
   });
@@ -82,5 +92,30 @@ describe("OrganizationLayout navigation", () => {
     renderLayout();
     expect(screen.queryByRole("navigation", { name: "Organization" })).not.toBeInTheDocument();
     expect(screen.getByText("No permission")).toBeInTheDocument();
+  });
+});
+
+describe("OrganizationLayout catalogue sections (BL-UX-02)", () => {
+  it("lists the catalogue sections beneath Catalogues and Availability only while one of them is open", () => {
+    pathname = "/app/organization/catalogs/languages";
+    renderLayout();
+    const nav = screen.getByRole("navigation", { name: "Organization" });
+    const parent = within(nav).getByRole("link", { name: "Catalogues and Availability" });
+    expect(parent).toHaveAttribute("aria-expanded", "true");
+    const children = within(nav).getByRole("list", { name: "Catalogues and Availability" });
+    expect(within(children).getAllByRole("link").slice(0, 4).map((a) => a.textContent)).toEqual(["Countries", "Languages", "Provinces and Territories", "Time Zones"]);
+    expect(within(children).getByRole("link", { name: "Languages" })).toHaveAttribute("href", "/app/organization/catalogs/languages");
+  });
+
+  it("leaves every other item as it was: no other item is expandable", () => {
+    pathname = "/app/organization/catalogs/countries";
+    renderLayout();
+    const nav = screen.getByRole("navigation", { name: "Organization" });
+    expect([...nav.querySelectorAll("[aria-expanded]")]).toHaveLength(1);
+  });
+
+  it("opens the Catalogues and Availability link at the default section", () => {
+    renderLayout();
+    expect(screen.getByRole("link", { name: "Catalogues and Availability" })).toHaveAttribute("href", "/app/organization/catalogs/countries");
   });
 });

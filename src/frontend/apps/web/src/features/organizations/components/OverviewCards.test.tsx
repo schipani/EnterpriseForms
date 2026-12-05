@@ -49,7 +49,7 @@ describe("organizationNavigation", () => {
       "/app/organization/regional",
       "/app/organization/language",
       "/app/organization/text-size",
-      "/app/organization/catalogs",
+      "/app/organization/catalogs/countries", // BL-UX-02: the item opens the default section of the Catalogues and Availability workspace
       "/app/organization/catalogs/dependencies",
       "/app/organization/data-protection",
       "/app/organization/security-administrators",
@@ -60,9 +60,9 @@ describe("organizationNavigation", () => {
     ]);
   });
 
-  it("marks only the parent pages Overview and Catalogues as exact matches so they are not active on their sub-pages", () => {
+  it("marks only the parent page Overview as an exact match so it is not active on its sub-pages (Catalogues and Availability is expandable and active through its sections)", () => {
     const items = organizationNavigation(() => true).flatMap((g) => g.items);
-    expect(items.filter((i) => i.exact).map((i) => i.label)).toEqual(["Overview", "Catalogues and Availability"]);
+    expect(items.filter((i) => i.exact).map((i) => i.label)).toEqual(["Overview"]);
   });
 
   it("assigns an icon to every group and every item", () => {

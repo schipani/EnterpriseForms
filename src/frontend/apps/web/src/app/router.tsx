@@ -88,7 +88,32 @@ const brandingRoute = createRoute({ getParentRoute: () => appRoute, path: "/orga
 const organizationOverviewRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization", component: lazyRouteComponent(() => import("../features/organizations"), "OverviewPage") });
 const organizationRegionalRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/regional", component: lazyRouteComponent(() => import("../features/organizations"), "RegionalSettingsPage") });
 const organizationLanguageRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/language", component: lazyRouteComponent(() => import("../features/organizations"), "LanguageSettingsPage") });
-const organizationCataloguesRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/catalogs", component: lazyRouteComponent(() => import("../features/organizations"), "CataloguesPage") });
+// BL-UX-02: PG-044 is a workspace. The base path redirects to the default section; each catalogue section is its own route beneath one
+// layout route, which keeps the unsaved changes while the owner moves between sections. The paths repeat the feature's section list
+// (features/organizations/components/catalogues/workspace/catalogueSections.ts); organizationCatalogueRoutes.test.ts opens each one.
+const organizationCataloguesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/organization/catalogs",
+  component: lazyRouteComponent(() => import("../features/organizations"), "CatalogueWorkspaceLayout"),
+});
+const organizationCataloguesIndexRoute = createRoute({
+  getParentRoute: () => organizationCataloguesRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/app/organization/catalogs/countries", replace: true });
+  },
+});
+const catalogueSectionRoutes = [
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "countries", component: lazyRouteComponent(() => import("../features/organizations"), "CountriesCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "languages", component: lazyRouteComponent(() => import("../features/organizations"), "LanguagesCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "provinces-territories", component: lazyRouteComponent(() => import("../features/organizations"), "SubdivisionsCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "time-zones", component: lazyRouteComponent(() => import("../features/organizations"), "TimeZonesCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "regions", component: lazyRouteComponent(() => import("../features/organizations"), "RegionsCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "date-formats", component: lazyRouteComponent(() => import("../features/organizations"), "DateFormatsCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "number-formats", component: lazyRouteComponent(() => import("../features/organizations"), "NumberFormatsCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "lists", component: lazyRouteComponent(() => import("../features/organizations"), "ListsCataloguePage") }),
+  createRoute({ getParentRoute: () => organizationCataloguesRoute, path: "form-options", component: lazyRouteComponent(() => import("../features/organizations"), "FormOptionsCataloguePage") }),
+];
 const organizationCatalogueDependenciesRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/catalogs/dependencies", component: lazyRouteComponent(() => import("../features/organizations"), "CatalogueDependenciesPage") });
 const organizationTextSizeRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/text-size", component: lazyRouteComponent(() => import("../features/organizations"), "TextSizeSettingsPage") });
 const organizationDataProtectionRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/data-protection", component: lazyRouteComponent(() => import("../features/organizations"), "DataProtectionPage") });
@@ -147,7 +172,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   publicHelpRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordCompareRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, dataGovernanceRoute, importCenterRoute, importOperationsRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationRetentionRoute, organizationOffboardingRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, passphraseRecoveryRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, securityAuthorityRoute, securityOperationsRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordCompareRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, dataGovernanceRoute, importCenterRoute, importOperationsRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute.addChildren([organizationCataloguesIndexRoute, ...catalogueSectionRoutes]), organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationRetentionRoute, organizationOffboardingRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, passphraseRecoveryRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, securityAuthorityRoute, securityOperationsRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

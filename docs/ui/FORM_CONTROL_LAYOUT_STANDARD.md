@@ -2,7 +2,7 @@
 
 Status: adopted for development in Phase C6 (decision C-52). It extends the ADR-PB-014 design validation standard and changes no color, token or theme rule. Sizes and type scale updated by the application-wide UI consistency standard (`docs/ui/UI_CONSISTENCY_STANDARD.md`, 2026-10-30), which made the approved My Records / Advanced Search styling the default for every screen.
 
-Every labelled control in EnterpriseForms is built from the shared components in `src/frontend/packages/ui` (`TextInput`, `TextArea`, `Select`, `SearchableSelect`, `Checkbox`, `CheckboxGroup`, `RadioGroup`, `ToggleButtonGroup`, and `FieldShell` for anything else); fields that share a row sit in a `FieldRow`. **Do not hand-write label, help or error markup in a feature, and do not style a native control.** A feature that needs a new kind of control wraps it in `FieldShell`; a shared component that lacks something a screen needs is extended (never forked or overridden on the page). Lint enforces this (§8).
+Every labelled control in EnterpriseForms is built from the shared components in `src/frontend/packages/ui` (`TextInput`, `TextArea`, `Select`, `SearchableSelect`, `Checkbox`, `CheckboxGroup`, `RadioGroup`, `ToggleButtonGroup`, `Switch`, and `FieldShell` for anything else); fields that share a row sit in a `FieldRow`. **Do not hand-write label, help or error markup in a feature, and do not style a native control.** A feature that needs a new kind of control wraps it in `FieldShell`; a shared component that lacks something a screen needs is extended (never forked or overridden on the page). Lint enforces this (§8).
 
 ## 1. The order
 

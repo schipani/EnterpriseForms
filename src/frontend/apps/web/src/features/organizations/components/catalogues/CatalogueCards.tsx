@@ -12,13 +12,14 @@ const ALL = "all";
 const FILTER_PAGE_SIZE = 300;
 
 /** Choices of a filter, read from a lookup with the organization-disabled group included (a disabled parent stays filterable). */
-function useFilterChoices(catalogTypeKey: CatalogTypeKey) {
+export function useFilterChoices(catalogTypeKey: CatalogTypeKey, enabled = true) {
   const api = useCatalogueApi();
   const language = useRenderedLanguage();
   const organization = useOrganizationKey();
   return useQuery({
     queryKey: ["catalog", "filter", organization, catalogTypeKey, language],
     queryFn: ({ signal }) => api.lookup(catalogTypeKey, { languageCode: language, includeUnavailable: true, pageSize: FILTER_PAGE_SIZE }, signal),
+    enabled,
   });
 }
 
@@ -106,10 +107,10 @@ export function NumberFormatPolicyCard() {
 }
 
 /** The lists the OrganizationOwner governs (`GET /organization/catalog-lists`): global and organization lists with their configuration. */
-export function useCatalogLists() {
+export function useCatalogLists(enabled = true) {
   const api = useCatalogueApi();
   const organization = useOrganizationKey();
-  return useQuery({ queryKey: ["organization", organization, "catalog-lists"], queryFn: ({ signal }) => api.catalogLists(signal) });
+  return useQuery({ queryKey: ["organization", organization, "catalog-lists"], queryFn: ({ signal }) => api.catalogLists(signal), enabled });
 }
 
 /** Items of one organization or global list (`LIST_OPTION`): the list is chosen first. */

@@ -16,7 +16,10 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useApi: () => ({ organization }),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c), refresh: vi.fn() }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a>,
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/app/organization" } }),
+}));
 
 const { OrganizationLayout, organizationNavigation } = await import("./components/OrganizationLayout");
 const { OverviewAggregateCards, SecurityAdministratorsOverviewCard } = await import("./components/OverviewCards");

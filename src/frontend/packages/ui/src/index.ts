@@ -2,6 +2,7 @@ export { Button, IconButton, buttonClass, type ButtonProps, type ButtonSize, typ
 export { ActionIcons, type ActionIconComponent } from "./actionIcons";
 export { FieldLayoutProvider, FieldShell, RequiredMarker, TextArea, TextInput, errorTextClass, fieldLabelClass, helpTextClass, inputClass, legendClass, type TextAreaProps, type TextInputProps } from "./Field";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { Switch, type SwitchProps } from "./Switch";
 export { CheckboxGroup, type CheckboxGroupOption, type CheckboxGroupProps } from "./CheckboxGroup";
 export { RadioGroup, type RadioGroupOption, type RadioGroupProps } from "./RadioGroup";
 export { Select, type SelectOption, type SelectProps } from "./Select";

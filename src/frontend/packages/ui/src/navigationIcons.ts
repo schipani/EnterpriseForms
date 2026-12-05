@@ -1,4 +1,4 @@
-import { Accessibility, Building2, ClipboardCheck, Globe, LayoutDashboard, Languages, LockKeyhole, Paintbrush, Palette, ShieldCheck, ShieldUser, Users, UsersRound, UserRound, CircleUserRound, Menu, type LucideIcon } from "lucide-react";
+import { Accessibility, Building2, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Clock, Globe, Hash, ListChecks, Map, MapPin, LayoutDashboard, Languages, LockKeyhole, Paintbrush, Palette, ShieldCheck, ShieldUser, Users, UsersRound, UserRound, CircleUserRound, Menu, type LucideIcon } from "lucide-react";
 
 export type NavigationIconComponent = LucideIcon;
 
@@ -24,4 +24,14 @@ export const NavigationIcons = {
   circleUserRound: CircleUserRound,
   /** The compact header's menu button. */
   menu: Menu,
+  /** Expandable navigation items (BL-UX-02): the chevron shows whether a sub list is open. */
+  chevronDown: ChevronDown,
+  chevronRight: ChevronRight,
+  /** Catalogue types of Catalogues and Availability. */
+  map: Map,
+  mapPin: MapPin,
+  clock: Clock,
+  calendarDays: CalendarDays,
+  hash: Hash,
+  listChecks: ListChecks,
 } as const satisfies Record<string, NavigationIconComponent>;
