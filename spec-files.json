@@ -148,6 +148,11 @@
       "bytes": 6456
     },
     {
+      "path": "docs/architecture/BL_SEC_UNLOCK_01_SCOPED_UNLOCK_INVALIDATION_PROPOSAL.md",
+      "sha256": "ed33c9ac8a6eae66c0101f4c951e2f4a068e994cc63ccf7f0c8a1512caeaeba2",
+      "bytes": 138075
+    },
+    {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
       "sha256": "6fa185d9951f99bd260da12ec335857d31784451af55697e9da2eb67a889b2a2",
       "bytes": 7860
@@ -164,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "7512b12134f14a4d50cbda9f0f82faa1d5a30dad4f4cae55075886387cb8fd0e",
-      "bytes": 23409
+      "sha256": "7ed1564cdbaa892982681b6c70c8e467d0e45c21a24524a09606f326c069a9d6",
+      "bytes": 24505
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -599,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "708320101185f46587c9eef3b4e27d9d5ccca0374150417ab103fe91eca09daf",
-      "bytes": 459099
+      "sha256": "d52548b9de640a991ff530cda4680bafbd215e882f4e4531ffc44dc87c20d6cf",
+      "bytes": 463530
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -1244,8 +1249,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "91a091829514f7857e6d9acc7e991f5fd49598a34ec5d62844620083cf0e5e11",
-      "bytes": 5854
+      "sha256": "cd30cfba1632f7934133d488260bcad6db11e4b5da4c8c3c944cef7701584592",
+      "bytes": 5957
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",

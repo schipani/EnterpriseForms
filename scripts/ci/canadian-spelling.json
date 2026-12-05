@@ -161,6 +161,9 @@
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md"
     },
     {
+      "path": "docs/architecture/BL_SEC_UNLOCK_01_SCOPED_UNLOCK_INVALIDATION_PROPOSAL.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [
