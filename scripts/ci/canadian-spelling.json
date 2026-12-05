@@ -161,6 +161,9 @@
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md"
     },
     {
+      "path": "docs/architecture/BL_SEC_HDR_01_SECURITY_HEADERS_REMEDIATION_PLAN.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [
