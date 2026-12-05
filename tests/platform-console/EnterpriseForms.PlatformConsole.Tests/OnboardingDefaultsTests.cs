@@ -171,4 +171,65 @@ public sealed class OnboardingDefaultsTests
         Assert.Equal("ORGANIZATION_DEFAULTS_INVALID", (await browser.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", Create(new { countryCode = "", regionId = (Guid?)null, ianaTimeZoneId = "America/Toronto", languageCode = "en", dateFormatPresetKey = "iso-24h", numberFormatPresetKey = "en-ca" }, false))).Body.Code());
         Assert.Empty(factory.Authority.OnboardingCreates);
     }
+
+    private static readonly string[] AllTen = ["en", "fr", "es", "it", "zh-Hans", "de", "pt", "ar", "hi", "ru"];
+
+    private static OnboardingDefaultsInput WithLanguages(string defaultLanguage, IReadOnlyList<string>? permitted)
+    {
+        var s = Service.Suggest("CA");
+        return new OnboardingDefaultsInput(s.CountryCode, s.RegionId, s.IanaTimeZoneId, defaultLanguage, s.DateFormatPresetKey, s.NumberFormatPresetKey, permitted);
+    }
+
+    [Fact]
+    public void AnOmittedPermittedSetKeepsTheOrganizationUnrestricted()
+    {
+        Assert.Null(Service.Validate(Canada()).PermittedLanguageCodes);
+    }
+
+    [Fact]
+    public void AValidPermittedSetIsForwardedExactlyAsChosen()
+    {
+        Assert.Equal(AllTen, Service.Validate(WithLanguages("en", AllTen)).PermittedLanguageCodes);
+        Assert.Equal(["en", "fr"], Service.Validate(WithLanguages("fr", ["en", "fr"])).PermittedLanguageCodes);
+        Assert.Equal(["en"], Service.Validate(WithLanguages("en", ["en"])).PermittedLanguageCodes);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("without-english")]
+    [InlineData("without-default")]
+    [InlineData("duplicate")]
+    [InlineData("unknown")]
+    [InlineData("wrong-case")]
+    public void AnInvalidPermittedSetIsRefusedNeverRepaired(string scenario)
+    {
+        var input = scenario switch
+        {
+            "empty" => WithLanguages("en", []),
+            "without-english" => WithLanguages("fr", ["fr", "es"]),
+            "without-default" => WithLanguages("fr", ["en", "es"]),
+            "duplicate" => WithLanguages("en", ["en", "fr", "fr"]),
+            "unknown" => WithLanguages("en", ["en", "tlh"]),
+            _ => WithLanguages("en", ["en", "FR"]),
+        };
+        var ex = Assert.Throws<ConsoleException>(() => Service.Validate(input));
+        Assert.Equal((OnboardingDefaultsService.DefaultsInvalidCode, 400), (ex.ErrorCode, ex.Status));
+    }
+
+    [Fact]
+    public async Task TheCreateEndpointForwardsTheValidatedPermittedSetAndRefusesAnInvalidOne()
+    {
+        using var factory = new ConsoleFactory();
+        using var browser = factory.Browser();
+        await browser.SignInAsync(ConsoleFactory.Operators[0].Subject);
+
+        object Defaults(string[] permitted) => new { countryCode = "CA", regionId = (Guid?)null, ianaTimeZoneId = "America/Toronto", languageCode = "en", dateFormatPresetKey = "iso-24h", numberFormatPresetKey = "en-ca", permittedLanguageCodes = permitted };
+        Assert.Equal(HttpStatusCode.OK, (await browser.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", Create(Defaults(["en", "fr"])))).Status);
+        Assert.True(factory.Authority.OnboardingCreates.TryDequeue(out var forwarded));
+        var sent = JsonDocument.Parse(forwarded!).RootElement.GetProperty("initial_organization_defaults").GetProperty("permitted_language_codes");
+        Assert.Equal(["en", "fr"], sent.EnumerateArray().Select(e => e.GetString()));
+
+        Assert.Equal("ORGANIZATION_DEFAULTS_INVALID", (await browser.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", Create(Defaults(["fr"])))).Body.Code());
+        Assert.Empty(factory.Authority.OnboardingCreates);
+    }
 }

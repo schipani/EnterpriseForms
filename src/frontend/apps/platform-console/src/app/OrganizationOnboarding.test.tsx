@@ -194,6 +194,8 @@ beforeEach(() => {
   Element.prototype.setPointerCapture = () => undefined;
   Element.prototype.releasePointerCapture = () => undefined;
   Element.prototype.scrollIntoView = () => undefined;
+  // Radix measures a checkbox inside a form (the permitted-language checklist of the new-organization form).
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   setCsrfToken("");
 });
 afterEach(() => {
@@ -376,6 +378,45 @@ describe("PG-073 New organization", () => {
     expect(result.violations.map((v) => v.id + ": " + v.nodes.map((n) => n.html.slice(0, 80)).join(" | "))).toEqual([]);
   }, 60_000);
 
+  it("offers the permitted-language checklist: every language selected, English and the default forced on, and the explicit list is sent", async () => {
+    window.history.replaceState(null, "", "/platform/onboarding/new");
+    const calls = installFetch(
+      withDefaults((c) => {
+        if (c.path.startsWith("/organization-onboarding?")) return { status: 200, body: queuePage([]) };
+        if (c.path === "/organization-onboarding" && c.method === "POST") return { status: 200, body: { dryRun: true, eligible: true, refusalCode: null, refusalDetail: null, warnings: [], request: null, replayed: false, correlationId: "x" } };
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await chooseCountry(user, "Canada");
+    const group = within(screen.getByRole("group", { name: "Languages available to this organization" }));
+    for (const name of [/English/, /French/, /Spanish/]) expect(group.getByRole("checkbox", { name })).toBeChecked();
+    expect(group.getByRole("checkbox", { name: /English/ })).toBeDisabled();
+    expect(group.getByRole("checkbox", { name: /French/ })).toBeEnabled();
+    expect(screen.getByText(/Selected languages other than English and the default language start disabled/)).toBeInTheDocument();
+
+    await user.click(group.getByRole("checkbox", { name: /Spanish/ }));
+    await user.type(screen.getByRole("textbox", { name: /Organization name/ }), "Harbour Legal");
+    await fillOwners(user, 3);
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "New customer contract signed.");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Check passed — nothing was created");
+    expect(calls.find((c) => c.method === "POST")!.body!["defaults"]).toMatchObject({ countryCode: "CA", languageCode: "en", permittedLanguageCodes: ["en", "fr"] });
+
+    // The proposed default of a new country (Mexico: Spanish) is forced on; the operator's other choices stay.
+    await user.click(screen.getByRole("combobox", { name: /^Country/ }));
+    await user.click(await screen.findByRole("option", { name: "Mexico" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: /^Language/ })).toHaveTextContent("Spanish"));
+    const next = within(screen.getByRole("group", { name: "Languages available to this organization" }));
+    expect(next.getByRole("checkbox", { name: /Spanish/ })).toBeChecked();
+    expect(next.getByRole("checkbox", { name: /Spanish/ })).toBeDisabled();
+    expect(screen.getByText("Always available: this is the organization's default language.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "POST")[1]!.body!["defaults"]).toMatchObject({ countryCode: "MX", languageCode: "es", permittedLanguageCodes: ["en", "fr", "es"] });
+  }, 90_000);
+
   it("shows the Authority/Console refusal of invalid defaults as a coded message", async () => {
     window.history.replaceState(null, "", "/platform/onboarding/new");
     installFetch(
@@ -458,7 +499,7 @@ describe("PG-073 New organization", () => {
     const dry = calls.find((c) => c.method === "POST")!;
     expect(dry.body).toMatchObject({ dryRun: true, organizationDisplayName: "Harbour Legal", justification: "New customer contract signed." });
     expect((dry.body!["initialOwners"] as unknown[]).length).toBe(2);
-    expect(dry.body!["defaults"]).toEqual({ countryCode: "CA", regionId: null, ianaTimeZoneId: "America/Toronto", languageCode: "en", dateFormatPresetKey: "iso-24h", numberFormatPresetKey: "en-ca" });
+    expect(dry.body!["defaults"]).toEqual({ countryCode: "CA", regionId: null, ianaTimeZoneId: "America/Toronto", languageCode: "en", dateFormatPresetKey: "iso-24h", numberFormatPresetKey: "en-ca", permittedLanguageCodes: ["en", "fr", "es"] });
     expect(dry.csrf).toBe("csrf-token-1");
 
     await user.click(screen.getByRole("button", { name: "Create request" }));
@@ -560,6 +601,19 @@ describe("PG-074 Onboarding details and decisions", () => {
     expect(within(card.parentElement ?? card).getByText("Spanish (Español)")).toBeInTheDocument();
     expect(within(card.parentElement ?? card).getByText("2026-03-08 24-hour")).toBeInTheDocument();
     expect(within(card.parentElement ?? card).getByText("1,234.56 (Mexico) — 1,234.56")).toBeInTheDocument();
+  });
+
+  it("shows the permitted languages frozen in the statement, or that none restrict the organization", async () => {
+    const base = { default_country_code: "MX", default_region_id: null, default_iana_time_zone_id: "America/Mexico_City", default_language_code: "es", default_date_format_preset_key: "iso-24h", default_number_format_preset_key: "es-mx" };
+    open(detailOf({ statementJson: JSON.stringify({ statement_version: 1, initial_organization_defaults: { ...base, permitted_language_codes: ["en", "es"] } }) }), withDefaults(() => undefined));
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("English and Spanish")).toBeInTheDocument();
+    expect(screen.getByText("Permitted languages")).toBeInTheDocument();
+    unmount();
+
+    open(detailOf({ statementJson: JSON.stringify({ statement_version: 1, initial_organization_defaults: base }) }), withDefaults(() => undefined));
+    render(<App />);
+    expect(await screen.findByText("All supported languages (no restriction set)")).toBeInTheDocument();
   });
 
   it("says so when a request carries no regional defaults", async () => {
@@ -735,3 +789,119 @@ describe("PG-074 Onboarding details and decisions", () => {
     expect(screen.getByText(/No decision is available for this request/)).toBeInTheDocument();
   });
 });
+
+const entitlementView = (over: Record<string, unknown> = {}) => ({
+  organizationId: ORG,
+  defaultLanguageCode: "en",
+  supportedLanguageCodes: ["en", "fr", "es"],
+  permittedLanguageCodes: ["en", "fr", "es"],
+  awaitingEnablementLanguageCodes: [],
+  entitlementRevision: 0,
+  isRestricted: false,
+  modifiedOn: null,
+  correlationId: "x",
+  ...over,
+});
+
+describe("BL-LANG-01 organization languages card (PG-072 details)", () => {
+  const summary = dirItem(1, { organizationId: ORG });
+  const detailBody = { summary, authorizationRevision: 12, projectionAppliedRevision: 12, owners: [], onboardingApprovedBy: [], correlationId: "x" };
+  const open = (entitlement: () => { status: number; body?: unknown }, extra: Handler = () => undefined) => {
+    window.history.replaceState(null, "", `/platform/organizations/${ORG}`);
+    return installFetch(
+      withDefaults((c) => {
+        if (c.method === "GET" && c.path === `/organizations/${ORG}`) return { status: 200, body: detailBody };
+        if (c.path === `/organizations/${ORG}/language-entitlement`) return extra(c) ?? entitlement();
+        return undefined;
+      }),
+    );
+  };
+  const card = async () => (await screen.findByRole("heading", { name: "Languages" })).closest("section") as HTMLElement;
+
+  it("says an organization without an entitlement row is unrestricted", async () => {
+    open(() => ({ status: 200, body: entitlementView() }));
+    render(<App />);
+    expect(await within(await card()).findByText("All supported languages (no restriction set)")).toBeInTheDocument();
+    expect(within(await card()).getByRole("button", { name: "Edit languages" })).toBeEnabled();
+  });
+
+  it("lists the permitted languages, marks those awaiting the organization's enablement and the default language", async () => {
+    open(() => ({ status: 200, body: entitlementView({ isRestricted: true, entitlementRevision: 3, permittedLanguageCodes: ["en", "es"], awaitingEnablementLanguageCodes: ["es"] }) }));
+    render(<App />);
+    const languages = within(await within(await card()).findByRole("list", { name: "Permitted languages" }));
+    expect(languages.getAllByRole("listitem")).toHaveLength(2);
+    expect(languages.getByText("Spanish")).toBeInTheDocument();
+    expect(languages.getByText("Awaiting enablement by the organization")).toBeInTheDocument();
+    expect(languages.getByText("Default language")).toBeInTheDocument();
+    expect(within(await card()).getByText("Permitted languages for this organization: 2 of 3 supported languages.")).toBeInTheDocument();
+  });
+
+  it("edits with the shared checklist: English and the default stay on, a justification is required, and the saved set replaces the card", async () => {
+    const calls = open(() => ({ status: 200, body: entitlementView() }), (c) =>
+      c.method === "PUT" ? { status: 200, body: entitlementView({ isRestricted: true, entitlementRevision: 1, permittedLanguageCodes: ["en", "fr"], awaitingEnablementLanguageCodes: [] }) } : undefined,
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await within(await card()).findByRole("button", { name: "Edit languages" }));
+    const group = within(screen.getByRole("group", { name: "Languages available to this organization" }));
+    expect(group.getByRole("checkbox", { name: /English/ })).toBeChecked();
+    expect(group.getByRole("checkbox", { name: /English/ })).toBeDisabled();
+    expect(screen.getByText("Always available: English is the fallback language.")).toBeInTheDocument();
+    expect(screen.getByText("Change at least one language to save.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save languages" })).toBeDisabled();
+
+    await user.click(group.getByRole("checkbox", { name: /Spanish/ }));
+    expect(group.getByRole("checkbox", { name: /Spanish/ })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save languages" }));
+    expect(await screen.findByText("Enter 1 to 500 characters.")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "The contract covers English and French.");
+    await user.click(screen.getByRole("button", { name: "Save languages" }));
+    expect(await screen.findByText("Languages saved")).toBeInTheDocument();
+    const put = calls.find((c) => c.method === "PUT")!;
+    expect(put.csrf).toBe("csrf-token-1");
+    expect(put.body).toEqual({ permittedLanguageCodes: ["en", "fr"], expectedEntitlementRevision: 0, justification: "The contract covers English and French." });
+    expect(within(await card()).getByRole("list", { name: "Permitted languages" })).toBeInTheDocument();
+    expect(within(await card()).queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  it("forces a non-English default language on and cannot clear it", async () => {
+    open(() => ({ status: 200, body: entitlementView({ defaultLanguageCode: "fr", isRestricted: true, entitlementRevision: 1, permittedLanguageCodes: ["en", "fr"] }) }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await within(await card()).findByRole("button", { name: "Edit languages" }));
+    const french = screen.getByRole("checkbox", { name: /French/ });
+    expect(french).toBeChecked();
+    expect(french).toBeDisabled();
+    expect(screen.getByText("Always available: this is the organization's default language.")).toBeInTheDocument();
+  });
+
+  it("explains a stale revision, offers a reload and saves nothing", async () => {
+    let current = entitlementView();
+    open(() => ({ status: 200, body: current }), (c) => (c.method === "PUT" ? problem(409, "LANGUAGE_ENTITLEMENT_REVISION_STALE") : undefined));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await within(await card()).findByRole("button", { name: "Edit languages" }));
+    await user.click(screen.getByRole("checkbox", { name: /Spanish/ }));
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "Contract change.");
+    await user.click(screen.getByRole("button", { name: "Save languages" }));
+    expect(await screen.findByText("The languages changed")).toBeInTheDocument();
+    current = entitlementView({ isRestricted: true, entitlementRevision: 2, permittedLanguageCodes: ["en"] });
+    await user.click(screen.getByRole("button", { name: "Reload languages" }));
+    expect(await within(await card()).findByText("Permitted languages for this organization: 1 of 3 supported languages.")).toBeInTheDocument();
+  });
+
+  it("shows the Authority's refusals of an invalid set or a withdrawn default language by their codes", async () => {
+    open(() => ({ status: 200, body: entitlementView() }), (c) => (c.method === "PUT" ? problem(422, "LANGUAGE_ENTITLEMENT_DEFAULT_REQUIRED") : undefined));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await within(await card()).findByRole("button", { name: "Edit languages" }));
+    await user.click(screen.getByRole("checkbox", { name: /Spanish/ }));
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "Contract change.");
+    await user.click(screen.getByRole("button", { name: "Save languages" }));
+    expect(await screen.findByText("The default language cannot be withdrawn")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reload languages" })).not.toBeInTheDocument();
+  });
+});
+

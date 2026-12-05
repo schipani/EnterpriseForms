@@ -381,6 +381,25 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     expect(screen.getByText(fr["console.common.technicalDetails"])).toBeInTheDocument();
   });
 
+  it("organization languages card and the permitted-language checklist (BL-LANG-01)", async () => {
+    useFrench();
+    const view = { organizationId: ORG, defaultLanguageCode: "en", supportedLanguageCodes: ["en", "fr", "es"], permittedLanguageCodes: ["en", "es"], awaitingEnablementLanguageCodes: ["es"], entitlementRevision: 2, isRestricted: true, modifiedOn: null, correlationId: "x" };
+    window.history.replaceState(null, "", `/platform/organizations/${ORG}`);
+    installFetch({ extra: (_method, path) => (path === `/organizations/${ORG}/language-entitlement` ? { status: 200, body: view } : undefined) });
+    const user = userEvent.setup();
+    render(<App />);
+    const card = (await screen.findByRole("heading", { name: fr["console.languages.title"] })).closest("section") as HTMLElement;
+    expect(await within(card).findByText(fr["console.languages.awaiting"])).toBeInTheDocument();
+    expect(within(card).getByText(text(fr["console.languages.summary"].replace("{count}", "2").replace("{total}", "3")))).toBeInTheDocument();
+    expect(within(card).getByText(fr["console.languages.defaultLanguage"])).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: fr["console.languages.edit"] }));
+    expect(screen.getByRole("group", { name: fr["console.languages.legend"] })).toBeInTheDocument();
+    expect(screen.getByText(text(fr["console.languages.forcedFallback"]))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: fr["console.languages.save"] })).toBeInTheDocument();
+    expect(screen.queryByText("Languages available to this organization")).not.toBeInTheDocument();
+    expect(screen.queryByText("Edit languages")).not.toBeInTheDocument();
+  });
+
   it("onboarding queue, new organization and onboarding request", async () => {
     useFrench();
     window.history.replaceState(null, "", "/platform/onboarding");
