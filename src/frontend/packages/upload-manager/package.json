@@ -13,6 +13,7 @@
   "dependencies": {
     "@enterpriseforms/api-client": "0.0.0",
     "@enterpriseforms/i18n": "0.0.0",
-    "@enterpriseforms/work-queue": "0.0.0"
+    "@enterpriseforms/work-queue": "0.0.0",
+    "@noble/hashes": "2.4.0"
   }
 }

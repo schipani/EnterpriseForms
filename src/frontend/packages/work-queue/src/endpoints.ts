@@ -74,6 +74,10 @@ export const ENDPOINTS = {
   "forms.cancelProtectionDowngrade": { method: "POST", path: "/api/v1/form-definitions/{formDefinitionId}/fields/{fieldDefinitionId}/protection/cancel-downgrade" },
   "organization.securityPolicy": { method: "GET", path: "/api/v1/organization/security-policy" },
   "organization.updateSecurityPolicy": { method: "PUT", path: "/api/v1/organization/security-policy" },
+  // BL-DOCSEC-01 DS-1: the organization's document security policy (Authority-held; no user interface in DS-1).
+  "organization.documentSecurityPolicy": { method: "GET", path: "/api/v1/organizations/current/document-security-policy" },
+  "organization.updateDocumentSecurityPolicy": { method: "PUT", path: "/api/v1/organizations/current/document-security-policy" },
+  "organization.previewDocumentSecurityPolicyImpact": { method: "POST", path: "/api/v1/organizations/current/document-security-policy/impact-preview" },
   // Phase C16 (PG-067): retention policies, legal holds and the two-person purge workflow.
   "organization.retention": { method: "GET", path: "/api/v1/organizations/current/retention" },
   "organization.updateRetentionPolicy": { method: "PUT", path: "/api/v1/organizations/current/retention/policies/{retentionCategoryName}" },
@@ -171,6 +175,7 @@ export const ENDPOINTS = {
   "uploads.begin": { method: "POST", path: "/api/v1/upload-sessions" },
   "uploads.chunk": { method: "PUT", path: "/api/v1/upload-sessions/{uploadSessionId}/chunks/{chunkIndex}" },
   "uploads.get": { method: "GET", path: "/api/v1/upload-sessions/{uploadSessionId}" },
+  "uploads.bindContent": { method: "POST", path: "/api/v1/upload-sessions/{uploadSessionId}/content-binding" },
   "uploads.complete": { method: "POST", path: "/api/v1/upload-sessions/{uploadSessionId}/complete" },
   "uploads.commit": { method: "POST", path: "/api/v1/upload-sessions/{uploadSessionId}/commit" },
   "uploads.cancel": { method: "DELETE", path: "/api/v1/upload-sessions/{uploadSessionId}" },

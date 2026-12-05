@@ -1,11 +1,17 @@
 import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/work-queue";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { contentDigestHex } from "./contentDigest";
 import { UploadManager } from "./uploadManager";
 
-function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; conflictOnce?: boolean; chunkDelayMs?: number; layoutChanged?: boolean }) {
+const TOKEN = "aW50ZW50LXRva2VuLWZvci10ZXN0cw==";
+
+function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; conflictOnce?: boolean; chunkDelayMs?: number; layoutChanged?: boolean; bindRefusal?: OperationError; failCompleteOnce?: boolean; noToken?: boolean }) {
   const calls: string[] = [];
   const beginRequests: unknown[] = [];
+  const bindRequests: { uploadSessionId: string; documentIntentToken: string; contentSha256Hex: string }[] = [];
+  const sentChunks = new Map<number, Uint8Array>();
+  let completeFailed = false;
   const state = { received: new Set<number>(), state: "Open" as string, polls: 0, conflicted: false, chunkDelayMs: script.chunkDelayMs ?? 0 };
   const session = (id: string, size: number): UploadSessionResponse => ({
     uploadSessionId: id,
@@ -33,10 +39,11 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         if (script.layoutChanged) {
           throw new OperationError({ type: "failed", operationId: "x", status: 409, errorCode: "EDIT_LAYOUT_CHANGED", retryable: false, problem: { title: "conflict", detail: "the form layout this record is edited with has changed" } });
         }
-        return { result: session("s1", 10), status: 201 };
+        return { result: { ...session("s1", 10), documentIntentToken: script.noToken ? null : TOKEN, documentContentBound: false }, status: 201 };
       },
-      chunk: async (_id: string, index: number) => {
+      chunk: async (_id: string, index: number, bytes: ArrayBuffer) => {
         calls.push(`chunk${index}`);
+        sentChunks.set(index, new Uint8Array(bytes.slice(0)));
         if (state.chunkDelayMs > 0) {
           await new Promise((resolve) => setTimeout(resolve, state.chunkDelayMs));
         }
@@ -47,8 +54,20 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         state.received.add(index);
         return { result: { uploadSessionId: "s1", chunkIndex: index, receivedBytes: [...state.received].filter((i) => i !== 99).length * 4, receivedChunkIndexes: [...state.received].filter((i) => i !== 99), complete: false }, status: 200 };
       },
+      bindContent: async (uploadSessionId: string, request: { documentIntentToken: string; contentSha256Hex: string }) => {
+        calls.push("bind");
+        bindRequests.push({ uploadSessionId, ...request });
+        if (script.bindRefusal) {
+          throw script.bindRefusal;
+        }
+        return { result: { ...session("s1", 10), documentContentBound: true }, status: 200 };
+      },
       complete: async () => {
         calls.push("complete");
+        if (script.failCompleteOnce && !completeFailed) {
+          completeFailed = true;
+          throw new Error("network");
+        }
         state.state = "Processing";
         return { result: session("s1", 10), status: 200 };
       },
@@ -69,11 +88,14 @@ function fakeApi(script: { failChunk?: number; verdict?: "Clean" | "Infected"; c
         state.state = "Committed";
         return { result: session("s1", 10), status: 200 };
       },
-      cancel: async () => ({ result: session("s1", 10), status: 200 }),
+      cancel: async () => {
+        calls.push("cancel");
+        return { result: session("s1", 10), status: 200 };
+      },
       mine: async () => ({ result: [], status: 200 }),
     },
   } as unknown as ApiClient;
-  return { api, calls, state, beginRequests };
+  return { api, calls, state, beginRequests, bindRequests, sentChunks, session };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
@@ -92,7 +114,7 @@ describe("UploadManager (ADR-PB-007 transfer ≠ commit)", () => {
     const manager = new UploadManager(api, { pollIntervalMs: 5 });
     const [id] = manager.enqueue([new File([new Uint8Array(10)], "a.bin")], { formRecordId: "rec", fieldDefinitionId: "fld" });
     await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
-    expect(calls.slice(0, 5)).toEqual(["begin", "chunk0", "chunk1", "chunk2", "complete"]);
+    expect(calls.slice(0, 6)).toEqual(["begin", "chunk0", "chunk1", "chunk2", "bind", "complete"]);
     expect(calls).toContain("commit");
     expect(manager.snapshot()[0]).toMatchObject({ clientUploadId: id, fileAttachmentId: "att", scanVerdict: "Clean", transferredBytes: 10 });
   });
@@ -180,5 +202,122 @@ describe("UploadManager (ADR-PB-007 transfer ≠ commit)", () => {
     const queued = manager.snapshot().filter((item) => item.phase === "Queued").length;
     expect(queued).toBe(1);
     await waitFor(() => manager.snapshot().every((item) => item.phase === "Ready"));
+  });
+});
+
+describe("UploadManager content binding (BL-DOCSEC-01 DS-1)", () => {
+  const bytes = Uint8Array.from({ length: 10 }, (_, index) => (index * 37 + 11) % 256);
+  const file = () => new File([bytes], "a.bin");
+
+  it("hashes with a known SHA-256 vector, and a chunked digest equals the one-shot digest", async () => {
+    const { createContentDigest } = await import("./contentDigest");
+    expect(contentDigestHex(new TextEncoder().encode("abc"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    expect(contentDigestHex(new Uint8Array(0))).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    const large = Uint8Array.from({ length: 100_003 }, (_, index) => (index * 7919) % 251);
+    for (const size of [1, 4, 64, 4096, 65_536, 100_003]) {
+      const digest = createContentDigest();
+      for (let start = 0; start < large.length; start += size) {
+        digest.update(large.subarray(start, start + size));
+      }
+      expect(digest.finishHex()).toBe(contentDigestHex(large));
+    }
+  });
+
+  it("binds the digest of the exact bytes sent, with the token, after the last chunk is acknowledged and before complete", async () => {
+    const { api, calls, bindRequests, sentChunks } = fakeApi({});
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(calls.indexOf("bind")).toBe(calls.lastIndexOf("chunk2") + 1);
+    expect(calls.indexOf("complete")).toBe(calls.indexOf("bind") + 1);
+    const sent = Uint8Array.from([...sentChunks.entries()].sort(([a], [b]) => a - b).flatMap(([, chunk]) => [...chunk]));
+    expect(bindRequests).toEqual([{ uploadSessionId: "s1", documentIntentToken: TOKEN, contentSha256Hex: contentDigestHex(sent) }]);
+    expect(contentDigestHex(sent)).toBe(contentDigestHex(bytes));
+  });
+
+  it("re-hashes the chunks the server already holds when an upload resumes in the same tab", async () => {
+    const { api, calls, bindRequests } = fakeApi({ failChunk: 1 });
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    const [id] = manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    manager.retry(id!);
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(calls.filter((c) => c === "chunk0")).toHaveLength(1); // not resent, but hashed
+    expect(bindRequests).toHaveLength(1);
+    expect(bindRequests[0]?.contentSha256Hex).toBe(contentDigestHex(bytes));
+  });
+
+  it("keeps the token out of every browser store, the emitted items and the console", async () => {
+    const logged: unknown[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(...args)));
+    try {
+      const { api } = fakeApi({});
+      const manager = new UploadManager(api, { pollIntervalMs: 5 });
+      const emitted: string[] = [];
+      manager.subscribe((items) => emitted.push(JSON.stringify(items)));
+      manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+      await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+      const stored = [localStorage, sessionStorage].flatMap((storage) => Object.keys(storage).map((key) => `${key}=${storage.getItem(key) ?? ""}`));
+      expect(stored.join("\n")).not.toContain(TOKEN);
+      expect(emitted.join("\n")).not.toContain(TOKEN);
+      expect(JSON.stringify(logged)).not.toContain(TOKEN);
+      expect(document.cookie).not.toContain(TOKEN);
+      expect(window.location.href).not.toContain(TOKEN);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  it("does not bind again when only complete is retried", async () => {
+    const { api, calls } = fakeApi({ failCompleteOnce: true });
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    const [id] = manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    manager.retry(id!);
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(calls.filter((c) => c === "bind")).toHaveLength(1);
+    expect(calls.filter((c) => c === "begin")).toHaveLength(1);
+  });
+
+  it("withdraws the session and restarts when the token is not in memory (never an unbound complete)", async () => {
+    const { api, calls } = fakeApi({ noToken: true });
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    expect(manager.snapshot()[0]).toMatchObject({ errorCode: "DOCUMENT_INTENT_INVALID", uploadSessionId: null });
+    expect(calls).toContain("cancel");
+    expect(calls).not.toContain("bind");
+    expect(calls).not.toContain("complete");
+    expect(calls.filter((c) => c.startsWith("chunk"))).toEqual([]); // nothing is sent for a session that could never be bound
+  });
+
+  it("restarts a session resumed after the tab was closed instead of completing it unbound", async () => {
+    const { api, calls, session } = fakeApi({});
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    manager.resume(session("s1", 10), file());
+    await waitFor(() => manager.snapshot()[0]?.phase === "Ready");
+    expect(calls.slice(0, 3)).toEqual(["get", "cancel", "begin"]);
+    expect(calls).toContain("bind");
+  });
+
+  it("withdraws a session whose binding the server refuses, and a retry begins a new session", async () => {
+    const refusal = new OperationError({ type: "failed", operationId: "x", status: 403, errorCode: "DOCUMENT_INTENT_TOKEN_INVALID", retryable: false });
+    const { api, calls } = fakeApi({ bindRefusal: refusal });
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    const [id] = manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Failed");
+    expect(manager.snapshot()[0]).toMatchObject({ errorCode: "DOCUMENT_INTENT_TOKEN_INVALID", uploadSessionId: null });
+    expect(calls.slice(-2)).toEqual(["bind", "cancel"]);
+    expect(calls).not.toContain("complete");
+    manager.retry(id!);
+    await waitFor(() => calls.filter((c) => c === "begin").length === 2);
+  });
+
+  it("acknowledges a rejected upload so the server abandons its intent", async () => {
+    const { api, calls } = fakeApi({ verdict: "Infected" });
+    const manager = new UploadManager(api, { pollIntervalMs: 5 });
+    manager.enqueue([file()], { formRecordId: "rec", fieldDefinitionId: "fld" });
+    await waitFor(() => manager.snapshot()[0]?.phase === "Rejected");
+    await waitFor(() => calls.includes("cancel"));
   });
 });

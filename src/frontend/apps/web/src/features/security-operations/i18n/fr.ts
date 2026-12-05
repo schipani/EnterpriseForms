@@ -87,6 +87,7 @@ export const fr = {
   "securityOperations.commandKind.GrantSystemRole": "Attribuer un rôle système",
   "securityOperations.commandKind.RevokeSystemRole": "Révoquer un rôle système",
   "securityOperations.commandKind.UpdateMandatoryPolicy": "Modifier la politique obligatoire",
+  "securityOperations.commandKind.UpdateDocumentSecurityPolicy": "Modifier la politique de sécurité des documents",
   "securityOperations.commandKind.PublishFormSecurityRevision": "Publier une révision de sécurité de formulaire",
   "securityOperations.commandKind.UnlinkChildRecord": "Délier une fiche enfant",
   "securityOperations.commandKind.UpdateFormUsers": "Modifier les utilisateurs du formulaire",

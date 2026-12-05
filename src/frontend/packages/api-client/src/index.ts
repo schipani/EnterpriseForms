@@ -269,6 +269,11 @@ export type CommandStatusResponse = S["CommandStatusResponse"];
 export type BeginUploadRequest = S["BeginUploadRequest"];
 export type UploadSessionResponse = S["UploadSessionResponse"];
 export type UploadChunkReceiptResponse = S["UploadChunkReceiptResponse"];
+export type BindUploadContentRequest = S["BindUploadContentRequest"];
+export type DocumentSecurityPolicyResponse = S["DocumentSecurityPolicyResponse"];
+export type UpdateDocumentSecurityPolicyRequest = S["UpdateDocumentSecurityPolicyRequest"];
+export type PreviewDocumentSecurityPolicyImpactRequest = S["PreviewDocumentSecurityPolicyImpactRequest"];
+export type DocumentSecurityPolicyImpactResponse = S["DocumentSecurityPolicyImpactResponse"];
 export type DocumentSummaryResponse = S["DocumentSummaryResponse"];
 export type DocumentDetailResponse = S["DocumentDetailResponse"];
 export type DocumentVersionResponse = S["DocumentVersionResponse"];
@@ -604,6 +609,12 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       chunk: (uploadSessionId: string, chunkIndex: number, bytes: ArrayBuffer) =>
         coordinator.execute<UploadChunkReceiptResponse>({ lane: "file-transfer", method: "PUT", endpointKey: "uploads.chunk", pathParams: { uploadSessionId, chunkIndex: String(chunkIndex) }, binaryPayload: bytes, idempotencyKey: `${uploadSessionId}:${chunkIndex}`, timeoutMilliseconds: 300_000 }),
       get: (uploadSessionId: string, signal?: AbortSignal) => read<UploadSessionResponse>("uploads.get", { uploadSessionId }, undefined, "polling", signal),
+      /**
+       * BL-DOCSEC-01 DS-1 (§5.2 step 4): binds the SHA-256 of the exact bytes sent to the session's Authority intent, with the one-time
+       * token from begin. Called after the last chunk is acknowledged and before complete. The token is held in memory only.
+       */
+      bindContent: (uploadSessionId: string, request: BindUploadContentRequest) =>
+        write<UploadSessionResponse>("POST", "uploads.bindContent", { uploadSessionId }, request, { lane: "file-transfer" }),
       complete: (uploadSessionId: string) => write<UploadSessionResponse>("POST", "uploads.complete", { uploadSessionId }, undefined, { idempotent: true, lane: "file-transfer" }),
       /** Commits are serialized per record (resourceKey) because each one advances the record's content revision. */
       commit: (uploadSessionId: string, formRecordId: string) => write<UploadSessionResponse>("POST", "uploads.commit", { uploadSessionId }, undefined, { idempotent: true, lane: "interactive-write", resourceKey: `record:${formRecordId}` }),
@@ -642,6 +653,16 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       objectToOwnerRecovery: (caseId: string, request: OwnerRecoveryObjectionRequest) => write<OwnerRecoveryObjectionResponse>("POST", "organization.objectToOwnerRecovery", { caseId }, request, { lane: "security", resourceKey: "organization:owner-recovery" }),
       securityPolicy: (signal?: AbortSignal) => read<OrganizationSecurityPolicyResponse>("organization.securityPolicy", undefined, undefined, "interactive-read", signal),
       updateSecurityPolicy: (request: UpdateOrganizationSecurityPolicyRequest) => write<OrganizationSecurityPolicyResponse>("PUT", "organization.updateSecurityPolicy", undefined, request, { resourceKey: "security-policy" }),
+      /**
+       * BL-DOCSEC-01 DS-1 (§9.4): the organization's document security policy, held by the Authority (organization owners). A change is
+       * the Authority's UpdateDocumentSecurityPolicy command: If-Match carries the policy revision (412 stale, 428 missing), with an
+       * idempotency key and step-up. The impact preview changes nothing and returns counts only. No user interface uses these in DS-1.
+       */
+      documentSecurityPolicy: (signal?: AbortSignal) => read<DocumentSecurityPolicyResponse>("organization.documentSecurityPolicy", undefined, undefined, "interactive-read", signal),
+      updateDocumentSecurityPolicy: (request: UpdateDocumentSecurityPolicyRequest, expectedPolicyRevision: number) =>
+        write<DocumentSecurityPolicyResponse>("PUT", "organization.updateDocumentSecurityPolicy", undefined, request, { idempotent: true, lane: "security", resourceKey: "organization:document-security-policy", expectedRevision: String(expectedPolicyRevision) }),
+      previewDocumentSecurityPolicyImpact: (request: PreviewDocumentSecurityPolicyImpactRequest) =>
+        write<DocumentSecurityPolicyImpactResponse>("POST", "organization.previewDocumentSecurityPolicyImpact", undefined, request, { lane: "interactive-write" }),
       /** Phase C16 (PG-067): retention policies, legal holds, eligibility, two-person purge proposals and run reports. */
       retention: (signal?: AbortSignal) => read<RetentionOverviewResponse>("organization.retention", undefined, undefined, "interactive-read", signal),
       updateRetentionPolicy: (retentionCategoryName: string, request: UpdateRetentionPolicyRequest) =>

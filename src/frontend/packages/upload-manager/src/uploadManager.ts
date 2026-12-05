@@ -1,5 +1,6 @@
 import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/work-queue";
+import { createContentDigest } from "./contentDigest";
 import { uploadFailureText } from "./uploadText";
 
 export type UploadPhase = "Queued" | "Starting" | "Transferring" | "Paused" | "Finalizing" | "Processing" | "Committing" | "Ready" | "Rejected" | "Failed" | "Cancelled";
@@ -78,6 +79,13 @@ export class UploadManager {
   private readonly items = new Map<string, UploadItem>();
   private readonly files = new Map<string, File>();
   private readonly controllers = new Map<string, AbortController>();
+  /**
+   * BL-DOCSEC-01 DS-1 (§5.2): the one-time intent token of each upload's server session, from begin until its content is bound. Held in
+   * this tab's memory only: never in an item (items are emitted to listeners), browser storage, a URL or a log.
+   */
+  private readonly intentTokens = new Map<string, string>();
+  /** Server sessions whose content digest this tab has bound (a later retry goes straight to complete). */
+  private readonly boundSessions = new Set<string>();
   private readonly listeners = new Set<Listener>();
   private readonly maxConcurrent: number;
   private readonly pollIntervalMs: number;
@@ -99,6 +107,8 @@ export class UploadManager {
     this.controllers.clear();
     this.items.clear();
     this.files.clear();
+    this.intentTokens.clear();
+    this.boundSessions.clear();
     if (api) {
       this.api = api;
     }
@@ -187,6 +197,7 @@ export class UploadManager {
     this.controllers.get(clientUploadId)?.abort();
     this.patch(clientUploadId, { phase: "Cancelled" });
     this.files.delete(clientUploadId);
+    this.intentTokens.delete(clientUploadId);
     if (item.uploadSessionId && item.phase !== "Ready") {
       void this.api.uploads.cancel(item.uploadSessionId).catch(() => undefined);
     }
@@ -208,6 +219,7 @@ export class UploadManager {
     if (item && (item.phase === "Ready" || item.phase === "Rejected" || item.phase === "Failed" || item.phase === "Cancelled")) {
       this.items.delete(clientUploadId);
       this.files.delete(clientUploadId);
+      this.intentTokens.delete(clientUploadId);
       this.emit();
     }
   }
@@ -236,30 +248,57 @@ export class UploadManager {
       if (!file || !item) {
         return;
       }
-      let session: UploadSessionResponse;
+      let session: UploadSessionResponse | null = null;
       if (item.uploadSessionId) {
         session = (await this.api.uploads.get(item.uploadSessionId)).result;
-      } else {
-        session = (await this.api.uploads.begin({ formRecordId: item.formRecordId, fieldDefinitionId: item.fieldDefinitionId, originalFileName: file.name, contentType: item.contentType, sizeBytes: file.size, replacesFileAttachmentId: item.replacesFileAttachmentId, expectedLayoutVersionId: item.expectedLayoutVersionId })).result;
+        if (session.sessionState === "Open" && !this.boundSessions.has(session.uploadSessionId) && !this.intentTokens.has(clientUploadId)) {
+          // BL-DOCSEC-01 DS-1: an open session whose intent token this tab no longer holds (a session resumed after the tab was closed)
+          // can never be bound, so it is withdrawn and the upload restarts with a new session (never an unbound complete).
+          await this.api.uploads.cancel(session.uploadSessionId).catch(() => undefined);
+          session = null;
+        }
+      }
+      if (session === null) {
+        session = await this.begin(clientUploadId, item, file);
       }
       this.patch(clientUploadId, { uploadSessionId: session.uploadSessionId, chunkCount: n(session.expectedChunkCount), receivedChunks: session.receivedChunkIndexes.length, transferredBytes: n(session.receivedBytes), phase: "Transferring" });
 
       if (session.sessionState === "Open") {
         const received = new Set(session.receivedChunkIndexes);
+        const bound = this.boundSessions.has(session.uploadSessionId);
+        if (!bound && !this.intentTokens.has(clientUploadId)) {
+          // A replayed begin returns no token: nothing is sent for a session that could never be bound.
+          await this.withdraw(clientUploadId, session.uploadSessionId);
+          throw new OperationError({ type: "failed", operationId: session.uploadSessionId, status: 409, errorCode: "DOCUMENT_INTENT_INVALID", retryable: true });
+        }
+        // BL-DOCSEC-01 DS-1 (§5.2 step 4): every chunk goes through the digest in index order, including the ones the server already
+        // holds (re-read from the same file in this tab), so the digest always covers the whole file and is never assumed.
+        const digest = bound ? null : createContentDigest();
         for (let index = 0; index < n(session.expectedChunkCount); index++) {
           if (controller.signal.aborted) {
             return;
           }
-          if (received.has(index)) {
+          if (bound && received.has(index)) {
             continue;
           }
           const start = index * n(session.chunkSizeBytes);
           const end = Math.min(file.size, start + n(session.chunkSizeBytes));
           const bytes = await readBytes(file.slice(start, end));
+          // Hashed before it is handed to the transport (the coordinator may transfer, and so detach, the buffer).
+          digest?.update(new Uint8Array(bytes));
+          if (received.has(index)) {
+            continue;
+          }
           const receipt = (await this.api.uploads.chunk(session.uploadSessionId, index, bytes)).result;
           this.patch(clientUploadId, { transferredBytes: n(receipt.receivedBytes), receivedChunks: receipt.receivedChunkIndexes.length });
         }
+        if (controller.signal.aborted) {
+          return;
+        }
         this.patch(clientUploadId, { phase: "Finalizing" });
+        if (digest) {
+          await this.bind(clientUploadId, session.uploadSessionId, digest.finishHex());
+        }
         session = (await this.api.uploads.complete(session.uploadSessionId)).result;
       }
       await this.trackProcessing(clientUploadId, session, controller.signal);
@@ -302,8 +341,12 @@ export class UploadManager {
         case "Rejected":
           this.patch(clientUploadId, { phase: "Rejected", errorCode: session.failureReasonCode ?? "DOCUMENT_REJECTED", errorDetail: uploadFailureText(session.failureReasonCode ?? "DOCUMENT_REJECTED", session.scanVerdict) });
           this.files.delete(clientUploadId);
+          this.acknowledgeTerminalFailure(clientUploadId, session.uploadSessionId);
           return;
         case "Failed":
+          this.patch(clientUploadId, { phase: "Failed", errorCode: session.failureReasonCode ?? session.sessionState, errorDetail: uploadFailureText(session.failureReasonCode ?? session.sessionState) });
+          this.acknowledgeTerminalFailure(clientUploadId, session.uploadSessionId);
+          return;
         case "Expired":
         case "Cancelled":
           this.patch(clientUploadId, { phase: "Failed", errorCode: session.failureReasonCode ?? session.sessionState, errorDetail: uploadFailureText(session.failureReasonCode ?? session.sessionState) });
@@ -313,6 +356,52 @@ export class UploadManager {
           session = (await this.api.uploads.get(session.uploadSessionId)).result;
       }
     }
+  }
+
+  /** Opens a server session; its intent token (present only in this response) is kept in memory until the content is bound. */
+  private async begin(clientUploadId: string, item: UploadItem, file: File): Promise<UploadSessionResponse> {
+    this.intentTokens.delete(clientUploadId);
+    const session = (await this.api.uploads.begin({ formRecordId: item.formRecordId, fieldDefinitionId: item.fieldDefinitionId, originalFileName: file.name, contentType: item.contentType, sizeBytes: file.size, replacesFileAttachmentId: item.replacesFileAttachmentId, expectedLayoutVersionId: item.expectedLayoutVersionId })).result;
+    if (session.documentIntentToken) {
+      this.intentTokens.set(clientUploadId, session.documentIntentToken);
+    }
+    return session;
+  }
+
+  /**
+   * BL-DOCSEC-01 DS-1 (§5.2 step 4): binds the digest of the bytes sent, after the last chunk was acknowledged and before complete. With no
+   * token in memory (a replayed begin returns none) or after a refusal, the session is withdrawn and the next attempt starts a new one;
+   * an unbound session is never completed.
+   */
+  private async bind(clientUploadId: string, uploadSessionId: string, contentSha256Hex: string): Promise<void> {
+    const documentIntentToken = this.intentTokens.get(clientUploadId);
+    if (!documentIntentToken) {
+      await this.withdraw(clientUploadId, uploadSessionId);
+      throw new OperationError({ type: "failed", operationId: uploadSessionId, status: 409, errorCode: "DOCUMENT_INTENT_INVALID", retryable: true });
+    }
+    try {
+      await this.api.uploads.bindContent(uploadSessionId, { documentIntentToken, contentSha256Hex });
+    } catch (error) {
+      if (error instanceof OperationError && !error.retryable && error.status >= 400 && error.status < 500) {
+        await this.withdraw(clientUploadId, uploadSessionId);
+      }
+      throw error;
+    }
+    this.intentTokens.delete(clientUploadId);
+    this.boundSessions.add(uploadSessionId);
+  }
+
+  /** Abandons the session (and so its intent) and forgets it, so a retry begins a new session. */
+  private async withdraw(clientUploadId: string, uploadSessionId: string): Promise<void> {
+    this.intentTokens.delete(clientUploadId);
+    this.patch(clientUploadId, { uploadSessionId: null, receivedChunks: 0, transferredBytes: 0 });
+    await this.api.uploads.cancel(uploadSessionId).catch(() => undefined);
+  }
+
+  /** A processing failure is acknowledged to the server, which abandons the session's intent (the worker has no user to act as). */
+  private acknowledgeTerminalFailure(clientUploadId: string, uploadSessionId: string): void {
+    this.intentTokens.delete(clientUploadId);
+    void this.api.uploads.cancel(uploadSessionId).catch(() => undefined);
   }
 
   /** Two users (or two tabs) committing to one record race on the content revision; the loser retries against the new head. */

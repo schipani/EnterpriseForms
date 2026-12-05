@@ -327,7 +327,7 @@ export function DesignerPage() {
     },
   });
   const publish = useMutation({
-    mutationFn: () => api.forms.publish(formDefinitionId, { expectedDraftRevision: Number(detail.data?.draft?.draftRevision ?? 0), expectedCurrentVersionNumber: Number(detail.data?.summary.currentVersionNumber ?? 0), changeReason: changeReason.trim() }).then((r) => r.result),
+    mutationFn: () => api.forms.publish(formDefinitionId, { expectedDraftRevision: Number(detail.data?.draft?.draftRevision ?? 0), expectedCurrentVersionNumber: Number(detail.data?.summary.currentVersionNumber ?? 0), changeReason: changeReason.trim(), useDevelopmentStepUp: false }).then((r) => r.result),
     onSuccess: async () => {
       setPublishOpen(false);
       setChangeReason("");
