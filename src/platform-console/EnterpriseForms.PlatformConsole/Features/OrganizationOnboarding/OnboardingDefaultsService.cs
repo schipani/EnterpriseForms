@@ -4,8 +4,11 @@ using EnterpriseForms.PlatformConsole.Composition;
 
 namespace EnterpriseForms.PlatformConsole.Features.OrganizationOnboarding;
 
-/// <summary>The defaults as the browser may send them (OD-C14b-8 A): an explicit country, an optional region and the confirmed values.</summary>
-public sealed record OnboardingDefaultsInput(string CountryCode, Guid? RegionId, string IanaTimeZoneId, string LanguageCode, string DateFormatPresetKey, string NumberFormatPresetKey);
+/// <summary>
+/// The defaults as the browser may send them (OD-C14b-8 A): an explicit country, an optional region and the confirmed values.
+/// BL-LANG-01: <c>PermittedLanguageCodes</c> is the languages the platform permits for the organization (omitted: unrestricted).
+/// </summary>
+public sealed record OnboardingDefaultsInput(string CountryCode, Guid? RegionId, string IanaTimeZoneId, string LanguageCode, string DateFormatPresetKey, string NumberFormatPresetKey, IReadOnlyList<string>? PermittedLanguageCodes = null);
 
 /// <summary>A reference entry with its English and Canadian French display names (the interface picks one; both are the seed's pinned names).</summary>
 public sealed record OnboardingReferenceName(string English, string French);
@@ -196,6 +199,40 @@ public sealed class OnboardingDefaultsService
             throw Invalid("the number format is not an active preset");
         }
 
-        return new OrganizationOnboardingInitialDefaults(country.CountryCode, input.RegionId, input.IanaTimeZoneId, input.LanguageCode, input.DateFormatPresetKey, input.NumberFormatPresetKey);
+        return new OrganizationOnboardingInitialDefaults(country.CountryCode, input.RegionId, input.IanaTimeZoneId, input.LanguageCode, input.DateFormatPresetKey, input.NumberFormatPresetKey, ValidatePermittedLanguages(d, input));
+    }
+
+    /// <summary>
+    /// BL-LANG-01: the permitted language set must be a duplicate-free subset of the active supported languages that contains the fallback
+    /// language <c>en</c> and the organization's default language. Null (omitted) keeps the organization unrestricted. The Authority validates again.
+    /// </summary>
+    private static List<string>? ValidatePermittedLanguages(ReferenceCatalogData data, OnboardingDefaultsInput input)
+    {
+        if (input.PermittedLanguageCodes is not { } permitted)
+        {
+            return null;
+        }
+
+        var active = data.SupportedLanguages.Where(l => l.IsLanguageActive).Select(l => l.LanguageCode).ToHashSet(StringComparer.Ordinal);
+        var distinct = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var code in permitted)
+        {
+            if (code is null || !active.Contains(code))
+            {
+                throw Invalid("a permitted language is not an active supported language");
+            }
+
+            if (!distinct.Add(code))
+            {
+                throw Invalid("a permitted language is listed more than once");
+            }
+        }
+
+        if (!distinct.Contains("en") || !distinct.Contains(input.LanguageCode))
+        {
+            throw Invalid("the permitted languages must contain English and the organization's default language");
+        }
+
+        return [.. permitted];
     }
 }

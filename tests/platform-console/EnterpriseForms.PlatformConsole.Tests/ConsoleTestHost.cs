@@ -133,6 +133,15 @@ public sealed class FakeAuthority : HttpMessageHandler
     /// <summary>Bodies of the onboarding create requests the console forwarded (C14b).</summary>
     public ConcurrentQueue<string> OnboardingCreates { get; } = new();
 
+    /// <summary>Bodies of the language-entitlement PUT requests the console forwarded (BL-LANG-01).</summary>
+    public ConcurrentQueue<string> LanguageEntitlementPuts { get; } = new();
+
+    /// <summary>The fake's per-organization entitlement (no entry: unrestricted, revision 0).</summary>
+    public Dictionary<Guid, (List<string> Permitted, List<string> Awaiting, long Revision)> LanguageEntitlements { get; } = [];
+
+    /// <summary>When set, the next language-entitlement PUT is refused with this Authority code and status.</summary>
+    public (HttpStatusCode Status, string Code)? LanguageRefusal { get; set; }
+
     /// <summary>When set, answers every platform call with this error (archive outage, rollback refusal, credential rejection).</summary>
     public (HttpStatusCode Status, string Code, bool Retryable)? Failure { get; set; }
 
@@ -223,6 +232,13 @@ public sealed class FakeAuthority : HttpMessageHandler
             return Json(new OrganizationOnboardingCreateResponse(true, true, null, null, [], null, false, Guid.CreateVersion7()));
         }
 
+        const string organizationsPrefix = "/internal/v1/platform/organizations/";
+        if (path.StartsWith(organizationsPrefix, StringComparison.Ordinal) && path.EndsWith("/language-entitlement", StringComparison.Ordinal)
+            && Guid.TryParse(path[organizationsPrefix.Length..^"/language-entitlement".Length], out var entitledOrganization))
+        {
+            return await LanguageEntitlementAsync(request, entitledOrganization, cancellationToken);
+        }
+
         var parts = path["/internal/v1/platform/organizations/".Length..].Split('/');
         if (parts.Length < 3 || !Guid.TryParse(parts[0], out var organizationId) || !Guid.TryParse(parts[2], out var requestId) || !Requests.TryGetValue(requestId, out var target) || target.OrganizationId != organizationId)
         {
@@ -298,6 +314,41 @@ public sealed class FakeAuthority : HttpMessageHandler
                 target.Approvals.Clear();
                 return Json(Decision(false, requestId, target, decision, "Rejected", null));
         }
+    }
+
+    private static readonly string[] SupportedLanguages = ["en", "fr", "es", "it", "zh-Hans", "de", "pt", "ar", "hi", "ru"];
+
+    private async Task<HttpResponseMessage> LanguageEntitlementAsync(HttpRequestMessage request, Guid organizationId, CancellationToken cancellationToken)
+    {
+        var state = LanguageEntitlements.TryGetValue(organizationId, out var existing) ? existing : (Permitted: [.. SupportedLanguages], Awaiting: [], Revision: 0L);
+        if (request.Method == HttpMethod.Put)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            LanguageEntitlementPuts.Enqueue(body);
+            if (LanguageRefusal is { } refusal)
+            {
+                LanguageRefusal = null;
+                return Error(refusal.Status, refusal.Code);
+            }
+
+            var input = JsonSerializer.Deserialize<SetOrganizationLanguageEntitlementRequest>(body, ConsoleJson.Authority)!;
+            if (input.ExpectedEntitlementRevision != state.Revision)
+            {
+                return Error(HttpStatusCode.Conflict, OrganizationLanguageEntitlementErrorCodes.RevisionStale);
+            }
+
+            if (!input.PermittedLanguageCodes.Contains("en") || input.PermittedLanguageCodes.Except(SupportedLanguages).Any())
+            {
+                return Error(HttpStatusCode.UnprocessableEntity, OrganizationLanguageEntitlementErrorCodes.PermittedSetInvalid);
+            }
+
+            var added = input.PermittedLanguageCodes.Except(state.Permitted).ToList();
+            var awaiting = state.Awaiting.Intersect(input.PermittedLanguageCodes).Concat(added).Distinct().ToList();
+            state = ([.. input.PermittedLanguageCodes], awaiting, state.Revision + 1);
+            LanguageEntitlements[organizationId] = state;
+        }
+
+        return Json(new OrganizationLanguageEntitlementView(organizationId, "en", SupportedLanguages, state.Permitted, state.Awaiting, state.Revision, state.Revision > 0, state.Revision > 0 ? DateTimeOffset.UtcNow : null, Guid.CreateVersion7()));
     }
 
     private static PlatformMembershipDecisionResponse Decision(bool dryRun, Guid requestId, FakeRequest target, string decision, string outcome, Guid? approvalId) =>

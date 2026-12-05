@@ -526,6 +526,78 @@
         }
       }
     },
+    "/console-api/v1/organizations/{organizationId}/language-entitlement": {
+      "get": {
+        "tags": [
+          "OrganizationOnboarding"
+        ],
+        "summary": "PG-072 (BL-LANG-01): the languages the platform permits for the organization, those awaiting its enablement and the revision to edit against (no row: every supported language, unrestricted).",
+        "operationId": "GetOrganizationLanguageEntitlement",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLanguageEntitlementView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "OrganizationOnboarding"
+        ],
+        "summary": "PG-072 (BL-LANG-01): replaces the permitted language set (English and the default language stay; newly permitted languages await the organization's enablement; stored data is never changed).",
+        "operationId": "SetOrganizationLanguageEntitlement",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageEntitlementInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLanguageEntitlementView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/console-api/v1/organization-onboarding": {
       "get": {
         "tags": [
@@ -1894,6 +1966,34 @@
         },
         "additionalProperties": false
       },
+      "LanguageEntitlementInput": {
+        "required": [
+          "permittedLanguageCodes",
+          "expectedEntitlementRevision",
+          "justification"
+        ],
+        "type": "object",
+        "properties": {
+          "permittedLanguageCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedEntitlementRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "justification": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "OffboardingApprovalView": {
         "required": [
           "approvalId",
@@ -2678,6 +2778,15 @@
           },
           "numberFormatPresetKey": {
             "type": "string"
+          },
+          "permittedLanguageCodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -3188,6 +3297,70 @@
           },
           "filter": {
             "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrganizationLanguageEntitlementView": {
+        "required": [
+          "organizationId",
+          "defaultLanguageCode",
+          "supportedLanguageCodes",
+          "permittedLanguageCodes",
+          "awaitingEnablementLanguageCodes",
+          "entitlementRevision",
+          "isRestricted",
+          "modifiedOn",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "defaultLanguageCode": {
+            "type": "string"
+          },
+          "supportedLanguageCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permittedLanguageCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "awaitingEnablementLanguageCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entitlementRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "isRestricted": {
+            "type": "boolean"
+          },
+          "modifiedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           },
           "correlationId": {
             "type": "string",

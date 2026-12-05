@@ -1,8 +1,10 @@
 import { Card, DescriptionList, LoadingBlock } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { consoleApi, type ReferenceName } from "../api/client";
+import { formatList } from "../app/format";
 import { useText } from "../i18n";
 import { getConsoleLanguage } from "../i18n/language";
+import { languageName } from "./LanguageChecklist";
 
 /** The confirmed regional defaults frozen in an onboarding statement (snake_case canonical JSON); `null` when the request carries none. */
 export interface StatementDefaults {
@@ -12,6 +14,8 @@ export interface StatementDefaults {
   languageCode: string;
   dateFormatPresetKey: string;
   numberFormatPresetKey: string;
+  /** BL-LANG-01: the languages permitted for the organization; `null` when the statement carries none (unrestricted). */
+  permittedLanguageCodes: string[] | null;
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
@@ -31,7 +35,8 @@ export function parseStatementDefaults(statementJson: string): StatementDefaults
     if (!countryCode || !ianaTimeZoneId || !languageCode || !dateFormatPresetKey || !numberFormatPresetKey) {
       return null;
     }
-    return { countryCode, regionId: text(raw.default_region_id), ianaTimeZoneId, languageCode, dateFormatPresetKey, numberFormatPresetKey };
+    const permitted = Array.isArray(raw.permitted_language_codes) ? raw.permitted_language_codes.filter((code): code is string => typeof code === "string" && code !== "") : null;
+    return { countryCode, regionId: text(raw.default_region_id), ianaTimeZoneId, languageCode, dateFormatPresetKey, numberFormatPresetKey, permittedLanguageCodes: permitted && permitted.length > 0 ? permitted : null };
   } catch {
     return null;
   }
@@ -73,6 +78,10 @@ export function OnboardingRequestDefaults({ statementJson }: { statementJson: st
           ...(defaults.regionId && region ? [{ term: t("console.onboardingDetail.defaults.region"), detail: pick(region.name, language, defaults.regionId) }] : []),
           { term: t("console.onboardingNew.zone"), detail: code(pick(zone?.name, language, defaults.ianaTimeZoneId), defaults.ianaTimeZoneId) },
           { term: t("console.onboardingNew.language"), detail: lang ? `${pick(lang.name, language, defaults.languageCode)} (${lang.nativeName})` : defaults.languageCode },
+          {
+            term: t("console.languages.permitted"),
+            detail: defaults.permittedLanguageCodes ? formatList(defaults.permittedLanguageCodes.map((languageCode) => languageName(data?.languages ?? [], languageCode))) : t("console.languages.unrestricted"),
+          },
           { term: t("console.onboardingNew.datePreset"), detail: pick(date?.name, language, defaults.dateFormatPresetKey) },
           { term: t("console.onboardingNew.numberPreset"), detail: number ? `${pick(number.name, language, defaults.numberFormatPresetKey)}${number.example ? ` — ${number.example}` : ""}` : defaults.numberFormatPresetKey },
         ]}
