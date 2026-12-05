@@ -2234,7 +2234,9 @@ Final architecture approval and implementation authorization are still pending f
 
 BL-SEC-HDR-01 (C-250, PR #131) is decided separately and is not blocked by any of these.
 
-## 15. Implementation work packages (not authorized)
+## 15. Implementation work packages
+
+**Authorization status:** DS-1 authorized by the owner (C-253, 2026-12-05). Every other package is not authorized.
 
 **Sequencing principle (C-251).** Protected is completed, independently reviewed and accepted **before** any Sealed work is merged.
 The Sealed library may be built in parallel, unmerged, to use the second lane without affecting Protected acceptance.
