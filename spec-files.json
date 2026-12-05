@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_MSG_01_SECURE_MESSAGING_PROPOSAL.md",
-      "sha256": "74a05d3a556f5bba8a21318b0d8972e0591037776199c4d67aa25a112b673236",
-      "bytes": 84232
+      "sha256": "009f644e572490fefddedc5c6a2caca83b53d0b6a02864cadd95356433599b8a",
+      "bytes": 145753
     },
     {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "b663a0343b809fe47468aa891c994f3e0de8da7b160f2e1406f9b40484d2e0a2",
-      "bytes": 23991
+      "sha256": "f2f7c31303fbf8ca4cba2385903ce691ae3b44e622e3a073d08d700ca8fd2a88",
+      "bytes": 24099
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -609,8 +609,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "59b5b9f55a45c16bdf96fa8e2de34b26d548a11ff9308a7f902e71b54bfc5dbf",
-      "bytes": 460658
+      "sha256": "e510128b48a10e550c6b84941a4b5a5025b4e0adac0161fd6b6ca401187b039c",
+      "bytes": 461162
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
