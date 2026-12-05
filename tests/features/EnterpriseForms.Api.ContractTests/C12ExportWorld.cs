@@ -805,8 +805,39 @@ internal sealed class C12ExportWorld
             return Task.FromResult(content with { Values = values, Documents = request.DocumentsIncluded ? content.Documents : [] });
         }
 
-        public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: every export release decision asked of the source (the Authority's stand-in below).</summary>
+        public BlDocSec01DocumentSecurityFake DocumentSecurity { get; } = new();
+
+        public List<ExportDocumentReleaseRequest> ReleaseRequests { get; } = [];
+
+        public async Task<DocumentContentReleaseDecision> AuthorizeDocumentReleaseAsync(RequestContext context, ExportDocumentReleaseRequest request, CancellationToken cancellationToken)
         {
+            ReleaseRequests.Add(request);
+            try
+            {
+                return await DocumentSecurity.DecideAsync(context, request.FormRecordId, request.FileAttachmentId, request.ReleasePurpose, cancellationToken,
+                    attachmentVersionNumber: request.RetainedVersion ? request.VersionNumber : null, exportAuthorizationId: request.ExportAuthorizationId,
+                    recordedDocumentSecurityLevel: request.RecordedDocumentSecurityLevel, recordedRegistrationRevision: request.RecordedRegistrationRevision);
+            }
+            catch (BusinessException ex)
+            {
+                // As the verified source: an undecided release is transient, a refused permission an access change.
+                throw new ExportRecordException(ex.HttpStatusCode >= 500 ? ExportRecordFailures.Transient : ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, request.FormRecordId, ex);
+            }
+        }
+
+        /// <summary>Every document version the source decrypted (streamed).</summary>
+        public List<(Guid FileAttachmentId, int VersionNumber)> Opened { get; } = [];
+
+        public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken)
+        {
+            if (!release.Released)
+            {
+                throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? "REFUSED", document.FormRecordId);
+            }
+
+            Opened.Add((document.FileAttachmentId, document.VersionNumber));
+
             var bytes = Documents[(document.FileAttachmentId, document.VersionNumber)];
             // Arbitrary write sizes, as a segmented decryptor produces them.
             for (var offset = 0; offset < bytes.Length; offset += 1000)

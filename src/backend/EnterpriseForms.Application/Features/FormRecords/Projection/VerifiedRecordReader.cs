@@ -54,6 +54,16 @@ public sealed record VerifiedRecord(
 
     public bool IsComplete => Verification.IsCompleteProjection;
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: the document security level the Authority reported in the verified projection for an authorized attachment, or
+    /// null (an attachment the projection reports no level for, or one whose post-cut-over registration is missing). Never from BusinessDb.
+    /// </summary>
+    public string? DocumentSecurityLevelOf(Guid fileAttachmentId) =>
+        Verification.AttachmentDocumentSecurityLevels?.FirstOrDefault(l => l.FileAttachmentId == fileAttachmentId) is { RegistrationMissing: false } level
+        && AuthorizedAttachments.Any(a => a.FileAttachmentId == fileAttachmentId)
+            ? level.DocumentSecurityLevel
+            : null;
+
     public string ETag => "\"" + Head.CommittedContentRevision.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + (Head.CommittedOperationId?.ToString("N") ?? string.Empty) + "\"";
 
     public async Task<List<FieldValueResponse>> ToValueResponsesAsync(CancellationToken cancellationToken)

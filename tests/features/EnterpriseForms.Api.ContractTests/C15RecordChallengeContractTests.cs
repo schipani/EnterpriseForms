@@ -432,7 +432,7 @@ public sealed class C15RecordChallengeContractTests : IDisposable
     {
         var authority = Authority(verifyRefusal: new AuthorityClientException("RECORD_CHALLENGE_REQUIRED", 403, false));
         var reader = Reader(authority);
-        var documents = new DocumentHandlers(StagedStore(), null!, null!, reader, null!, authority, TimeProvider.System, null!, null!, new DocumentStreamOptions(), null!);
+        var documents = new DocumentHandlers(StagedStore(), null!, null!, reader, null!, authority, TimeProvider.System, null!, null!, new DocumentStreamOptions(), null!, new BlDocSec01DocumentSecurityFake());
 
         var refusal = await Assert.ThrowsAsync<AuthorityClientException>(() => documents.DownloadAsync(Context("ZGlnZXN0"), Record, Guid.CreateVersion7(), null, Ct));
 

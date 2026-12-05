@@ -80,6 +80,22 @@ public sealed record LayoutOptionFilter(Guid ParentFieldDefinitionId, IReadOnlyD
 /// </summary>
 public sealed record LayoutOptionDependency(Guid ParentFieldDefinitionId);
 
+/// <summary>BL-DOCSEC-01 DS-1: the document security levels a layout may name (Secured &lt; Protected; Sealed is not authorized and refused).</summary>
+public static class LayoutDocumentSecurityLevels
+{
+    public const string Secured = "Secured";
+    public const string Protected = "Protected";
+
+    public static int Rank(string? level) => level switch
+    {
+        Secured => 0,
+        Protected => 1,
+        _ => -1,
+    };
+
+    public static bool IsSelectable(string? level) => Rank(level) >= 0;
+}
+
 public static class LayoutElementKinds
 {
     public const string Field = "field";
@@ -102,6 +118,14 @@ public sealed record LayoutValidation(bool Required, int? MinLength, int? MaxLen
 public sealed record LayoutProtection(string Classification, string ProtectionMode);
 
 public sealed record LayoutUploadPolicy(bool AllowMultiple, int MaxFiles, long MaxFileSizeBytes, IReadOnlyList<string> AllowedContentTypes);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-1 (§9.4): a File field's document-security settings (optional, additive; omitted from the serialized layout when
+/// absent, so layouts written before the feature serialize byte-for-byte as before and keep the pre-feature default: permitted Secured and
+/// Protected, minimum Secured, default Secured). They are published with the version and registered with the Authority, which alone
+/// computes the effective settings with the organization policy; the business never decides a level from them.
+/// </summary>
+public sealed record LayoutDocumentSecurity(IReadOnlyList<string> PermittedDocumentSecurityLevels, string MinimumDocumentSecurityLevel, string DefaultDocumentSecurityLevel);
 
 /// <summary>Option as it was when the version was published (snapshot): stable id and key, the label and order shown then, and whether it was selectable.</summary>
 /// <remarks>Schema v3: <see cref="Translations"/> of the label, copied at publish from the draft's <see cref="LayoutElement.OptionTranslations"/>.</remarks>
@@ -140,7 +164,8 @@ public sealed record LayoutElement(
     LayoutOptionFilter? OptionFilter = null,
     IReadOnlyDictionary<string, ElementTranslation>? Translations = null,
     IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, LayoutText>>? OptionTranslations = null,
-    LayoutOptionDependency? OptionDependency = null);
+    LayoutOptionDependency? OptionDependency = null,
+    LayoutDocumentSecurity? DocumentSecurity = null);
 
 public static class FormLayoutCodec
 {
@@ -415,6 +440,7 @@ public static class FormLayoutCodec
                         ? new SortedDictionary<string, object>(optionMap.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key.ToString("D"), kv => (object)TextMapModel(kv.Value)!, StringComparer.Ordinal), StringComparer.Ordinal)
                         : null,
                     optionDependency = e.OptionDependency is null ? null : new { parentFieldDefinitionId = e.OptionDependency.ParentFieldDefinitionId },
+                    documentSecurity = e.DocumentSecurity is null ? null : new { permittedDocumentSecurityLevels = e.DocumentSecurity.PermittedDocumentSecurityLevels, minimumDocumentSecurityLevel = e.DocumentSecurity.MinimumDocumentSecurityLevel, defaultDocumentSecurityLevel = e.DocumentSecurity.DefaultDocumentSecurityLevel },
                 }).ToArray(),
             }).ToArray(),
         };
@@ -438,6 +464,11 @@ public static class FormLayoutCodec
         if (kind != LayoutElementKinds.Field && element.TryGetProperty("optionTranslations", out var stray) && stray.ValueKind != JsonValueKind.Null)
         {
             throw new BusinessException("LAYOUT_INVALID", 422, "optionTranslations apply to dropdown fields only") { Reason = ErrorReason.Of("OPTION_TRANSLATIONS_NOT_FIELD").Code("kind", kind) };
+        }
+
+        if (kind != LayoutElementKinds.DocumentCollection && element.TryGetProperty("documentSecurity", out var strayDocumentSecurity) && strayDocumentSecurity.ValueKind != JsonValueKind.Null)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "documentSecurity applies to document collections only") { Reason = ErrorReason.Of("DOCUMENT_SECURITY_SETTINGS_INVALID") };
         }
 
         if (kind != LayoutElementKinds.Field && element.TryGetProperty("optionDependency", out var strayDependency) && strayDependency.ValueKind != JsonValueKind.Null)
@@ -467,7 +498,7 @@ public static class FormLayoutCodec
             {
                 var fieldId = RequiredGuid(element, "fieldDefinitionId");
                 var upload = ParseUpload(element);
-                return new LayoutElement(kind, fieldId, null, "fileUpload", label, help, placement, validation, upload, null, ParseProtection(element), Translations: reader.ElementTranslations(element, "label", "helpText"));
+                return new LayoutElement(kind, fieldId, null, "fileUpload", label, help, placement, validation, upload, null, ParseProtection(element), Translations: reader.ElementTranslations(element, "label", "helpText"), DocumentSecurity: ParseDocumentSecurity(element));
             }
 
             case LayoutElementKinds.RelatedFormList:
@@ -731,6 +762,61 @@ public static class FormLayoutCodec
         }
 
         return new LayoutValidation(required, minLength, maxLength, pattern, minimum, maximum, minDate, maxDate);
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§9.4): the shape of a document collection's <c>documentSecurity</c> settings, mirroring the Authority's publication
+    /// validation (a non-empty set of known levels without duplicates, a known minimum, no permitted level below the minimum, the default
+    /// permitted). Sealed is refused anywhere (the Sealed track is not authorized). The minimum may be lower than the lowest permitted level
+    /// (§9.4: it governs existing documents). Absent means the pre-feature default. The Authority re-validates at Prepare and at Register.
+    /// </summary>
+    internal static LayoutDocumentSecurity? ParseDocumentSecurity(JsonElement element)
+    {
+        if (!element.TryGetProperty("documentSecurity", out var settings) || settings.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        static BusinessException Invalid(string message) => new("LAYOUT_INVALID", 422, message) { Reason = ErrorReason.Of("DOCUMENT_SECURITY_SETTINGS_INVALID") };
+        if (settings.ValueKind != JsonValueKind.Object || !settings.TryGetProperty("permittedDocumentSecurityLevels", out var permittedElement) || permittedElement.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid("documentSecurity needs permittedDocumentSecurityLevels");
+        }
+
+        var permitted = new List<string>();
+        foreach (var level in permittedElement.EnumerateArray())
+        {
+            permitted.Add(level.ValueKind == JsonValueKind.String ? level.GetString()! : string.Empty);
+        }
+
+        var minimum = OptionalString(settings, "minimumDocumentSecurityLevel", 20);
+        var defaultLevel = OptionalString(settings, "defaultDocumentSecurityLevel", 20);
+        if (permitted.Count == 0)
+        {
+            throw Invalid("at least one document security level must be permitted");
+        }
+
+        if (permitted.Any(l => !LayoutDocumentSecurityLevels.IsSelectable(l)) || !LayoutDocumentSecurityLevels.IsSelectable(minimum) || !LayoutDocumentSecurityLevels.IsSelectable(defaultLevel))
+        {
+            throw Invalid("unknown or unavailable document security level (Secured or Protected)");
+        }
+
+        if (permitted.Distinct(StringComparer.Ordinal).Count() != permitted.Count)
+        {
+            throw Invalid("a permitted document security level is repeated");
+        }
+
+        if (permitted.Any(l => LayoutDocumentSecurityLevels.Rank(l) < LayoutDocumentSecurityLevels.Rank(minimum)))
+        {
+            throw Invalid("a permitted document security level is below the minimum");
+        }
+
+        if (!permitted.Contains(defaultLevel!, StringComparer.Ordinal))
+        {
+            throw Invalid("the default document security level is not permitted");
+        }
+
+        return new LayoutDocumentSecurity([.. permitted.OrderBy(LayoutDocumentSecurityLevels.Rank)], minimum!, defaultLevel!);
     }
 
     private static LayoutUploadPolicy ParseUpload(JsonElement element)

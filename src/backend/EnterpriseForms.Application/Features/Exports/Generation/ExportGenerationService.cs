@@ -319,9 +319,22 @@ public sealed class ExportGenerationService(
                 }
             }
 
+            var releases = new Dictionary<(Guid FileAttachmentId, int VersionNumber), DocumentContentReleaseDecision>();
             foreach (var (document, item) in content.Documents.Zip(entryDocuments))
             {
-                var streamed = await writer.WriteStreamAsync(item.EntryName, document.ByteLength, (sink, ct) => source.OpenDocumentAsync(context, document.Handle, sink, ct), cancellationToken).ConfigureAwait(false);
+                // BL-DOCSEC-01 DS-1 (§5.5, §10.3): the Authority's release decision for this document and export purpose before any byte is
+                // decrypted; its level and registration revision are recorded in the manifest for the download re-evaluation. A refusal fails
+                // the record closed (DS-1 has no withheld-document listing: the Authority's publication requires every listed document, and
+                // withholding with a listed reason arrives with DS-2a).
+                var release = await source.AuthorizeDocumentReleaseAsync(context, new ExportDocumentReleaseRequest(record.FormRecordId, document.FileAttachmentId, document.VersionNumber,
+                    document.RetainedVersion, job.IsGovernance ? DocumentContentReleasePurposes.GovernancePackage : DocumentContentReleasePurposes.ExportGeneration, job.AuthorityExportAuthorizationId!.Value), cancellationToken).ConfigureAwait(false);
+                if (!release.Released)
+                {
+                    throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, record.FormRecordId);
+                }
+
+                releases[(document.FileAttachmentId, document.VersionNumber)] = release;
+                var streamed = await writer.WriteStreamAsync(item.EntryName, document.ByteLength, (sink, ct) => source.OpenDocumentAsync(context, document.Handle, release, sink, ct), cancellationToken).ConfigureAwait(false);
                 if (streamed.Sha256 != document.Sha256Hex)
                 {
                     // The verified decryption produced bytes that do not hash to the Authority-verified row digest.
@@ -339,7 +352,8 @@ public sealed class ExportGenerationService(
             var index = new ExportIndexRecordV1(content.FormRecordId, content.FormDefinitionId, content.FormVersionId, content.ContentRevision, content.CommittedOperationId,
                 content.CompleteProjection, content.MerkleRootHex, content.LeafCount,
                 content.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList(),
-                content.Documents.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex)).ToList(),
+                content.Documents.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex,
+                    releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision)).ToList(),
                 content.Documents.Select(d => d.FieldDefinitionId).Distinct().ToList(), children, entries,
                 content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList(),
                 histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null);

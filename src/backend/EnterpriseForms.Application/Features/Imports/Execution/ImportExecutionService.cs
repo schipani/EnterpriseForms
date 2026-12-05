@@ -625,7 +625,7 @@ public sealed class ImportExecutionService(
                     return;
                 }
 
-                var outcome = await DocumentsAsync(context, job, session, item, byPath[item.ItemPath], rows[item.ItemPath], seed, lease, cancellationToken).ConfigureAwait(false);
+                var outcome = await DocumentsAsync(context, job, session, item, byPath[item.ItemPath], rows[item.ItemPath], seed, check.ApprovedItemSetDigestHex, lease, cancellationToken).ConfigureAwait(false);
                 documentBytes += outcome.Bytes;
                 if (outcome.Waiting)
                 {
@@ -1498,7 +1498,7 @@ public sealed class ImportExecutionService(
     /// a version. Settled documents cost no call; CheckImport precedes every new Begin and every Commit only.
     /// </summary>
     private async Task<(bool Waiting, long Bytes)> DocumentsAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, AuthorityImportItemEvidence evidence, ImportJobRow row, byte[] seed,
-        ImportStepLease lease, CancellationToken cancellationToken)
+        string approvedItemSetDigestHex, ImportStepLease lease, CancellationToken cancellationToken)
     {
         var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
         var head = evidence.AttachmentVersions.GroupBy(a => a.AttachmentVersionItemId).ToDictionary(g => g.Key, g => g.Max(a => a.AttachmentVersionNumber));
@@ -1556,7 +1556,7 @@ public sealed class ImportExecutionService(
 
             for (var next = committedVersion + 1; next <= versions.Count; next++)
             {
-                var (outcome, produced, sent) = await VersionAsync(context, job, session, item, versions[next - 1], attachmentId, head, mapped, seed, lease, cancellationToken).ConfigureAwait(false);
+                var (outcome, produced, sent) = await VersionAsync(context, job, session, item, versions[next - 1], attachmentId, head, mapped, seed, approvedItemSetDigestHex, lease, cancellationToken).ConfigureAwait(false);
                 bytes += sent;
                 if (outcome == VersionOutcome.Waiting)
                 {
@@ -1590,7 +1590,7 @@ public sealed class ImportExecutionService(
 
     /// <summary>One document version: Begin (or the session its deterministic key already opened), the bytes, the Worker, the commit.</summary>
     private async Task<(VersionOutcome Outcome, Guid Attachment, long Bytes)> VersionAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, ImportPlannedDocument version, Guid? attachmentId,
-        Dictionary<Guid, int> head, Dictionary<Guid, int> mapped, byte[] seed, ImportStepLease lease, CancellationToken cancellationToken)
+        Dictionary<Guid, int> head, Dictionary<Guid, int> mapped, byte[] seed, string approvedItemSetDigestHex, ImportStepLease lease, CancellationToken cancellationToken)
     {
         if (version.VersionNumber > 1 && attachmentId is null)
         {
@@ -1610,8 +1610,15 @@ public sealed class ImportExecutionService(
             await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
             try
             {
+                // BL-DOCSEC-01 DS-1 (§11.1): the document's intent is bound to the bytes of the approved manifest. A first version is an Import
+                // intent under the live import authorization and its approved item-set digest; a later version is a replacement intent bound
+                // at once to the manifest digest (the import contract has no replacement import). The Authority refuses the Commit if the
+                // processed bytes differ.
+                var binding = new ServerDocumentContentBinding(version.Sha256Hex, version.VersionNumber == 1
+                    ? new DocumentImportBinding(job.AuthorityImportAuthorizationId ?? throw EvidenceMismatch(), approvedItemSetDigestHex, version.Sha256Hex)
+                    : null);
                 upload = await documents.BeginAsync(context, new BeginUploadRequest(item.FormRecordId, version.FileFieldDefinitionId, version.FileName, version.DeclaredContentType, version.ByteLength,
-                    version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, cancellationToken).ConfigureAwait(false);
+                    version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, binding, cancellationToken).ConfigureAwait(false);
             }
             catch (BusinessException ex) when (ex.HttpStatusCode == 423)
             {

@@ -119,7 +119,16 @@ public sealed record ExportManifestItemV1(string ItemKind, Guid ItemId, Guid Fie
 public sealed record ExportManifestDocumentReferenceV1(Guid FileAttachmentId, int VersionNumber);
 
 /// <summary>An exported document version: identity, its record, verified content type, plaintext length and SHA-256.</summary>
-public sealed record ExportManifestDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FormRecordId, string ContentType, long ByteLength, string Sha256);
+/// <remarks>
+/// BL-DOCSEC-01 DS-1: <paramref name="DocumentSecurityLevel"/> and <paramref name="RegistrationRevision"/> are the level and registration
+/// revision the Authority's content-release decision reported when the document was exported; an export download names them and the
+/// Authority refuses with <c>EXPORT_DOCUMENT_SECURITY_CHANGED</c> when they no longer hold. Both are present or both absent (absent in a
+/// manifest written before the feature, which therefore serializes to exactly its earlier bytes). They are a staleness check that can only
+/// refuse, never a claim the Authority relies on to release.
+/// </remarks>
+public sealed record ExportManifestDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FormRecordId, string ContentType, long ByteLength, string Sha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DocumentSecurityLevel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RegistrationRevision = null);
 
 /// <summary>One archive entry (name built from ids), its plaintext SHA-256 and length.</summary>
 public sealed record ExportManifestEntryV1(string EntryName, string Sha256, long ByteLength);
@@ -183,6 +192,7 @@ public static partial class ExportManifestJsonV1
         }
 
         RequireVersionShape(manifest);
+        RequireDocumentSecurityShape(manifest);
         return manifest;
     }
 
@@ -229,6 +239,25 @@ public static partial class ExportManifestJsonV1
         }
 
         RequireSchema2Shape(manifest);
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-1: a document's recorded level and registration revision are both present (a known level, revision ≥ 0) or both absent.</summary>
+    private static void RequireDocumentSecurityShape(ExportManifestV1 manifest)
+    {
+        foreach (var document in manifest.Documents ?? [])
+        {
+            if (document is null)
+            {
+                continue;
+            }
+
+            var levelKnown = document.DocumentSecurityLevel is "Secured" or "Protected" or "Sealed";
+            if ((document.DocumentSecurityLevel is null) != (document.RegistrationRevision is null)
+                || (document.DocumentSecurityLevel is not null && (!levelKnown || document.RegistrationRevision < 0)))
+            {
+                throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: a document's security level and registration revision must both be present and valid, or both absent");
+            }
+        }
     }
 
     private static void RequireSchema2Shape(ExportManifestV1 manifest)

@@ -1,3 +1,5 @@
+using EnterpriseForms.Application.Common.Authority;
+
 namespace EnterpriseForms.Application.Features.Documents.Ports;
 
 public enum StorageArea
@@ -206,3 +208,12 @@ public interface IEncryptionKeyProvider
 }
 
 public sealed class EncryptionUnavailableException(string detail) : Exception(detail);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-1: the content binding of a job-driven upload (C13 import, C17 migration), bound by the server at Begin because the job,
+/// not a browser, is the uploader. <c>ContentSha256Hex</c> is the digest from the verified signed manifest the job streams the bytes from;
+/// the Authority refuses the Commit if the processed bytes differ. With <c>ImportBinding</c> (a C13 first version) the intent is an Import
+/// intent bound at registration; otherwise a NewDocument or Replacement intent is bound immediately with its token, which never leaves
+/// this call.
+/// </summary>
+public sealed record ServerDocumentContentBinding(string ContentSha256Hex, DocumentImportBinding? ImportBinding = null);

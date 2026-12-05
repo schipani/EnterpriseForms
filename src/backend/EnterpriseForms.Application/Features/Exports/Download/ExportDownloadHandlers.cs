@@ -168,10 +168,36 @@ public sealed class ExportDownloadHandlers(
             throw new BusinessException(ExportErrorCodes.Invalidated, 409, "a record of the export changed or is no longer available to you; the export was invalidated");
         }
 
+        // BL-DOCSEC-01 DS-1 (§5.5, §10.3): every exported document is re-evaluated by the Authority with the level and registration
+        // revision recorded in the signed manifest; a change refuses the download (EXPORT_DOCUMENT_SECURITY_CHANGED) and invalidates the export.
+        string? documentRefusal;
+        try
+        {
+            documentRefusal = await DocumentSecurityRefusalAsync(Reader(context, job), job, verified.Manifest, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ExportRecordException ex) when (ex.Failure == ExportRecordFailures.Transient)
+        {
+            await AuditFailureAsync(context, exportJobId, "AUTHORITY_UNAVAILABLE", cancellationToken).ConfigureAwait(false);
+            throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the export could not be verified right now; request a new download and try again");
+        }
+        catch (ExportRecordException ex)
+        {
+            await InvalidateAsync(context, job, ExportInvalidationReasons.AuthorizationChanged, cancellationToken).ConfigureAwait(false);
+            await AuditFailureAsync(context, exportJobId, ex.DetailCode, cancellationToken).ConfigureAwait(false);
+            throw new BusinessException(ExportErrorCodes.Invalidated, 409, "a record of the export changed or is no longer available to you; the export was invalidated");
+        }
+
+        if (documentRefusal is not null)
+        {
+            await InvalidateAsync(context, job, ExportInvalidationReasons.AuthorizationChanged, cancellationToken).ConfigureAwait(false);
+            await AuditFailureAsync(context, exportJobId, documentRefusal, cancellationToken).ConfigureAwait(false);
+            throw DocumentContentRelease.Refused(documentRefusal); // the export was invalidated above; nothing is delivered
+        }
+
         await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Record, AuditActions.ExportDownloadStarted, "authorized export download admitted", null, "Success",
             new { exportJobId, downloadAuthorizationId, manifestSha256 = admission.Publication.ManifestSha256Hex }, cancellationToken).ConfigureAwait(false);
 
-        var state = new RecheckState(admission.AuthorizationRevision, check.ScopeExpiresOn, expectations);
+        var state = new RecheckState(admission.AuthorizationRevision, check.ScopeExpiresOn, expectations, verified.Manifest);
         var publishedOn = admission.Publication.PublishedOn;
         var stamp = (job.ReadyOn ?? publishedOn).UtcDateTime.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture) + "-" + admission.Publication.ManifestSha256Hex[..8];
         var csv = job.ExportFormatName == ExportFormats.Csv;
@@ -484,8 +510,11 @@ public sealed class ExportDownloadHandlers(
 
     // ---- Re-checks ----
 
-    private sealed class RecheckState(long authorizationRevision, DateTimeOffset? scopeExpiresOn, IReadOnlyList<ExportRecordExpectation> expectations)
+    private sealed class RecheckState(long authorizationRevision, DateTimeOffset? scopeExpiresOn, IReadOnlyList<ExportRecordExpectation> expectations, ExportManifestV1 manifest)
     {
+        /// <summary>The authenticated manifest (BL-DOCSEC-01 DS-1: its documents' recorded levels and registration revisions).</summary>
+        public ExportManifestV1 Manifest { get; } = manifest;
+
         public long AuthorizationRevision { get; set; } = authorizationRevision;
 
         /// <summary>The earliest scope expiry seen (C12 review finding 8: every Authority Check may report an earlier one; it never moves later).</summary>
@@ -552,6 +581,13 @@ public sealed class ExportDownloadHandlers(
                     throw new DocumentStreamInterruptedException("REVERIFICATION_FAILED");
                 }
 
+                // BL-DOCSEC-01 DS-1: the documents' release decisions are repeated whenever the authorization revision moved.
+                if (await DocumentSecurityRefusalAsync(Reader(context, admitted), admitted, state.Manifest, cancellationToken).ConfigureAwait(false) is { } refusal)
+                {
+                    await InvalidateAsync(context, admitted, ExportInvalidationReasons.AuthorizationChanged, CancellationToken.None).ConfigureAwait(false);
+                    throw new DocumentStreamInterruptedException(refusal);
+                }
+
                 state.AuthorizationRevision = check.AuthorizationRevision;
             }
         }
@@ -559,6 +595,29 @@ public sealed class ExportDownloadHandlers(
         {
             throw interrupted;
         }
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§5.5): the Authority's <c>ExportDownload</c> decision for every document of the manifest, naming the level and
+    /// registration revision recorded at generation. A manifest written before the feature records none; its documents were exported as
+    /// pre-feature (Secured, registration revision 0) documents, which is what the Authority reports for them while they stay unchanged.
+    /// Returns the first refusal code, or null when every document is still released. A failure to decide throws (fail closed).
+    /// </summary>
+    private async Task<string?> DocumentSecurityRefusalAsync(RequestContext context, ExportJob job, ExportManifestV1 manifest, CancellationToken cancellationToken)
+    {
+        foreach (var document in manifest.Documents)
+        {
+            var retained = manifest.Documents.Any(d => d.FileAttachmentId == document.FileAttachmentId && d.VersionNumber > document.VersionNumber);
+            var decision = await source.AuthorizeDocumentReleaseAsync(context, new ExportDocumentReleaseRequest(document.FormRecordId, document.FileAttachmentId, document.VersionNumber, retained,
+                DocumentContentReleasePurposes.ExportDownload, job.AuthorityExportAuthorizationId!.Value,
+                document.DocumentSecurityLevel ?? DocumentSecurityLevels.Secured, document.RegistrationRevision ?? 0), cancellationToken).ConfigureAwait(false);
+            if (!decision.Released)
+            {
+                return decision.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable;
+            }
+        }
+
+        return null;
     }
 
     internal static IReadOnlyList<ExportRecordExpectation> Expectations(ExportManifestV1 manifest) =>

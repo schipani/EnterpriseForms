@@ -76,6 +76,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IIntegrityIncidentAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C16 (SD-1)
         services.AddSingleton<IShareDetailsAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C10 M2 (WP-0 Section 3.5)
         services.AddSingleton<IRecordChallengeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C15 record access challenges
+        services.AddSingleton<IDocumentSecurityAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // BL-DOCSEC-01 DS-1 document security levels
         services.AddSingleton<IOrganizationOffboardingAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C17 organization offboarding
         services.AddSingleton<IOrganizationRosterAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IOwnerRecoveryNoticeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
@@ -106,6 +107,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Search.CrossFormSearch.IFieldConceptSearchSource>(sp => sp.GetRequiredService<EnterpriseForms.Application.Features.FormDesigner.FieldConcepts.FieldConceptHandlers>());
         services.AddSingleton<FormAccessHandlers>();
         services.AddSingleton<SecurityPolicyHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Organizations.DocumentSecurityPolicyHandlers>(); // BL-DOCSEC-01 DS-1
         services.AddSingleton<SecurityAdministratorsHandlers>();
         services.AddSingleton<SecurityAuditorsHandlers>();
         services.AddSingleton<OwnerRecoveryNoticeHandlers>();

@@ -89,7 +89,7 @@ public sealed class DocumentStreamInterruptedException(string reasonCode, Except
 /// version (a replacement is a change of the relevant content revision), and, for a share recipient, the Authority still lists the
 /// document as downloadable; an earlier version needs full read. Anything else stops the stream.
 /// </summary>
-public sealed record DocumentStreamAdmission(Guid FileAttachmentId, Guid FileAttachmentVersionId, bool HistoricVersion, long AuthorizationRevision)
+public sealed record DocumentStreamAdmission(Guid FileAttachmentId, Guid FileAttachmentVersionId, bool HistoricVersion, long AuthorizationRevision, int VersionNumber = 0)
 {
     public string? Evaluate(VerifiedRecord fresh)
     {
@@ -122,7 +122,7 @@ public sealed record DocumentStreamAdmission(Guid FileAttachmentId, Guid FileAtt
         verification.DownloadableItems?.Any(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == fileAttachmentId) == true;
 
     public static DocumentStreamAdmission Of(VerifiedRecord admitted, FileAttachmentVersion target, bool historic) =>
-        new(target.FileAttachmentId, target.FileAttachmentVersionId, historic, admitted.Verification.AuthorizationRevision);
+        new(target.FileAttachmentId, target.FileAttachmentVersionId, historic, admitted.Verification.AuthorizationRevision, target.VersionNumber);
 }
 
 /// <summary>

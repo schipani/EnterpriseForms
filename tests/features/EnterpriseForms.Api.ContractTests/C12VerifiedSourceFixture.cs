@@ -70,13 +70,16 @@ internal sealed class C12VerifiedSourceFixture
 
     public C12ExportWorld World { get; }
 
+    /// <summary>BL-DOCSEC-01 DS-1: the Authority's document-security stand-in the verified source asks for release decisions.</summary>
+    public BlDocSec01DocumentSecurityFake DocumentSecurity { get; } = new();
+
     public VerifiedExportRecordSource Source(C12ExportWorld world)
     {
         ArgumentNullException.ThrowIfNull(world);
         var stager = new RecordCandidateStager(Store, Authority, world.Clock, new NoWriteFaults());
         var fieldEncryption = C12ExportWorld.Create<IFieldEncryptionService>((method, _) => method.Name == "get_ProviderName" ? "Test" : throw new NotSupportedException(method.Name));
         var reader = new VerifiedRecordReader(Store, Authority, stager, fieldEncryption, world.Incidents);
-        return new VerifiedExportRecordSource(reader, stager, Authority, world.Storage, new CopyDecryption(), world.Incidents);
+        return new VerifiedExportRecordSource(reader, stager, Authority, world.Storage, new CopyDecryption(), world.Incidents, DocumentSecurity);
     }
 
     /// <summary>

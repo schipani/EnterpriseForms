@@ -51,7 +51,7 @@ public sealed partial class FormDesignerHandlers
     /// Phase C7 M2/M3 field entries (unchanged): per field, the type, classification and protection the catalog holds now plus the label
     /// and option snapshot this version froze.
     /// </summary>
-    private static List<object> RegistrationFields(FormLayout layout, Dictionary<Guid, FieldDefinition> catalogFields) =>
+    internal static List<object> RegistrationFields(FormLayout layout, Dictionary<Guid, FieldDefinition> catalogFields) =>
         layout.FieldElements
             .Where(e => e.FieldDefinitionId is { } id && catalogFields.ContainsKey(id))
             .GroupBy(e => e.FieldDefinitionId!.Value)
@@ -59,7 +59,7 @@ public sealed partial class FormDesignerHandlers
             {
                 var element = g.First();
                 var field = catalogFields[g.Key];
-                return (object)new
+                var entry = JsonSerializer.SerializeToNode(new
                 {
                     field_definition_id = field.FieldDefinitionId,
                     field_data_type = field.FieldDataType,
@@ -68,7 +68,20 @@ public sealed partial class FormDesignerHandlers
                     field_label = element.Label.Length > 300 ? element.Label[..300] : element.Label,
                     options = field.FieldDataType == "Option" ? (element.Options ?? []).Select(o => new { field_option_id = o.FieldOptionId, option_label = o.Label.Length > 300 ? o.Label[..300] : o.Label }).ToList() : null,
                     in_repeating_group = field.GroupDefinitionId is not null,
-                };
+                })!.AsObject();
+
+                // BL-DOCSEC-01 DS-1 (§9.4): only when the layout sets them, so every earlier manifest keeps its exact bytes and digest.
+                if (field.FieldDataType == "File" && g.Select(e => e.DocumentSecurity).FirstOrDefault(d => d is not null) is { } settings)
+                {
+                    entry["document_security"] = JsonSerializer.SerializeToNode(new
+                    {
+                        permitted_document_security_levels = settings.PermittedDocumentSecurityLevels,
+                        minimum_document_security_level = settings.MinimumDocumentSecurityLevel,
+                        default_document_security_level = settings.DefaultDocumentSecurityLevel,
+                    });
+                }
+
+                return (object)entry;
             })
             .ToList();
 
@@ -96,7 +109,7 @@ public sealed partial class FormDesignerHandlers
     /// Stages <paramref name="version"/> with the Authority before the business commit. Any refusal or failure throws, so the caller's
     /// transaction rolls back and nothing is published (a staged publication that was in fact recorded is withdrawn by recovery).
     /// </summary>
-    private async Task PrepareVersionWithAuthorityAsync(RequestContext context, Guid formDefinitionId, FormVersion version, FormLayout layout, List<object> fields, string digestHex, CancellationToken cancellationToken)
+    private async Task PrepareVersionWithAuthorityAsync(RequestContext context, Guid formDefinitionId, FormVersion version, FormLayout layout, List<object> fields, string digestHex, CancellationToken cancellationToken, bool useDevelopmentStepUp = false)
     {
         var payload = JsonSerializer.SerializeToElement(new
         {
@@ -107,6 +120,9 @@ public sealed partial class FormDesignerHandlers
             fields,
             form_title = string.IsNullOrWhiteSpace(layout.Title) ? null : (layout.Title.Length > 300 ? layout.Title[..300] : layout.Title),
         });
+        // BL-DOCSEC-01 DS-1 (§9.2): a loosening of a field's document-security settings needs step-up evidence at Prepare. It is added only
+        // when the caller supplied it, so every other Prepare payload keeps its exact bytes (and its idempotency digest).
+        payload = HumanCommandPayload.Serialize(payload, useDevelopmentStepUp);
         try
         {
             await SubmitPublicationCommandAsync(context, SecurityCommandKind.PrepareFormVersionPublication, formDefinitionId, payload, $"form-version-prepare:{version.FormVersionId:N}", $"stage version {version.VersionNumber} before publishing", cancellationToken).ConfigureAwait(false);

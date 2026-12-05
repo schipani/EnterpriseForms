@@ -874,7 +874,11 @@ public sealed class MigrationImportService(
                     continue;
                 }
 
-                upload ??= await documents.BeginAsync(context, new BeginUploadRequest(targetRecord, targetField, document.FileName, document.ContentType, document.ByteLength, replaces), key, cancellationToken).ConfigureAwait(false);
+                // BL-DOCSEC-01 DS-1 (§11.1): a migration has no Authority import authorization, so the intent is a NewDocument or Replacement
+                // intent bound at once to the signed package manifest's digest of these bytes (verified again as they are sent); the Authority
+                // refuses the Commit if the processed bytes differ.
+                upload ??= await documents.BeginAsync(context, new BeginUploadRequest(targetRecord, targetField, document.FileName, document.ContentType, document.ByteLength, replaces), key,
+                    new ServerDocumentContentBinding(document.Sha256Hex), cancellationToken).ConfigureAwait(false);
                 if (upload.FormRecordId != targetRecord || upload.FieldDefinitionId != targetField || upload.DeclaredSizeBytes != document.ByteLength || upload.ChunkSizeBytes != IImportDocumentWriter.ChunkSizeBytes)
                 {
                     throw new BusinessException(ImportErrorCodes.DocumentEvidenceMismatch, 423, "an upload session under this import's key does not belong to this document version");

@@ -1735,9 +1735,13 @@ internal sealed class C13ImportWorld
             return Task.FromResult(existing is null ? null : Response(existing));
         }
 
-        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: the server-side content binding of every Begin (the import's verified manifest digest, and the import authorization for version 1).</summary>
+        public List<ServerDocumentContentBinding> Bindings { get; } = [];
+
+        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken)
         {
             BeginCalls++;
+            Bindings.Add(binding);
             var existing = Sessions.FirstOrDefault(s => s.Key == idempotencyKey);
             if (existing is null)
             {

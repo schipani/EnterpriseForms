@@ -16,12 +16,12 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 namespace EnterpriseForms.Application.Features.Documents.Documents;
 
 /// <summary>Authorized document projection, version history, download (server-side decrypt) and removal (new content revision without the leaf).</summary>
-public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions)
+public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider storage, IFileEncryptionService encryption, VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, TimeProvider clock, ISecurityIncidentRecorder incidents, IDecryptionFailureRecorder decryptionFailures, DocumentStreamOptions streamOptions, IBrowserSessionStateAuthority sessions, IDocumentSecurityAuthority documentSecurity)
 {
     public async Task<IReadOnlyList<DocumentSummaryResponse>> ListAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
     {
         var verified = await reader.ReadAsync(context, formRecordId, ProtectedAction.Read, cancellationToken).ConfigureAwait(false);
-        return verified.AuthorizedAttachments.OrderBy(a => a.UploadedOn).Select(a => Summary(a, "Ready")).ToList();
+        return verified.AuthorizedAttachments.OrderBy(a => a.UploadedOn).Select(a => Summary(a, "Ready") with { DocumentSecurityLevel = verified.DocumentSecurityLevelOf(a.FileAttachmentId) }).ToList();
     }
 
     public async Task<DocumentDetailResponse> GetAsync(RequestContext context, Guid formRecordId, Guid fileAttachmentId, CancellationToken cancellationToken)
@@ -39,7 +39,7 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
         // other versions, uploads still processing or versions of aborted operations (their names, sizes and uploaders included).
         if (!verified.IsComplete)
         {
-            return new DocumentDetailResponse(Summary(current, "Ready"),
+            return new DocumentDetailResponse(Summary(current, "Ready") with { DocumentSecurityLevel = verified.DocumentSecurityLevelOf(current.FileAttachmentId) },
                 [new DocumentVersionResponse(current.FileAttachmentVersionId, current.VersionNumber, current.OriginalFileName, current.DetectedContentType, current.PlaintextSizeBytes, current.ScanVerdict,
                     current.ScannerName, current.UploadedOn, current.UploadedByUserId, "Current", current.ContentRevision)]);
         }
@@ -66,7 +66,7 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
                 IsDisposedByRetention = v.VersionNumber != current.VersionNumber && disposed.Contains(v.VersionNumber),
             })
             .ToList();
-        return new DocumentDetailResponse(Summary(current, "Ready"), listed);
+        return new DocumentDetailResponse(Summary(current, "Ready") with { DocumentSecurityLevel = verified.DocumentSecurityLevelOf(current.FileAttachmentId) }, listed);
     }
 
     /// <summary>DOC-MO1: the stable code of a committed document version whose stored ciphertext is confirmed missing.</summary>
@@ -114,6 +114,11 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
                 throw new BusinessException("NOT_FOUND", 404, "document not found");
             }
         }
+
+        // BL-DOCSEC-01 DS-1 (§5.5): the Authority's content-release decision before any byte leaves (level, registration, challenge);
+        // a refusal or an unavailable Authority releases nothing.
+        await documentSecurity.RequireReleasedAsync(context, formRecordId, fileAttachmentId, DocumentContentReleasePurposes.InteractiveDownload, cancellationToken,
+            attachmentVersionNumber: ReferenceEquals(target, current) ? null : target.VersionNumber).ConfigureAwait(false);
 
         // E3-M2c: the stored envelope with its signed schema and Envelope v2 columns; the verified reader dispatches on them (S-8).
         var envelope = VerifiedDocumentEnvelope.Of(target);
@@ -224,6 +229,23 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
         if (admission.Evaluate(fresh) is { } reason)
         {
             throw new DocumentStreamInterruptedException(reason);
+        }
+
+        // BL-DOCSEC-01 DS-1 (§5.5): the release decision is repeated with every re-check; a refusal or a failure to decide stops the stream.
+        DocumentContentReleaseDecision decision;
+        try
+        {
+            decision = await documentSecurity.DecideAsync(context, formRecordId, admission.FileAttachmentId, DocumentContentReleasePurposes.StreamRecheck, cancellationToken,
+                attachmentVersionNumber: admission.HistoricVersion ? admission.VersionNumber : null).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (DocumentStreamRechecks.Classify(ex, cancellationToken) is { } interrupted && !ReferenceEquals(interrupted, ex))
+        {
+            throw interrupted;
+        }
+
+        if (!decision.Released)
+        {
+            throw new DocumentStreamInterruptedException(decision.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable);
         }
     }
 
