@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "8cc887cc3c3b30ab59f1815ef9e54dbf1d3285fa638032ab0c0322e456ae3c9e",
-      "bytes": 468031
+      "sha256": "f6b72bd770186f645c8f5bcd00e627c122062602108116d836c2d87a3e9a0532",
+      "bytes": 469055
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
