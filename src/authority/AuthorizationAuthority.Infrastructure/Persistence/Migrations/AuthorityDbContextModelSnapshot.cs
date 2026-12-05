@@ -1017,6 +1017,336 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent", b =>
+                {
+                    b.Property<Guid>("DocumentAttachmentIntentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_attachment_intent_id");
+
+                    b.Property<byte[]>("BoundContentSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("bound_content_sha256");
+
+                    b.Property<Guid?>("ConsumedByContentChangeOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consumed_by_content_change_operation_id");
+
+                    b.Property<long>("DeclaredContentSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("declared_content_size_bytes");
+
+                    b.Property<Guid>("FieldDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_definition_id");
+
+                    b.Property<Guid>("FileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_attachment_id");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<int?>("ImportAttachmentOrdinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("import_attachment_ordinal");
+
+                    b.Property<Guid?>("ImportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_authorization_id");
+
+                    b.Property<string>("ImportBindingBasisName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("import_binding_basis_name");
+
+                    b.Property<byte[]>("ImportManifestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("import_manifest_digest");
+
+                    b.Property<string>("IntendedDocumentSecurityLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("intended_document_security_level");
+
+                    b.Property<long>("IntentAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("intent_authorization_revision");
+
+                    b.Property<DateTimeOffset?>("IntentClosedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("intent_closed_on");
+
+                    b.Property<string>("IntentClosureReasonCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("intent_closure_reason_code");
+
+                    b.Property<DateTimeOffset>("IntentCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("intent_created_on");
+
+                    b.Property<Guid>("IntentCreatorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("intent_creator_user_id");
+
+                    b.Property<DateTimeOffset>("IntentExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("intent_expires_on");
+
+                    b.Property<string>("IntentKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("intent_kind_name");
+
+                    b.Property<string>("IntentStateName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("intent_state_name");
+
+                    b.Property<byte[]>("IntentTokenDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("intent_token_digest");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int?>("ReplacedAttachmentVersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("replaced_attachment_version_number");
+
+                    b.Property<int?>("RestoreSourceAttachmentVersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("restore_source_attachment_version_number");
+
+                    b.Property<Guid?>("RestoreSourceFileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restore_source_file_attachment_id");
+
+                    b.Property<string>("UploadSessionReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("upload_session_reference");
+
+                    b.HasKey("DocumentAttachmentIntentId");
+
+                    b.HasIndex("IntentStateName", "IntentExpiresOn")
+                        .HasDatabaseName("ix_document_attachment_intent_expiry");
+
+                    b.HasIndex("OrganizationId", "FileAttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_attachment_intent_new_attachment")
+                        .HasFilter("replaced_attachment_version_number IS NULL");
+
+                    b.HasIndex("OrganizationId", "FileAttachmentId", "IntentStateName")
+                        .HasDatabaseName("ix_document_attachment_intent_attachment");
+
+                    b.HasIndex("OrganizationId", "ImportAuthorizationId", "FormRecordId", "FieldDefinitionId", "ImportAttachmentOrdinal", "ReplacedAttachmentVersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_attachment_intent_import_document")
+                        .HasFilter("intent_state_name = 'Consumed' AND import_attachment_ordinal IS NOT NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "ImportAuthorizationId", "FormRecordId", "FieldDefinitionId", "ImportAttachmentOrdinal", "ReplacedAttachmentVersionNumber"), false);
+
+                    b.ToTable("document_attachment_intents", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_attachment_intent_digests", "(intent_token_digest IS NULL OR octet_length(intent_token_digest) = 32) AND (bound_content_sha256 IS NULL OR octet_length(bound_content_sha256) = 32) AND (import_manifest_digest IS NULL OR octet_length(import_manifest_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_import_binding_basis", "import_binding_basis_name IS NULL OR (intent_kind_name = 'Import' AND replaced_attachment_version_number IS NOT NULL AND import_binding_basis_name IN ('ProducerChain','Phase1Fallback'))");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_import_ordinal", "import_attachment_ordinal IS NULL OR (intent_kind_name = 'Import' AND import_attachment_ordinal >= 0)");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_kind", "intent_kind_name IN ('NewDocument','Replacement','Restore','Import')");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_level", "intended_document_security_level IN ('Secured','Protected','Sealed')");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_shape", "(intent_kind_name = 'NewDocument' AND intent_token_digest IS NOT NULL AND replaced_attachment_version_number IS NULL AND restore_source_file_attachment_id IS NULL AND import_authorization_id IS NULL) OR (intent_kind_name = 'Replacement' AND intent_token_digest IS NOT NULL AND replaced_attachment_version_number >= 1 AND restore_source_file_attachment_id IS NULL AND import_authorization_id IS NULL) OR (intent_kind_name = 'Restore' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND restore_source_file_attachment_id IS NOT NULL AND restore_source_attachment_version_number >= 1 AND import_authorization_id IS NULL) OR (intent_kind_name = 'Import' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND (replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL AND import_manifest_digest IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_size", "declared_content_size_bytes >= 0 AND intent_expires_on > intent_created_on AND intent_authorization_revision >= 0");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_state", "(intent_state_name = 'Open' AND intent_closed_on IS NULL AND intent_closure_reason_code IS NULL AND consumed_by_content_change_operation_id IS NULL) OR (intent_state_name = 'Consumed' AND intent_closed_on IS NOT NULL AND intent_closure_reason_code IS NULL AND consumed_by_content_change_operation_id IS NOT NULL AND bound_content_sha256 IS NOT NULL) OR (intent_state_name = 'Abandoned' AND intent_closed_on IS NOT NULL AND intent_closure_reason_code IS NOT NULL AND consumed_by_content_change_operation_id IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment", b =>
+                {
+                    b.Property<Guid>("DocumentSecurityLegacyAttachmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_security_legacy_attachment_id");
+
+                    b.Property<long>("CutOverContentRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cut_over_content_revision");
+
+                    b.Property<Guid>("FileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_attachment_id");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<DateTimeOffset>("LegacyRecordedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("legacy_recorded_on");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("DocumentSecurityLegacyAttachmentId");
+
+                    b.HasIndex("OrganizationId", "FileAttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_security_legacy_attachment");
+
+                    b.ToTable("document_security_legacy_attachments", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_security_legacy_attachment_revision", "cut_over_content_revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration", b =>
+                {
+                    b.Property<Guid>("DocumentSecurityRegistrationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_security_registration_id");
+
+                    b.Property<string>("DocumentSecurityLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("document_security_level");
+
+                    b.Property<Guid>("FileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_attachment_id");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("RegisteredByContentChangeOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registered_by_content_change_operation_id");
+
+                    b.Property<long>("RegisteredOnContentRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("registered_on_content_revision");
+
+                    b.Property<DateTimeOffset>("RegistrationCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registration_created_on");
+
+                    b.Property<long>("RegistrationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("registration_revision");
+
+                    b.HasKey("DocumentSecurityRegistrationId");
+
+                    b.HasIndex("OrganizationId", "FileAttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_security_registration_attachment");
+
+                    b.HasIndex("OrganizationId", "FormRecordId")
+                        .HasDatabaseName("ix_document_security_registration_record");
+
+                    b.ToTable("document_security_registrations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_security_registration_level", "document_security_level IN ('Secured','Protected','Sealed')");
+
+                            t.HasCheckConstraint("ck_document_security_registration_revision", "registration_revision >= 1 AND registered_on_content_revision >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy", b =>
+                {
+                    b.Property<Guid>("OrganizationDocumentSecurityPolicyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_document_security_policy_id");
+
+                    b.Property<long>("DocumentSecurityPolicyRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("document_security_policy_revision");
+
+                    b.Property<string>("EnforcementActivatedByOperatorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("enforcement_activated_by_operator_name");
+
+                    b.Property<DateTimeOffset?>("EnforcementActivatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enforcement_activated_on");
+
+                    b.Property<long?>("EnforcementCutOverContentRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("enforcement_cut_over_content_revision");
+
+                    b.Property<string>("EnforcementPhaseName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("enforcement_phase_name");
+
+                    b.Property<string>("MinimumDocumentSecurityLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("minimum_document_security_level");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PermittedDocumentSecurityLevels")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("permitted_document_security_levels");
+
+                    b.Property<DateTimeOffset>("PolicyUpdatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("policy_updated_on");
+
+                    b.Property<Guid?>("UpdatedBySecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_security_command_id");
+
+                    b.HasKey("OrganizationDocumentSecurityPolicyId");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_organization_document_security_policy_org");
+
+                    b.ToTable("organization_document_security_policies", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_document_security_policy_minimum", "minimum_document_security_level IN ('Secured','Protected','Sealed')");
+
+                            t.HasCheckConstraint("ck_organization_document_security_policy_permitted", "permitted_document_security_levels IN ('Secured','Protected','Sealed','Secured,Protected','Secured,Sealed','Protected,Sealed','Secured,Protected,Sealed')");
+
+                            t.HasCheckConstraint("ck_organization_document_security_policy_phase", "(enforcement_phase_name = 'IntentsRecorded' AND enforcement_cut_over_content_revision IS NULL AND enforcement_activated_on IS NULL AND enforcement_activated_by_operator_name IS NULL) OR (enforcement_phase_name = 'Enforced' AND enforcement_cut_over_content_revision >= 0 AND enforcement_activated_on IS NOT NULL AND enforcement_activated_by_operator_name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_organization_document_security_policy_revision", "document_security_policy_revision >= 0");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant", b =>
                 {
                     b.Property<Guid>("DataGovernanceGrantId")
@@ -1632,6 +1962,14 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("business_form_version_id");
 
+                    b.Property<int?>("DocumentSecurityBaselineVersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_security_baseline_version_number");
+
+                    b.Property<byte[]>("DocumentSecurityConfirmationDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("document_security_confirmation_digest");
+
                     b.Property<string>("FieldManifestJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -1698,6 +2036,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("form_version_publications", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_form_version_publication_digest", "octet_length(layout_digest) = 32");
+
+                            t.HasCheckConstraint("ck_form_version_publication_document_security", "(document_security_confirmation_digest IS NULL AND document_security_baseline_version_number IS NULL) OR (octet_length(document_security_confirmation_digest) = 32 AND document_security_baseline_version_number >= 0)");
 
                             t.HasCheckConstraint("ck_form_version_publication_number", "form_version_number >= 1");
 
@@ -7721,6 +8061,50 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_manifest_leaf_commit");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_attachment_intent_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_security_legacy_attachment_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_security_registration_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_document_security_policy_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.DataGovernanceGrant", b =>

@@ -3851,7 +3851,7 @@
         "tags": [
           "Documents"
         ],
-        "summary": "Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none.",
+        "summary": "Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none. BL-DOCSEC-01 DS-1: registers the Authority document intent (the Authority allocates the attachment id; a refused or failed registration refuses the Begin, with the Authority's code, e.g. DOCUMENT_SECURITY_LEVEL_UNAVAILABLE) and returns its one-time documentIntentToken in this response only (never on a replay).",
         "operationId": "BeginUploadSession",
         "requestBody": {
           "content": {
@@ -3866,6 +3866,48 @@
         "responses": {
           "201": {
             "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/upload-sessions/{uploadSessionId}/content-binding": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: binds the SHA-256 of the exact uploaded bytes to the session's Authority intent with the token from Begin, after every chunk is acknowledged and before complete. 403 DOCUMENT_INTENT_TOKEN_INVALID, 409 DOCUMENT_INTENT_ALREADY_BOUND / DOCUMENT_INTENT_NOT_OPEN / UPLOAD_INCOMPLETE. The Authority refuses a commit whose processed bytes have another digest.",
+        "operationId": "BindUploadSessionContent",
+        "parameters": [
+          {
+            "name": "uploadSessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindUploadContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -8226,6 +8268,87 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrganizationRecordSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/document-security-policy": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "The organization's document security policy (organization owner). ETag carries the policy revision.",
+        "operationId": "GetOrganizationDocumentSecurityPolicy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Changes the organization's document security policy through the UpdateDocumentSecurityPolicy security command (organization owner; step-up; Idempotency-Key; If-Match with the policy ETag: 412 stale, 428 missing).",
+        "operationId": "UpdateOrganizationDocumentSecurityPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDocumentSecurityPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityPolicyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/current/document-security-policy/impact-preview": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Counts what a proposed document security policy would affect (organization owner); changes nothing.",
+        "operationId": "PreviewOrganizationDocumentSecurityPolicyImpact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDocumentSecurityPolicyImpactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityPolicyImpactResponse"
                 }
               }
             }
@@ -14820,6 +14943,27 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "requestedDocumentSecurityLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BindUploadContentRequest": {
+        "required": [
+          "documentIntentToken",
+          "contentSha256Hex"
+        ],
+        "type": "object",
+        "properties": {
+          "documentIntentToken": {
+            "type": "string"
+          },
+          "contentSha256Hex": {
+            "type": "string"
           }
         }
       },
@@ -17618,6 +17762,98 @@
           }
         }
       },
+      "DocumentSecurityPolicyImpactResponse": {
+        "required": [
+          "fieldsWithChangedEffectiveSettings",
+          "fieldsAcceptingNoNewDocuments",
+          "documentsBelowNewMinimum",
+          "documentSecurityPolicyRevision",
+          "proposalRefusalReasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldsWithChangedEffectiveSettings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fieldsAcceptingNoNewDocuments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentsBelowNewMinimum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentSecurityPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "proposalRefusalReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DocumentSecurityPolicyResponse": {
+        "required": [
+          "permittedDocumentSecurityLevels",
+          "minimumDocumentSecurityLevel",
+          "documentSecurityPolicyRevision",
+          "enforcementPhaseName",
+          "availableDocumentSecurityLevels",
+          "isDefaultPolicy"
+        ],
+        "type": "object",
+        "properties": {
+          "permittedDocumentSecurityLevels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimumDocumentSecurityLevel": {
+            "type": "string"
+          },
+          "documentSecurityPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "enforcementPhaseName": {
+            "type": "string"
+          },
+          "availableDocumentSecurityLevels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isDefaultPolicy": {
+            "type": "boolean"
+          }
+        }
+      },
       "DocumentSummaryResponse": {
         "required": [
           "fileAttachmentId",
@@ -17680,6 +17916,12 @@
           },
           "inAcceptedManifest": {
             "type": "boolean"
+          },
+          "documentSecurityLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "isDisposedByRetention": {
             "type": "boolean"
@@ -24814,6 +25056,30 @@
           }
         }
       },
+      "PreviewDocumentSecurityPolicyImpactRequest": {
+        "required": [
+          "permittedDocumentSecurityLevels",
+          "minimumDocumentSecurityLevel"
+        ],
+        "type": "object",
+        "properties": {
+          "permittedDocumentSecurityLevels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimumDocumentSecurityLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ProbeResponse": {
         "required": [
           "probeStatus",
@@ -24944,6 +25210,10 @@
           },
           "changeReason": {
             "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -31144,6 +31414,40 @@
           }
         }
       },
+      "UpdateDocumentSecurityPolicyRequest": {
+        "required": [
+          "permittedDocumentSecurityLevels",
+          "minimumDocumentSecurityLevel"
+        ],
+        "type": "object",
+        "properties": {
+          "permittedDocumentSecurityLevels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimumDocumentSecurityLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "UpdateFieldConceptRequest": {
         "required": [
           "expectedFieldConceptRevision"
@@ -32288,6 +32592,24 @@
             "format": "int32"
           },
           "scanVerdict": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentIntentToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentContentBound": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "documentSecurityLevel": {
             "type": [
               "null",
               "string"

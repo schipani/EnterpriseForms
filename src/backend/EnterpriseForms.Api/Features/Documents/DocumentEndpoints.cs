@@ -19,11 +19,20 @@ public static class DocumentEndpoints
 
         sessions.MapPost("/", static async Task<Created<UploadSessionResponse>> (BeginUploadRequest request, HttpContext http, UploadSessionHandlers handlers, CancellationToken cancellationToken) =>
             {
+                http.Response.Headers.CacheControl = "no-store"; // BL-DOCSEC-01 DS-1: the response may carry the one-time intent token
                 var response = await handlers.BeginAsync(BusinessAuthentication.RequireContext(http), request, FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false);
                 return TypedResults.Created($"{ApiVersions.V1Prefix}/upload-sessions/{response.UploadSessionId:D}", response);
             })
             .WithName("BeginUploadSession")
-            .WithSummary("Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none.");
+            .WithSummary("Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none. BL-DOCSEC-01 DS-1: registers the Authority document intent (the Authority allocates the attachment id; a refused or failed registration refuses the Begin, with the Authority's code, e.g. DOCUMENT_SECURITY_LEVEL_UNAVAILABLE) and returns its one-time documentIntentToken in this response only (never on a replay).");
+
+        sessions.MapPost("/{uploadSessionId:guid}/content-binding", static async Task<Ok<UploadSessionResponse>> (Guid uploadSessionId, BindUploadContentRequest request, HttpContext http, UploadSessionHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handlers.BindContentAsync(BusinessAuthentication.RequireContext(http), uploadSessionId, request, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("BindUploadSessionContent")
+            .WithSummary("BL-DOCSEC-01 DS-1: binds the SHA-256 of the exact uploaded bytes to the session's Authority intent with the token from Begin, after every chunk is acknowledged and before complete. 403 DOCUMENT_INTENT_TOKEN_INVALID, 409 DOCUMENT_INTENT_ALREADY_BOUND / DOCUMENT_INTENT_NOT_OPEN / UPLOAD_INCOMPLETE. The Authority refuses a commit whose processed bytes have another digest.");
 
         sessions.MapPut("/{uploadSessionId:guid}/chunks/{chunkIndex:int}", static async Task<Ok<UploadChunkReceiptResponse>> (Guid uploadSessionId, int chunkIndex, HttpContext http, UploadSessionHandlers handlers, CancellationToken cancellationToken) =>
             {

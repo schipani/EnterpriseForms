@@ -30,6 +30,8 @@ export const TIMELINE_COMMAND_KINDS = [
   "RemoveTeamMember",
   "UpdateFormUsers",
   "UpdateMandatoryPolicy",
+  // BL-DOCSEC-01 DS-1: the organization document security policy (previous and new levels; never the step-up evidence).
+  "UpdateDocumentSecurityPolicy",
   "ReclassifyField",
   "PublishFormSecurityRevision",
   "ApproveFieldSearch",

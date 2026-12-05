@@ -112,6 +112,28 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DATA_GOVERNANCE_GRANT_REQUIRED` | — | — | This export needs an approved data-governance grant | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DATA_GOVERNANCE_GRANT_SELF_APPROVAL` | — | — | You cannot decide your own data-governance request | L-MIGX (Exports, C17); Authority pass-through (DataGovernanceErrorCodes) |
 | `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
+| `DOCUMENT_IMPORT_BINDING_UNVERIFIED` | — | — | An imported document could not be verified against the approved import; it was not added | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_ALREADY_BOUND` | — | — | This upload was already confirmed; start a new upload for another file | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_CONTENT_UNBOUND` | — | — | The content of this upload was never confirmed; upload the file again | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_HELD_BY_ANOTHER_USER` | — | — | Another person is uploading a version of this document; try again when their upload is finished | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_INVALID` | — | — | This upload has no valid document intent; start the upload again | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_MISMATCH` | — | — | The processed file does not match what this upload was started for; it was not added | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_REQUIRED` | — | — | No upload was registered for this document change; upload the file again | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_INTENT_TOKEN_INVALID` | — | — | The upload's content could not be confirmed; start the upload again | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_PIN_REQUIRED` | — | — | This document is Protected; its content is not released without its PIN | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_RELEASE_SESSION_REQUIRED` | — | — | Your session could not be confirmed; sign in again to open this document | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_RESTORE_SOURCE_UNVERIFIED` | — | — | The document version to restore could not be verified; nothing was restored | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SCAN_VERDICT_REJECTED` | — | — | The document did not pass scanning; it was not added to the record | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_DECISION_UNAVAILABLE` | — | — | Whether this document may be released could not be confirmed; nothing was released | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_LEVEL_NOT_PERMITTED` | — | — | This document security level is not permitted for this field | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_LEVEL_UNAVAILABLE` | — | — | This document security level is not available | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_MINIMUM` | — | — | This document security level is below the field's minimum | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_POLICY_INVALID` | — | — | The document security policy is not valid | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_POLICY_REVISION_STALE` | — | — | The document security policy changed since it was read; reload it and try again | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_REGISTRATION_MISSING` | — | — | This document has no document security registration; its content is not released | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `DOCUMENT_SECURITY_WITHHELD` | — | — | This document's security level does not allow it to be exported | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `EXPORT_DOCUMENT_SECURITY_CHANGED` | — | — | The security of a document in this export changed after it was prepared; the export was invalidated | Authority pass-through (BL-DOCSEC-01 DS-1) |
+| `EXPORT_DOCUMENT_REPLACED` | — | — | A document in this export was replaced while the export was being prepared; the export was invalidated | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-1, C-253 N-5) |
 | `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
 | `FORM_DEFINITION_MISSING` | — | — | Form definition missing | L-MIGX (Exports, C17) |
 | `GOVERNANCE_GRANT_NOT_EXECUTED` | — | — | The data-governance grant is not executed by this export | L-MIGX (Exports, C17) |
@@ -128,6 +150,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_RELEASE_EVIDENCE_UNAVAILABLE` | — | — | The Authorization Authority has not yet confirmed that the import ended, or its evidence is incomplete. Try again later. | L-IMPREC (C16 Imports) |
 | `IMPORT_RELEASE_TENANT_MISMATCH` | — | — | The import's rows belong to another organization. Its source keys stay held. | L-IMPREC (C16 Imports) |
 | `INVALID_REQUEST` | `GRANT_REASON_INVALID` | minLength:number, maxLength:number | The reason must be {minLength} to {maxLength} characters | L-MIGX (Exports, C17) |
+| `INVALID_REQUEST` | `UPLOAD_CONTENT_BINDING_INVALID` | — | The upload's content digest or confirmation token is not valid | L-BE-TEXT (Documents, BL-DOCSEC-01 DS-1) |
 | `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Retention) |
 | `MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED` | — | — | A migration import creates forms: the designer role is required | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING` | — | — | A document version of the package has no file content in the package and was not imported | L-MIGI (C17 Imports) |
@@ -231,6 +254,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DOCUMENT_REJECTED` | — | — | The document did not pass scanning | L-BE-TEXT (Documents, Imports) |
 | `DOCUMENT_REPLACE_REQUIRES_OWNER_GRANT` | — | — | Only a share granted directly by the record owner may allow replacing a document | Authority pass-through (AuthorityErrorCodes) |
 | `DOCUMENT_REPLACE_SHARE_AMBIGUOUS` | — | — | More than one share authorizes this replacement; the share it extends must be unique | Authority pass-through (AuthorityErrorCodes) |
+| `DOCUMENT_VERSION_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy (normally never shown: mapped to `CONTENT_DISPOSED_BY_RETENTION` before it reaches the browser; catalogued with the same text as a fallback) | Authority pass-through, mapped (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_VERSION_EVIDENCE_UNAVAILABLE` | — | — | The attachment has no verified version evidence yet; it can be shared after the record's next accepted change | Authority pass-through (AuthorityErrorCodes) |
 | `DOCUMENT_VERSION_SUPERSEDED` | — | — | Another version of this document was accepted after this upload was processed; upload it again | L-BE-TEXT (Documents) |
 | `DUPLICATE_EXCLUDED` | — | — | Duplicate excluded | L-BE-TEXT (Imports) |
@@ -1483,6 +1507,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `RetentionLegalHoldPlaced` | timelineKind | Retention legal hold placed | L-RET (C16-AIR-01) |
 | `RetentionLegalHoldReleased` | timelineKind | Retention legal hold released | L-RET (C16-AIR-01) |
 | `UnarchiveFormDefinition` | timelineKind | Unarchive Form Definition | L-BE-TEXT |
+| `UpdateDocumentSecurityPolicy` | timelineKind | Organization document security policy updated | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
 | `actor_authority_user_id` | timelineDetailKey | Actor authority user id | L-BE-TEXT |
@@ -1525,6 +1550,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `discovery_mode_name` | timelineDetailKey | Discovery mode | L-BE-TEXT |
 | `document_count` | timelineDetailKey | Document count | L-BE-TEXT |
 | `document_entry_count` | timelineDetailKey | Document entry count | L-BE-TEXT |
+| `document_security_policy_revision` | timelineDetailKey | Document security policy revision | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `documents_included` | timelineDetailKey | Documents included | L-BE-TEXT |
 | `download_authorization_expires_on` | timelineDetailKey | Download authorization expires on | L-BE-TEXT |
 | `dry_run_digest` | timelineDetailKey | Dry run digest | L-BE-TEXT |
@@ -1581,6 +1607,10 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `member_user_id` | timelineDetailKey | Member user id | L-BE-TEXT |
 | `membership_request_id` | timelineDetailKey | Membership request id | L-BE-TEXT |
 | `migration_import_job_id` | timelineDetailKey | Migration import job id | L-MIGI (C17) |
+| `minimum_document_security_level` | timelineDetailKey | Minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `permitted_document_security_levels` | timelineDetailKey | Permitted document security levels | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `previous_minimum_document_security_level` | timelineDetailKey | Previous minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `previous_permitted_document_security_levels` | timelineDetailKey | Previous permitted document security levels | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `source_principal_id` | timelineDetailKey | Source principal id | L-MIGI (C17 review C17-M7) |
 | `source_principal_kind` | timelineDetailKey | Source principal kind | L-MIGI (C17 review C17-M7) |
 | `minimum_field_classification` | timelineDetailKey | Minimum field classification | L-BE-TEXT |

@@ -10,10 +10,11 @@ export interface AppRuntime {
 }
 
 /** One runtime per tab, created before the authenticated bootstrap and never re-created on navigation (ADR-PB-007). */
-export function createRuntime(options: { createWorker?: () => Worker; coordinator?: IRequestCoordinator } = {}): AppRuntime {
+export function createRuntime(options: { createWorker?: () => Worker; createDigestWorker?: () => Worker; coordinator?: IRequestCoordinator } = {}): AppRuntime {
   const coordinator = options.coordinator ?? new RequestCoordinator(options.createWorker ? { createWorker: options.createWorker } : {});
   const api = createApiClient(coordinator);
-  return { coordinator, api, uploads: new UploadManager(api) };
+  // BL-DOCSEC-01 DS-1: upload content digests are computed in the upload manager's own worker (main thread when unavailable).
+  return { coordinator, api, uploads: new UploadManager(api, options.createDigestWorker ? { createDigestWorker: options.createDigestWorker } : {}) };
 }
 
 const RuntimeContext = createContext<AppRuntime | null>(null);

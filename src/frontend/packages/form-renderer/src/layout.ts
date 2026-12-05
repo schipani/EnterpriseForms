@@ -43,6 +43,26 @@ const upload = z
   })
   .strict();
 
+/**
+ * BL-DOCSEC-01 DS-1 (§9.4): a File field's document-security settings (optional; absent means the pre-feature default: Secured and
+ * Protected permitted, minimum and default Secured). Mirrors the server's layout validation; the Authority alone decides effective
+ * levels. No Designer controls edit these yet (DS-2b); they round-trip unchanged.
+ */
+export const DOCUMENT_SECURITY_LEVELS = ["Secured", "Protected"] as const;
+export type DocumentSecurityLevel = (typeof DOCUMENT_SECURITY_LEVELS)[number];
+const documentSecurityRank = (level: DocumentSecurityLevel) => DOCUMENT_SECURITY_LEVELS.indexOf(level);
+const documentSecurity = z
+  .object({
+    permittedDocumentSecurityLevels: z.array(z.enum(DOCUMENT_SECURITY_LEVELS)).min(1),
+    minimumDocumentSecurityLevel: z.enum(DOCUMENT_SECURITY_LEVELS),
+    defaultDocumentSecurityLevel: z.enum(DOCUMENT_SECURITY_LEVELS),
+  })
+  .strict()
+  .refine((s) => new Set(s.permittedDocumentSecurityLevels).size === s.permittedDocumentSecurityLevels.length, "A permitted level is repeated")
+  .refine((s) => s.permittedDocumentSecurityLevels.every((l) => documentSecurityRank(l) >= documentSecurityRank(s.minimumDocumentSecurityLevel)), "A permitted level is below the minimum")
+  .refine((s) => s.permittedDocumentSecurityLevels.includes(s.defaultDocumentSecurityLevel), "The default level is not permitted");
+export type DocumentSecuritySettings = z.infer<typeof documentSecurity>;
+
 /** Published declaration of a field's classification and storage protection (ADR-PB-004); informational for the renderer. */
 const protection = z.object({ classification: z.enum(["Public", "Internal", "Confidential", "Restricted"]), protectionMode: z.enum(["Standard", "ApplicationEncrypted"]) }).strict();
 
@@ -209,6 +229,7 @@ const documentElement = z
     validation: validation.optional(),
     upload: upload.optional(),
     protection: protection.optional(),
+    documentSecurity: documentSecurity.optional(),
     /** v3: translations of the label and help text, per form language. */
     translations: perLanguage({ label: translatedText(200).optional(), helpText: translatedText(1000).optional() }).optional(),
   })

@@ -1,6 +1,7 @@
 import { RuntimeProvider, SessionProvider, createRuntime, presentError } from "@enterpriseforms/app-runtime";
 import { setLanguageSource } from "@enterpriseforms/i18n";
 import { formattingLanguageSource } from "@enterpriseforms/ui";
+import UploadDigestWorker from "@enterpriseforms/upload-manager/digest-worker?worker";
 import CoordinatorWorker from "@enterpriseforms/work-queue/worker?worker";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -20,7 +21,12 @@ setLanguageSource(formattingLanguageSource);
  * state, BFF session provider, router. Features are composed through their public entrypoints only (ADR-ARCH-001).
  */
 export function App() {
-  const [runtime] = useState(() => createRuntime({ createWorker: () => new CoordinatorWorker({ name: "request-coordinator" }) }));
+  const [runtime] = useState(() =>
+    createRuntime({
+      createWorker: () => new CoordinatorWorker({ name: "request-coordinator" }),
+      createDigestWorker: () => new UploadDigestWorker({ name: "upload-digest" }),
+    }),
+  );
   const [queryClient] = useState(
     () =>
       new QueryClient({

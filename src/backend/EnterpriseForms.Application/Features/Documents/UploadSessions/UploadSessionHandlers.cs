@@ -26,9 +26,19 @@ public static class UploadLimits
 /// server-side) → complete (durable job) → [worker: scan, encrypt, store] → commit (user session binds the signed
 /// attachment version into the record manifest; only then is the document Ready).
 /// </summary>
-public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, IFileStorageProvider storage, VerifiedRecordReader reader, RecordCandidateStager stager, TimeProvider clock)
+public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, IFileStorageProvider storage, VerifiedRecordReader reader, RecordCandidateStager stager, TimeProvider clock, IDocumentSecurityAuthority documentSecurity)
 {
-    public async Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        BeginCoreAsync(context, request, idempotencyKey, null, cancellationToken);
+
+    /// <summary>BL-DOCSEC-01 DS-1: Begin for a job-driven upload whose content digest the server already holds from a verified manifest.</summary>
+    public Task<UploadSessionResponse> BeginWithServerBindingAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        return BeginCoreAsync(context, request, idempotencyKey, binding, cancellationToken);
+    }
+
+    private async Task<UploadSessionResponse> BeginCoreAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding? serverBinding, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
@@ -43,8 +53,14 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             var existing = await scope.FindUploadSessionByIdempotencyAsync(context.OrganizationId, context.LocalUserId, idempotencyKey, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
+                // A replay never returns the intent token (it is not persisted): a browser without the token in memory restarts the upload.
                 return await ToResponseAsync(scope, existing, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        if (request.RequestedDocumentSecurityLevel is { } requestedLevel && !DocumentSecurityLevels.IsKnown(requestedLevel))
+        {
+            throw new BusinessException(DocumentSecurityErrorCodes.LevelUnavailable, 422, "the requested document security level is not available");
         }
 
         // Authorization: the record must verify and the caller must hold Edit (owner or parent owner); document fields come from the layout.
@@ -95,8 +111,13 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             throw new BusinessException("NOT_FOUND", 404, "attachment to replace is not part of the accepted record content");
         }
 
-        var now = clock.GetUtcNow();
         var sessionId = Guid.CreateVersion7();
+
+        // BL-DOCSEC-01 DS-1 (§4.3 Phase 1, §11.1): every Begin registers an Authority intent; the Authority allocates the new attachment's
+        // id, checks Edit or share-Replace, the record challenge and the level. A refused or failed registration refuses the Begin (fail
+        // closed); nothing is opened without an intent.
+        var intent = await RegisterIntentAsync(context, request, sessionId, serverBinding, DocumentCurrentAttachmentRow.From(verified.ObservedItems, request.ReplacesFileAttachmentId), cancellationToken).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
         var chunkCount = (int)Math.Ceiling(request.SizeBytes / (double)UploadLimits.ChunkSizeBytes);
         var session = new UploadSession
         {
@@ -118,14 +139,134 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             SessionCreatedOn = now,
             SessionExpiresOn = now.Add(UploadLimits.SessionLifetime),
             SessionModifiedOn = now,
+            RequestedDocumentSecurityLevel = intent.IntendedDocumentSecurityLevel,
+            AuthorityAllocatedAttachmentId = intent.FileAttachmentId,
+            AuthorityDocumentIntentId = intent.DocumentAttachmentIntentId,
         };
 
-        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        try
         {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             scope.AddUploadSession(session);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Document, AuditActions.DocumentUploadStarted, "upload session opened", request.FormRecordId, fieldDefinitionId: request.FieldDefinitionId, targetEntityType: "upload_session", targetEntityId: sessionId, metadata: new { sizeBytes = request.SizeBytes, chunkCount });
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return await ToResponseAsync(scope, session, cancellationToken).ConfigureAwait(false);
+            var response = await ToResponseAsync(scope, session, cancellationToken).ConfigureAwait(false);
+            // The token goes to the browser once, in this response only; restore, import and server-bound intents never expose one.
+            return response with { DocumentIntentToken = serverBinding is null ? intent.IntentTokenBase64 : null, DocumentContentBound = intent.ContentBound || serverBinding is not null };
+        }
+        catch
+        {
+            // The session was not recorded: withdraw its intent (best effort; the Authority's backstop abandons an orphan otherwise).
+            await TryAbandonIntentAsync(context, intent.DocumentAttachmentIntentId, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§5.2 step 4): forwards the browser's intent token and the SHA-256 of the exact bytes it sent to the Authority,
+    /// after every chunk was acknowledged. The token and digest are not stored here; the Authority checks the token and binds the digest,
+    /// and refuses a Commit whose processed bytes have another digest.
+    /// </summary>
+    public async Task<UploadSessionResponse> BindContentAsync(RequestContext context, Guid uploadSessionId, BindUploadContentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.ContentSha256Hex is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit) || string.IsNullOrEmpty(request.DocumentIntentToken) || request.DocumentIntentToken.Length > 100)
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "a 64-character SHA-256 hex digest and the intent token are required") { Reason = ErrorReason.Of("UPLOAD_CONTENT_BINDING_INVALID") };
+        }
+
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var session = await RequireOwnedSessionAsync(scope, context, uploadSessionId, cancellationToken).ConfigureAwait(false);
+        if (session.SessionState != UploadSessionStates.Open)
+        {
+            throw new BusinessException("UPLOAD_SESSION_NOT_OPEN", 409, "the content of a session is bound before it is completed");
+        }
+
+        RequireUnexpired(session);
+        if (ReceivedIndexes(session.ReceivedChunkBitmap).Count != session.ExpectedChunkCount)
+        {
+            throw new BusinessException("UPLOAD_INCOMPLETE", 409, "not every chunk has been received");
+        }
+
+        if (session.AuthorityDocumentIntentId is not { } intentId)
+        {
+            throw new BusinessException(DocumentSecurityErrorCodes.IntentInvalid, 409, "this upload session has no document intent; start the upload again");
+        }
+
+        DocumentAttachmentIntentState state;
+        try
+        {
+            state = await documentSecurity.BindDocumentIntentContentAsync(context.ToDelegatedUser(),
+                new BindDocumentIntentContentRequest(context.OrganizationId, intentId, request.DocumentIntentToken, digest.ToLowerInvariant()), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw DocumentSecurityRefusals.ToBusiness(ex);
+        }
+
+        var response = await ToResponseAsync(scope, session, cancellationToken).ConfigureAwait(false);
+        return response with { DocumentContentBound = state.ContentBound };
+    }
+
+    /// <summary>
+    /// Registers the session's intent with the Authority. Interactive uploads register a NewDocument or Replacement intent (the token is
+    /// returned once); server-bound uploads register an Import intent (every C13 version: the first, and later versions of the same
+    /// imported attachment, both bound by the Authority to its import evidence) or a NewDocument/Replacement intent bound at once (C17
+    /// migration, which has no Authority import authorization). A replacement presents the attachment's current row from the verified
+    /// snapshot; the Authority uses it only for a head accepted before C10 WP8 and only after checking it is the accepted row.
+    /// </summary>
+    private async Task<DocumentAttachmentIntentResult> RegisterIntentAsync(RequestContext context, BeginUploadRequest request, Guid sessionId, ServerDocumentContentBinding? serverBinding, DocumentCurrentAttachmentRow? currentRow, CancellationToken cancellationToken)
+    {
+        var user = context.ToDelegatedUser();
+        var import = serverBinding?.ImportBinding is not null;
+        var kind = import ? DocumentIntentKinds.Import : request.ReplacesFileAttachmentId is null ? DocumentIntentKinds.NewDocument : DocumentIntentKinds.Replacement;
+        DocumentAttachmentIntentResult intent;
+        try
+        {
+            intent = await documentSecurity.RegisterDocumentIntentAsync(user, new RegisterDocumentIntentRequest(context.OrganizationId, request.FormRecordId, request.FieldDefinitionId, kind, request.SizeBytes,
+                "upload-session:" + sessionId.ToString("N"), request.RequestedDocumentSecurityLevel, request.ReplacesFileAttachmentId,
+                ImportBinding: import ? serverBinding!.ImportBinding : null, CurrentAttachmentRow: request.ReplacesFileAttachmentId is null ? null : currentRow), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw DocumentSecurityRefusals.ToBusiness(ex);
+        }
+
+        if (serverBinding is null || import)
+        {
+            return intent;
+        }
+
+        // The job holds the verified manifest digest: bind it now, with the token, which never leaves this call.
+        try
+        {
+            var bound = await documentSecurity.BindDocumentIntentContentAsync(user,
+                new BindDocumentIntentContentRequest(context.OrganizationId, intent.DocumentAttachmentIntentId, intent.IntentTokenBase64 ?? string.Empty, serverBinding.ContentSha256Hex.ToLowerInvariant()), cancellationToken).ConfigureAwait(false);
+            return intent with { IntentTokenBase64 = null, ContentBound = bound.ContentBound };
+        }
+        catch (AuthorityClientException ex)
+        {
+            await TryAbandonIntentAsync(context, intent.DocumentAttachmentIntentId, CancellationToken.None).ConfigureAwait(false);
+            throw DocumentSecurityRefusals.ToBusiness(ex);
+        }
+        catch
+        {
+            await TryAbandonIntentAsync(context, intent.DocumentAttachmentIntentId, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Abandons an Open intent; a failure is left to the Authority's 48-hour backstop (an Open intent alone confers nothing).</summary>
+    private async Task TryAbandonIntentAsync(RequestContext context, Guid intentId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await documentSecurity.AbandonDocumentIntentAsync(context.ToDelegatedUser(), new AbandonDocumentIntentRequest(context.OrganizationId, intentId, DocumentIntentAbandonReasons.Cancelled), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException or OperationCanceledException)
+        {
+            // Not Open any more, or unreachable: the backstop abandons it.
         }
     }
 
@@ -264,6 +405,12 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         ArgumentNullException.ThrowIfNull(context);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var session = await RequireOwnedSessionAsync(scope, context, uploadSessionId, cancellationToken).ConfigureAwait(false);
+        if (session.SessionState is UploadSessionStates.Rejected or UploadSessionStates.Failed && session.AuthorityDocumentIntentId is { } failedIntent)
+        {
+            // BL-DOCSEC-01 DS-1: a terminal failure's intent is abandoned when the uploader acknowledges it (the worker has no user to act as).
+            await TryAbandonIntentAsync(context, failedIntent, cancellationToken).ConfigureAwait(false);
+        }
+
         if (session.SessionState is UploadSessionStates.Open or UploadSessionStates.Completed)
         {
             session.SessionState = UploadSessionStates.Cancelled;
@@ -276,6 +423,11 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             catch (IOException)
             {
                 // staged bytes are reclaimed by the staging sweep (DocumentProcessingService.SweepStagingAsync)
+            }
+
+            if (session.AuthorityDocumentIntentId is { } intentId)
+            {
+                await TryAbandonIntentAsync(context, intentId, cancellationToken).ConfigureAwait(false); // BL-DOCSEC-01 DS-1
             }
         }
 
@@ -486,7 +638,10 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             "SCAN_ERROR" => ScanVerdicts.ScanError,
             _ => null,
         };
-        return new UploadSessionResponse(s.UploadSessionId, s.FormRecordId, s.FieldDefinitionId, s.OriginalFileName, s.DeclaredSizeBytes, s.ChunkSizeBytes, s.ExpectedChunkCount, ReceivedIndexes(s.ReceivedChunkBitmap), s.ReceivedBytes, s.SessionState, failureCode, stage, s.SessionExpiresOn, version?.FileAttachmentId, version?.VersionNumber, verdict);
+        return new UploadSessionResponse(s.UploadSessionId, s.FormRecordId, s.FieldDefinitionId, s.OriginalFileName, s.DeclaredSizeBytes, s.ChunkSizeBytes, s.ExpectedChunkCount, ReceivedIndexes(s.ReceivedChunkBitmap), s.ReceivedBytes, s.SessionState, failureCode, stage, s.SessionExpiresOn, version?.FileAttachmentId, version?.VersionNumber, verdict)
+        {
+            DocumentSecurityLevel = s.RequestedDocumentSecurityLevel,
+        };
     }
 
     private static List<int> ReceivedIndexes(byte[] bitmap) => bitmap.Select((b, i) => (b, i)).Where(x => x.b != 0).Select(x => x.i).ToList();

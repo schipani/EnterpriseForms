@@ -259,6 +259,11 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
 
         public IRecordChallengeStore RecordChallenges => recordChallenges ??= new RecordChallengeStore(context);
 
+        private DocumentSecurityStore? documentSecurity;
+
+        /// <summary>BL-DOCSEC-01 DS-1: document security policy, intents, registrations and legacy set.</summary>
+        public IDocumentSecurityStore DocumentSecurity => documentSecurity ??= new DocumentSecurityStore(context);
+
         private RetentionAuthorityStore? retention;
 
         public IRetentionAuthorityStore Retention => retention ??= new RetentionAuthorityStore(context);

@@ -483,6 +483,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("upload_session_id");
 
+                    b.Property<Guid?>("AuthorityAllocatedAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_allocated_attachment_id");
+
+                    b.Property<Guid?>("AuthorityDocumentIntentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_document_intent_id");
+
                     b.Property<int>("ChunkSizeBytes")
                         .HasColumnType("integer")
                         .HasColumnName("chunk_size_bytes");
@@ -540,6 +548,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReplacesFileAttachmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("replaces_file_attachment_id");
+
+                    b.Property<string>("RequestedDocumentSecurityLevel")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("requested_document_security_level");
 
                     b.Property<DateTimeOffset?>("SessionCompletedOn")
                         .HasColumnType("timestamp with time zone")
@@ -600,6 +613,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("upload_sessions", null, t =>
                         {
+                            t.HasCheckConstraint("ck_upload_sessions_document_security_level", "requested_document_security_level IS NULL OR requested_document_security_level IN ('Secured','Protected','Sealed')");
+
                             t.HasCheckConstraint("ck_upload_sessions_sizes", "declared_size_bytes >= 1 AND chunk_size_bytes >= 1 AND expected_chunk_count >= 1 AND received_bytes >= 0");
 
                             t.HasCheckConstraint("ck_upload_sessions_state", "session_state IN ('Open','Completed','Processing','Processed','Committed','Rejected','Failed','Cancelled','Expired')");

@@ -32,7 +32,7 @@ namespace EnterpriseForms.Application.Features.FormRecords.History;
 /// the selection). FR-C6-05 — selected documents of the version are restored as new current versions (<see cref="RestoreDocumentPlanner"/>,
 /// <see cref="RestoredDocumentWriter"/>), in the same new revision.
 /// </summary>
-public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, RestoredDocumentWriter documentWriter, TimeProvider clock)
+public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, RestoredDocumentWriter documentWriter, TimeProvider clock, IDocumentSecurityAuthority documentSecurity)
 {
     public const int MaximumReasonLength = 500;
 
@@ -160,9 +160,21 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         // Phase C16 FR-C6-05: each selected document version is re-encrypted as its target version (after every refusal above).
         var restoredDocuments = new List<Domain.Features.Documents.FileAttachmentVersion>();
         var restoreAttempt = Guid.CreateVersion7();
-        foreach (var document in loaded.Documents.Restores)
+        var intents = new List<Guid>();
+        try
         {
-            restoredDocuments.Add(await documentWriter.WriteAsync(document, context.LocalUserId, restoreAttempt, cancellationToken).ConfigureAwait(false));
+            foreach (var planned in loaded.Documents.Restores)
+            {
+                // BL-DOCSEC-01 DS-1 (§10.4, §11.1): each restored document version has an Authority Restore intent naming the verified source
+                // version; the Authority reads the source row back, binds its digest and, for a re-added document, allocates the new id.
+                var document = await RegisterRestoreIntentAsync(context, formRecordId, current, loaded.Source, planned, intents, cancellationToken).ConfigureAwait(false);
+                restoredDocuments.Add(await documentWriter.WriteAsync(document, context.LocalUserId, restoreAttempt, cancellationToken).ConfigureAwait(false));
+            }
+        }
+        catch
+        {
+            await AbandonIntentsAsync(context, intents).ConfigureAwait(false);
+            throw;
         }
 
         var replaced = restoredDocuments.Select(d => d.FileAttachmentId).ToHashSet();
@@ -182,7 +194,13 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "FIELD_PROTECTION_CHANGED")
         {
+            await AbandonIntentsAsync(context, intents).ConfigureAwait(false);
             throw new BusinessException("FIELD_PROTECTION_MIGRATION_PENDING", 409, "a protection change is still being applied to this record; try again shortly");
+        }
+        catch
+        {
+            await AbandonIntentsAsync(context, intents).ConfigureAwait(false);
+            throw;
         }
 
         var now = clock.GetUtcNow();
@@ -304,6 +322,59 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             current.Layout, current.Fields, selectionRequest?.DocumentIds,
             retentionDisposedVersions: (current.Verification.RetentionDisposedAttachmentVersions ?? []).Select(d => (d.FileAttachmentId, d.AttachmentVersionNumber)).ToHashSet()); // C16-AIR-14
         return new Loaded(current, source, entry, plan, documents, selection);
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: registers the Restore intent of one planned document. The source is the verified historic attachment row (its
+    /// canonical bytes and signature as the historic manifest accepted them). A re-added document takes the attachment id the Authority
+    /// allocated; a replaced one must be exactly the next version of the current attachment. A head accepted before C10 records no accepted
+    /// version number on its leaf; an in-place restore then presents the attachment's current row from the verified current snapshot, which
+    /// the Authority accepts only when it is byte-for-byte the accepted leaf (the version is read from that verified row).
+    /// </summary>
+    private async Task<RestoreDocumentPlanner.DocumentRestore> RegisterRestoreIntentAsync(RequestContext context, Guid formRecordId, VerifiedRecord current, VerifiedRecord source, RestoreDocumentPlanner.DocumentRestore planned, List<Guid> intents, CancellationToken cancellationToken)
+    {
+        var version = planned.Source;
+        var observed = source.ObservedItems.FirstOrDefault(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == version.FileAttachmentId)
+                       ?? throw new BusinessException("INTEGRITY_VERIFICATION_FAILED", 423, "the verified version does not list this document; nothing was restored");
+        DocumentAttachmentIntentResult intent;
+        try
+        {
+            intent = await documentSecurity.RegisterDocumentIntentAsync(context.ToDelegatedUser(), new RegisterDocumentIntentRequest(context.OrganizationId, formRecordId, version.FieldDefinitionId, DocumentIntentKinds.Restore,
+                version.PlaintextSizeBytes, "record-restore:" + formRecordId.ToString("N"), RestoreSource: new DocumentRestoreSource(version.FileAttachmentId, version.VersionNumber, observed.CanonicalBytesBase64, observed.RowSignatureBase64),
+                RestoreIntoNewAttachment: planned.Readded, CurrentAttachmentRow: planned.Readded ? null : DocumentCurrentAttachmentRow.From(current.ObservedItems, planned.TargetFileAttachmentId)), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw DocumentSecurityRefusals.ToBusiness(ex);
+        }
+
+        intents.Add(intent.DocumentAttachmentIntentId);
+        if (planned.Readded)
+        {
+            return planned with { TargetFileAttachmentId = intent.FileAttachmentId };
+        }
+
+        if (intent.FileAttachmentId != planned.TargetFileAttachmentId || intent.ReplacedAttachmentVersionNumber + 1 != planned.TargetVersionNumber)
+        {
+            throw new BusinessException("DOCUMENT_VERSION_SUPERSEDED", 409, "another version of this document was accepted since the restore was reviewed; review it again");
+        }
+
+        return planned;
+    }
+
+    private async Task AbandonIntentsAsync(RequestContext context, IReadOnlyList<Guid> intents)
+    {
+        foreach (var intentId in intents)
+        {
+            try
+            {
+                await documentSecurity.AbandonDocumentIntentAsync(context.ToDelegatedUser(), new AbandonDocumentIntentRequest(context.OrganizationId, intentId, DocumentIntentAbandonReasons.RestoreNotCommitted), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+            {
+                // Consumed or unreachable: the Authority's backstop abandons an Open intent.
+            }
+        }
     }
 
     /// <summary>The complete owner write of the restore (validates; protects every value under the current policy; never stages).</summary>

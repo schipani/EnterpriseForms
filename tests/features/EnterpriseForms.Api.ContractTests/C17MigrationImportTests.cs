@@ -819,8 +819,12 @@ public sealed class C17MigrationImportTests
             return Task.FromResult(session?.Response);
         }
 
-        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: the server-side content binding of every Begin (the signed package's document digest).</summary>
+        public List<ServerDocumentContentBinding> Bindings { get; } = [];
+
+        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken)
         {
+            Bindings.Add(binding);
             world.WriterCalls++;
             var response = new UploadSessionResponse(Guid.CreateVersion7(), request.FormRecordId, request.FieldDefinitionId, request.OriginalFileName, request.SizeBytes, IImportDocumentWriter.ChunkSizeBytes,
                 (int)Math.Max(1, (request.SizeBytes + IImportDocumentWriter.ChunkSizeBytes - 1) / IImportDocumentWriter.ChunkSizeBytes), [], 0, UploadSessionStates.Open, null, "Upload", DateTimeOffset.UtcNow.AddHours(1), null, null, null);

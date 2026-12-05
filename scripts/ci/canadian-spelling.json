@@ -161,6 +161,9 @@
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md"
     },
     {
+      "path": "docs/architecture/BL_DOCSEC_01_DOCUMENT_SECURITY_LEVELS_PROPOSAL.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [

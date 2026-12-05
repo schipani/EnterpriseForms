@@ -9,11 +9,15 @@ using AuthorizationAuthority.Domain.Features.SecurityCommands;
 namespace AuthorizationAuthority.Application.Features.SecurityCommands;
 
 /// <summary>Authoritative security-commit point (CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md §2 "Command sequence").</summary>
-public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null)
+public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
 {
     // G27: HumanCommandStepUpGate is optional and defaults to Unavailable, so existing callers and fixtures compile
     // while the host registers the gate from configuration.
     private readonly HumanCommandStepUpGate effectiveHumanGate = humanCommandGate ?? HumanCommandStepUpGate.Unavailable;
+
+    // BL-DOCSEC-01 DS-1: the deployment's document security availability (Secured only in DS-1), one explicit input to the planner.
+    private readonly AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability effectiveDocumentSecurityAvailability = documentSecurityAvailability ?? AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.SecuredOnly;
+
     public async Task<OperationStatus> SubmitAsync(VerifiedActor actor, SecurityCommandRequest request, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -61,8 +65,12 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership or SecurityCommandKind.UpdateRecordExporters
                     or SecurityCommandKind.UpdateRecordImporters or SecurityCommandKind.RegisterImportedRecords
                     or SecurityCommandKind.ArchiveFormDefinition or SecurityCommandKind.UnarchiveFormDefinition
+                    or SecurityCommandKind.UpdateDocumentSecurityPolicy
                 ? "{}"
-                : request.CommandPayload.GetRawText(),
+                // BL-DOCSEC-01 DS-1: a publication payload may carry a loosening confirmation's step-up evidence; never stored.
+                : request.CommandKind is SecurityCommandKind.PrepareFormVersionPublication or SecurityCommandKind.RegisterPublishedFormVersion
+                    ? WithoutStepUpEvidence(request.CommandPayload)
+                    : request.CommandPayload.GetRawText(),
             CommandReasonText = request.ChangeReason,
             CorrelationIdentifier = correlationId,
             CommandCreatedOn = clock.GetUtcNow(),
@@ -92,7 +100,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             var graph = new DesiredStateGraph(edges);
             graphMs = timer.ElapsedMilliseconds - graphStarted;
             var planStarted = timer.ElapsedMilliseconds;
-            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate).ConfigureAwait(false);
+            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate, effectiveDocumentSecurityAvailability).ConfigureAwait(false);
             command.CommandPayloadJson = plan.NormalizedPayloadJson;
             if (plan.CommandReasonOverride is { } reasonOverride)
             {
@@ -319,6 +327,17 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             resource.ResourceLifecycleState = ResourceLifecycleStates.Invalidated;
             metadata.ShareInvalidationReasonCode = reason;
             metadata.ShareMetadataModifiedOn = now;
+        }
+
+        if (plan.DocumentSecurityPolicy is { } documentSecurityPolicy)
+        {
+            // BL-DOCSEC-01 DS-1: the policy columns change only here, with the command that journals the previous and new values.
+            documentSecurityPolicy.UpdatedBySecurityCommandId = command.SecurityCommandId;
+            documentSecurityPolicy.PolicyUpdatedOn = now;
+            if (plan.DocumentSecurityPolicyIsNew)
+            {
+                scope.DocumentSecurity.AddPolicy(documentSecurityPolicy);
+            }
         }
 
         if (plan.ProtectionPolicy is { } policy)
@@ -563,4 +582,17 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
         IReadOnlyList<string> RevokedResources,
         string? ChangeReason,
         Guid CorrelationId);
+
+    /// <summary>BL-DOCSEC-01 DS-1: the raw payload without its top-level <c>step_up_evidence</c> (rejected publication commands).</summary>
+    private static string WithoutStepUpEvidence(System.Text.Json.JsonElement payload)
+    {
+        if (payload.ValueKind != System.Text.Json.JsonValueKind.Object || !payload.TryGetProperty("step_up_evidence", out _))
+        {
+            return payload.GetRawText();
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(payload.GetRawText())!.AsObject();
+        node.Remove("step_up_evidence");
+        return node.ToJsonString();
+    }
 }

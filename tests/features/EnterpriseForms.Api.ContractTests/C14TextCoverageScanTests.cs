@@ -25,6 +25,7 @@ public sealed partial class C14TextCoverageScanTests
     private static readonly string[] PinnedDynamicSites =
     [
         "src/backend/EnterpriseForms.Application/Common/Authority/AuthorityCommandAwaiter.cs :: result.RejectionReasonCode ?? \"COMMAND_REJECTED\"",
+        "src/backend/EnterpriseForms.Application/Common/Authority/IDocumentSecurityAuthority.cs :: code", // BL-DOCSEC-01 DS-1: the Authority's release refusal codes (DocumentSecurityErrorCodes, listed) passed through
         "src/backend/EnterpriseForms.Application/Features/Exports/ExportJobHandlers.cs :: refused",
         "src/backend/EnterpriseForms.Application/Features/Exports/Generation/ExportGenerationService.cs :: failed ? ExportErrorCodes.NotRetryable : code",
         "src/backend/EnterpriseForms.Application/Features/FormRecords/History/RestorePlanner.cs :: fromSource ? \"HISTORIC_KEY_UNAVAILABLE\" : \"ENCRYPTION_UNAVAILABLE\"",

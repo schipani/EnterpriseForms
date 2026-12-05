@@ -1,4 +1,5 @@
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.Documents.UploadSessions;
 using EnterpriseForms.Application.Features.FormRecords.CreateFormRecord;
 using EnterpriseForms.Contracts.Features;
@@ -28,7 +29,11 @@ public interface IImportDocumentWriter
     /// <summary>The importer's session opened with this deterministic key, or null (never opens one).</summary>
     Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken);
 
-    Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken);
+    /// <summary>
+    /// Begin with the server-side content binding (BL-DOCSEC-01 DS-1): every import and migration document's Authority intent is bound to
+    /// the digest of its verified manifest; there is no unbound import Begin.
+    /// </summary>
+    Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken);
 
     Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken);
 
@@ -50,8 +55,8 @@ public sealed class ImportDocumentWriter(UploadSessionHandlers handlers) : IImpo
     public Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken) =>
         handlers.FindByIdempotencyKeyAsync(context, idempotencyKey, cancellationToken);
 
-    public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
-        handlers.BeginAsync(context, request, idempotencyKey, cancellationToken);
+    public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken) =>
+        handlers.BeginWithServerBindingAsync(context, request, idempotencyKey, binding, cancellationToken);
 
     public async Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken) =>
         _ = await handlers.AcceptChunkAsync(context, uploadSessionId, chunkIndex, content, length, cancellationToken).ConfigureAwait(false);

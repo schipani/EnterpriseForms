@@ -111,6 +111,9 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.RecordSecurityHistoryService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.MyAccessService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.OwnedRecordsService>();
+        // BL-DOCSEC-01 DS-1: only Secured is available in this deployment (no PIN, no K_pin, no Sealed); a fixed value, never configuration.
+        services.TryAddSingleton(AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.SecuredOnly);
+        services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityEnforcementService>();
         services.AddSingleton<ContentService>();
         services.AddSingleton<ProjectionProcessor>();
         services.AddSingleton<ArchiveProcessor>();

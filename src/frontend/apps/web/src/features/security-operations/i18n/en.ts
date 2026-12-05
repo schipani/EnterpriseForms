@@ -86,6 +86,7 @@ export const en = {
   "securityOperations.commandKind.GrantSystemRole": "Grant system role",
   "securityOperations.commandKind.RevokeSystemRole": "Revoke system role",
   "securityOperations.commandKind.UpdateMandatoryPolicy": "Update mandatory policy",
+  "securityOperations.commandKind.UpdateDocumentSecurityPolicy": "Update document security policy",
   "securityOperations.commandKind.PublishFormSecurityRevision": "Publish form security revision",
   "securityOperations.commandKind.UnlinkChildRecord": "Unlink child record",
   "securityOperations.commandKind.UpdateFormUsers": "Update form users",

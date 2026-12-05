@@ -273,6 +273,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.Audit.AuditAccessEndpoints.MapAuditAccessEndpoints(app);
         AuthorizationAuthority.Api.Features.SecurityOverview.SecurityOverviewEndpoints.MapSecurityOverviewEndpoints(app); // C8 M4-4
         app.MapContentEndpoints();
+        AuthorizationAuthority.Api.Features.DocumentSecurity.DocumentSecurityEndpoints.MapDocumentSecurityEndpoints(app); // BL-DOCSEC-01 DS-1
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1

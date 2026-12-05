@@ -250,6 +250,8 @@ class AllowlistFile(unittest.TestCase):
         # Changing these numbers is deliberate: every new authorized skip needs review of both files.
         # C17 re-review R-1: the real PostgreSQL replay test, opt-in through a disposable server (one test, its own reason).
         c17_postgres = "C17_PG_ADMIN not set (a disposable PostgreSQL 18 server)"
+        # BL-DOCSEC-01 DS-1 (C-253): eight real PostgreSQL DocSec tests of JournalVerificationPostgresIntegrationTests, skipped through
+        # Wp2Azurite.Require() under the SEC-BL-01 store reason (204 -> 212 store skips, 224 -> 232 in total).
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)
@@ -281,8 +283,8 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 16, "secbl01_stores": 204, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
-        self.assertEqual(224, len(allowed))
+        self.assertEqual({"vault": 16, "secbl01_stores": 212, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(232, len(allowed))
 
 
 if __name__ == "__main__":

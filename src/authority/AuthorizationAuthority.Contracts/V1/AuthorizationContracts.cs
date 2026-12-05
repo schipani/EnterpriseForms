@@ -163,6 +163,12 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C16 (OD-AI-7): returns an archived form to use. Design on the form plus organization owner, step-up.</summary>
     UnarchiveFormDefinition,
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§9.4): changes the organization's permitted and minimum document security levels. Organization owner,
+    /// step-up, If-Match on the policy revision; advances the authorization revision; the journal body holds previous and new values.
+    /// </summary>
+    UpdateDocumentSecurityPolicy,
 }
 
 /// <summary>command_payload is validated against the exact command-specific schema in the authority; unknown fields are rejected.</summary>

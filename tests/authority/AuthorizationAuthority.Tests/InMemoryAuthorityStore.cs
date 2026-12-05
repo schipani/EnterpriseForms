@@ -243,6 +243,114 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         }
     }
 
+    // BL-DOCSEC-01 DS-1: document security policy, intents, registrations and the legacy set (the same filters as the PostgreSQL store).
+    public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy> DocumentSecurityPolicies { get; } = [];
+    public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent> DocumentIntents { get; } = [];
+    public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration> DocumentRegistrations { get; } = [];
+    public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment> DocumentLegacyAttachments { get; } = [];
+
+    private InMemoryDocumentSecurityStore? documentSecurity;
+
+    public IDocumentSecurityStore DocumentSecurityStore => documentSecurity ??= new InMemoryDocumentSecurityStore(this);
+
+    private sealed class InMemoryDocumentSecurityStore(InMemoryAuthorityStore owner) : IDocumentSecurityStore
+    {
+        public Task<AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy?> FindPolicyAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentSecurityPolicies.FirstOrDefault(p => p.OrganizationId == organizationId));
+
+        public void AddPolicy(AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy policy)
+        {
+            if (owner.DocumentSecurityPolicies.Any(p => p.OrganizationId == policy.OrganizationId))
+            {
+                throw new InvalidOperationException("uq_organization_document_security_policy_org");
+            }
+
+            owner.DocumentSecurityPolicies.Add(policy);
+        }
+
+        public Task<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent?> FindIntentAsync(Guid organizationId, Guid documentAttachmentIntentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.FirstOrDefault(i => i.OrganizationId == organizationId && i.DocumentAttachmentIntentId == documentAttachmentIntentId));
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetOpenIntentsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.IntentStateName == "Open" && fileAttachmentIds.Contains(i.FileAttachmentId))
+                .OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetConsumedIntentsForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.IntentStateName == "Consumed")
+                .OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetConsumedImportIntentsAsync(Guid organizationId, Guid importAuthorizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.ImportAuthorizationId == importAuthorizationId && i.FormRecordId == formRecordId
+                && i.IntentKindName == "Import" && i.IntentStateName == "Consumed").OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
+        public Task<bool> AnyIntentForAttachmentAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Any(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId));
+
+        public Task<bool> NewAttachmentIntentExistsAsync(Guid organizationId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Any(i => i.OrganizationId == organizationId && i.FileAttachmentId == fileAttachmentId && i.ReplacedAttachmentVersionNumber == null));
+
+        public void AddIntent(AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent intent)
+        {
+            if (intent.ReplacedAttachmentVersionNumber is null && owner.DocumentIntents.Any(i => i.OrganizationId == intent.OrganizationId && i.FileAttachmentId == intent.FileAttachmentId && i.ReplacedAttachmentVersionNumber == null))
+            {
+                throw new InvalidOperationException("uq_document_attachment_intent_new_attachment");
+            }
+
+            owner.DocumentIntents.Add(intent);
+        }
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetOpenIntentsExpiredBeforeAsync(DateTimeOffset expiredBefore, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.IntentStateName == "Open" && i.IntentExpiresOn < expiredBefore).OrderBy(i => i.IntentExpiresOn).ThenBy(i => i.DocumentAttachmentIntentId).Take(limit).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration>> GetRegistrationsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentRegistrations.Where(r => r.OrganizationId == organizationId && fileAttachmentIds.Contains(r.FileAttachmentId)).ToList());
+
+        public void AddRegistration(AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration registration)
+        {
+            if (owner.DocumentRegistrations.Any(r => r.OrganizationId == registration.OrganizationId && r.FileAttachmentId == registration.FileAttachmentId))
+            {
+                throw new InvalidOperationException("uq_document_security_registration_attachment");
+            }
+
+            owner.DocumentRegistrations.Add(registration);
+        }
+
+        public Task<HashSet<Guid>> GetLegacyAttachmentIdsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentLegacyAttachments.Where(l => l.OrganizationId == organizationId && fileAttachmentIds.Contains(l.FileAttachmentId)).Select(l => l.FileAttachmentId).ToHashSet());
+
+        public void AddLegacyAttachments(IEnumerable<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment> rows) => owner.DocumentLegacyAttachments.AddRange(rows);
+
+        public Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetCurrentAttachmentLeavesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult((from head in owner.Heads
+                             join leaf in owner.ManifestLeaves on head.CurrentRecordManifestCommitId equals leaf.RecordManifestCommitId
+                             where head.OrganizationId == organizationId && leaf.ManifestItemKindCode == (byte)AuthorizationAuthority.Contracts.V1.ManifestItemKind.Attachment
+                             select (head.FormRecordId, leaf.ManifestItemId)).Distinct().ToList());
+
+        public Task<List<(Guid FormRecordId, Guid FileAttachmentId)>> GetAcceptedAttachmentLeavesPageAsync(Guid organizationId, (Guid FileAttachmentId, Guid FormRecordId)? after, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult((from commit in owner.Commits
+                             join leaf in owner.ManifestLeaves on commit.RecordManifestCommitId equals leaf.RecordManifestCommitId
+                             where commit.OrganizationId == organizationId && leaf.ManifestItemKindCode == (byte)AuthorizationAuthority.Contracts.V1.ManifestItemKind.Attachment
+                             select (FormRecordId: commit.FormRecordId, FileAttachmentId: leaf.ManifestItemId))
+                .Distinct()
+                .Where(p => after is not { } last || p.FileAttachmentId.CompareTo(last.FileAttachmentId) > 0 || (p.FileAttachmentId == last.FileAttachmentId && p.FormRecordId.CompareTo(last.FormRecordId) > 0))
+                .OrderBy(p => p.FileAttachmentId).ThenBy(p => p.FormRecordId).Take(limit).ToList());
+
+        public Task<(int AttachmentCount, int RecordCount)> CountCurrentAttachmentsWithoutVersionEvidenceAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            var rows = (from head in owner.Heads
+                        join leaf in owner.ManifestLeaves on head.CurrentRecordManifestCommitId equals leaf.RecordManifestCommitId
+                        where head.OrganizationId == organizationId && head.ContentHeadPurgedOn == null && leaf.ManifestItemKindCode == (byte)AuthorizationAuthority.Contracts.V1.ManifestItemKind.Attachment && leaf.AttachmentVersionNumber == null
+                        select (head.FormRecordId, leaf.ManifestItemId)).ToList();
+            return Task.FromResult((rows.Select(r => r.ManifestItemId).Distinct().Count(), rows.Select(r => r.FormRecordId).Distinct().Count()));
+        }
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration>> GetOrganizationRegistrationsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentRegistrations.Where(r => r.OrganizationId == organizationId).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment>> GetOrganizationLegacyAttachmentsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentLegacyAttachments.Where(l => l.OrganizationId == organizationId).OrderBy(l => l.FileAttachmentId).ToList());
+    }
+
     private InMemoryRecordChallengeStore? recordChallenges;
 
     public IRecordChallengeStore RecordChallengeStore => recordChallenges ??= new InMemoryRecordChallengeStore(this);
@@ -774,6 +882,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IOrganizationCatalogStore OrganizationCatalogs => s.CatalogStore;
 
         public IRecordChallengeStore RecordChallenges => s.RecordChallengeStore;
+
+        public IDocumentSecurityStore DocumentSecurity => s.DocumentSecurityStore;
 
         public IRetentionAuthorityStore Retention => s.RetentionStore;
         public IOrganizationOffboardingStore OrganizationOffboarding => s.OffboardingStore;

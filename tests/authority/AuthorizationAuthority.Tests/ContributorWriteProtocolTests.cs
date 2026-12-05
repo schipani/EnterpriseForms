@@ -28,7 +28,7 @@ public sealed partial class ContributorWriteProtocolTests
 {
     private const string Issuer = "https://issuer.test";
 
-    private sealed class Harness
+    internal sealed class Harness
     {
         public Guid Org { get; } = Guid.CreateVersion7();
         public Guid Record { get; } = Guid.CreateVersion7();

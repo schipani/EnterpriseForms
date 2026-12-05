@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AuthorizationAuthority.Contracts.V1;
 
 // Phase C7 M2 — AC-6 Authority-held field search policy (C-56 D2, C-60 OD-2/OD-3/OD-4/OD-7/OD-8). Snake_case on the wire.
@@ -8,10 +10,19 @@ namespace AuthorizationAuthority.Contracts.V1;
 /// designer published for it. Approvals bind to these records, never to later business rows.
 /// </summary>
 /// <remarks>Phase C7 M3: <c>FormTitle</c> (the published layout title, shown to security administrators) is recorded with the version.</remarks>
-public sealed record RegisterPublishedFormVersionPayload(Guid FormDefinitionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null);
+/// <remarks>
+/// BL-DOCSEC-01 DS-1 (§9.2): <c>StepUpEvidence</c> confirms a loosening of a field's document-security settings relative to the
+/// latest registered entry (the same gate as publication registration); it is never journalled.
+/// </remarks>
+public sealed record RegisterPublishedFormVersionPayload(Guid FormDefinitionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null);
 
 /// <remarks>Phase C7 M3: <c>InRepeatingGroup</c> — the field is placed inside a repeating section; such fields are not searchable in V1.</remarks>
-public sealed record PublishedFieldEntry(Guid FieldDefinitionId, string FieldDataType, string FieldClassification, string ProtectionMode, string FieldLabel, IReadOnlyList<PublishedOptionEntry>? Options = null, bool InRepeatingGroup = false);
+/// <remarks>
+/// BL-DOCSEC-01 DS-1 (§9.4): <c>DocumentSecurity</c> — the File field's permitted, minimum and default document security levels. It is
+/// omitted when null, so manifests registered before the feature keep their bytes and digests; an absent entry means permitted Secured
+/// and Protected, minimum Secured, default Secured.
+/// </remarks>
+public sealed record PublishedFieldEntry(Guid FieldDefinitionId, string FieldDataType, string FieldClassification, string ProtectionMode, string FieldLabel, IReadOnlyList<PublishedOptionEntry>? Options = null, bool InRepeatingGroup = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublishedDocumentSecuritySettings? DocumentSecurity = null);
 
 public sealed record PublishedOptionEntry(Guid FieldOptionId, string OptionLabel);
 
@@ -20,7 +31,11 @@ public sealed record PublishedOptionEntry(Guid FieldOptionId, string OptionLabel
 /// <see cref="RegisterPublishedFormVersionPayload"/>, plus the business FormVersionId). The Authority stages it as the form's pending
 /// publication; until it is resolved no field search approval of the form confers search. Another prepare of the form is refused until it is resolved (C-191).
 /// </summary>
-public sealed record PrepareFormVersionPublicationPayload(Guid FormDefinitionId, Guid FormVersionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null);
+/// <remarks>
+/// BL-DOCSEC-01 DS-1 (§9.2): a loosening of any field's document-security settings relative to the latest registered entry needs
+/// <c>StepUpEvidence</c> here; the confirmation is bound to the staged manifest digest and re-validated by Resolve. Never journalled.
+/// </remarks>
+public sealed record PrepareFormVersionPublicationPayload(Guid FormDefinitionId, Guid FormVersionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null);
 
 /// <summary>
 /// C-188 BF-1: resolves the form's pending publication, which must be exactly this one (version id, number and layout digest).

@@ -20,6 +20,7 @@ public sealed class UploadSessionConfiguration : IEntityTypeConfiguration<Upload
         builder.Property(s => s.StagingObjectKey).HasMaxLength(512);
         builder.Property(s => s.SessionState).HasMaxLength(20);
         builder.Property(s => s.FailureReasonCode).HasMaxLength(60);
+        builder.Property(s => s.RequestedDocumentSecurityLevel).HasMaxLength(20); // BL-DOCSEC-01 DS-1: hints only (the Authority intent is authoritative)
         builder.HasIndex(s => new { s.TenantId, s.OwnerUserId, s.SessionIdempotencyKey }).IsUnique().HasDatabaseName("uq_upload_sessions_owner_idempotency");
         builder.HasIndex(s => new { s.FormRecordId, s.SessionState }).HasDatabaseName("ix_upload_sessions_record_state");
         builder.HasIndex(s => new { s.SessionState, s.SessionExpiresOn }).HasDatabaseName("ix_upload_sessions_staging_purge").HasFilter("staging_object_purged_on IS NULL");
@@ -30,6 +31,7 @@ public sealed class UploadSessionConfiguration : IEntityTypeConfiguration<Upload
         {
             t.HasCheckConstraint("ck_upload_sessions_state", "session_state IN ('Open','Completed','Processing','Processed','Committed','Rejected','Failed','Cancelled','Expired')");
             t.HasCheckConstraint("ck_upload_sessions_sizes", "declared_size_bytes >= 1 AND chunk_size_bytes >= 1 AND expected_chunk_count >= 1 AND received_bytes >= 0");
+            t.HasCheckConstraint("ck_upload_sessions_document_security_level", "requested_document_security_level IS NULL OR requested_document_security_level IN ('Secured','Protected','Sealed')");
         });
     }
 }

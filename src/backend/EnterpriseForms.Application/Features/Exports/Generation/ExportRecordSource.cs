@@ -18,7 +18,12 @@ public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommitt
 public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinitionId, Guid? FormRecordGroupId, string FieldDataType, string InvariantText, Guid? FieldOptionId, string? OptionLabel);
 
 /// <summary>How to stream one admitted document version (used within the same step only; never persisted).</summary>
-public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope);
+/// <param name="RetainedVersion">True for a retained earlier version (its release decision names its version number).</param>
+public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope, bool RetainedVersion = false);
+
+/// <summary>BL-DOCSEC-01 DS-1: what one export content-release decision names (recorded values only for <c>ExportDownload</c>).</summary>
+public sealed record ExportDocumentReleaseRequest(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, bool RetainedVersion, string ReleasePurpose, Guid ExportAuthorizationId,
+    string? RecordedDocumentSecurityLevel = null, long? RecordedRegistrationRevision = null);
 
 /// <summary>One exported document version: the current released version, or (full readers) a retained version verified from the Authority's history.</summary>
 public sealed record ExportDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long ByteLength, string Sha256Hex, bool RetainedVersion, ExportDocumentHandle Handle);
@@ -116,8 +121,18 @@ public interface IExportRecordSource
 {
     Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Streams one admitted version's plaintext (Authority-verified envelope, verified decryption) into <paramref name="sink"/>.</summary>
-    Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken);
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§5.5): the Authority's content-release decision for one exported document version, with an export purpose
+    /// (<c>ExportGeneration</c>, <c>GovernancePackage</c> or <c>ExportDownload</c>, the last naming the level and registration revision
+    /// recorded in the manifest). A refusal is returned; a failure to decide throws (fail closed).
+    /// </summary>
+    Task<DocumentContentReleaseDecision> AuthorizeDocumentReleaseAsync(RequestContext context, ExportDocumentReleaseRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Streams one admitted version's plaintext (Authority-verified envelope, verified decryption) into <paramref name="sink"/>, only under
+    /// a released decision of the Authority for exactly that document (<paramref name="release"/>); anything else is refused before any byte.
+    /// </summary>
+    Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken);
 
     /// <summary>Re-verifies records at their exported operations; returns one failure code per record that no longer holds (empty when all hold).</summary>
     Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken);
@@ -139,7 +154,7 @@ public interface IExportRecordSource
 /// earlier operation's manifest is verified by the Authority before a version is used. Batch verification (records without documents) and
 /// per-record verification (records with documents) back publication and download re-verification.
 /// </summary>
-public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, IFileStorageProvider storage, IFileEncryptionService encryption, ISecurityIncidentRecorder incidents) : IExportRecordSource
+public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, IFileStorageProvider storage, IFileEncryptionService encryption, ISecurityIncidentRecorder incidents, IDocumentSecurityAuthority documentSecurity) : IExportRecordSource
 {
     private const int BatchSize = 50;
     private const int MaximumHistoryEntries = 1000;
@@ -312,10 +327,45 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         return result;
     }
 
-    public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken)
+    public async Task<DocumentContentReleaseDecision> AuthorizeDocumentReleaseAsync(RequestContext context, ExportDocumentReleaseRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            // The current version is named without a number (the Authority's current accepted version); a retained version by its number.
+            return await documentSecurity.DecideAsync(context, request.FormRecordId, request.FileAttachmentId, request.ReleasePurpose, cancellationToken,
+                attachmentVersionNumber: request.RetainedVersion ? request.VersionNumber : null, exportAuthorizationId: request.ExportAuthorizationId,
+                recordedDocumentSecurityLevel: request.RecordedDocumentSecurityLevel, recordedRegistrationRevision: request.RecordedRegistrationRevision).ConfigureAwait(false);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
+        {
+            throw new ExportRecordException(ExportRecordFailures.Transient, ex.ErrorCode, request.FormRecordId, ex);
+        }
+        catch (BusinessException ex)
+        {
+            // A permission or challenge refusal of the decision itself (concealment-safe 404, challenge required): an access change.
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, request.FormRecordId, ex);
+        }
+    }
+
+    public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(release);
+        if (!release.Released)
+        {
+            // BL-DOCSEC-01 DS-1 (§5.5): nothing is decrypted without a released decision of the Authority.
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, document.FormRecordId);
+        }
+
+        if (!release.Covers(document.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
+        {
+            // Defence in depth (C-253 review 2, B-m4): a released decision about another record, attachment or version opens nothing.
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, DocumentSecurityErrorCodes.DecisionUnavailable, document.FormRecordId);
+        }
+
         Stream opened;
         try
         {
@@ -718,7 +768,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
 
     private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained) =>
         new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
-            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version)));
+            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained));
 }
 
 /// <summary>Detection sources of export security incidents (codes only).</summary>

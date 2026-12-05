@@ -111,6 +111,9 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C16 (OD-AI-7): unarchive a form (design on the form plus organization owner, step-up).</summary>
     UnarchiveFormDefinition,
+
+    /// <summary>BL-DOCSEC-01 DS-1 (§9.4): change the organization's document security policy (organization owner, step-up, If-Match).</summary>
+    UpdateDocumentSecurityPolicy,
 }
 
 public enum SecurityCommandStatus
@@ -199,7 +202,8 @@ public sealed record VerifyRecordProjectionResult(bool Verified, string? Failure
     IReadOnlyList<VerifiedProjectionItem>? ReadableItems = null, IReadOnlyList<VerifiedProjectionItem>? EditableItems = null, bool ContributorWritesEnabled = false,
     IReadOnlyList<VerifiedProjectionItem>? DownloadableItems = null, IReadOnlyList<VerifiedProjectionItem>? ReplaceableItems = null,
     IReadOnlyList<VerifiedProjectionItem>? RetentionDisposedItems = null, IReadOnlyList<DisposedAttachmentVersion>? RetentionDisposedAttachmentVersions = null,
-    IReadOnlyList<Guid>? RetentionDisposedFieldDefinitionIds = null);
+    IReadOnlyList<Guid>? RetentionDisposedFieldDefinitionIds = null,
+    IReadOnlyList<AttachmentDocumentSecurity>? AttachmentDocumentSecurityLevels = null);
 
 /// <summary>Phase C16 (C16-AIR-02): an attachment version whose ciphertext an approved retention purge disposed (Authority-recorded).</summary>
 public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);
