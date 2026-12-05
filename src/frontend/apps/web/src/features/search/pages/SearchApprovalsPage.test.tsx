@@ -10,7 +10,7 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useApi: () => ({ organization }),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c) }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a>, useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/app/organization/search/approvals" } }) }));
 
 const { SearchApprovalsPage } = await import("./SearchApprovalsPage");
 

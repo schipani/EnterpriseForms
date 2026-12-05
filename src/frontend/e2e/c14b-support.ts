@@ -197,35 +197,90 @@ export async function snapshotOrganization(api: RawApi, types: readonly CatalogT
 export const CATALOGUES_PATH = "/app/organization/catalogs";
 export const DEPENDENCIES_PATH = "/app/organization/catalogs/dependencies";
 
-/** One card of PG-044 / PG-045 (the `data-testid` of the card body is `catalog-card-<TYPE>`). */
+/** One card of PG-045 (the `data-testid` of the card body is `catalog-card-<TYPE>`). PG-044 is the workspace below (BL-UX-02). */
 export function cardOf(page: Page, catalogType: CatalogType): Locator {
   return page.getByTestId(`catalog-card-${catalogType}`);
 }
 
+/** The address segment of each catalogue's section of PG-044 (BL-UX-02): `/app/organization/catalogs/<segment>`. */
+export const SECTION_OF: Record<CatalogType, string> = {
+  COUNTRY: "countries",
+  LANGUAGE: "languages",
+  ADMINISTRATIVE_DIVISION: "provinces-territories",
+  TIME_ZONE: "time-zones",
+  REGION: "regions",
+  DATE_FORMAT: "date-formats",
+  NUMBER_FORMAT: "number-formats",
+  LIST_OPTION: "lists",
+  FIELD_OPTION: "form-options",
+};
+
+/** The section of PG-044 that shows one catalogue (the `data-testid` of its body is `catalog-section-<segment>`). */
+export function workspaceOf(page: Page, catalogType: CatalogType): Locator {
+  return page.getByTestId(`catalog-section-${SECTION_OF[catalogType]}`);
+}
+
 export const entryRow = (card: Locator, optionKey: string): Locator => card.locator(`[data-testid="catalog-entry"][data-entry-key="${optionKey}"]`);
 
-export async function openCatalogues(page: Page, catalogType: CatalogType, path: string = CATALOGUES_PATH): Promise<Locator> {
-  await openPage(page, path);
-  const card = cardOf(page, catalogType);
-  await expect(card).toBeVisible({ timeout: 60_000 });
-  await expect(card.locator('[data-testid="catalog-counts"]')).toBeVisible({ timeout: 60_000 });
-  return card;
-}
-
-/** Clicks "show more" until every entry of the card is loaded (bounded). */
-export async function loadAllEntries(card: Locator, language: InterfaceLanguage = "en"): Promise<void> {
-  const more = card.getByRole("button", { name: text(language, "organizations.catalogs.card.loadMore"), exact: true });
-  for (let i = 0; i < 12 && (await more.count()) > 0; i++) {
-    const before = await card.locator('[data-testid="catalog-entry"]').count();
-    await more.click();
-    await expect.poll(async () => card.locator('[data-testid="catalog-entry"]').count(), { timeout: 30_000 }).toBeGreaterThan(before);
+/**
+ * Opens the section of PG-044 that shows one catalogue and returns the page-wide scope for it: the unsaved-change bar and the review
+ * dialog are outside the section's own body, so every helper below works on the whole page. (Without `path` a section; with the path of
+ * PG-045 the catalogue's card there, as before.)
+ */
+export async function openCatalogues(page: Page, catalogType: CatalogType, path?: string): Promise<Locator> {
+  if (path !== undefined) {
+    await openPage(page, path);
+    const card = cardOf(page, catalogType);
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expect(card.locator('[data-testid="catalog-counts"]')).toBeVisible({ timeout: 60_000 });
+    return card;
   }
+  await openPage(page, `${CATALOGUES_PATH}/${SECTION_OF[catalogType]}`);
+  const section = workspaceOf(page, catalogType);
+  await expect(section).toBeVisible({ timeout: 60_000 });
+  await expect(section.locator('[data-testid="catalog-counts"]')).toBeVisible({ timeout: 60_000 });
+  await expect(section.locator('[data-testid="catalog-entry"]').first()).toBeVisible({ timeout: 60_000 });
+  return page.locator("body");
 }
 
-/** The review panel's audit reason, then Apply (the one command of the card). */
-export async function applyReviewed(card: Locator, reason: string, language: InterfaceLanguage = "en"): Promise<void> {
-  await card.getByRole("textbox", { name: new RegExp(text(language, "organizations.catalogs.review.reason").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).fill(reason);
-  await card.getByRole("button", { name: messagePattern(language, "organizations.catalogs.review.apply") }).click();
+/**
+ * Stages "disabled" for every option of the section except `keep`, page by page: Disable shown changes only the page shown, so the
+ * kept options of each page are switched back before the next page is opened (a choice returned to its saved state is no change).
+ */
+export async function disableAllExcept(page: Page, keep: readonly string[], language: InterfaceLanguage = "en"): Promise<void> {
+  const next = page.getByRole("button", { name: text(language, "ui.pager.next"), exact: true });
+  for (let guard = 0; guard < 60; guard++) {
+    await page.getByRole("button", { name: new RegExp(`^${text(language, "organizations.catalogs.workspace.disableShown")}`) }).click();
+    for (const key of keep) {
+      const row = entryRow(page.locator("body"), key);
+      if ((await row.count()) > 0) {
+        await row.getByRole("switch").click();
+      }
+    }
+    if (!(await next.isEnabled())) {
+      return;
+    }
+    await next.click();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
+  }
+  throw new Error("the catalogue has more pages than the bound");
+}
+
+/** Opens the review dialog from the unsaved-change bar (when it is not open already). */
+export async function openReview(scope: Locator, language: InterfaceLanguage = "en"): Promise<Locator> {
+  const dialog = scope.page().getByRole("dialog");
+  if ((await dialog.count()) === 0) {
+    await scope.getByRole("button", { name: text(language, "organizations.catalogs.workspace.bar.review"), exact: true }).click();
+  }
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Review, the audit reason, then Apply (the one atomic command of the workspace). */
+export async function applyReviewed(scope: Locator, reason: string, language: InterfaceLanguage = "en"): Promise<void> {
+  const dialog = await openReview(scope, language);
+  await dialog.getByRole("textbox", { name: new RegExp(text(language, "organizations.catalogs.review.reason").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).fill(reason);
+  await dialog.getByRole("button", { name: messagePattern(language, "organizations.catalogs.review.apply") }).click();
 }
 
 export async function expectApplied(card: Locator, language: InterfaceLanguage = "en"): Promise<void> {
@@ -233,9 +288,9 @@ export async function expectApplied(card: Locator, language: InterfaceLanguage =
   await expect(card.getByText(messagePattern(language, "organizations.catalogs.write.applied", {}, { anchored: false })).first()).toBeVisible({ timeout: 60_000 });
 }
 
-/** The toggle button of an entry (its accessible name names the entry). */
-export function toggleOf(row: Locator, language: InterfaceLanguage, action: "disable" | "enable"): Locator {
-  return row.getByRole("button", { name: messagePattern(language, `organizations.catalogs.row.${action}Named`) });
+/** The availability switch of an entry of PG-044 (a `role="switch"` named "Availability of <entry>"; clicking it turns it over). */
+export function toggleOf(row: Locator): Locator {
+  return row.getByRole("switch");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

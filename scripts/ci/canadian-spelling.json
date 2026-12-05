@@ -158,6 +158,9 @@
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md"
     },
     {
+      "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [

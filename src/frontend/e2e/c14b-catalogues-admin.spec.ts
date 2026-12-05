@@ -3,12 +3,13 @@ import { choose, personaSession, type PersonaSession } from "./c14-support";
 import { messagePattern, text } from "./c14-catalogs";
 import {
   applyReviewed,
-  cardOf,
+  workspaceOf,
   entryRow,
   expectApplied,
+  disableAllExcept,
   keyboardTo,
-  loadAllEntries,
   openCatalogues,
+  openReview,
   pickerOptionLabels,
   rawApi,
   readPolicies,
@@ -23,7 +24,8 @@ import {
 } from "./c14b-support";
 
 /**
- * Phase C14b PG-044 "Organization Catalogues and Availability" (AC-C14b-03, -07, -09, -10, -21; WP-0 §3.11, §11): an Ontario
+ * Phase C14b PG-044 "Organization Catalogues and Availability" (AC-C14b-03, -07, -09, -10, -21; WP-0 §3.11, §11), as the one-catalogue-at-a-time
+ * workspace of BL-UX-02 (a section per catalogue, an availability switch per option, unsaved changes reviewed and saved together): an Ontario
  * organization enables only America/Toronto and America/Winnipeg and every member's picker shows exactly those two, in database order,
  * with the default still selected; re-enabling restores a zone; bulk selection works by keyboard; a stale head shows the conflict
  * prompt; a configured default can only be disabled together with its replacement.
@@ -76,12 +78,8 @@ test.describe("C14b PG-044 catalogue availability", () => {
       expect(toronto && winnipeg, "Toronto and Winnipeg are catalogue zones").toBeTruthy();
 
       const card = await openCatalogues(session.page, "TIME_ZONE");
-      await loadAllEntries(card);
-      // Bulk selection: everything shown, then the two zones that stay are taken out of the selection.
-      await card.getByRole("button", { name: messagePattern("en", "organizations.catalogs.bulk.selectShown"), exact: false }).click();
-      await entryRow(card, TORONTO).getByRole("checkbox").uncheck();
-      await entryRow(card, WINNIPEG).getByRole("checkbox").uncheck();
-      await card.getByRole("button", { name: text("en", "organizations.catalogs.bulk.disable"), exact: true }).click();
+      // Disable shown, page by page, with the two zones that stay switched back on each page they appear on.
+      await disableAllExcept(session.page, [TORONTO, WINNIPEG]);
       await expect(card.getByTestId("catalog-pending")).toContainText(String(zones.entries.filter((entry) => entry.isOptionEnabled).length - 2));
       await applyReviewed(card, `Ontario organization ${run}`);
       await expectApplied(card);
@@ -106,8 +104,9 @@ test.describe("C14b PG-044 catalogue availability", () => {
       // The organization default is still the organization choice of the group.
       await expect(group.getByRole("radio", { name: /Toronto/ }).first()).toBeVisible();
 
-      // Another card of the same page loads independently (card-level refresh, AC-C14b-21).
-      await cardOf(session.page, "LANGUAGE").waitFor();
+      // Another section of the workspace loads on its own (the sidebar opens it; BL-UX-02).
+      await session.page.goto("/app/organization/catalogs/languages");
+      await workspaceOf(session.page, "LANGUAGE").waitFor();
     } finally {
       await snapshot.restore().catch(() => undefined);
       await session.context.close();
@@ -127,8 +126,8 @@ test.describe("C14b PG-044 catalogue availability", () => {
       await card.getByRole("searchbox", { name: messagePattern("en", "organizations.catalogs.card.search") }).fill("Vancouver");
       const row = entryRow(card, VANCOUVER);
       await expect(row).toBeVisible({ timeout: 30_000 });
-      await expect(row).toContainText(text("en", "presentation.availability.DisabledByOrganization"));
-      await toggleOf(row, "en", "enable").click();
+      await expect(row).toContainText(text("en", "organizations.catalogs.workspace.row.disabled"));
+      await toggleOf(row).click();
       await expect(row).toContainText(text("en", "organizations.catalogs.row.willEnable"));
       await applyReviewed(card, `Re-enable Vancouver ${run}`);
       await expectApplied(card);
@@ -150,15 +149,17 @@ test.describe("C14b PG-044 catalogue availability", () => {
     try {
       const card = await openCatalogues(session.page, "DATE_FORMAT");
       const firstRow = card.locator('[data-testid="catalog-entry"]').first();
-      await firstRow.getByRole("checkbox").focus();
+      // A switch is a single tab stop operated with Space; the unsaved-change bar then names the change.
+      await firstRow.getByRole("switch").focus();
       await session.page.keyboard.press("Space");
-      await expect(card.getByTestId("catalog-selection")).toHaveText(text("en", "organizations.catalogs.bulk.selected", { count: 1 }));
-      // The bulk "Disable" button is reachable with Tab and operated with Enter; the live region announces the marked entries.
-      const disable = card.getByRole("button", { name: text("en", "organizations.catalogs.bulk.disable"), exact: true });
-      await keyboardTo(session.page, disable);
+      await expect(card.getByTestId("catalog-pending")).toHaveText(text("en", "organizations.catalogs.workspace.bar.summary", { count: 1 }));
+      // Review is reachable with Tab and operated with Enter; Escape closes it again and nothing was written.
+      const review = card.getByRole("button", { name: text("en", "organizations.catalogs.workspace.bar.review"), exact: true });
+      await keyboardTo(session.page, review);
       await session.page.keyboard.press("Enter");
-      await expect(card.getByTestId("catalog-pending")).toBeVisible();
       await expect(card.getByRole("heading", { name: text("en", "organizations.catalogs.review.title") })).toBeVisible();
+      await session.page.keyboard.press("Escape");
+      await expect(card.getByRole("dialog")).toHaveCount(0);
       // Discarding is also by keyboard; nothing was written.
       const discard = card.getByRole("button", { name: text("en", "organizations.catalogs.review.discard"), exact: true });
       await keyboardTo(session.page, discard);
@@ -181,7 +182,7 @@ test.describe("C14b PG-044 catalogue availability", () => {
       const card = await openCatalogues(session.page, "DATE_FORMAT");
       // Another administrator changes the type first: the head revision this page loaded is now stale.
       await setAvailability(api, "DATE_FORMAT", new Map([[theirs.catalogOptionId, false]]), `elsewhere ${run}`);
-      await toggleOf(entryRow(card, mine.optionKey), "en", "disable").click();
+      await toggleOf(entryRow(card, mine.optionKey)).click();
       await applyReviewed(card, `Conflict ${run}`);
       const problem = card.getByTestId("catalog-write-problem");
       await expect(problem).toBeVisible({ timeout: 60_000 });
@@ -194,7 +195,7 @@ test.describe("C14b PG-044 catalogue availability", () => {
       const after = await readPolicies(api, "DATE_FORMAT");
       expect(after.entries.find((entry) => entry.optionKey === mine.optionKey)?.isOptionEnabled).toBe(true);
       expect(after.entries.find((entry) => entry.optionKey === theirs.optionKey)?.isOptionEnabled).toBe(false);
-      await expect(entryRow(card, theirs.optionKey)).toContainText(text("en", "presentation.availability.DisabledByOrganization"));
+      await expect(entryRow(card, theirs.optionKey)).toContainText(text("en", "organizations.catalogs.workspace.row.disabled"));
     } finally {
       await snapshot.restore().catch(() => undefined);
       await session.context.close();
@@ -209,13 +210,15 @@ test.describe("C14b PG-044 catalogue availability", () => {
       const card = await openCatalogues(session.page, "TIME_ZONE");
       const toronto = entryRow(card, TORONTO);
       await expect(toronto).toContainText(text("en", "organizations.catalogs.row.default"));
-      await toggleOf(toronto, "en", "disable").click();
+      await expect(toronto).toContainText(text("en", "organizations.catalogs.workspace.row.defaultHelp"));
+      await toggleOf(toronto).click();
       // The replacement is mandatory: applying without it (and without a reason) names what is missing and writes nothing.
-      const replacement = card.getByRole("combobox", { name: new RegExp(text("en", "organizations.catalogs.review.replacement")) });
+      const dialog = await openReview(card);
+      const replacement = dialog.getByRole("combobox", { name: messagePattern("en", "organizations.catalogs.workspace.review.replacementFor", {}, { anchored: false }) });
       await expect(replacement).toBeVisible();
-      await card.getByRole("button", { name: messagePattern("en", "organizations.catalogs.review.apply") }).click();
-      await expect(card.getByText(text("en", "organizations.catalogs.review.replacementMissing"))).toBeVisible();
-      await expect(card.getByText(text("en", "organizations.catalogs.review.reasonMissing"))).toBeVisible();
+      await dialog.getByRole("button", { name: messagePattern("en", "organizations.catalogs.review.apply") }).click();
+      await expect(dialog.getByText(text("en", "organizations.catalogs.review.replacementMissing"))).toBeVisible();
+      await expect(dialog.getByText(text("en", "organizations.catalogs.review.reasonMissing"))).toBeVisible();
       expect((await readSettings(api)).defaultIanaTimeZoneId).toBe(TORONTO);
 
       await choose(session.page, replacement, { name: /Winnipeg/ });
@@ -240,7 +243,7 @@ test.describe("C14b PG-044 catalogue availability", () => {
       const card = await openCatalogues(session.page, "LANGUAGE");
       const english = entryRow(card, "en");
       await expect(english).toContainText(text("en", "organizations.catalogs.row.englishLocked"));
-      await expect(toggleOf(english, "en", "disable")).toBeDisabled();
+      await expect(toggleOf(english)).toBeDisabled();
     } finally {
       await session.context.close();
     }

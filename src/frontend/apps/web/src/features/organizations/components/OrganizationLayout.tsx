@@ -2,9 +2,11 @@ import { useSession } from "@enterpriseforms/app-runtime";
 import { NavigationIcons, PageHeader, StatusMessage, type NavigationIconComponent } from "@enterpriseforms/ui";
 import { SideNavLayout } from "../../support";
 import type { PropsWithChildren, ReactNode } from "react";
+import { CATALOGUE_SECTIONS, DEFAULT_CATALOGUE_SECTION, cataloguePath, type CatalogueSection } from "./catalogues/workspace/catalogueSections";
 import { t as currentText, useText, type OrganizationsText, type OrganizationsTextKey } from "../i18n";
 
-export type OrganizationNavItem = { to: string; label: string; icon: NavigationIconComponent; exact?: boolean };
+export type OrganizationNavChild = { to: string; label: string; exact?: boolean };
+export type OrganizationNavItem = { to: string; label: string; icon: NavigationIconComponent; exact?: boolean; children?: OrganizationNavChild[] };
 export type OrganizationNavGroup = { id: string; title: string; icon: NavigationIconComponent; items: OrganizationNavItem[] };
 
 type Capabilities = { manage: boolean; security: boolean; administrator: boolean; catalog: boolean };
@@ -12,13 +14,15 @@ type Capabilities = { manage: boolean; security: boolean; administrator: boolean
 /** One item of the declarative configuration: where it goes, how it is labelled and which capability shows it. */
 /** Labels are catalog keys, resolved in the rendered interface language when the navigation is built (never frozen at load). */
 type NavigationTextKey = Extract<OrganizationsTextKey, `organizations.layout.${"group" | "item"}.${string}`>;
-type ConfiguredItem = Omit<OrganizationNavItem, "label"> & { labelKey: NavigationTextKey; visible: (c: Capabilities) => boolean };
+type ConfiguredItem = Omit<OrganizationNavItem, "label" | "children"> & { labelKey: NavigationTextKey; visible: (c: Capabilities) => boolean; children?: readonly CatalogueSection[] };
 type ConfiguredGroup = Omit<OrganizationNavGroup, "items" | "title"> & { titleKey: NavigationTextKey; items: ConfiguredItem[] };
 
 /**
  * The Organization administration navigation: three groups with their icons, items in the specified order. Visibility is decided
  * per item from the capabilities the server projected from the Authority (navigation hints only: every page and action is
- * authorized again by the server on each request). A group with no visible item is not shown at all.
+ * authorized again by the server on each request). A group with no visible item is not shown at all. An item may carry `children`
+ * (Catalogues and Availability lists its catalogue sections): the shared navigation shows them indented beneath it while one is open.
+ * `showPageHeader={false}` lets a page that has its own heading (the catalogue sections) supply the page's only h1.
  */
 const CONFIGURATION: ConfiguredGroup[] = [
   {
@@ -42,7 +46,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
       { to: "/app/organization/text-size", labelKey: "organizations.layout.item.textSize", icon: NavigationIcons.accessibility, visible: (c) => c.manage },
       // Phase C14b (PG-044/PG-045): organization catalogues and their dependencies (OrganizationOwner: manage_organization_catalog /
       // manage_organization_localization, projected as organization.manage or the finer catalogue capabilities when present).
-      { to: "/app/organization/catalogs", labelKey: "organizations.layout.item.catalogs", icon: NavigationIcons.clipboardCheck, exact: true, visible: (c) => c.catalog },
+      // BL-UX-02: the catalogue sections are links beneath this item (its own link opens the default section).
+      { to: cataloguePath(DEFAULT_CATALOGUE_SECTION), labelKey: "organizations.layout.item.catalogs", icon: NavigationIcons.clipboardCheck, children: CATALOGUE_SECTIONS, visible: (c) => c.catalog },
       { to: "/app/organization/catalogs/dependencies", labelKey: "organizations.layout.item.catalogDependencies", icon: NavigationIcons.globe, visible: (c) => c.catalog },
     ],
   },
@@ -74,7 +79,15 @@ export function organizationNavigation(hasCapability: (capability: string) => bo
     id: group.id,
     title: text(group.titleKey),
     icon: group.icon,
-    items: group.items.filter((item) => item.visible(capabilities)).map((item) => ({ to: item.to, label: text(item.labelKey), icon: item.icon, ...(item.exact ? { exact: true } : {}) })),
+    items: group.items
+      .filter((item) => item.visible(capabilities))
+      .map((item) => ({
+        to: item.to,
+        label: text(item.labelKey),
+        icon: item.icon,
+        ...(item.exact ? { exact: true } : {}),
+        ...(item.children ? { children: item.children.map((section) => ({ to: cataloguePath(section), label: text(section.titleKey) })) } : {}),
+      })),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -83,7 +96,7 @@ export function organizationNavigation(hasCapability: (capability: string) => bo
  * (stacked above the page content below `lg`, never a horizontally scrolling strip). A session with neither organization.manage nor
  * security.administer sees a generic "no permission" message and no navigation, so the page itself hints at nothing.
  */
-export function OrganizationLayout({ title, lead, actions, children }: PropsWithChildren<{ title: string; lead?: ReactNode; actions?: ReactNode }>) {
+export function OrganizationLayout({ title, lead, actions, showPageHeader = true, children }: PropsWithChildren<{ title: string; lead?: ReactNode; actions?: ReactNode; showPageHeader?: boolean }>) {
   const session = useSession();
   const t = useText();
   const groups = organizationNavigation(session.hasCapability, t);
@@ -99,7 +112,7 @@ export function OrganizationLayout({ title, lead, actions, children }: PropsWith
   }
   return (
     <>
-      <PageHeader title={title} lead={lead} actions={actions} />
+      {showPageHeader ? <PageHeader title={title} lead={lead} actions={actions} /> : null}
       <SideNavLayout label={t("organizations.layout.navigationLabel")} navId="organization" groups={groups}>
         {children}
       </SideNavLayout>

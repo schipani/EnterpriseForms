@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createMultilingualForm, personaSession, userIdOf } from "./c14-support";
 import { messagePattern } from "./c14-catalogs";
-import { cardOf, entryRow, openCatalogues, rawApi, readPolicies, run, setAvailability } from "./c14b-support";
+import { entryRow, openCatalogues, rawApi, readPolicies, run, setAvailability, workspaceOf } from "./c14b-support";
 
 /**
  * Phase C14b OD-C14b-9 C, the visible behaviour of the field-option boundary (AC-C14b-28; WP-0 §3.2, §3.8, §3.11): the Field options
@@ -68,7 +68,7 @@ test("the Field options card lists only readable forms and counts, without namin
       expect(after.unreadableFormRestrictionCount ?? 0).toBeGreaterThanOrEqual(1);
     }).toPass({ timeout: 60_000 });
     await owner.page.reload();
-    const reloaded = cardOf(owner.page, "FIELD_OPTION");
+    const reloaded = workspaceOf(owner.page, "FIELD_OPTION");
     await expect(reloaded).toBeVisible({ timeout: 60_000 });
     const notice = reloaded.getByTestId("unreadable-restrictions");
     await expect(notice).toBeVisible({ timeout: 60_000 });

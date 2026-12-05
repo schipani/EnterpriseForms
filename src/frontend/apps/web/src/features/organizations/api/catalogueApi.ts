@@ -35,6 +35,8 @@ export type CatalogPolicyQuery = {
   parentKey?: string | undefined;
   optionListId?: string | undefined;
   formDefinitionId?: string | undefined;
+  /** Only enabled or only disabled entries (server-side; omitted: all). The counts in the answer then describe this filtered set. */
+  status?: "Enabled" | "Disabled" | undefined;
   languageCode?: string | undefined;
   cursor?: string | undefined;
   pageSize?: number | undefined;

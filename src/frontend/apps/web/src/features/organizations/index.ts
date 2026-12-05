@@ -6,5 +6,7 @@ export { PassphraseRecoveryPage } from "./pages/PassphraseRecoveryPage";
 export { RetentionPage } from "./pages/RetentionPage";
 export { OrganizationLayout } from "./components/OrganizationLayout";
 export { LanguageSettingsPage, RegionalSettingsPage, TextSizeSettingsPage } from "./pages/RegionalSettingsPage";
-export { CatalogueDependenciesPage, CataloguesPage } from "./pages/CataloguesPage";
+export { CatalogueDependenciesPage } from "./pages/CataloguesPage";
+export { CatalogueWorkspaceLayout } from "./components/catalogues/workspace/CatalogueWorkspaceLayout";
+export { CountriesCataloguePage, DateFormatsCataloguePage, FormOptionsCataloguePage, LanguagesCataloguePage, ListsCataloguePage, NumberFormatsCataloguePage, RegionsCataloguePage, SubdivisionsCataloguePage, TimeZonesCataloguePage } from "./pages/CatalogueWorkspacePages";
 export { SetupPage, setupSteps } from "./pages/SetupPage";

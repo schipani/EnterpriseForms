@@ -1,8 +1,8 @@
-import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
-import { screen, within } from "@testing-library/react";
+import { resetLanguageSource } from "@enterpriseforms/i18n";
+import { screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { axeViolations, option, policiesPage, policyEntry, problem, renderWithClient } from "../components/catalogues/catalogueTestSupport";
+import { axeViolations, option, problem, renderWithClient } from "../components/catalogues/catalogueTestSupport";
 
 // User-event interactions over Radix controls are slow on a loaded CI machine; the default 5 s is too tight.
 vi.setConfig({ testTimeout: 30_000 });
@@ -17,9 +17,12 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useApi: () => shared,
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c), session: { organizationId: "org-1" } }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a>,
+  useRouterState: () => "/app/organization/catalogs/dependencies",
+}));
 
-const { CataloguesPage, CatalogueDependenciesPage, canManageCatalogues } = await import("./CataloguesPage");
+const { CatalogueDependenciesPage, canManageCatalogues } = await import("./CataloguesPage");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -29,42 +32,14 @@ beforeEach(() => {
   api.listDependencies.mockResolvedValue({ policyRevision: 1, maps: [], dependencies: [], nextCursor: null });
   api.catalogLists.mockResolvedValue({ policyRevision: 1, listOptionPolicyRevision: 1, lists: [] });
   api.lookup.mockResolvedValue({ effectiveOptions: [option({ key: "CA", label: "Canada" })], policyRevision: 1, nextCursor: null, defaultOptionId: null });
-  api.policies.mockImplementation((type: string) =>
-    type === "TIME_ZONE" ? Promise.reject(problem(503, "CATALOG_INTEGRITY_UNVERIFIED")) : Promise.resolve(policiesPage(type, [policyEntry({ optionKey: `${type}-1`, label: `${type} entry` })])),
-  );
+  api.policies.mockRejectedValue(problem(503, "CATALOG_INTEGRITY_UNVERIFIED"));
 });
 afterEach(() => resetLanguageSource());
 
-describe("PG-044 Organization Catalogues and Availability", () => {
-  it("shows one independent card per catalogue type; one failing card does not affect the others; passes axe", async () => {
-    const { container } = renderWithClient(<CataloguesPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "Organization Catalogues and Availability" })).toBeInTheDocument();
-    for (const type of ["REGION", "COUNTRY", "ADMINISTRATIVE_DIVISION", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT", "LIST_OPTION", "FIELD_OPTION"]) {
-      expect(screen.getByTestId(`catalog-card-${type}`)).toBeInTheDocument();
-    }
-    expect(screen.getByTestId("list-configuration-card")).toBeInTheDocument();
-    expect(await within(screen.getByTestId("catalog-card-TIME_ZONE")).findByText("This catalogue could not be verified")).toBeInTheDocument();
-    expect(await within(screen.getByTestId("catalog-card-COUNTRY")).findByText("COUNTRY entry")).toBeInTheDocument();
-    expect(await within(screen.getByTestId("catalog-card-LANGUAGE")).findByText("LANGUAGE entry")).toBeInTheDocument();
-    expect(await axeViolations(container)).toEqual([]);
-  }, 30_000);
-
-  it("shows only an owner notice without the owner capability, and loads nothing", () => {
-    capabilities = ["security.administer"];
-    renderWithClient(<CataloguesPage />);
-    expect(screen.getByText("Only an organization owner can manage the organization's catalogues.")).toBeInTheDocument();
-    expect(api.policies).not.toHaveBeenCalled();
-  });
-
+describe("PG-044 owner capability", () => {
   it("accepts the finer catalogue capabilities as navigation hints", () => {
     expect(canManageCatalogues((c) => c === "organization.catalog.manage")).toBe(true);
     expect(canManageCatalogues((c) => c === "security.administer")).toBe(false);
-  });
-
-  it("renders its title in Canadian French", () => {
-    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
-    renderWithClient(<CataloguesPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "Catalogues et disponibilité de l'organisation" })).toBeInTheDocument();
   });
 });
 

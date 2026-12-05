@@ -19,7 +19,10 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c) }),
 }));
-vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/app/organization" } }),
+}));
 vi.mock("../../sharing", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../sharing")>()), useRecordSecurityPolicyApi: () => api }));
 
 const { PassphraseRecoveryPage } = await import("./PassphraseRecoveryPage");

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { VIEWPORTS, expectInterfaceLanguage, expectPageAt, openPage, personaSession, setLanguagePreference, tabTo, type PersonaSession } from "./c14-support";
 import { text } from "./c14-catalogs";
-import { CATALOGUES_PATH, DEPENDENCIES_PATH, cardOf } from "./c14b-support";
+import { CATALOGUES_PATH, DEPENDENCIES_PATH, SECTION_OF, cardOf, workspaceOf } from "./c14b-support";
 
 /**
  * Phase C14b accessibility matrix (AC-C14b-21, -22; WP-0 §3.11, §11): PG-043 regional settings, PG-044 catalogues and availability
@@ -9,6 +9,8 @@ import { CATALOGUES_PATH, DEPENDENCIES_PATH, cardOf } from "./c14b-support";
  * zoom equivalents — each with `<html lang>` (and no catalog text of the other language), axe-core WCAG 2.0/2.1/2.2 A and AA, no
  * horizontal page scroll and no clipped or overlapping text (the C14 `expectPageAt` check). Keyboard: a catalogue picker opens and
  * closes with the keyboard and focus returns to it; bulk selection by keyboard is exercised in `c14b-catalogues-admin.spec.ts`.
+ *
+ * PG-044 is the workspace of BL-UX-02: its sidebar sections Countries, Languages and Provinces and Territories are each a case.
  *
  * One test per page and language (a failure of one never hides another). The owner's language preference is restored to
  * OrganizationDefault in `finally`. Isolated Testing stack only.
@@ -33,13 +35,23 @@ const PAGES: PageCase[] = [
       await expect(page.getByTestId("preview-zone")).toBeVisible({ timeout: 60_000 });
     },
   },
-  {
-    label: "PG-044 catalogues and availability",
-    path: CATALOGUES_PATH,
-    ready: async (page) => {
-      await settleCards(page, ["REGION", "COUNTRY", "ADMINISTRATIVE_DIVISION", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT", "LIST_OPTION", "FIELD_OPTION"]);
-    },
-  },
+  ...(
+    [
+      ["Countries", "COUNTRY"],
+      ["Languages", "LANGUAGE"],
+      ["Provinces and Territories", "ADMINISTRATIVE_DIVISION"],
+    ] as const
+  ).map(
+    ([title, type]): PageCase => ({
+      label: `PG-044 catalogues and availability, ${title}`,
+      path: `${CATALOGUES_PATH}/${SECTION_OF[type]}`,
+      ready: async (page) => {
+        await expect(workspaceOf(page, type)).toBeVisible({ timeout: 60_000 });
+        await expect(workspaceOf(page, type).locator('[data-testid="catalog-entry"]').first()).toBeVisible({ timeout: 60_000 });
+        await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
+      },
+    }),
+  ),
   {
     label: "PG-045 catalogue dependencies",
     path: DEPENDENCIES_PATH,
@@ -97,17 +109,18 @@ test("a catalogue picker opens and closes with the keyboard and focus returns to
   });
 });
 
-test("the catalogue cards expose their toggles with the entry's name and every card has its own refresh (AC-C14b-21)", async ({ browser }) => {
+test("the catalogue switches carry the option's name, the state in words, and the section has its own refresh (AC-C14b-21; BL-UX-02)", async ({ browser }) => {
   await asOwner(browser, "en", async ({ page }) => {
-    await openPage(page, CATALOGUES_PATH);
-    await settleCards(page, ["TIME_ZONE", "LANGUAGE"]);
-    const card = cardOf(page, "LANGUAGE");
-    const firstToggle = card.locator('[data-testid="catalog-entry"]').first().getByRole("button", { name: /\S+/ });
-    await expect(firstToggle).toHaveAccessibleName(/.+/);
-    // Independent refresh: refreshing one card leaves the other one's content in place.
-    // The refresh button sits in the card header, outside the card body that carries the test id.
-    const refresh = page.getByRole("button", { name: text("en", "organizations.catalogs.card.refresh", { title: text("en", "presentation.catalogType.LANGUAGE") }) });
+    await openPage(page, `${CATALOGUES_PATH}/${SECTION_OF.LANGUAGE}`);
+    const section = workspaceOf(page, "LANGUAGE");
+    await expect(section.locator('[data-testid="catalog-entry"]').first()).toBeVisible({ timeout: 60_000 });
+    const first = section.locator('[data-testid="catalog-entry"]').first();
+    await expect(first.getByRole("switch")).toHaveAccessibleName(/.+/);
+    // The state is never conveyed by the switch alone: it is also written beside it.
+    await expect(first).toContainText(/Enabled|Disabled|Awaiting enablement/);
+    // The section refreshes on its own and keeps its content.
+    const refresh = page.getByRole("button", { name: text("en", "organizations.catalogs.card.refresh", { title: text("en", "organizations.catalogs.section.languages") }) });
     await refresh.click();
-    await expect(cardOf(page, "TIME_ZONE").locator('[data-testid="catalog-entry"]').first()).toBeVisible();
+    await expect(section.locator('[data-testid="catalog-entry"]').first()).toBeVisible();
   });
 });
