@@ -105,6 +105,7 @@ export const en = {
   "errors.code.DOCUMENT_SECURITY_POLICY_REVISION_STALE": "The document security policy was changed by someone else; reload it",
   "errors.code.DOCUMENT_SECURITY_REGISTRATION_MISSING": "The security registration of this document is missing; nothing was released",
   "errors.code.DOCUMENT_SECURITY_WITHHELD": "This document is withheld because of its document security level",
+  "errors.code.DOCUMENT_VERSION_DISPOSED_BY_RETENTION": "This earlier document version was deleted under the organization's retention policy",
   "errors.code.DOCUMENT_VERSION_EVIDENCE_UNAVAILABLE": "The attachment has no verified version evidence yet; it can be shared after the record's next accepted change",
   "errors.code.DOCUMENT_VERSION_SUPERSEDED": "Another version of this document was accepted after this upload was processed; upload it again",
   "errors.code.DRAFT_REVISION_CONFLICT": "The draft changed since you loaded it",
