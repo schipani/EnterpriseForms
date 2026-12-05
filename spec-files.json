@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_SEC_UNLOCK_01_SCOPED_UNLOCK_INVALIDATION_PROPOSAL.md",
-      "sha256": "a07113b19885394e12bebf25fc189db7dbbdc51e2f55b45ea5aee966a1a149fc",
-      "bytes": 83816
+      "sha256": "ed33c9ac8a6eae66c0101f4c951e2f4a068e994cc63ccf7f0c8a1512caeaeba2",
+      "bytes": 138075
     },
     {
       "path": "docs/architecture/BL_UX_02_CATALOGUE_WORKSPACE.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "be1446f88b16185c059da850c56595d805bc6f28eb8fcc4fe69c5dc85967b26d",
-      "bytes": 24136
+      "sha256": "7ed1564cdbaa892982681b6c70c8e467d0e45c21a24524a09606f326c069a9d6",
+      "bytes": 24505
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "9591d50b7da823233ef791963b16f42f8f0238c7df40d0e3277577306ccae52c",
-      "bytes": 461532
+      "sha256": "d52548b9de640a991ff530cda4680bafbd215e882f4e4531ffc44dc87c20d6cf",
+      "bytes": 463530
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",

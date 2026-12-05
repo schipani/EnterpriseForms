@@ -1,8 +1,14 @@
 # BL-SEC-UNLOCK-01 — Scoped security unlock invalidation: design proposal
 
-**Status:** proposed backlog item and design, **not implemented** (owner assignment 2026-12-05, decision C-252). Revision 5, after
-one security and one scalability review, a targeted re-review and two further checks of the material corrections (§12). This is design authorization only. This document changes no
-application code, Authority state, migration, deployment, `CLAUDE.md`, PR #128 or PR #131.
+**Status:** proposed backlog item and design, **not implemented** (owner assignment 2026-12-05, decision C-252). **Revision 6**
+(owner decisions of C-252, §15), corrected after two AI reviews (§12.4). Recommendations, for owner decision:
+- withdraw the audit-stream restore probe of revisions 3–5 (OD-UNL-14);
+- adopt an external recovery generation for controlled recovery (RF-1, a G14 subset, §8.6.4; OD-UNL-16);
+- **defer scoped invalidation** because uncontrolled restores cannot be detected adequately (§8.6.5; OD-UNL-17).
+
+The organization-wide rule stays in force (OD-UNL-15). SU-1 and SU-2 are not started (OD-UNL-10). The BL-DOCSEC-01 dependency is
+corrected (§10). Reviews: §12. This is design authorization only. This document changes
+no application code, Authority state, migration, deployment, `CLAUDE.md`, PR #128 or PR #131.
 
 **Coordinates with:**
 - OD-DS-14 and §5.10/§5.12 of BL-DOCSEC-01 (PR #128, C-249/C-251);
@@ -65,8 +71,15 @@ application code, Authority state, migration, deployment, `CLAUDE.md`, PR #128 o
 - Anything that cannot be classified falls back to the organization scope.
 - Ending all unlocks (emergency, activation, recovery cutover) is an ordinary journaled security command that advances the revision and
   a strict floor.
-- A restored Authority database is detected by a successor probe of the archived audit stream; until a recovery cutover, today's exact
-  rule applies. This restore detection is the most delicate part of the design (§12.3).
+- **Recovery (revision 6, recommended).**
+  - Every unlock and session would carry the **external recovery generation** it was issued under. The generation is held outside
+    AuthorityDb in a signed two-approver chain (reusing G14-R2).
+  - A controlled recovery publishes a new generation before the restored Authority starts, so every earlier unlock and session is
+    invalid by construction (§8.6.4).
+  - This protects today's rule too. The audit-stream restore probe of revisions 3–5 is proposed for withdrawal.
+- **Recommended outcome for scoped invalidation: deferral.** No adequate detector of uncontrolled restores exists (§8.6.5).
+- **Owner position (C-252):** the organization-wide rule stays until reliable recovery protection is available (OD-UNL-15). SU-1 and
+  SU-2 are not started (OD-UNL-10).
 
 | Property | Current rule | Proposed rule |
 |---|---|---|
@@ -170,7 +183,7 @@ application code, Authority state, migration, deployment, `CLAUDE.md`, PR #128 o
 | L-3 | Every command closes the access gate briefly (62 ms median with notify, 250 ms polling [measured, C-149/C-150], plus archive-receipt waits). A stream re-check that meets the closed gate aborts the download | Organization-wide, independent of unlocks; addressed by SU-3 (§8.4) |
 | L-4 | Record security policy changes end no unlocks | Literal gap against §4C.5 "record policy changes" |
 | L-5 | Expired unlock rows are never removed, and the runtime may not delete them (G08) | Unbounded growth (about 250 000 rows a day at the PB-09 envelope [model]) |
-| L-6 | A restored AuthorityDb contains old unlocks and sessions. Today the exact-equality rule ends them only once a later revision is replayed. Unlock revocations, rotations and logouts after the backup are not journaled | Pre-existing (C15-D-06, C15-D-18). The proposal must not weaken this (G-7) and improves it (§8.6) |
+| L-6 | A restored AuthorityDb contains old unlocks and sessions. Today the exact-equality rule ends them only once a later revision is replayed. Unlock revocations, rotations and logouts after the backup are not journaled | Pre-existing (C15-D-06, C15-D-18). The proposal must not weaken this (G-7). RF-1 would close it for controlled recovery (§8.6.4); uncontrolled near-head restores remain a residual (OD-UNL-25) |
 | L-7 | The BL-DOCSEC-01 document PIN design (§5.10) copies the rule | Same cost for Protected documents |
 
 ## 3. Guarantees to preserve
@@ -267,12 +280,12 @@ tests (G08, §4Q).
 | `scoped_unlock_floor_revision` | bigint NOT NULL. **Strict floor:** an unlock is valid only if `R_i ≥ floor`. It is raised only by a floor command (§5.4), to that command's own new revision, or by the tracking-gap step (§5.2 step 4), to the last untracked revision |
 | `scope_tracked_authorization_revision` | bigint, NULL means untracked. Set to `R` by every command that maintained the ledger. If it is not equal to `authorization_revision`, a command committed without maintaining it, and the exact-equality rule applies (§5.5) |
 | `scoped_unlock_activation_revision` | bigint, NULL means not active. Persisted by the activation command; validators use the scoped predicate only when it is set |
-| `unlock_recovery_cutover_required` | boolean. Set when a restore is detected (§8.6) and by any future replay path. While set, only the exact-equality rule applies, until the recovery cutover command commits |
 
-Both new NOT NULL columns get database defaults (`DEFAULT 0` for the floor, `DEFAULT false` for the flag), so older binaries that
+The new NOT NULL column gets a database default (`DEFAULT 0` for the floor), so older binaries that
 insert organization rows during a rolling deployment keep working (review R-6). The defaults are safe because, while activation is
 unset, today's rule applies. The migration backfills existing rows: floor = current revision, tracked = NULL, activation = NULL. No
-column is added to `record_access_unlocks`.
+column is added to `record_access_unlocks` by this package; RF-1 adds `issued_recovery_generation` to it independently (§8.6.4).
+(Revision 6 removed the column `unlock_recovery_cutover_required`, which belonged to the withdrawn probe.)
 
 ### 5.2 Write path [design]
 
@@ -344,6 +357,19 @@ the row would end every ancestor unlock for viewing a newly added child, a re-ch
 Later commands on the record write its row normally (OD-UNL-11). The exception applies only to edges whose resource is registered in
 the same plan (review R-4).
 
+**Owner condition (OD-UNL-11, conditionally approved at C-252): no direct or indirect authorization dependency may change.** Precisely:
+- the registration plan may contain only:
+  - (i) the registration of the new record id;
+  - (ii) the new record's own owner edge;
+  - (iii) its parent edge **from** the new record;
+  - (iv) its organization edge `form_record:X#organization@organization:O` (`CommandPlanner.cs:866`, review X-m4);
+  - (v) registry rows for the new record;
+- any other member (an edge on an existing resource, a share, a document binding, a team edge, a policy, a publication, a lifecycle
+  change of an existing resource) is derived normally and advances the scopes it touches, including the parent's;
+- architecture test 5 asserts that the plans built by `RegisterRecord` and `RegisterImportedRecords` contain nothing else, and the
+  derivation treats any extra member as a normal change (no exception);
+- UNL-T3's generators include registrations, and its oracle checks that no existing user's decision on any existing record changed.
+
 Supporting code facts:
 - Registration requires an unregistered id (`CommandPlanner.cs:860`) and ownership of the parent (`:885`).
 - Registration is the only writer of parent edges; no reparent command exists.
@@ -362,7 +388,7 @@ explicitly in A-1.
 
 ### 5.4 Floor commands [design]
 
-Three operations end every unlock. Each is an ordinary security command planned and applied through `ApplyPlan`. Each advances
+Two operations end every unlock. Each is an ordinary security command planned and applied through `ApplyPlan`. Each advances
 `AuthorizationRevision` to a new `R_f`, sets the floor to `R_f`, declares Organization, revokes all live unlocks explicitly in the same
 transaction, and is journaled on the authorization stream, so replay re-applies it.
 
@@ -370,7 +396,9 @@ transaction, and is journaled on the authorization stream, so replay re-applies 
 |---|---|---|
 | `ActivateScopedUnlockInvalidation` | Deployment operator workflow, step-up | Persists `scoped_unlock_activation_revision = R_f`. Every unlock issued before it is ended |
 | `EndAllUnlocks` | Security administrator or organization owner, step-up | Emergency action |
-| `CompleteUnlockRecoveryCutover` | Operator-plane route, step-up and two distinct approvals (§4R item 6) | Allowed only when the database's authorization and audit heads equal the archived heads; clears `unlock_recovery_cutover_required` (§8.6) |
+
+Recovery is not a floor command any more: RF-1's `CompleteRecoveryGenerationCutover` (§8.6.4) ends every unlock through the recovery
+generation, for both rules.
 
 Because the floor equals the command's own revision and every unlock issued before the command has `R_i ≤ R_f − 1`, **every**
 existing unlock is ended, including unlocks issued since the previous command (review S-2).
@@ -395,24 +423,28 @@ unlock `u_C`:
 
 ```text
 valid(u_C, T) :=
-      u_C.organization = request.organization
+      serving(request.organization)                                              -- RF-1 rule 1 (§8.6.4), both rules
+  and u_C.organization = request.organization
   and u_C.user = U and u_C.session = S and S is live                            -- unchanged
+  and S.issued_recovery_generation = G_ext                                      -- RF-1 rule 2, both rules
   and u_C.unlock_revoked_on is null and now < u_C.unlock_expires_on             -- unchanged
   and u_C.challenge_policy_version = challenge(C).challenge_policy_version      -- unchanged
-  and ( state.scope_tracked_authorization_revision = state.authorization_revision
-        and state.scoped_unlock_activation_revision is not null
-        and not state.unlock_recovery_cutover_required
-        and UnlockRestoreGuard(organization) passes                              -- audit head verified against the archive (§8.6)
-        and u_C.R_i >= state.scoped_unlock_floor_revision
-        and for every s in Bound(T, U): last_changed(s) <= u_C.R_i )
-      or u_C.R_i = state.authorization_revision                                 -- today's rule, always sufficient
+  and u_C.issued_recovery_generation = G_ext                                    -- RF-1 rule 2, both rules
+  and (    u_C.R_i = state.authorization_revision                               -- today's rule: sufficient for this clause only
+        or (    state.scope_tracked_authorization_revision = state.authorization_revision
+            and state.scoped_unlock_activation_revision is not null
+            and u_C.R_i >= state.scoped_unlock_floor_revision
+            and for every s in Bound(T, U): last_changed(s) <= u_C.R_i ) )
 Bound(T, U) := { Organization, User(U) }
              ∪ { Record(r), Form(form(r)) : r ∈ chain(T) }                       -- CURRENT chain, target to root
 ```
 
-The exact-equality disjunct keeps "old-valid implies new-valid" literally, so the predicate is never stricter than today. The floor
+The exact-equality disjunct governs **only the revision clause** (review X-B2). Every other conjunct (serving condition, user, session,
+revocation, expiry, challenge version, recovery generation) is required under both rules. Within the revision clause it keeps
+"old-valid implies new-valid" literally, so the predicate is never stricter than today. The floor
 commands also revoke unlocks explicitly, so this disjunct cannot keep alive an unlock that a floor command ended. A missing ledger row
-reads as 0 (unchanged since the floor).
+reads as 0 (unchanged since the floor). This is safe only against rows that were never written: a deleted or rolled-back row is not
+detected (review U-B3), which is one of the reasons for deferral (§8.6.5).
 
 **Per-target keying** (reviews P-2, S-4):
 - Validity is computed per **(challenged record, released target)**, not per challenged record.
@@ -443,7 +475,7 @@ under its own lock. An unlock is never written at an unprojected revision.
 - One batched, indexed statement per request, covering only chains that hold a candidate unlock.
 - It reads at most `2 + 2 × depth` ledger rows per chain, together with the record→form lookup. Today that lookup runs only when form
   policies exist (`RecordChallengeGate.cs:220-222`).
-- No SpiceDB or HSM call is added. The restore guard (§8.6) adds archive receipt reads only when exact equality fails, with a 5-second Pass cache.
+- No SpiceDB or HSM call is added. RF-1 adds no per-release store read: the external generation is re-verified on a lease (§8.6.4).
 - This does not worsen the separate per-record chain walk (C15-D-11), and should be built together with its batching.
 
 ## 7. Event-to-invalidation matrix
@@ -482,7 +514,8 @@ under its own lock. An unlock is never written at an unprojected revision.
 | `UpdateMandatoryPolicy` | Organization | All | None | |
 | Bootstrap, initialization, first or recovered security administrator, owner recovery | Organization | All | None | Rare |
 | Offboarding Freeze, RevokeAccess, ReleaseFence | Organization | All | None | Offboarding also revokes unlocks explicitly |
-| `ActivateScopedUnlockInvalidation`, `EndAllUnlocks`, `CompleteUnlockRecoveryCutover` | Organization + floor | All | None | §5.4 |
+| `ActivateScopedUnlockInvalidation`, `EndAllUnlocks` | Organization + floor | All | None | §5.4 |
+| `CompleteRecoveryGenerationCutover` (RF-1, per organization, after the deployment-wide adoption) | None (generation) | All unlocks and sessions of the organization, and its other access-conferring rows | None | §8.6.4 |
 | Derived set above 256 subjects | Organization | All | None | |
 | Unclassified kind, plan member or relation | Organization | All | None | Fail-safe |
 
@@ -494,9 +527,10 @@ under its own lock. An unlock is never written at an unprojected revision.
 | Owner "revoke unlocks" on R | Revocation (unchanged) | Unlocks of R | Others |
 | Lost-passphrase recovery completed | Rotation + revocation (unchanged) | Unlocks of R | Others |
 | Logout, sign-in replacement, session expiry, idle timeout | Live session check (unchanged) | Unlocks of the session | Others |
-| Restore detected (`UnlockRestoreGuard`: audit head behind the archive) or a future replay path | Exact equality only; `unlock_recovery_cutover_required` set; cutover command when heads equal the archive (§8.6) | Every unlock with `R_i` ≠ current revision; at cutover, all | Unlocks issued at the current revision, until cutover |
+| Recovery through the procedure (RF-1) | New external generation; every session operation refused until the organization's cutover (§8.6.4) | Every unlock and session issued under an earlier generation | None |
+| Uncontrolled near-head restore | Not detected (§8.6.5); the organization-wide rule ends restored unlocks at the next command or expiry | As today | As today (residual, OD-UNL-25) |
 | Ledger tracking gap (older writer) | Exact equality during the gap; the next tracking command raises the floor to the last untracked revision (§5.5) | During the gap, every unlock with `R_i` ≠ the current revision; afterwards, every unlock issued before the untracked command | Unlocks issued at the current revision; after the gap, those issued after the untracked command |
-| Record security policy change, form F or organization (new, OD-UNL-3) | In the same transaction, explicit revocation of every live unlock of a challenged record of form F (or of the organization), reason `RECORD_POLICY_CHANGED`, as Rotate does (`RecordChallengeService.cs:262,276`). No ledger row: a row at the unchanged revision would not end unlocks issued at that revision (review R-7) | Unlocks of records of F, or all | Others |
+| Record security policy change, form F or organization (SU-P, OD-UNL-3) | In the same transaction, explicit revocation of **every live unlock of the organization**, reason `RECORD_POLICY_CHANGED`, as Rotate does (`RecordChallengeService.cs:262,276`). Organization-wide, because a form-scoped revocation would miss ancestor unlocks of other forms (review X-m3). No ledger row (review R-7) | All | None |
 | Content commit, catalogue change, audit append | None | None | All |
 | Document PIN change, unprotect, PIN reset, level change (BL-DOCSEC-01, future) | Document revisions (BL-DOCSEC-01 §5.10) | Unlocks of the document | Others |
 
@@ -579,76 +613,290 @@ G-8 hold. This is independent of the unlock design and could be decided separate
   a new attempt under the existing throttle.
 - A stale projection is refused by the gate before the predicate runs.
 
-### 8.6 Backup restoration and recovery (reviews P-1, S-2, S-3, R-1, R-2)
+### 8.6 Backup restoration and recovery: external recovery generation (revision 6, C-252)
 
-**Facts [code].**
-- No replay of the authorization stream into AuthorityDb exists. `PlatformJournal.ReplayAsync` (`PlatformJournal.cs:234-326`) replays
-  only the platform stream and touches organization state only for offboarding. D+ recovery writes archive objects, not AuthorityDb
-  state. There is no G14 replay yet. **Every AuthorityDb restore is therefore a raw restore.**
-- A restored AuthorityDb contains old unlocks, old sessions, an old floor and old ledger rows.
-- Unlock revocations, rotations, owner "revoke unlocks" and recovery completions are recorded only on the **audit** stream
-  (`RecordChallengeService.cs:287,312,444`), so a restore taken before them brings the unlocks back.
-- When the backup is **behind** the archived authorization stream, the existing successor-evidence check keeps the gate closed
+**Revision 6 replaces the audit-stream restore probe (`UnlockRestoreGuard`) of revisions 3–5.** The owner did not accept the residual
+of revision 5 (OD-UNL-13) and asked for a simpler mechanism with an equal or stronger guarantee. The probe is proposed for withdrawal
+(OD-UNL-14); the reasons are in §8.6.3 and in its review (§12.4).
+
+#### 8.6.1 Required outcome, and two different problems
+
+**Required outcome (owner, C-252):** no unlock issued before a restoration of Authority state becomes usable again after it.
+
+Two problems have to be kept apart:
+
+| | **Enforcement of a controlled recovery** | **Detection of an unexpected rollback** |
+|---|---|---|
+| What happens | Operators restore AuthorityDb (or the whole stack) through the recovery procedure | AuthorityDb goes back in time without the procedure: an operator restores a backup outside the runbook, a stale replica is promoted, or a table is restored |
+| What is possible | A **guarantee**: the procedure itself makes every earlier unlock and session invalid, whatever the backup contains | Only **best effort**. A rollback can be detected only by comparing with something external that saw a later state. An event that never left AuthorityDb before the failure can never be detected by any mechanism |
+| Revision 5 | Not covered as such. The probe only narrowed the scoped rule | The probe, with a residual for unarchived revocations |
+| Revision 6 | **External recovery generation** (§8.6.4): structural guarantee | Only the existing authorization-stream gate. No adequate detector of near-head restores is available, so scoped invalidation is deferred (§8.6.5, OD-UNL-17) |
+
+The design therefore moves the guarantee from detection to enforcement.
+
+#### 8.6.2 Facts [code]
+
+- No replay of the authorization stream into AuthorityDb exists. `PlatformJournal.ReplayAsync` (`PlatformJournal.cs:234-326`)
+  replays only the platform stream. **Every AuthorityDb restore today is a raw restore.**
+- **No recovery epoch exists in code.** A repository search for a recovery epoch, fencing token or recovery coordinator finds nothing.
+  G14 (`trust_authority/COORDINATED_DISASTER_RECOVERY.md`) **requires** one:
+  - §1 item 3: "No old unlock sessions, refresh/session cookies, download grants or previously cached Allow results survive cutover";
+  - §4 "Anti-split-brain": an "independently durable monotonic `recovery_epoch` / fencing token", outside the database;
+  - §6 step 2: "invalidate active PIN unlocks"; step 10: the Authority records "a trusted new recovery epoch".
+  - `CLAUDE.md` §4R item 5 says the same.
+- **What G14 has delivered:** G14-R2 (C-156, Development/Testing), controlled recovery of a **stopped audit stream**:
+  - signed recovery records approved by two distinct approvers (ES256 JWS), held **outside AuthorityDb** in two independent stores
+    (the archive and the W2-S checkpoint store), with the approvers' public keys pinned in protected deployment configuration;
+  - stop generations and archive-instance pinning.
+
+  Recovery epochs (SR-PB-3), quarantine lifting, checkpoint re-establishment, archive succession and authorization-stream replay are
+  **not** delivered (`G14_R2_IMPLEMENTATION_RECORD.md`, "Not done").
+- Unlock revocations, rotations and recovery completions are recorded only on the audit stream (`RecordChallengeService.cs:276,287,312`);
+  session revocation is not journaled, either at logout (`SessionService.cs:134-158`) or at sign-in replacement (`:67`).
+- The existing gate refuses protected access when the database's authorization head is **behind** the archived authorization stream
   (`OrganizationGate.cs:40-44`).
-- When the backup is **at** the archived authorization head, the gate opens. Today, restored unlocks then end at the next command of
-  any kind. Under a scoped rule without further measures they would survive unrelated commands until they expire (≤ 60 minutes). That
-  would be weaker than today (review R-1), so the design adds restore detection.
 
-**Design.**
-1. **Restore detection for unlocks (`UnlockRestoreGuard`).** The scoped disjunct of §6 is used only while a dedicated
-   **successor probe** of the organization's audit stream finds nothing. The existing `VerifyStreamHeadAsync` cannot be reused as is: it
-   returns `NotDelivered` for any head that is not yet Anchored **before** reading any store (`TrustedJournalReceipts.cs:116-118`), so it
-   never probes for successors of a Pending head (review W-1). Given the database's audit head `H`, the probe ignores delivery state and
-   checks, against the archive and the W2-S checkpoint store:
-   - no archived object and no W2-S commitment at `H + 1`;
-   - no stop marker above the newest Anchored entry;
-   - for every Pending revision between the newest Anchored entry and `H`, the archived object is either absent or byte-equal to the row.
+#### 8.6.3 Options compared
 
-   It never probes at newest-Anchored + 1, because the normal gap between archive append and the Anchored update
-   (`ArchiveProcessor.cs:239-240`) would trigger it falsely. Classification (reviews V-1, W-2):
-   - **Pass:** the probe ran completely and found nothing. Only this result enables the scoped disjunct.
-   - **Restore suspected:** a successor, a stop marker, or a Pending row whose archived bytes differ. The validator applies exact
-     equality only, and the next command or the background journal verifier sets `unlock_recovery_cutover_required`. A stop marker can
-     also arise without a restore (a D+ refusal); the flag then stays set until recovery, which is safe.
-   - **Anything else:** any store failure, any receipt code other than these, or an incomplete probe. This includes `ArchiveAbsent`,
-     `RowDigest`, `NotComposed`, `InstanceUnpinned`, `InstanceMismatch`, `Commitment*`, `EvidenceWithdrawn`, `ContradictionLimit` and
-     `Unavailable`. The validator applies exact equality only (today's rule) and sets no flag; a metric records the code.
-   - **Cost.** The probe runs only when the exact-equality check fails and a scoped candidate unlock exists.
-     - A Pass is cached for at most 5 s, keyed by organization and audit head (revision and digest). Only probe Passes are cached.
-     - The cache is **not** assumed to be cleared by a restart: an in-place restore to an earlier head with identical bytes can reuse a
-       Pass for up to 5 s. This equals the gate's existing `CurrentStateMaxAge` tolerance (review W-4).
-     - Each probe costs a few archive and checkpoint reads (about nine, per review V-1); UNL-B2 measures it.
-   - **Scope of effect.** The probe narrows **unlocks only**. It does not add the audit stream to the access gate, so C7 OD-8 and
-     availability are unchanged.
-   - **Coverage.**
-     - Unlock issue and revocation, challenge changes and recovery completion are audit-stream entries
-       (`RecordChallengeService.cs:287,291,312,444`).
-     - Session revocation is not journaled today (`SessionService.cs:134-158`). SU-2 adds an audit-stream entry whenever a session
-       holding at least one live unlock is revoked, so that a restore whose only later event was such a logout is also detectable
-       (review V-3).
-2. **While the cutover flag is set**, the scoped disjunct is disabled and the exact-equality rule applies. The flag is also set by any
-   future G14 replay path before it applies anything. Replay paths never update `scope_tracked_authorization_revision` (§5.5).
-3. **Cutover** is the floor command `CompleteUnlockRecoveryCutover` (§5.4). It revokes every live unlock, sets the floor to its own
-   revision and clears the flag. It is allowed only when the database's authorization and audit stream heads **equal** the archived
-   heads (review R-2). Otherwise:
-   - if the authorization head is behind the archive, the gate is already closed and writing a revision would fork the journal; the
-     organization stays closed until G14 recovery;
-   - if the restored database has appended new audit entries at revisions the archive already holds, they are Pending. The probe
-     reports a byte mismatch, so the scoped rule is off. When the archive processor later tries to deliver them, the existing
-     `ArchiveConflictException` **quarantines the organization** (`ArchiveProcessor.cs:249-253`), closing the gate. The audit stream
-     then needs G14/D+ recovery before cutover (reviews V-2, W-3).
-   - The cutover runs through an operator-plane route with step-up and two distinct approvals (§4R item 6). Organizations are selected by
-     the journal verifier comparing each stream with the archive, not by the per-request guard.
-4. **Runbook** (A-4): "revoke all unlocks" stays mandatory, and the cutover is added.
+| Option | Guarantee | Assessment |
+|---|---|---|
+| **R5. Audit-stream successor probe** (revisions 3–5) | Detection only, and only for revocations already archived | Proposed for withdrawal (OD-UNL-14; confirmed by its review, §12.4). Each of three successive checks found a defect in it (R-1, V-1/V-2, W-1 Blocking), because its verdict depends on archive delivery-state semantics. It cannot see a revocation that was not archived before the failure (inherent). It does not enforce anything after a controlled recovery. It couples unlock validity to archive reads. More checks would add compensating rules, which the owner asked to avoid |
+| **E1. Epoch stored in AuthorityDb only** | None | A restore brings the old epoch back with the old unlocks. Rejected, as the owner anticipated |
+| **E2. External recovery generation, enforced (recommended)** | **Guarantee for every controlled recovery** | A monotonic generation held outside AuthorityDb, in signed two-approver records in the two G14-R2 stores. Every unlock and session carries the generation it was issued under. The Authority serves protected content only while its database generation equals the verified external generation. A recovery publishes a new generation **before** the restored Authority starts. Every restored unlock then carries an old generation and is invalid **by construction**, even if the backup contains revoked-then-restored rows, and even if a revocation was never archived. This is the G14 §4 epoch, scoped to what unlocks and sessions need |
+| **E3. Mandatory recovery cutover only** (sweep, no generation) | Guarantee only if the procedure is followed and the sweep is complete | Subsumed by E2: the cutover is the step that adopts the new generation, and the generation makes a forgotten cutover fail closed |
+| **E4. Revoke on every Authority start** | Ends unlocks on restarts and deployments too | Rejected: frequent unrelated re-challenges, and no protection against a stale instance that does not restart |
+| **E5. Journal unlock revocations on the authorization stream** (OD-UNL-13 alternative) | Detection of archived revocations through the existing gate | Rejected: more revisions and gate closures (§8.4), and still blind to unarchived events |
+| **D1. Database incarnation check** (detection of uncontrolled restores) | Would detect only some restores | **Withdrawn after review** (X-M6): blind to snapshots and logical restores, unreliable timelines, and a two-approver cutover after every HA failover (§8.6.5) |
 
-**Residual, stated honestly.** An unlock revocation (or, with SU-2, an unlock-holding session revocation) committed in AuthorityDb but
-**not yet archived** when the failure occurred is lost from both the database and the archive, so no check can see it. Today such an unlock ends at the next command. Under this design it
-survives until its expiry, unless a bound scope changes or the runbook's mandatory "revoke all unlocks" step is performed. The window is
-bounded by the audit archive lag (normally seconds) and by the unlock lifetime. If the owner does not accept this residual, the
-alternative is to journal unlock revocations on the authorization stream (OD-UNL-13).
+#### 8.6.4 Recommended architecture: external recovery generation (package RF-1, a G14 subset)
 
-A restored session that was revoked after the backup is live again under today's rule as well. That is a pre-existing session-recovery
-issue (G14), not an unlock issue. A restored SpiceDB or BusinessDb holds no unlock state; the gate refuses until projection is rebuilt.
+This is the corrected design after the revision 6 reviews (§12.4: X-B1, X-B2, X-M1 to X-M5, X-m2 and X-m9 from the revision 6 review; U-M4 and U-M5 from the probe review).
+
+**External state** (outside AuthorityDb, in the two G14-R2 stores):
+
+1. **Recovery generation records** (`AuthorityRecoveryGeneration`, create-only):
+   - contents: generation `n`, the digest of record `n − 1`, deployment identity, reason, recovery operation id, created time;
+   - signed by two distinct approvers with the existing G14-R2 verifier and pinned keys;
+   - written to both stores. Generation 1 is created at provisioning, or by the RF-1 migration for an existing deployment;
+   - the approvals are G14-R2 offline signatures with pinned keys, not session-based approvals, because every session is refused
+     until the cutover (review N6);
+   - **publication is idempotent** (review N1): the tool reads both stores first; if a valid record of this deployment for that generation
+     exists in either, a retry copies its exact signed bytes to the other store. Store keys are namespaced by deployment, so a
+     planted foreign record cannot occupy the slot. A second, different record for the same generation is never signed.
+2. **Database adoption records** (`AuthorityRecoveryAdoption`, create-only, **at most one per generation**):
+   - contents: generation `n`, the target database server identity, and a fresh random **adoption nonce**;
+   - written by the adoption step below, in the form of G14-R2's single execution record (SRT-25). Like publication, a retry copies
+     the existing record's exact bytes; it never writes a different nonce.
+
+**Computing the external generation `G_ext`** (corrects X-B1):
+- `G_ext` is the **highest valid generation found in either store**. One copy is enough to raise it, and nothing lowers it.
+- Records are valid only if their signatures verify, they name this deployment's identity, and together they form one **contiguous
+  chain** from generation 1, each naming its predecessor's digest.
+- Contiguity is evaluated over the **union of both stores**: a record missing from one store but present in the other is not a gap
+  (review N7).
+- A record naming another deployment is ignored and raises an alert. It does not close the deployment (review N1).
+- A gap or a fork (two different records for one generation; idempotent publication prevents it on retry, but not between two
+  concurrent operators) fails closed
+  (`RECOVERY_GENERATION_INVALID`).
+- **Fork resolution** is deterministic. A two-approver record `n + 1` that names one branch's digest selects that branch, so `G_ext`
+  stays monotone and no deletion is needed in create-only stores (review N1). The losing record stays in its store and is marked
+  superseded in the recovery record, so the one-copy alert for the chosen branch is acknowledged, not repeated.
+- Both stores must be readable. If either is unreadable, `G_ext` is unverified.
+- A record present in only one store raises an alert and is repaired by copying. It is never ignored.
+- An approver key retired from signing keeps verifying historical generation records (X-m2). Retiring it can therefore never lower
+  `G_ext`.
+
+**AuthorityDb state:**
+- **Deployment row:** `highest_seen_recovery_generation` (monotone, trigger-protected) and `recovery_adoption_nonce`.
+- **Per organization** (`organization_authorization_states`): `accepted_recovery_generation`.
+- **`issued_recovery_generation`** (NOT NULL) on `record_access_unlocks`, on authenticated sessions, and on BL-DOCSEC-01 document
+  unlocks when they exist.
+- The migration backfills generation 1 for existing rows and records the initial adoption.
+
+**Rules.**
+
+1. **Serving condition** (corrects X-M2: it covers every operation, not only protected decisions). Every session-authenticated operation
+   and every Authority write of an organization is refused unless all of the following hold. The operations covered include releases,
+   stream re-checks, verify, search, export, security commands, content commits, session creation and validation, unlock issue and
+   approvals. Exceptions: the recovery operator plane, and workers that confer no access and release no content (archive delivery,
+   receipt verification, and projection rebuild), which must run so that the heads can reach their archives (review N2). The list
+   is closed, and these workers never append organization stream entries before the cutover.
+   Operator-plane authentication and the approvals for adoption and cutover are offline G14-R2 signatures; they do not depend on
+   sessions bound to a generation.
+   - The instance holds a `G_ext` verified within the lease. Proposed lease: re-verify every 30 s, fail closed
+     (`RECOVERY_GENERATION_UNVERIFIED`) after 2 minutes without a verified read. The lease is measured on a clock that advances during
+     suspension (boot time), and the instance re-verifies before serving after any gap longer than the interval (X-m9). At start the
+     instance is closed until the first verified read.
+   - **Deployment row:**
+     - `highest_seen = G_ext`;
+     - `recovery_adoption_nonce` equals the nonce of the adoption record for `G_ext`.
+
+     Otherwise the instance refuses with:
+     - `RECOVERY_CUTOVER_REQUIRED` if `highest_seen` is lower;
+     - `RECOVERY_GENERATION_ROLLBACK` and a security event if it is higher (an external record was removed);
+     - `RECOVERY_DATABASE_NOT_ADOPTED` if the nonce differs (corrects X-M3).
+   - **The organization's `accepted_recovery_generation = G_ext`.** Otherwise `RECOVERY_CUTOVER_REQUIRED` for that organization only.
+   - Generation, nonce and acceptance are read in the same database snapshot as the unlock and session rows, never from a cache (X-m9).
+2. **Validity.** A session or unlock is valid only if `issued_recovery_generation = G_ext`. This applies to today's exact-equality rule
+   as well (§6, corrected for X-B2). A restored session therefore cannot act before the cutover; X-M2's scenario (a restored stolen
+   session granting itself a share) is refused.
+3. **Publish.** The recovery procedure publishes generation `G + 1` (two approvers) **before** any restored Authority instance starts.
+   Before that, it fences: route revocation and rotation of the AuthorityDb runtime credentials (G14 §6 step 2). Fencing also excludes
+   any instance running a binary older than RF-1, which would not check the generation (X-m9). From that moment every instance and every
+   database still at `G` refuses everything.
+4. **Adopt** (deployment-wide, once per generation). `AdoptRecoveryGeneration` runs on the recovery operator plane with step-up and two
+   distinct approvals (§4R item 6). It:
+   - verifies that the connected database server is the one the record will name (review N4);
+   - creates the adoption record for `G + 1` with a fresh nonce and that server's identity. Create-only: if a record already exists
+     for `G + 1`, a new adoption is refused. A second database therefore cannot also be adopted (split brain, X-M3). A retry is
+     accepted only with the same operation id, nonce and target;
+   - then, in AuthorityDb, sets `highest_seen = G + 1` and the nonce by compare-and-set on `highest_seen < G + 1`. A retry that
+     finds `highest_seen = G + 1` with the same nonce and operation id is treated as already done.
+
+   If the adopted database is lost after adoption, `G + 1` cannot be adopted again: the procedure publishes `G + 2`. The nonce is a
+   correlation token, not proof of identity. A copy of the adopted database carries it, so copies are fenced by credentials and
+   listed in §8.6.7.
+
+   No organization reopens at this step.
+5. **Cut over** (per organization, corrects X-M1). `CompleteRecoveryGenerationCutover` runs on the operator plane, approved as a batch
+   for the organizations listed. For each organization it requires:
+   - the organization's **authorization, audit and content stream heads each equal their archived heads**. A database behind any
+     archive would fork that stream at its next append (the V-2/W-3 lesson), so such an organization stays closed until G14 replay
+     exists;
+   - the organization is not quarantined.
+
+   In one transaction per organization it:
+   - revokes every live access-conferring row of the organization, reason `RECOVERY_GENERATION_CUTOVER`, using the same set as
+     `OffboardingRevocation` (`OffboardingAccess.cs:15`: sessions, unlocks, export authorizations, governance grants, import
+     authorizations, purge proposals), plus document unlocks once they exist (corrects X-M5). The treatment of a bound offboarding export
+     is decided in OD-UNL-23;
+   - sets `accepted_recovery_generation = G + 1`;
+   - appends one audit entry. This is safe because the audit head equals its archive.
+
+   Organizations that fail a precondition are reported and stay closed. A recovery is therefore **completed per organization**, and one
+   lagging or quarantined organization does not block the others.
+
+   **Practical effect until G14 replay exists** (review N3):
+   - Audit entries are appended on every unlock success or failure and every challenge change (`RecordChallengeService.cs:378,414,444`),
+     so a backup older than the archive heads leaves almost every active organization behind its audit or content archive.
+   - Only a restore to the latest point in time, with the archive workers running, reopens active organizations.
+   - RF-1 therefore delivers the guarantee, but in practice it reopens few active organizations until replay exists.
+   - Importing archived audit entries as evidence only would remove the audit-head blocker. It is left to the G14 workstream, not
+     added here.
+6. **New organizations.** An organization created after adoption sets `accepted_recovery_generation = G_ext` in its creating
+   transaction, under the deployment-row check, so it needs no cutover (review N5).
+7. **Caches.** Every cached decision, Pass or projection freshness value is keyed by the generation. In-process caches of fenced
+   instances disappear with the instance.
+8. **Replay.** Replay (G14) never creates session, unlock or authorization rows. It runs before the cutover.
+9. **Scoped invalidation** (if ever activated) applies only inside one generation. Its other preconditions are in §8.6.5.
+
+**Why this meets the owner's outcome for controlled recovery:**
+- Every session and unlock that existed before the failure carries an older generation, so it is invalid by construction. That holds
+  whatever the backup contains, whether or not any revocation was archived, and even if the cutover sweep missed a row.
+- The other access-conferring rows are ended by the cutover sweep, which covers every live row of each kind.
+- Nothing can be used before the cutover, because the serving condition refuses every session operation.
+
+**Scenarios.**
+
+| Scenario | Result |
+|---|---|
+| Full infrastructure restoration through the procedure | Fence, publish `G + 1`, adopt, cut over per organization; all earlier sessions and unlocks invalid; other rows revoked |
+| AuthorityDb restored behind any archived stream of an organization | That organization stays closed (`RECOVERY_CUTOVER_REQUIRED`) until G14 replay; others can reopen. **The 4-hour RTO is not met for that organization until replay exists** |
+| AuthorityDb restored at the archived heads, unlock revocations lost (archived or not) | All earlier unlocks and sessions invalid (rule 2) |
+| Stale instance still connected to an old database | Its database says `G` (or has no adoption nonce for `G_ext`); it refuses everything within the lease. Fencing is the primary control |
+| Adoption attempted against two databases | The adoption record is create-only; the second is refused. A database never written by the adoption step refuses everything (nonce). A copy of the adopted database is stopped by fencing only (§8.6.7) |
+| Two recovery operators publishing `G + 1`, or a publication retried after a crash | Idempotent publication copies the existing record; a fork that arises anyway fails closed until a two-approver record `G + 2` selects one branch |
+| Generation record deleted from one store, or the recovery tool crashes between the two writes | The other copy still raises `G_ext`; an alert fires and the copy is repaired (corrects X-B1) |
+| Generation record deleted from both stores | `highest_seen > G_ext`: `RECOVERY_GENERATION_ROLLBACK`, fail closed |
+| AuthorityDb and both stores rolled back together | Outside the Level 2 threat model (independent administrative planes). Ledger anchoring of generation records (WP-8) adds detection |
+| Store unreadable | Within the lease, operation continues; beyond it, **every organization** is closed. Adoption and cutover are impossible |
+| Archival failure at the time of the disaster | Irrelevant to sessions and unlocks (rule 2). The archive workers keep running (rule 1 exception); the organization's cutover waits until its archive matches (rule 5) |
+| Key infrastructure restored (Managed HSM, Vault, PKCS#11) | Treated as a recovery: publish a new generation. Document PIN verifiers follow BL-DOCSEC-01 §5.9 |
+| Restore of single Authority tables outside the procedure | Not detected (§8.6.7) |
+| Private cloud and on-premises | The two stores must be independently administered and create-only (object lock or an equivalent immutable store); approver keys offline or in hardware tokens, public keys pinned. No cloud-specific service is required; ledger anchoring is optional outside Azure |
+
+**Production dependency** (corrects X-M4):
+- G14-R2's two stores are today only configuration-separated (R-SR-3).
+- The journal-verification store is not composed in production until WP-8 (OD-R2-1).
+- Approver keys are synthetic and typically held by one person (R-SR-5).
+- Therefore **RF-1 is a Development/Testing control until WP-8**: immutable, independently administered stores, ledger anchoring and
+  production approver keys. In production without WP-8 it would either always fail closed or rest on stores that one administrator
+  controls.
+- RF-1 also adds a **new deployment-wide availability coupling**. Every operation of every organization depends on both stores being
+  readable at least once every 2 minutes. Archive outages today close only organizations with pending receipts (OD-UNL-22).
+
+#### 8.6.5 Uncontrolled rollback: detection is not achievable here, so scoped invalidation is deferred
+
+**Already in place:** when a restored database is **behind** the archived authorization stream, the gate stays closed. After RF-1 the
+cutover also requires the audit and content heads to equal their archives.
+
+**Not covered:** an uncontrolled restore (no new generation published) whose heads equal the archives but which lost unarchived
+revocations, rotations or logouts. Examples are a near-head restore, a promoted asynchronous replica, a storage snapshot and a table
+restore.
+
+**D1 (database incarnation check) is withdrawn as a candidate.** The review (X-M6) showed it does not detect what it would need to:
+- storage, volume and VM snapshots, and a base backup started without `recovery.signal`, go through crash recovery only, which keeps
+  the system identifier and timeline;
+- a logical restore into the existing cluster (`pg_restore --clean`, or drop and recreate) keeps both values;
+- timeline ids can repeat when restoring in isolation, and `pg_control_checkpoint()` lags after a fast promotion;
+- every legitimate HA failover changes the timeline, so each one would need a two-approver cutover with all users signed out. That
+  conflicts with the PB-09 availability target.
+
+**The only class of mechanism that could work:**
+- an external, **synchronously written** high-water mark of every unlock-ending event (a store write per revocation, rotation, logout
+  and policy sweep before acknowledgement);
+- anti-rollback for the ledger rows, bound to the anchored journal.
+
+That is the kind of compensating mechanism the owner asked not to add. The probe review reached the same conclusion independently
+(U-B2, U-B3).
+
+**Recommendation (OD-UNL-17):**
+- **Do not activate scoped invalidation** (option (c)). The organization-wide rule stays (OD-UNL-15).
+- SU-1, SU-2, SU-4b and SU-R remain designed but are **deferred**, with no implementation date.
+- They become relevant again only if the owner later commissions the synchronous revocation high-water mark as part of G14 durability
+  work.
+- Under the scoped rule, deleting or rolling back a ledger row would also revive unlocks that a scope change had ended (U-B3). Any
+  future activation must therefore also bind ledger rows to the anchored journal.
+
+**The same residual exists today, without scoped invalidation** (pre-existing, recorded for decision OD-UNL-25):
+
+| After an uncontrolled near-head restore, these come back | Bound under today's rule |
+|---|---|
+| Unlocks revoked after the backup | The next security command in the organization, or expiry (5, 15 or 30 minutes; legacy rows clamped to 60) |
+| Sessions revoked after the backup (logout, sign-in replacement; neither is journaled, `SessionService.cs:67,153`) | Session expiry |
+| A challenge passphrase rotated or disabled after the backup, with attempt counters and lockouts (U-M4) | Until the owner rotates again: the old passphrase can mint new unlocks |
+
+Even in a **controlled** recovery, rotations committed but not archived before the failure are lost. RF-1 ends every unlock and session,
+but it does not bring back a newer passphrase that never reached the archive.
+
+#### 8.6.6 G14 dependency
+
+| Question | Answer |
+|---|---|
+| Does G14 already provide the guarantee? | **In its normative design, yes** (§1 item 3, §4, §6 steps 2 and 10; `CLAUDE.md` §4R item 5). **In code, no**: only G14-R2 (audit-stream recovery) exists |
+| Does G14 need an additional work package? | Yes. RF-1 is a narrow subset of G14 implementation step B ("trusted recovery control plane and fencing epochs"): the generation chain, the adoption record, the serving condition, the generation binding of sessions and unlocks, and the per-organization cutover. It reuses the G14-R2 verifier and stores. It excludes replay, checkpoints, SpiceDB rebuild and key recovery. **Production use also needs WP-8** |
+| Can a minimal recovery foundation be delivered independently? | Yes, for Development/Testing: RF-1 fails closed for every case it does not handle. It weakens nothing and is useful without BL-SEC-UNLOCK-01, because it closes the controlled-recovery residual of today's rule. It is proposed to the G14 workstream; this assignment does not modify that workstream |
+| Can SU-1 proceed before G14? | Technically yes; it changes no decision. Not authorized (OD-UNL-10), and now deferred with the rest of the scoped rule (§8.6.5) |
+| Can SU-2 be implemented inactive before G14? | Technically yes, because activation defaults to off. **Not recommended**: its activation condition cannot be met, and dormant security code drifts |
+| Must activation wait? | Activation needs RF-1 in production (with WP-8) **and** an approved mechanism for uncontrolled restores (§8.6.5), which does not exist. Until then: no activation |
+
+#### 8.6.7 Limitations that remain
+
+- **Uncontrolled near-head restores** (including table restores by a privileged identity, snapshots and promoted asynchronous
+  replicas) revive revoked unlocks, sessions and rotated passphrases within the bounds of §8.6.5. Defences:
+  - G08 privilege isolation;
+  - pgAudit on privileged identities;
+  - restore rights held only by the recovery identity;
+  - the organization-wide rule.
+- **Controlled recovery behind any archive** stays closed for that organization until G14 replay exists (RTO not met for it).
+- **Unarchived rotations** are lost even in a controlled recovery (§8.6.5).
+- **Simultaneous rollback** of AuthorityDb and both independent stores is outside the Level 2 threat model.
+- **A stale, unfenced instance** can serve for at most the lease (2 minutes).
+- **A copy of the adopted database** carries its nonce; only fencing stops it (review N4).
+- **Few active organizations reopen** after a restore older than the archive heads until G14 replay exists (review N3).
+- **Store unavailability** beyond the lease closes every organization.
+- **Production** depends on WP-8 (§8.6.4).
+- **Bytes already transmitted** cannot be recalled.
 
 ### 8.7 Fail-closed behaviour
 
@@ -656,9 +904,12 @@ issue (G14), not an unlock issue. A restored SpiceDB or BusinessDb holds no unlo
 |---|---|
 | Authority unavailable | No release; streams stop with `AUTHORITY_UNAVAILABLE` (unchanged) |
 | Gate closed (projection, archive, receipt) | No release; with SU-3, streams pause up to the bound and then fail closed |
-| Restore detected or cutover required | Exact equality only (today's rule) |
-| Audit archive unreachable (`Unavailable`) | Exact equality only; no flag; metric |
-| Ledger row missing | Read as 0; safe because of the floor |
+| Deployment or organization generation ≠ verified external generation | No session operation or write (`RECOVERY_CUTOVER_REQUIRED`) until adoption and the organization's cutover (RF-1) |
+| Adoption nonce differs from the adoption record | No session operation or write (`RECOVERY_DATABASE_NOT_ADOPTED`) |
+| External generation not verifiable within the lease, or chain invalid | No session operation or write (`RECOVERY_GENERATION_UNVERIFIED`, `RECOVERY_GENERATION_INVALID`) |
+| External generation lower than the highest seen | No session operation or write (`RECOVERY_GENERATION_ROLLBACK`), security event |
+| Unlock or session from an earlier generation | Invalid |
+| Ledger row missing *(scoped rule, deferred)* | Read as 0. Safe only for rows never written; a deleted or rolled-back row is not detected (U-B3, §8.6.5) |
 | Revision or tracked revision moves during the read | Retry once, then deny |
 | Tracking gap | Exact equality (today's rule) |
 | Activation absent | Exact equality |
@@ -757,10 +1008,12 @@ day; org = organization-scope events per day. The form share is the fraction of 
 
 ### 9.6 Multiple instances and private cloud
 
-- All state is in AuthorityDb under the existing organization lock; no instance-local cache or coordination is added.
+- All ledger state is in AuthorityDb under the existing organization lock; no instance-local cache or coordination is added for it.
+  RF-1 adds one per-instance item: the lease on the verified external generation (§8.6.4), which is not a decision cache.
 - Rolling deployments are safe by §5.5, at the operational cost described there.
 - Only PostgreSQL features already used by the Authority are needed: tables, unique constraints, `ON CONFLICT`, triggers and row locks.
-  No cloud-specific service is introduced, so the design runs in a private cloud or on-premises.
+  No cloud-specific service is introduced, so the design runs in a private cloud or on-premises. RF-1 needs two independently
+  administered create-only stores there (§8.6.4).
 - Gate-closure timings depend on each deployment's archive and receipt stores and must be measured per deployment (UNL-B4).
 
 ## 10. C15 compatibility and migration
@@ -771,10 +1024,12 @@ day; org = organization-scope events per day. The form share is the fraction of 
   except through the floor commands, which end all unlocks by design.
 
 **Three-step rollout:**
+All three steps are **deferred** (§8.6.5) and not authorized (OD-UNL-10).
 1. Migration adds the ledger table and the state columns (backfilled), plus grants and privilege-inventory coverage. No behaviour
    changes.
 2. Deploy SU-1: commands maintain the ledger and the tracked revision. Validation still uses exact equality.
-3. Once every instance runs SU-2, run the `ActivateScopedUnlockInvalidation` command. It ends all existing unlocks once (at most
+3. Only if the owner later commissions an approved uncontrolled-restore mechanism with ledger anti-rollback, RF-1 is in production and
+   every instance runs SU-2, run the `ActivateScopedUnlockInvalidation` command. It ends all existing unlocks once (at most
    60 minutes of unlocks); users re-enter their passphrase once.
 
 **Rollback and tests:**
@@ -785,48 +1040,166 @@ day; org = organization-scope events per day. The form share is the fraction of 
 - Stage B C15 classes remain valid. They run only with release authorization (C-131).
 
 **Coordination:**
-- **BL-DOCSEC-01:** document PIN unlocks adopt the same predicate, adding the document revisions of BL-DOCSEC-01 §5.10, with the bound
-  set taken from the document's parent record chain. DS-1 should start after SU-2. PR #128 is not modified by this proposal (A-3).
+- **BL-DOCSEC-01:** see the correction below.
 - **G08:** the ledger and the new columns need explicit runtime grants. The unlock purge needs a separate maintenance privilege
-  (OD-UNL-12).
+  (OD-UNL-12, approved).
+
+**Coordination with BL-DOCSEC-01 (revision 6 correction, C-252).** Revision 5 said "DS-1 should start after SU-2". That was wrong
+and is withdrawn. The C-252 assignment states that a previous owner instruction authorized DS-1 independently. No decision-log entry for that
+authorization was found on any branch; recording it is requested in OD-UNL-20 (review X-m5). Analysis against BL-DOCSEC-01 §15.1 (PR #128, read-only):
+
+| BL-DOCSEC-01 component | Package | Depends on SU-1 | Depends on SU-2 | Depends on G14 / RF-1 | Safe against the organization-wide rule |
+|---|---|---|---|---|---|
+| Intent and registration tables; `RegisterDocumentIntent`, `BindDocumentIntentContent`, `AbandonDocumentIntent`; Authority-allocated ids | DS-1 | No | No | No | Yes (no unlock involved) |
+| Commit rules (intent, level, verdict), level in the verified projection | DS-1 | No | No | No | Yes |
+| `AuthorizeDocumentContentRelease` on download, stream re-check and export | DS-1 | No | No | No | Yes. For Protected it calls the unlock check, which fails closed until DS-2a; no Protected document can exist before DS-2a |
+| Organization document security policy, field settings, effective settings | DS-1 | No | No | No | Yes |
+| Two-phase cut-over, legacy-attachment set, journal bodies | DS-1 | No | No | Production recovery only (G14 replay) | Yes |
+| PIN rules, verifier, `K_pin`, throttling, owner commands, export withholding | DS-2a | No | No | **Production:** G14 replay for anti-rollback of per-user blocks and of `DocumentProtectionEstablished` (BL-DOCSEC-01 §5.8; review X-m5). Key recovery is BL-DOCSEC-01 §5.9 | Yes |
+| **Document unlocks and their validity predicate (§5.10)** | DS-2a | No | No (only adopting the scoped predicate does) | Binding `issued_recovery_generation` once RF-1 exists; until then the runbook revokes all unlocks | **Yes**: §5.10 already binds the organization revision exactly as C15 does |
+
+**Conclusions:**
+- **DS-1 is fully independent** of SU-1, SU-2 and RF-1. It needs no split.
+- **DS-2a can be built against the organization-wide rule**, with one requirement: document-unlock validity must be implemented through
+  the **same validity component** as C15 record unlocks (one predicate, parameterized by the document revisions), and must store the
+  issue revision (`R_i`). Then adopting the scoped predicate later (OD-UNL-8) changes one component, and RF-1 adds the generation to
+  both unlock kinds at once.
+- Only **adopting the scoped predicate for document unlocks** depends on SU-2 and its activation.
+- This is a requirement on the BL-DOCSEC-01 workstream, to be carried into PR #128 by its own later revision (A-3). PR #128 is not
+  modified here.
+
 
 ## 11. Governance amendments required
 
-These are exact proposed texts. **None is applied** by this proposal.
+These are exact proposed texts. **None is applied** by this proposal, and `CLAUDE.md` is not modified. The owner approved scoped
+invalidation **in principle**, subject to final governance wording and security review (OD-UNL-1, C-252). The texts below are that final
+wording, for approval. They keep the organization-wide rule as the default and permit scoped invalidation only under stated conditions,
+so approving them changes no current behaviour.
 
-**A-1 `CLAUDE.md` §4C.5.** Replace "Unlock state is **not** a bearer token granting extra ACL rights and is invalidated on
-ownership/ACL/team membership changes, logout, record policy changes, secret rotation and relevant session revocation." with:
+### 11.1 Record security policy gap (L-4): no governance change needed
 
-> Unlock state is **not** a bearer token granting extra ACL rights. It is invalidated on every ownership, sharing (including document
-> permission, version-boundary and expiry changes), delegation, related-record relationship or team-membership change that can affect
-> the unlocking user's access to the content it releases or to any record in that content's parent chain; on [any role or
-> identity-binding change of the unlocking user — wording depends on OD-UNL-6]; on form-level and organization-level security or record
-> policy changes; and on logout, secret rotation, challenge change and relevant session revocation. Scoped invalidation must be
-> provably complete: every security command derives and declares the scopes it affects from every part of its plan, any unclassified
-> command, plan member or relation invalidates every unlock of the organization, ending all unlocks is a journaled revision-advancing
-> command, and a detected restore or recovery cutover invalidates every unlock. An unlock of a record also covers related child records
-> registered under it after the unlock was issued.
+- `CLAUDE.md` §4C.5 **already** requires that unlock state "is invalidated on … record policy changes". The code does not do it
+  (`RecordSecurityPolicyService.cs:136` advances its own `PolicyRevision` and ends no unlocks).
+- This is a **defect against existing governance**, not a gap in the governance. It is independent of scoped invalidation and exists
+  under today's organization-wide rule.
+- **Recommendation:** correct it independently, as package **SU-P** (§13), which the owner has approved in substance (OD-UNL-3).
+  - In the policy transaction, revoke **every live unlock of the organization**, whatever the scope of the policy change, with reason
+    `RECORD_POLICY_CHANGED`, as challenge rotation does.
+  - A form-scoped revocation would miss ancestor unlocks of other forms that release descendants of the form (review X-m3), and such
+    changes are rare.
+  - Record it in the C19 register as a C15 defect until fixed.
 
-**A-2 `CLAUDE.md` §4T.5.** Replace "Bind unlock to actor, session, scope, record and accepted authorization epoch/revision, with
-immediate revocation" with:
+### 11.2 A-1: complete replacement text for `CLAUDE.md` §4C.5
 
-> Bind unlock to actor, session, scope, record and the accepted authorization revision of each security scope the released content
-> depends on (§4C.5), with immediate revocation.
+Only the third paragraph changes. The first two paragraphs are reproduced unchanged for context.
 
-**A-3 BL-DOCSEC-01, in PR #128, by a later revision (not in this assignment):**
-- §5.10: the "Organization authorization state" binding row is replaced by the §6 predicate with the document revisions.
-- §5.12 and the OD-DS-14 follow-up point to this item.
+**Current §4C.5, third paragraph (sentence to be replaced in bold):**
 
-**A-4 Recovery runbook** (`trust_authority/DISASTER_RECOVERY_OPERATOR_RUNBOOK.md`): keep "revoke all unlocks" and add "run
-`CompleteUnlockRecoveryCutover`; protected access stays closed until it commits".
+> Authorization algorithm for protected action: verify authenticated user/tenant -> discover/read/edit/download permission -> effective
+> field/attachment policy -> active challenge policy -> verify an unexpired, session-bound unlock (or validate secret and create one) ->
+> KMS/decryption if needed -> audited release. **Unlock state is **not** a bearer token granting extra ACL rights and is invalidated on
+> ownership/ACL/team membership changes, logout, record policy changes, secret rotation and relevant session revocation.** Use very
+> short configurable lifetimes with upper bounds; `no-store` on protected responses. A recovered or transferred record retains
+> mandatory policy; administrative ownership transfer must NOT bypass challenge or silently disable it. Define a dual-control,
+> time-limited, heavily audited break-glass recovery protocol for inaccessible secrets; no general SystemAdministrator shortcut to
+> plaintext.
 
-**A-5 C19 register:**
-- C15-D-08 becomes "design proposed, BL-SEC-UNLOCK-01 (C-252)".
-- If SU-2 or SU-4 is not adopted, add deferrals for L-4 (record policy changes do not end unlocks) and L-5 (unlock rows never purged).
+**Proposed §4C.5 (complete section):**
 
-**A-6 Test registers:** add UNL-T1 to UNL-T12 to the security acceptance register, and UNL-B1 to UNL-B8 to the PB-09 benchmark matrix.
+> ### 4C.5 Owner-configured record access challenge (PIN/passphrase)
+>
+> The form Designer can configure a **minimum** record security rule (`challengePolicy`: `Optional` or `Required`); tenant policy may
+> mandate challenge regardless of form design. The record Owner or eligible owning-team member may enable a challenge even where
+> optional, rotate its secret, and select among permitted unlock lifetimes, but **cannot disable or weaken a mandatory challenge**.
+> Owners/team owners must pass the challenge themselves for protected data; membership and Owner role do not bypass it. Owner may share
+> the challenge secret through an out-of-band trusted mechanism; do not implement insecure in-app plaintext disclosure. A short
+> numerical PIN may be offered only with strong rate limits and security warning; prefer a strong passphrase or organization MFA
+> step-up for high-sensitivity forms.
+>
+> *(second paragraph, `RecordAccessChallenges` / `RecordAccessUnlocks` / Argon2id / rate limiting: unchanged)*
+>
+> Authorization algorithm for protected action: verify authenticated user/tenant -> discover/read/edit/download permission -> effective
+> field/attachment policy -> active challenge policy -> verify an unexpired, session-bound unlock (or validate secret and create one) ->
+> KMS/decryption if needed -> audited release. Unlock state is **not** a bearer token granting extra ACL rights. It is invalidated on
+> logout, secret rotation, challenge change, relevant session revocation and record security policy change; on every recovery of
+> Authority state performed through the recovery procedure of Section 4R (an unlock or session issued under an earlier recovery
+> epoch is never valid, Section 4R item 5); and, **by default, on every accepted security command of the organization (every
+> advance of its authorization revision), each of which invalidates every unlock of the organization.** An organization may instead
+> be switched, by a journaled and step-up-authorized activation command, to **scoped invalidation**. Under scoped invalidation, every
+> unlock of the organization is still invalidated on any organization-level security change; [every unlock of a record of the form,
+> or every unlock of the organization — wording depends on OD-UNL-2] on any form-level security change; and the unlocks of a user on
+> [any role or identity-binding change of that user — wording depends on OD-UNL-6]. Any other security command invalidates only the
+> unlocks for which the unlocking user's access to the released content, or to a record in that content's parent chain, can be
+> affected by the command. Scoped invalidation
+> may be activated only while all of the following hold: (a) every security command derives the scopes it affects from every part of
+> its plan, and any unclassified command, plan member or relation invalidates every unlock of the organization; (b) that derivation
+> has passed the differential test against the full Authority decision; (c) the recovery epoch of Section 4R item 5 is in force
+> in production; and (d) an approved mechanism detects and refuses the use of Authority state restored outside the recovery
+> procedure, including restores at or near the latest archived state, replica promotions, storage snapshots and single-table
+> restores, and protects the scope revisions against rollback. [No such mechanism is approved; until one is, condition (d) is unmet
+> and scoped invalidation cannot be activated — OD-UNL-17.] Ending all unlocks is a journaled, revision-advancing command. Under
+> scoped invalidation, an unlock of a record also covers related child records registered under it after the unlock was issued, only
+> when that registration changes no other direct or indirect authorization relationship. Use very short configurable
+> lifetimes with upper bounds; `no-store` on protected responses. A recovered or transferred record retains mandatory policy;
+> administrative ownership transfer must NOT bypass challenge or silently disable it. Define a dual-control, time-limited, heavily
+> audited break-glass recovery protocol for inaccessible secrets; no general SystemAdministrator shortcut to plaintext.
+>
+> *(fourth paragraph, "Discovery modes": unchanged)*
 
-**A-7 Decision log:** C-252 (this proposal), and a later decision for the owner's determinations in §15.
+**What changes, in plain terms:**
+- The organization-wide rule is written down explicitly as the default, in the form the code already implements: every accepted
+  security command ends every unlock (review X-M7: naming only some command kinds would have weakened it).
+- Record security policy changes are named precisely ("record security policy change").
+- Recovery through the procedure is added as an explicit invalidation trigger, tied to §4R item 5.
+- Scoped invalidation is permitted only under conditions (a)–(d). Condition (d) states what would be required and records that it is
+  currently unmet.
+- The child-record exception applies only under scoped invalidation, and carries the owner's condition of OD-UNL-11.
+
+### 11.3 A-2: complete replacement text for `CLAUDE.md` §4T item 5
+
+**Current:**
+
+> 5. **Step-up assurance.** For Restricted/high-impact operations require fresh per-user FIDO2/phishing-resistant provider-verified
+> authentication as permitted by tenant policy. `amr=mfa` alone is insufficient. Preserve Owner PIN/passphrase as optional
+> **additional** challenge, never a substitute for authorization or mandatory passkey assurance; don't silently remove existing
+> mandatory form protections. Bind unlock to actor, session, scope, record and accepted authorization epoch/revision, with immediate
+> revocation.
+
+**Proposed:**
+
+> 5. **Step-up assurance.** For Restricted/high-impact operations require fresh per-user FIDO2/phishing-resistant provider-verified
+> authentication as permitted by tenant policy. `amr=mfa` alone is insufficient. Preserve Owner PIN/passphrase as optional
+> **additional** challenge, never a substitute for authorization or mandatory passkey assurance; don't silently remove existing
+> mandatory form protections. Bind unlock to actor, session, scope, record, the recovery epoch of Section 4R item 5, and the
+> accepted authorization revision: the organization's revision, or, where scoped invalidation is in force under Section 4C.5, the
+> accepted revision of each security scope the released content depends on; with immediate revocation.
+
+### 11.4 Optional consistency edit to `CLAUDE.md` §4R item 5
+
+Not required. Item 5 already requires an independent monotonic recovery epoch and says "After recovery invalidate old sessions, record
+PIN unlocks, …". A-1 and A-2 therefore use the term **recovery epoch**; RF-1's recovery generation is its implementation (review N8).
+For BL-DOCSEC-01, item 5 could read "record and document PIN unlocks"; that can be done with the BL-DOCSEC-01 amendments instead.
+
+### 11.5 Other records (unchanged in substance from revision 5)
+
+- **A-3 BL-DOCSEC-01** (PR #128, by a later revision, not in this assignment): §5.10 keeps the organization revision binding and
+  replaces `unlock_recovery_epoch` with `issued_recovery_generation` from RF-1; OD-DS-14 points to this item. §5.12's statement that
+  DS-1 depends on this item is not made there; it was made here in revision 5 and is corrected (§10).
+- **A-4 Recovery runbook** (`trust_authority/DISASTER_RECOVERY_OPERATOR_RUNBOOK.md`):
+  - "fence old instances and rotate the AuthorityDb runtime credentials";
+  - "publish recovery generation `G+1` before starting any restored Authority instance";
+  - "run `AdoptRecoveryGeneration` once, then `CompleteRecoveryGenerationCutover` for each organization whose authorization, audit
+    and content heads equal their archives; the others stay closed until replay";
+  - "every user signs in again";
+  - keep "revoke all unlocks" until RF-1 exists.
+- **A-5 C19 register:**
+  - C15-D-08 becomes "design proposed, BL-SEC-UNLOCK-01 (C-252); scoped invalidation deferred; RF-1 proposed";
+  - add the L-4 record-policy defect (until SU-P);
+  - add L-5 unlock-row growth (until the SU-4a purge);
+  - add the pre-existing uncontrolled-restore residual (OD-UNL-25).
+- **A-6 Test registers:** UNL-T1 to UNL-T12 and RF-T1 to RF-T15 to the security acceptance register; UNL-B1 to UNL-B8 to the PB-09
+  benchmark matrix.
+- **A-7 Decision log:** C-252 (revision 5 and this revision 6), and a later decision for the owner's determinations in §15.
 
 ## 12. AI review findings and resolutions
 
@@ -878,7 +1251,7 @@ It reported P-1, S-3, P-7 and P-12 as partly resolved, and raised:
 | R-7 | Material | Making record-policy changes revision-advancing conflicts with the service design | Explicit revocation sweep in the policy transaction, as Rotate does (§7.2, OD-UNL-3) |
 | R-4 | Minor | Registration exception contradicted the edge rule | Exception limited to resources registered in the same plan; A-1 states children covered (§5.3, §11) |
 | R-5 | Minor | Floor-setting and gap texts inconsistent | Texts corrected (§5.1, §7.2) |
-| R-6 | Minor | New NOT NULL columns without defaults break older binaries | Defaults 0 and false (§5.1) |
+| R-6 | Minor | New NOT NULL columns without defaults break older binaries | Default 0 (§5.1; the boolean column of revision 5 was removed in revision 6) |
 | R-8 | Minor | Declarations missing for empty plans; abandonment scope; plan members missing from the table | Added (§5.3, §7.1) |
 | R-9 | Minor | A 2 GB download outlives a 15-minute unlock | Stated (§8.4) |
 | P-12 residual | — | Estimates still about 10–20 % optimistic | Raised (§13) |
@@ -904,30 +1277,129 @@ A third AI check of the revision 4 corrections found:
 | W-3 | Material | Forked appends are Pending (not `ArchiveMismatch`) and lead to organization quarantine on delivery | Text and UNL-T7 (e) corrected |
 | W-4 | Minor | Pass cache across an in-place restore | Bound stated (5 s, equal to `CurrentStateMaxAge`); only probe Passes cached |
 
-**Not re-reviewed:** the revision 5 probe specification (W-1 to W-4). §8.6 is the most delicate part of this design. Its successive
-checks each found a defect in restore detection, while the other sections converged. **Recommendation:** before SU-2, a focused AI
-re-review of §8.6 only, and a prototype of the probe against the integration stack's archive (part of SU-2, UNL-T7). As a fallback, if
-the probe cannot be made reliable, the owner may choose OD-UNL-15: no scoped rule until G14 provides a recovery epoch. That would keep
-today's rule, and its scalability limits, in every organization.
+**Superseded by revision 6.** The revision 5 probe was re-reviewed (§12.4, `U-` findings). The review concluded that it cannot give
+the owner's guarantee, and its withdrawal is proposed (OD-UNL-14).
+
+### 12.4 Revision 6 reviews (C-252)
+
+Two fresh, read-only AI reviewer agents checked the claims against the code. They are **not** an independent third-party assessment.
+- **Probe review** (findings prefixed `U-`): the revision 5 `UnlockRestoreGuard` at `02199e97`, with §5.1, §5.4, §6, §7.2 and §12.3.
+  Verdict: **the probe cannot provide the owner's guarantee, even with reasonable fixes**. Blocking 3, Material 5, Minor 3.
+- **Revision 6 review** (findings prefixed `X-`): RF-1, D1, the G14 table, the governance texts, the DS-1 analysis, §13 and §15.
+  Verdict: enforcement is the right direction for controlled recovery, once the defects are fixed; uncontrolled rollback cannot be
+  covered adequately, so **deferral** of scoped invalidation is recommended. Blocking 2, Material 7, Minor 9.
+
+**Probe review:**
+
+| Id | Severity | Finding | Resolution |
+|---|---|---|---|
+| U-B1 | Blocking | On "restore suspected" or any indeterminate result the design fell back to exact equality, which accepts restored unlocks issued at the current revision (also true of today's code) | Probe withdrawn (OD-UNL-14). RF-1's generation invalidates them in a controlled recovery (§8.6.4 rule 2); the uncontrolled case is the pre-existing residual of OD-UNL-25 |
+| U-B2 | Blocking | Revocations not yet archived are undetectable, and the audit stream can lag without bound because it is not in the gate | Accepted as inherent to any probe; one reason for deferral (§8.6.5) |
+| U-B3 | Blocking | Single-table restores (ledger, unlocks, sessions, challenges) do not move the audit head; a deleted or rolled-back ledger row would revive unlocks a scope change had ended | Listed as a limitation (§8.6.7); any future activation must bind ledger rows to the anchored journal (§8.6.5); §8.7 corrected |
+| U-M1 | Material | After a restore, a forked audit append meets the W2-S commitment and stops the stream; it is never quarantined, so W-3 and UNL-T7 (e) were wrong | Moot with the probe withdrawn. RF-1's cutover requires the audit head to equal its archive, so no fork arises (§8.6.4 rule 5) |
+| U-M2 | Material | Snapshot race could report a restore in normal operation | Moot (probe withdrawn) |
+| U-M3 | Material | Store preconditions (immutability, independence, never restored together) unstated, especially for private cloud | Stated for RF-1 (§8.6.4 private cloud row; production dependency on WP-8) |
+| U-M4 | Material | A restore brings back a rotated-out passphrase hash and resets attempt counters and lockouts | Recorded in §8.6.5 for uncontrolled restores and for unarchived rotations in controlled recovery; decision OD-UNL-25 |
+| U-M5 | Material | Session revocation is an unlock-resurrection path; sign-in replacement (`SessionService.cs:67`) is also unjournaled | RF-1 binds sessions to the generation and its serving condition covers session validation (§8.6.4 rules 1–2); §8.6.2 and §8.6.5 cite both paths |
+| U-m1 to U-m3 | Minor | Pass-cache tolerance misstated (1 s by default); stop-marker resolution ignored; delivery state trusted | Moot (probe withdrawn) |
+
+**Revision 6 review:**
+
+| Id | Severity | Finding | Resolution |
+|---|---|---|---|
+| X-B1 | Blocking | "Highest valid record in both stores" let one store administrator, or a crash between the two writes, lower `G_ext` and revive sessions | `G_ext` is the highest valid generation in **either** store, in a contiguous signed chain; both stores must be readable; a missing copy is alerted and repaired (§8.6.4) |
+| X-B2 | Blocking | Predicate precedence: the exact-revision disjunct bypassed user, session, expiry, challenge and generation checks | Predicate rewritten; the disjunct governs the revision clause only (§6) |
+| X-M1 | Material | Deployment-wide cutover deadlocked on any lagging or quarantined organization, and ignored audit and content stream forks | Deployment-wide adoption plus **per-organization** cutover requiring all three stream heads to equal their archives; lagging organizations stay closed and the RTO impact is stated (§8.6.4 rules 4–5) |
+| X-M2 | Material | The serving condition covered only protected decisions, so a restored session could make changes that survive the cutover | Serving condition covers every session-authenticated operation and every Authority write, except the recovery operator plane; sessions must carry `G_ext` (§8.6.4 rules 1–2) |
+| X-M3 | Material | Two databases could both be cut over (split brain) | Create-only adoption record with a fresh nonce, one per generation; serving requires the nonce (§8.6.4 rule 4) |
+| X-M4 | Material | RF-1's production dependency understated (configuration-separated stores, WP-8, synthetic keys); new availability coupling not stated | RF-1 is Development/Testing until WP-8; deployment-wide coupling stated; OD-UNL-22 |
+| X-M5 | Material | Cutover revoked too little for G14 §1 item 3 | Sweep uses the `OffboardingRevocation` set plus document unlocks; caches keyed by generation; OD-UNL-23 |
+| X-M6 | Material | D1's claims about PostgreSQL partly wrong (snapshots, logical restores, timelines; HA failover cost) | D1 withdrawn; OD-UNL-17 recommendation changed to (c) do not activate; scoped invalidation deferred (§8.6.5) |
+| X-M7 | Material | A-1 narrowed the default rule to some command kinds | Default restated as "every accepted security command (every advance of the authorization revision)" (§11.2) |
+| X-m1 | Minor | A-1: form-level clause contradicted OD-UNL-2; child sentence and recovery clause too broad; condition (d) not literally achievable | All bracketed or restated; condition (d) states the mechanism required (§11.2) |
+| X-m2 | Minor | Approver key retirement could lower `G_ext`; extreme generation DoS | Retired keys keep verifying historical records; contiguity rule (§8.6.4) |
+| X-m3 | Minor | SU-P scoped to one form misses ancestor unlocks of other forms | SU-P revokes every unlock of the organization (§11.1, §13) |
+| X-m4 | Minor | Registration plan also adds an organization edge (`CommandPlanner.cs:866`) | Added to the OD-UNL-11 condition (§5.3) |
+| X-m5 | Minor | DS-2a has a production G14 dependency (BL-DOCSEC-01 §5.8); DS-1 authorization stated outside the decision table | §10 table corrected; confirmation moved to OD-UNL-20 |
+| X-m6 | Minor | "6 / 10 / 16 h elapsed" does not follow from two lanes | Recomputed (§13) |
+| X-m7 | Minor | Missing decisions; over-claims in the header and §1 | OD-UNL-22 to OD-UNL-26 added; header and §1 restated as recommendations |
+| X-m8 | Minor | Stale texts (§12.3, §16, R-6), wrong citation (`:444`), no migration for existing deployments | Corrected; migration backfills generation 1 (§8.6.4) |
+| X-m9 | Minor | Lease clock across suspension; snapshot read; older binaries | Boot-time clock and re-verification after a gap; same-snapshot reads; fencing excludes pre-RF-1 binaries (§8.6.4) |
+
+**Targeted re-review of the corrections:** a third fresh AI agent re-checked the Blocking and Material corrections.
+- **Result:** X-B1, X-B2, X-M1, X-M2, X-M4, X-M5 and X-M7 resolved; U-M4 and U-M5 resolved, or recorded as residuals; X-M3 partly
+  resolved.
+- **New findings:** 3 Material and 8 Minor (N1–N11):
+  - N1: a publication fork after a crash and retry;
+  - N2: the serving condition blocked the archive workers;
+  - N3: few organizations reopen until G14 replay;
+  - N4: the nonce is not proof of identity;
+  - N5 to N11: new organizations, offline approvals, contiguity over the union of stores, A-1 terms, §10 deferral, §15 wording,
+    editorial.
+
+  All were corrected (references "review N1" to "review N8" in the text; RF-T13 to RF-T15).
+- **A fourth narrow AI check of the N1–N8 corrections:** N1–N4 resolved, N5–N8 present, **no new Blocking or Material defect**, and 6
+  Minor wording points, all applied:
+  - foreign records in slots;
+  - adoption retry after the database write;
+  - concurrent forks;
+  - a closed list of exempt workers;
+  - session-independent operator approvals;
+  - tests.
+- **Conclusion of the reviews:**
+  - RF-1, as corrected, gives the owner's guarantee for **controlled** recovery: every earlier session and unlock is invalid by
+    construction.
+  - It is a Development/Testing control until WP-8, and it reopens few active organizations until G14 replay exists.
+  - **Uncontrolled** restores cannot be covered adequately without the compensating mechanism of §8.6.5. Scoped invalidation is
+    therefore recommended for **deferral**.
+
+These are AI reviews, not an independent security assessment.
+
 
 ## 13. Implementation packages, dependencies, models and estimates
 
 Estimates are lane-hours for an AI implementation agent, including tests, plus elapsed hours with at most two concurrent lanes (owner
-rule). They exclude owner review, hosted CI waits and Stage B release authorization (C-131). They were revised upwards after review
-P-12.
+rule). They exclude owner review, hosted CI waits and Stage B release authorization (C-131). **None of these packages is authorized by
+this document**; the status column records the owner's C-252 decisions.
 
-| Package | Content | Depends on | Model / effort | Best / expected / worst (h) |
-|---|---|---|---|---|
-| **SU-1** Ledger write path | Migration (table, state columns, backfill, grants, privilege-inventory coverage); `UnlockScopeDerivation` over every plan member; command-kind declarations; bound; monotone upsert through a store port; tracked revision and gap floor; journal derivation version and digest; record-policy revocation sweep (OD-UNL-3); derivation inside `ApplyPlan` for all eight direct callers; architecture tests 1–4; old predicate unchanged | — | Opus, High | 7 / 11.5 / 18 |
-| **SU-2** Scoped predicate and floor commands | Per-(challenge, target) predicate on every path (`/check`, projection, history, Prepare, V1 and indexed search, lists, Concealed); snapshot proof; issue-phase gate re-check; `ActivateScopedUnlockInvalidation`, `EndAllUnlocks`, `CompleteUnlockRecoveryCutover` (operator route, two approvals, equal-heads precondition); `UnlockRestoreGuard` successor probe over the audit stream (prototype first; OD-UNL-15 decision point); cutover flag; runbook text; C15 test split; UNL-T3 differential test with full-decision oracle; concurrency, mixed-version and recovery tests | SU-1 | Opus, High | 9.5 / 16 / 27 |
-| **SU-3** Stream pause during gate closure (recommended) | Business stream re-check pauses without bytes on `AwaitingProjection`/`AwaitingArchive` up to a p99-sized bound, then fails closed; tests | — (independent) | Sonnet, High | 2 / 3 / 5 |
-| **SU-4** Purge and benchmarks | Separate maintenance role and batched purge of unlocks expired over 24 h (OD-UNL-12); UNL-B1 to UNL-B8 on the integration stack; production counters "unlock ended by scope kind" and "floor advanced by reason" | SU-2 (benchmarks); purge independent | Sonnet, Medium | 3 / 5 / 8 |
-| **SU-R** AI review and re-review | Focused security review of the SU-1/SU-2 diff; targeted re-review | SU-2 | Opus, High | 2 / 3 / 5 |
-| **Total** | | | | **23.5 / 38.5 / 63 lane-hours; about 16 / 25 / 40 h elapsed** |
+| Package | Content | Depends on | Owner status (C-252) | Model / effort | Best / expected / worst (h) |
+|---|---|---|---|---|---|
+| **SU-P** Record security policy revocation (L-4) | In the record-security-policy transaction, revoke **every live unlock of the organization**, whatever the policy's scope, reason `RECORD_POLICY_CHANGED` (X-m3); audit entry; tests (UNL-T10); C19 register entry. Corrects a defect against existing §4C.5 | — | OD-UNL-3 approved revocation of affected unlocks; revoking every unlock of the organization is a design choice (X-m3), put to the owner with the implementation authorization (OD-UNL-19) | Opus, Medium | 1 / 2 / 3.5 |
+| **SU-3** Stream pause during gate closure | As revision 5 (§8.4) | — | **Approved as an independent package, to run in a separate session** (OD-UNL-5) | Sonnet, High | 2 / 3 / 5 |
+| **SU-4a** Unlock purge | Narrow Authority maintenance role permitted only to delete unlock rows expired for more than 24 h; batched purge job; privilege-inventory tests (G08, UNL-T11) | — | Role approved (OD-UNL-12); implementation authorization needed (OD-UNL-21) | Sonnet, High (Opus review of the grant) | 1.5 / 2.5 / 4 |
+| **RF-1** Recovery generation foundation (G14 subset) | Generation chain and adoption records on the G14-R2 verifier; `G_ext` computation (either store, contiguous chain); lease on a boot-time clock; deployment row and per-organization acceptance; `issued_recovery_generation` on sessions and unlocks with migration; serving condition on every session operation and write; `AdoptRecoveryGeneration` and per-organization `CompleteRecoveryGenerationCutover` (three-head precondition, offboarding-set sweep); runbook text; tests RF-T1 to RF-T15 | G14-R2 (delivered); **WP-8 for production** | **Proposed; needs G14 workstream scheduling and owner authorization** (OD-UNL-16, OD-UNL-22) | Opus, High | 7 / 12 / 20 |
+| **SU-1** Ledger write path | As revision 5, without the record-policy sweep | — | **Not authorized** (OD-UNL-10); **deferred** (§8.6.5) | Opus, High | 6 / 10 / 16 |
+| **SU-2** Scoped predicate and floor commands | As revision 5, without the probe; predicate as corrected in §6 | SU-1, RF-1 in production, an approved uncontrolled-restore mechanism | **Not authorized; deferred** | Opus, High | 8 / 13 / 22 |
+| **SU-4b** Benchmarks and counters | UNL-B1 to UNL-B8; production counters | SU-2 | Deferred | Sonnet, Medium | 2 / 3 / 5 |
+| **SU-R** AI review and re-review | Focused security review of SU-1/SU-2 | SU-2 | Deferred | Opus, High | 2 / 3 / 5 |
 
-**Order:** SU-1 → SU-2 → SU-R in lane A; SU-3, then the purge half of SU-4, in lane B; the benchmarks of SU-4 after SU-2. BL-DOCSEC-01
-DS-1 should start after SU-2, or include its document revisions in the predicate from the start. Azure staging benchmarks (UNL-B8)
-depend on the staging environment (PB-10/PB-12), not on these packages.
+**Totals.**
+- **Independent now** (if authorized): SU-P, SU-3, SU-4a and RF-1, **11.5 / 19.5 / 32.5 lane-hours**. In two lanes, RF-1 (7 / 12 / 20)
+  runs in one lane while SU-P, SU-3 and SU-4a run in the other (4.5 / 7.5 / 12.5). Elapsed: about **7 / 12 / 20 h**.
+- **Deferred scoped track:** SU-1, SU-2, SU-4b and SU-R, **18 / 29 / 48 lane-hours**, about 16 / 26 / 43 h elapsed on the
+  sequential path SU-1 → SU-2 → SU-R, with SU-4b running in the second lane beside SU-R. It also needs a prerequisite that is not designed or estimated here: the synchronous
+  revocation high-water mark and ledger anti-rollback (§8.6.5).
+- **Everything designed:** **29.5 / 48.5 / 80.5 lane-hours**.
+- WP-8, needed for RF-1 in production, belongs to the G14 workstream and is not estimated here.
+
+**Recommended sequence.**
+1. **SU-P**: the smallest package, and it closes a defect against existing governance.
+2. **SU-3**: approved; separate session.
+3. **SU-4a**: the role is approved; it bounds table growth.
+4. **RF-1**, scheduled with the G14 workstream (Development/Testing until WP-8). It closes the controlled-recovery residual of today's
+   rule.
+5. Scoped invalidation stays **deferred** (OD-UNL-17 (c)). It is resumed only by a later owner decision commissioning the mechanism of
+   §8.6.5.
+
+BL-DOCSEC-01 does not wait for any of these (§10).
+
+**Models.**
+- Opus High wherever a security decision is made (RF-1, SU-1, SU-2, SU-R).
+- Opus Medium for SU-P: small, but it is a revocation path.
+- Sonnet High for SU-3 and SU-4a, under a precise specification.
+- Sonnet Medium for the benchmark harnesses.
+
+About 5.5 of the 19.5 expected independent hours (SU-3, SU-4a) suit Sonnet, and 8.5 of all 48.5.
 
 ## 14. Tests and benchmarks required
 
@@ -941,10 +1413,25 @@ depend on the staging environment (PB-10/PB-12), not on these packages.
 | UNL-T4 | Per-target: an ancestor unlock ends for a descendant after a share on the descendant and stays valid for the ancestor; re-verify on the descendant succeeds; covered on `/check`, projection, history, V1 and indexed search, lists and Concealed surfaces |
 | UNL-T5 | Concurrency: a command committing during a release; during issue (`R_i` and gate rule); two commands on one scope; retry on a moved revision |
 | UNL-T6 | Mixed version: an untracked command forces exact equality; the next tracked command raises the floor; the alert fires |
-| UNL-T7 | Recovery: (a) raw AuthorityDb restore at the archived authorization head with unlocks revoked or rotated after the backup (audit stream ahead in the archive): `UnlockRestoreGuard` detects it and the scoped rule is **no more permissive than today**; (b) restore behind the authorization archive: gate closed, cutover refused; (c) cutover with equal heads ends all unlocks; (d) a revocation not yet archived at failure: residual behaviour as documented (§8.6); (e) audit stream forked after a restore: probe mismatch turns the scoped rule off; on delivery the organization is quarantined; cutover refused until audit-stream recovery; (h) restored database whose audit head was Pending at backup while the archive already holds it and later revocations: probe detects it (W-1); (f) audit archive unavailable: exact equality, no flag; (g) restore whose only later event was a logout of an unlock-holding session: detected |
-| UNL-T8 | Floor commands: `EndAllUnlocks` ends an unlock issued at the current revision; activation ends all; cutover clears the flag |
+| UNL-T7 | Recovery with RF-1 (replaces the revision 5 probe tests): (a) raw AuthorityDb restore at the archived heads with unlocks and sessions revoked after the backup, through the procedure: every restored unlock and session invalid; (b) the same with the revocation never archived: still invalid; (c) restore behind any archived stream of an organization: that organization stays closed and its cutover is refused; (d) scoped and exact rules both refuse earlier-generation unlocks; (e) uncontrolled near-head restore: behaviour equals today's rule (residual OD-UNL-25) and `ActivateScopedUnlockInvalidation` is refused |
+| UNL-T8 | Floor commands: `EndAllUnlocks` ends an unlock issued at the current revision; activation ends all |
+| RF-T1 | Serving condition: a generation mismatch (deployment or organization) refuses every session-authenticated path and write: `/check`, projection, history, Prepare, search, lists, Concealed, export, stream re-check, verify, security commands, content commits, session creation, unlock issue, approvals; the operator plane still works |
+| RF-T2 | Adoption: two approvals and step-up; create-only record with nonce; a second adoption for the same generation, against another database, is refused; a database without the nonce refuses everything; retry with the same operation id succeeds |
+| RF-T3 | Per-organization cutover: three-head precondition; a lagging or quarantined organization stays closed while others reopen; the sweep revokes sessions, unlocks, export and import authorizations, governance grants, purge proposals and document unlocks; no audit-stream fork after reopening |
+| RF-T4 | `G_ext`: a generation record deleted from one store, or a crash between the two writes, still raises `G_ext`, alerts and repairs; records deleted from both give `RECOVERY_GENERATION_ROLLBACK`; a gap, fork or broken chain gives `RECOVERY_GENERATION_INVALID`; one store unreadable means unverified |
+| RF-T5 | A restored session issues a security command before the cutover: refused, and nothing persists |
+| RF-T6 | Stale instance on an old database, and a suspended instance resumed after the lease: both fail closed before serving |
+| RF-T7 | Store outage: operation continues within the lease and closes every organization after it; adoption and cutover impossible |
+| RF-T8 | Signatures: one approval, a duplicated approver, an unpinned key or a forged statement are ignored; a retired approver key still verifies historical generation records |
+| RF-T9 | Replay never creates session, unlock or authorization rows |
+| RF-T10 | Migration: existing rows get generation 1 and the initial adoption; no user is signed out by the migration |
+| RF-T11 | Caches keyed by generation: no cached decision survives a generation change |
+| RF-T12 | Fencing: a pre-RF-1 binary cannot connect after credential rotation |
+| RF-T13 | Publication and adoption retried after a crash between the two store writes: the existing record is copied, no fork arises; a planted record of another deployment is ignored with an alert; a fork caused by two concurrent operators, resolved by a two-approver `n + 1` record, leaves `G_ext` monotone and every earlier session and unlock invalid; an adoption retried after the database write succeeds (review N1) |
+| RF-T14 | A database ahead of its archive at recovery: the archive workers run under the serving condition, the heads reach equality, and the cutover then succeeds (review N2) |
+| RF-T15 | An organization created after adoption serves without a cutover; adoption against a server other than the record's target is refused (reviews N4, N5) |
 | UNL-T9 | Streams: an unrelated command does not stop a download; a bound-scope command stops it within one interval; (SU-3) gate closure pauses with no bytes sent and then fails closed at the bound |
-| UNL-T10 | Record security policy change revokes affected unlocks in the same transaction (OD-UNL-3) |
+| UNL-T10 | Record security policy change (form or organization level) revokes every unlock of the organization in the same transaction (SU-P, OD-UNL-3) |
 | UNL-T11 | Privileges: runtime grants on the ledger; purge only by the maintenance role; inventory tests updated (G08) |
 | UNL-T12 | Regression: all existing C15 Authority tests; the focused Stage B C15 classes, with release authorization (C-131) |
 
@@ -963,27 +1450,52 @@ depend on the staging environment (PB-10/PB-12), not on these packages.
 
 **Production counters** (for later PB-09 evidence): unlocks ended by scope kind; floor advances by reason; stream aborts by cause.
 
-## 15. Outstanding owner decisions
+## 15. Outstanding owner decisions (complete list)
 
-| Id | Decision | Recommendation |
-|---|---|---|
-| OD-UNL-1 | Adopt the scoped interpretation of §4C.5 and §4T.5 and the amendment texts A-1 and A-2 | Yes |
-| OD-UNL-2 | Form-level events: Form scope (as proposed) or Organization scope | Form scope |
-| OD-UNL-3 | Record security policy changes end affected unlocks (closes L-4), by an explicit revocation sweep in the policy transaction (no contract change) | Yes |
-| OD-UNL-4 | Journal body records a scope derivation version and digest | Yes |
-| OD-UNL-5 | Adopt SU-3 (stream pause during gate closure) | Yes; separately decidable and also valuable without this item |
-| OD-UNL-6 | Role and identity-binding changes end the affected user's unlocks (conservative) or none | Affected user |
-| OD-UNL-7 | Bound for collapsing to the Organization scope | 256 |
-| OD-UNL-8 | BL-DOCSEC-01 document PIN unlocks adopt this predicate (coordinate with OD-DS-14) | Yes |
-| OD-UNL-9 | Organizations above 500 users remain outside the PB-09 envelope pending a separate capacity decision | Confirm |
-| OD-UNL-10 | Authorize SU-1 to SU-4 for Development/Test implementation | Owner's decision |
-| OD-UNL-11 | Record registration (interactive and import) does not end ancestor unlocks (§5.3) | Yes |
-| OD-UNL-12 | Create a narrow Authority maintenance role permitted to delete unlock rows expired over 24 h (G08 change) | Yes |
-| OD-UNL-13 | Accept the §8.6 residual (an unarchived unlock revocation lost at failure survives to expiry), or additionally journal unlock revocations on the authorization stream (more revisions and gate closures) | Accept the residual; the runbook's mandatory "revoke all unlocks" covers it |
-| OD-UNL-14 | Use the audit-stream successor probe for unlock restore detection only (not for the access gate, preserving C7 OD-8) | Yes |
-| OD-UNL-15 | If the §8.6 probe cannot be made reliable in SU-2, defer activation until G14 provides a recovery epoch (SU-1 and SU-3 still deliverable) | Decide after the SU-2 probe prototype |
+**Decided at C-252** (recorded, not inferred further):
+
+| Id | Owner decision |
+|---|---|
+| OD-UNL-1 | Scoped invalidation approved **in principle**, subject to final governance wording (§11) and security review |
+| OD-UNL-3 | Approved: record security policy changes revoke affected unlocks (now package SU-P) |
+| OD-UNL-5 | SU-3 approved as an independent package, executed in a separate session |
+| OD-UNL-10 | **Do not start SU-1 or SU-2** |
+| OD-UNL-11 | **Conditionally** approved: adding a child record does not invalidate its parent's unlocks, provided no direct or indirect authorization dependency changes (condition defined in §5.3) |
+| OD-UNL-12 | A narrowly scoped maintenance role for purging expired unlocks is approved |
+| OD-UNL-13 | The revision 5 recovery residual is **not accepted**. (Document's response, not an owner decision: RF-1 for controlled recovery, OD-UNL-16; uncontrolled restores, OD-UNL-17 and OD-UNL-25) |
+| OD-UNL-15 | Approved: keep the organization-wide rule until reliable recovery protection is available |
+
+**Still open.** Each is decided separately; nothing below is assumed approved. Decisions marked *(scoped)* matter only if scoped
+invalidation is resumed; they are listed so the set is complete.
+
+| Id | Decision | Options | Advantages / disadvantages | Recommendation |
+|---|---|---|---|---|
+| OD-UNL-1 (final) | Approve the final wording A-1 and A-2 (§11.2, §11.3) | (a) approve; (b) approve with edits; (c) keep current text | (a) states the organization-wide default explicitly, names record security policy changes and recovery, and conditions scoped invalidation; it changes no behaviour that SU-P and RF-1 would not deliver anyway. (c) leaves §4C.5 ambiguous | (a), after the targeted re-review (§12.4) |
+| OD-UNL-2 *(scoped)* | Scope for form-level events | (a) Form scope; (b) Organization scope | (a) keeps unlocks of other forms alive, at the cost of one more ledger key; (b) simpler, and ends all unlocks on any form security change | (a) |
+| OD-UNL-4 *(scoped)* | Journal body records the scope derivation version and a digest of the scope set | (a) version + digest; (b) full list; (c) nothing | (a) lets replay verify derivation cheaply; (b) larger bodies; (c) replay cannot check | (a) |
+| OD-UNL-6 *(scoped)* | Role and identity-binding changes of a user | (a) end that user's unlocks; (b) end none | (a) is conservative and future-proof; (b) gives marginally better survival | (a) |
+| OD-UNL-7 *(scoped)* | Bound above which a command's scope set collapses to Organization | (a) 256; (b) lower; (c) higher | Bounds lock hold time and digest work | (a), revisited after UNL-B1 |
+| OD-UNL-8 | Document PIN unlocks (BL-DOCSEC-01) use the same validity component as record unlocks | (a) yes, one shared component; (b) separate rule | (a) one predicate and one test set, and RF-1's generation reaches both at once; (b) duplication | (a), with the organization-wide rule (§10) |
+| OD-UNL-9 *(scoped)* | Organizations above 500 users stay outside the PB-09 envelope pending a capacity decision | (a) confirm; (b) open a PB-09 revision now | Gate closure (§8.4) limits large organizations regardless | (a) |
+| OD-UNL-14 | Audit-stream restore probe | (a) withdraw; (b) keep as an additional signal | Both reviews found it cannot give the guarantee (§12.4); (b) adds complexity with no guarantee | **(a) withdraw** |
+| OD-UNL-16 | Adopt RF-1 (as corrected in §8.6.4) as the recovery mechanism for sessions and unlocks, as a G14 subset | (a) RF-1 now, independently of scoped invalidation; (b) wait for the whole of G14; (c) do nothing | (a) closes the controlled-recovery residual of today's rule, at about 12 h, but until G14 replay exists it reopens few active organizations after a restore older than the archive heads (§8.6.4, review N3); (b) delays it by an unknown time; (c) leaves it | **(a)**, scheduled with the G14 workstream |
+| OD-UNL-17 | Uncontrolled restores of AuthorityDb, as a condition for activating scoped invalidation | (a) commission a synchronous external high-water mark of unlock-ending events plus ledger anti-rollback (G14 durability; not designed or estimated); (b) rely on operational controls only; (c) do not activate scoped invalidation | (a) is the only workable detector, but it is the compensating mechanism the owner asked to avoid, with a store write per revocation; (b) reopens the residual the owner rejected; (c) keeps today's scalability limit (§9) | **(c)**. D1 is withdrawn (X-M6) |
+| OD-UNL-18 | Lease for re-verifying the external generation | (a) 30 s re-verification, fail closed after 2 min, boot-time clock; (b) shorter; (c) longer | Fencing is the primary control; the lease is the backstop. Shorter means more reads and more outage sensitivity | (a), revisited after measurement |
+| OD-UNL-19 | Authorize SU-P (organization-wide revocation on any record security policy change) | (a) authorize now; (b) bundle later | (a) closes a defect against existing §4C.5 in about 2 h; (b) leaves it open | (a) |
+| OD-UNL-20 | BL-DOCSEC-01 coordination (§10) | (a) confirm: DS-1 is independent and its earlier authorization is recorded in the decision log; DS-2a uses the shared component with the organization-wide rule; DS-2a's production anti-rollback depends on G14 replay (BL-DOCSEC-01 §5.8); (b) hold DS-2a | The C-252 assignment states that DS-1 was authorized, but no decision-log entry was found; (a) records it. (b) delays Protected documents for no security gain | (a) |
+| OD-UNL-21 | Authorize SU-4a (purge) | (a) with SU-3's session; (b) later | Unlock rows grow by about 250 000 a day at the PB-09 envelope | (a) |
+| OD-UNL-22 (new) | RF-1's production position | (a) accept RF-1 as Development/Testing until WP-8 and accept the deployment-wide store availability coupling; (b) require WP-8 before RF-1 starts; (c) do not adopt | (a) lets the control and its tests exist now while production waits for independent stores; (b) delays everything to WP-8; (c) see OD-UNL-16 | (a), with WP-8 scheduled in the G14 workstream |
+| OD-UNL-23 (new) | Cutover revocation set | (a) the `OffboardingRevocation` set plus document unlocks, keeping an offboarding case's bound export (as offboarding itself does); (b) the same, also revoking that export; (c) sessions and unlocks only | (a) meets G14 §1 item 3 and is consistent with offboarding; (b) forces a new offboarding export after recovery; (c) leaves restored authorizations live (X-M5) | (a) |
+| OD-UNL-24 (new) | Product consequence of a controlled recovery | (a) accept: every user of a reopened organization signs in again and re-enters passphrases; in-progress exports and imports need re-authorization; (b) seek a narrower rule | (a) is what G14 §1 item 3 requires; (b) would need trustworthy evidence of which rows were revoked, which is the problem RF-1 avoids. Until G14 replay exists, organizations behind their archives stay closed (RTO not met for them) | (a) |
+| OD-UNL-25 (new) | Pre-existing residual under today's rule: an uncontrolled near-head restore revives revoked unlocks (until the next command or expiry), revoked sessions (until expiry) and rotated passphrases; unarchived rotations are lost even in a controlled recovery | (a) accept as a documented residual under operational controls (restore rights only with the recovery identity, pgAudit, G08), tracked in the C19 register and G14; (b) commission the synchronous high-water mark (OD-UNL-17 (a)); (c) move challenge Enable, Rotate, Disable, recovery completion and owner "revoke unlocks" onto the authorization stream, so the gate holds them until archived | (a) no new mechanism; residual remains. (b) closes the most, at the highest cost. (c) uses the existing gate for rare events and closes the passphrase case, but each such event then ends every unlock of the organization and closes the gate briefly; logouts stay uncovered | **(a) now**, with (c) offered to the G14 workstream as the cheapest closure of the passphrase case |
+| OD-UNL-26 (new) | Granularity of the recovery generation | (a) one deployment-wide generation chain with per-organization cutover; (b) a generation per organization | (a) one external chain, matching a deployment recovery, and lagging organizations do not block others; (b) more records and approvals, and finer recovery granularity than G14 defines | (a) |
 
 ## 16. Investigation record
+
+**Revision 6 (C-252 owner decisions), 2026-12-05.** Estimates given before starting: best 42 min, expected 1 h 12 min, worst
+2 h 12 min. Investigation: G14 normative design (`trust_authority/COORDINATED_DISASTER_RECOVERY.md`), G14-R1/R2 records, a repository
+search for recovery epochs (none), BL-DOCSEC-01 §5.10 and §15 (PR #128, read-only). Two parallel AI reviews (probe; revision 6), then
+a targeted re-review of the corrections (§12.4). Actual time: started 08:13 EST (13:13 UTC), proposal, four AI reviews and corrections completed at about 08:50 EST, roughly **37 minutes**, within the expected estimate.
 
 **Estimates given before starting:** best 2.5 h, expected 4–5 h, worst 8–10 h.
 
@@ -1001,8 +1513,8 @@ worktree, branch, PR (#128, #131) or running stack was touched.
 4. Two parallel AI reviews (security, scalability), a targeted re-review and two narrower checks, with at most two agents at a time
    (owner rule).
 
-**Review totals:** 5 Blocking, 21 Material and 15 Minor findings over five passes. All are addressed in the text. The last correction
-(the §8.6 restore probe, revision 5) is not yet re-reviewed (§12.3).
+**Review totals:** revisions 1–5: 5 Blocking, 21 Material and 15 Minor findings over five passes. Revision 6: 5 Blocking, 12
+Material and 12 Minor findings in two reviews (§12.4). All are addressed in the text or recorded as limitations and decisions.
 
 **Not done (out of scope of design authorization):**
 - no code, migration, Authority state, deployment or test execution;
