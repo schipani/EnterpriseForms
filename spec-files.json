@@ -144,8 +144,8 @@
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DOCUMENT_SECURITY_LEVELS_PROPOSAL.md",
-      "sha256": "fad746cc51ca9adc7cb042d68bdc24ff6e4571a60ca6a97df3de998490f19855",
-      "bytes": 86310
+      "sha256": "b2b7a37d288328c80694f76a4344dc257a567c8e353d9b7a2a7fd3d7d573b72c",
+      "bytes": 144907
     },
     {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "81af428d05d13d759c34e657444cc708647f6902318cd4989bfe23449a6e8e21",
-      "bytes": 23897
+      "sha256": "f9bace78ac61bcd904fe072a30955d0c243fcb43b7433795acb249ceac7df6c4",
+      "bytes": 24198
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "5589cb9529abfd53b4a8a6131a97531c2b63f638f957e54289b926960e1ab54f",
-      "bytes": 461013
+      "sha256": "f5f89369e9ba72ffef8fef7b0bac1964a6cb41d83fad9cfe607c1218b8f21fc5",
+      "bytes": 463567
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
