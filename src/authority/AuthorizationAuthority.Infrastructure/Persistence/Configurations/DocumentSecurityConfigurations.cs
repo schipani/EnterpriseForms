@@ -49,6 +49,7 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
         builder.Property(e => e.IntendedDocumentSecurityLevel).HasMaxLength(20);
         builder.Property(e => e.IntentStateName).HasMaxLength(20);
         builder.Property(e => e.IntentClosureReasonCode).HasMaxLength(60);
+        builder.Property(e => e.ImportBindingBasisName).HasMaxLength(20);
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId, e.IntentStateName }).HasDatabaseName("ix_document_attachment_intent_attachment");
         // A new attachment id is allocated once: at most one new-attachment intent (any state) per attachment id in an organization.
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId }).IsUnique().HasFilter("replaced_attachment_version_number IS NULL").HasDatabaseName("uq_document_attachment_intent_new_attachment");
@@ -77,6 +78,9 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
                 + " OR (intent_kind_name = 'Restore' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND restore_source_file_attachment_id IS NOT NULL AND restore_source_attachment_version_number >= 1 AND import_authorization_id IS NULL)"
                 + " OR (intent_kind_name = 'Import' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND (replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL AND import_manifest_digest IS NOT NULL)");
             t.HasCheckConstraint("ck_document_attachment_intent_import_ordinal", "import_attachment_ordinal IS NULL OR (intent_kind_name = 'Import' AND import_attachment_ordinal >= 0)");
+            // C-253 AI review item 2: only a later imported version records what bound it (an older intent keeps a null basis).
+            t.HasCheckConstraint("ck_document_attachment_intent_import_binding_basis",
+                "import_binding_basis_name IS NULL OR (intent_kind_name = 'Import' AND replaced_attachment_version_number IS NOT NULL AND import_binding_basis_name IN ('ProducerChain','Phase1Fallback'))");
             t.HasCheckConstraint("ck_document_attachment_intent_size", "declared_content_size_bytes >= 0 AND intent_expires_on > intent_created_on AND intent_authorization_revision >= 0");
         });
     }

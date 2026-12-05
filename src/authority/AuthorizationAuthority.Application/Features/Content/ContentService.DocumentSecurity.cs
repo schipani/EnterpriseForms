@@ -200,13 +200,14 @@ public sealed partial class ContentService
                 // import evidence the Authority holds (the version before it was produced by this import; the approved manifest lists the next).
                 var (target, acceptedVersion) = await RequireCurrentAttachmentAsync(scope, state.OrganizationId, request.FormRecordId, request.FieldDefinitionId, importedAttachment, currentLeaves,
                     request.CurrentAttachmentRow, cancellationToken).ConfigureAwait(false);
-                var (manifestDigest, contentSha256, ordinal) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now,
+                var (manifestDigest, contentSha256, ordinal, basis) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now,
                     new ImportedVersion(importedAttachment, acceptedVersion, DocumentSecurityGoverningEntry.EnforcementActive(policyRow)), cancellationToken).ConfigureAwait(false);
                 intent.FileAttachmentId = target.ManifestItemId;
                 intent.ReplacedAttachmentVersionNumber = acceptedVersion;
                 intent.ImportAuthorizationId = request.ImportBinding!.ImportAuthorizationId;
                 intent.ImportManifestDigest = manifestDigest;
                 intent.ImportAttachmentOrdinal = ordinal;
+                intent.ImportBindingBasisName = basis;
                 intent.BoundContentSha256 = contentSha256;
                 var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
@@ -215,7 +216,7 @@ public sealed partial class ContentService
 
             case DocumentIntentKinds.Import:
             {
-                var (manifestDigest, contentSha256, ordinal) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now, null, cancellationToken).ConfigureAwait(false);
+                var (manifestDigest, contentSha256, ordinal, _) = await VerifyImportBindingAsync(scope, state.OrganizationId, request, bound.AuthorityUserId, now, null, cancellationToken).ConfigureAwait(false);
                 intent.FileAttachmentId = Guid.CreateVersion7();
                 intent.ImportAuthorizationId = request.ImportBinding!.ImportAuthorizationId;
                 intent.ImportManifestDigest = manifestDigest;
@@ -438,6 +439,7 @@ public sealed partial class ContentService
         import_authorization_id = intent.ImportAuthorizationId,
         import_manifest_digest_hex = intent.ImportManifestDigest is null ? null : Convert.ToHexStringLower(intent.ImportManifestDigest),
         import_attachment_ordinal = intent.ImportAttachmentOrdinal,
+        import_binding_basis_name = intent.ImportBindingBasisName,
         intent_authorization_revision = intent.IntentAuthorizationRevision,
         intent_created_on = intent.IntentCreatedOn,
         intent_expires_on = intent.IntentExpiresOn,
@@ -657,9 +659,10 @@ public sealed partial class ContentService
     /// DS-1 has no intent at all. Only while the organization's enforcement is not active, and only when no intent of any kind or state names
     /// the attachment, the later version is bound to the presented current row instead (verified byte-for-byte against the accepted leaf):
     /// the document must list version N-1 with that row's content digest and size, and version N with the bound digest and size. Never in
-    /// Phase 2, and never once any intent exists for the attachment.</para>
+    /// Phase 2, and never once any intent exists for the attachment. The returned basis (null for a first version) is persisted on the intent:
+    /// Commit refuses a <see cref="DocumentImportBindingBasisNames.Phase1Fallback"/> intent once enforcement is active.</para>
     /// </summary>
-    private static async Task<(byte[] ManifestDigest, byte[] ContentSha256, int AttachmentOrdinal)> VerifyImportBindingAsync(IAuthorityScope scope, Guid organizationId, RegisterDocumentIntentRequest request, Guid actorUserId,
+    private static async Task<(byte[] ManifestDigest, byte[] ContentSha256, int AttachmentOrdinal, string? BindingBasis)> VerifyImportBindingAsync(IAuthorityScope scope, Guid organizationId, RegisterDocumentIntentRequest request, Guid actorUserId,
         DateTimeOffset now, ImportedVersion? replaced, CancellationToken cancellationToken)
     {
         static AuthorityException Unverified(string detail) => new(DocumentSecurityErrorCodes.ImportBindingUnverified, 422, false, detail);
@@ -705,7 +708,7 @@ public sealed partial class ContentService
                 throw Unverified("the approved import lists no such first document version for this field");
             }
 
-            return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal);
+            return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal, null);
         }
 
         bool ListsNext() => entries.Any(e => Lists(e, previous.AcceptedVersion + 1));
@@ -731,7 +734,7 @@ public sealed partial class ContentService
                 throw Unverified("the approved import lists no such next version of this document");
             }
 
-            return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal);
+            return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal, DocumentImportBindingBasisNames.Phase1Fallback);
         }
 
         // Every version of one attachment names the same document (an intent registered before the ordinal existed binds none: fail closed).
@@ -746,7 +749,7 @@ public sealed partial class ContentService
             throw Unverified("the approved import lists no such next version of this document");
         }
 
-        return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal);
+        return ([.. authorization.ApprovedItemSetDigest], contentSha256, ordinal, DocumentImportBindingBasisNames.ProducerChain);
     }
 
     /// <summary>
@@ -940,6 +943,22 @@ public sealed partial class ContentService
                 if (holders.Any(Holds) || consumed.Any(c => Holds(c.Item1)))
                 {
                     throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentMismatch, 409, false, "the approved import document is already held by another attachment");
+                }
+
+                // C-253 AI review item 2 (§4.3: Phase 2 has no grandfathering path): once enforcement is active, a later imported version is
+                // committed only when it is chain-bound, and the chain is read again here from the Authority's own consumed intents. A Phase 1
+                // fallback intent, or one registered before its basis was recorded, is refused; the business registers it again (chain-bound or not at all).
+                if (enforced && matched.ReplacedAttachmentVersionNumber is { } replacedVersion)
+                {
+                    var chainBound = string.Equals(matched.ImportBindingBasisName, DocumentImportBindingBasisNames.ProducerChain, StringComparison.Ordinal)
+                        && (await scope.DocumentSecurity.GetConsumedIntentsForAttachmentAsync(organizationId, matched.FileAttachmentId, cancellationToken).ConfigureAwait(false))
+                            .Any(i => i.IntentKindName == DocumentIntentKinds.Import && i.ImportAuthorizationId == importAuthorization && i.FormRecordId == matched.FormRecordId
+                                && i.ImportAttachmentOrdinal == ordinal && (i.ReplacedAttachmentVersionNumber ?? 0) + 1 == replacedVersion);
+                    if (!chainBound)
+                    {
+                        throw new AuthorityException(DocumentSecurityErrorCodes.ImportBindingUnverified, 409, false,
+                            "the later imported version was not bound to this import's accepted version; document security enforcement is active");
+                    }
                 }
             }
 

@@ -1060,6 +1060,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("import_authorization_id");
 
+                    b.Property<string>("ImportBindingBasisName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("import_binding_basis_name");
+
                     b.Property<byte[]>("ImportManifestDigest")
                         .HasColumnType("bytea")
                         .HasColumnName("import_manifest_digest");
@@ -1156,6 +1161,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("document_attachment_intents", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_document_attachment_intent_digests", "(intent_token_digest IS NULL OR octet_length(intent_token_digest) = 32) AND (bound_content_sha256 IS NULL OR octet_length(bound_content_sha256) = 32) AND (import_manifest_digest IS NULL OR octet_length(import_manifest_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_document_attachment_intent_import_binding_basis", "import_binding_basis_name IS NULL OR (intent_kind_name = 'Import' AND replaced_attachment_version_number IS NOT NULL AND import_binding_basis_name IN ('ProducerChain','Phase1Fallback'))");
 
                             t.HasCheckConstraint("ck_document_attachment_intent_import_ordinal", "import_attachment_ordinal IS NULL OR (intent_kind_name = 'Import' AND import_attachment_ordinal >= 0)");
 

@@ -101,6 +101,14 @@ public sealed class DocumentAttachmentIntent
     /// </summary>
     public int? ImportAttachmentOrdinal { get; set; }
 
+    /// <summary>
+    /// What bound a later imported version (C-253 AI review, item 2): <see cref="DocumentImportBindingBasisNames.ProducerChain"/> (a consumed Import
+    /// intent of the same authorization and document produced the accepted version) or <see cref="DocumentImportBindingBasisNames.Phase1Fallback"/>
+    /// (the Phase 1 fallback, bound to the presented current row). Null for a first imported version, for every other kind and for an intent
+    /// registered before the column existed; Commit refuses every later imported version that is not chain-bound once enforcement is active.
+    /// </summary>
+    public string? ImportBindingBasisName { get; set; }
+
     public string IntentStateName { get; set; } = DocumentIntentStateNames.Open;
 
     /// <summary>The organization authorization revision when the intent was registered (journal ordering, §5.8).</summary>
@@ -125,6 +133,16 @@ public static class DocumentIntentStateNames
     public const string Open = "Open";
     public const string Consumed = "Consumed";
     public const string Abandoned = "Abandoned";
+}
+
+/// <summary>The binding basis of a later imported version (<see cref="DocumentAttachmentIntent.ImportBindingBasisName"/>).</summary>
+public static class DocumentImportBindingBasisNames
+{
+    /// <summary>The accepted version was produced by a consumed Import intent of the same authorization and manifest document.</summary>
+    public const string ProducerChain = "ProducerChain";
+
+    /// <summary>Phase 1 only: no intent names the attachment, so the presented current row bound the version (§4.3 "no upload stops").</summary>
+    public const string Phase1Fallback = "Phase1Fallback";
 }
 
 /// <summary>

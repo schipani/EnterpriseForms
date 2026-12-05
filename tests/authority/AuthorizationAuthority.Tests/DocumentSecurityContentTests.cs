@@ -811,6 +811,50 @@ public sealed class DocumentSecurityContentTests
     }
 
     [Fact]
+    public async Task APhase1FallbackImportVersionIsNeverCommittedAfterActivation()
+    {
+        // C-253 AI review item 2 (§4.3: Phase 2 has no grandfathering path a hostile database could claim). A later imported version bound
+        // through the Phase 1 fallback records that basis; committed in Phase 1 it is accepted.
+        var phase1 = await WorldAsync();
+        var preDs1 = Import(phase1, phase1.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        var accepted = await RegisterAsync(phase1, NextImportIntent(phase1, preDs1, phase1.Document, 5));
+        Assert.Equal(DocumentImportBindingBasisNames.Phase1Fallback, Stored(phase1, accepted).ImportBindingBasisName);
+        var journalled = Assert.Single(Audit(phase1, ContentService.IntentRegisteredEvent), j => j.JournalEventBodyJson.Contains(accepted.DocumentAttachmentIntentId.ToString("D"), StringComparison.Ordinal));
+        Assert.Contains("\"import_binding_basis_name\":\"Phase1Fallback\"", journalled.JournalEventBodyJson, StringComparison.Ordinal);
+        await WriteAsync(phase1, Replaced(phase1, fill: 5));
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(phase1, accepted).IntentStateName);
+
+        // Registered through the fallback in Phase 1, then the organization is activated: Commit refuses it and nothing is accepted.
+        var h = await WorldAsync();
+        var authorization = Import(h, h.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(5), 1000)]);
+        var fallback = await RegisterAsync(h, NextImportIntent(h, authorization, h.Document, 5));
+        Assert.Equal(DocumentImportBindingBasisNames.Phase1Fallback, Stored(h, fallback).ImportBindingBasisName);
+        await ActivateAsync(h);
+        var revision = h.Head.CommittedContentRevision;
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 5))));
+        Assert.Equal(revision, h.Head.CommittedContentRevision);
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, fallback).IntentStateName);
+        // A basis forged to ProducerChain (or erased) does not help: the chain is read again from the Authority's consumed intents.
+        Stored(h, fallback).ImportBindingBasisName = DocumentImportBindingBasisNames.ProducerChain;
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 5))));
+        Stored(h, fallback).ImportBindingBasisName = null;
+        Assert.Equal(DocumentSecurityErrorCodes.ImportBindingUnverified, await RefusedAsync(() => WriteAsync(h, Replaced(h, fill: 5))));
+        Assert.Equal(DocumentIntentStateNames.Open, Stored(h, fallback).IntentStateName);
+
+        // A chain-bound later version is accepted after the activation (version 1 produced by this import's consumed intent).
+        var chained = await WorldAsync();
+        await ActivateAsync(chained);
+        var chain = Import(chained, chained.Owner, [new(0, 1, Ids.DocumentField, Hex(9), 1000), new(0, 2, Ids.DocumentField, Hex(4), 1000)]);
+        var first = await RegisterAsync(chained, ImportIntent(chained, chain));
+        Assert.Null(Stored(chained, first).ImportBindingBasisName);
+        await WriteAsync(chained, [.. chained.Rows(), Doc(chained, first.FileAttachmentId)]);
+        var next = await RegisterAsync(chained, NextImportIntent(chained, chain, first.FileAttachmentId, 4));
+        Assert.Equal(DocumentImportBindingBasisNames.ProducerChain, Stored(chained, next).ImportBindingBasisName);
+        await WriteAsync(chained, [.. chained.Rows(), Doc(chained, first.FileAttachmentId, fill: 4, version: 2)]);
+        Assert.Equal(DocumentIntentStateNames.Consumed, Stored(chained, next).IntentStateName);
+    }
+
+    [Fact]
     public async Task AnImportedAttachmentKeepsItsManifestDocumentAcrossVersions()
     {
         // C-253 N-2, the reviewer's scenario: two documents with the same version 1 bytes X and different version 2 bytes (Y, Z). Each

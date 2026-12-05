@@ -360,4 +360,52 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         Assert.False(await scope.DocumentSecurity.AnyIntentForAttachmentAsync(org, Guid.CreateVersion7(), Ct));
         Assert.Empty(await scope.DocumentSecurity.GetConsumedImportIntentsAsync(Guid.CreateVersion7(), Guid.Parse(OrdinalImport), Guid.Parse(OrdinalRecord), Ct));
     }
+
+    private static string BasisIntentInsert(string replaced, string basis) =>
+        "INSERT INTO authority.document_attachment_intents (document_attachment_intent_id, organization_id, form_record_id, form_definition_id, field_definition_id, file_attachment_id, "
+        + "intent_kind_name, upload_session_reference, intended_document_security_level, intent_creator_user_id, declared_content_size_bytes, replaced_attachment_version_number, "
+        + "import_authorization_id, import_manifest_digest, import_attachment_ordinal, import_binding_basis_name, bound_content_sha256, intent_state_name, intent_authorization_revision, "
+        + "intent_created_on, intent_expires_on) VALUES (@row, @org, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'Import', 'import-basis', 'Secured', "
+        + "gen_random_uuid(), 1000, " + replaced + ", gen_random_uuid(), decode(repeat('42', 32), 'hex'), 0, " + basis + ", decode(repeat('09', 32), 'hex'), 'Open', 1, now(), now() + interval '1 hour')";
+
+    [Fact]
+    public async Task DocSecImportDocumentOrdinalAndBindingBasisAreFrozenOnAnOpenIntent()
+    {
+        // C-253 AI review items 1 and 2: the guard freezes an Open Import intent's document ordinal and binding basis like every other
+        // registered column (changed or nulled from the runtime role: 23514), while closing the intent still works; only a later imported
+        // version records a basis, and only ProducerChain or Phase1Fallback.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var intent = Guid.CreateVersion7();
+        const string Intent = "UPDATE authority.document_attachment_intents SET ";
+        const string ByIntent = " WHERE document_attachment_intent_id = @row";
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(BasisIntentInsert("1", "'Phase1Fallback'"), org, intent));
+        foreach (var change in new[] { "import_attachment_ordinal = 1", "import_attachment_ordinal = NULL", "import_binding_basis_name = 'ProducerChain'", "import_binding_basis_name = NULL" })
+        {
+            var refusal = await DocSecRefusalAsync(Intent + change + ByIntent, org, intent);
+            Assert.StartsWith("23514", refusal, StringComparison.Ordinal);
+            Assert.Contains("keeps what it was registered with", refusal, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(ConsumeIntent, org, intent));
+        await using (var admin = new NpgsqlConnection(Admin))
+        {
+            await admin.OpenAsync(Ct);
+            await using var read = new NpgsqlCommand("SELECT import_attachment_ordinal, import_binding_basis_name FROM authority.document_attachment_intents WHERE document_attachment_intent_id = @row", admin);
+            read.Parameters.AddWithValue("row", intent);
+            await using var reader = await read.ExecuteReaderAsync(Ct);
+            Assert.True(await reader.ReadAsync(Ct));
+            Assert.Equal((0, "Phase1Fallback"), (reader.GetInt32(0), reader.GetString(1)));
+        }
+
+        // An Open intent registered before the ordinal existed (null) cannot acquire one either.
+        var legacy = Guid.CreateVersion7();
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(BasisIntentInsert("1", "NULL").Replace("'hex'), 0, NULL,", "'hex'), NULL, NULL,", StringComparison.Ordinal), org, legacy));
+        Assert.StartsWith("23514", await DocSecRefusalAsync(Intent + "import_attachment_ordinal = 0" + ByIntent, org, legacy), StringComparison.Ordinal);
+        Assert.StartsWith("23514", await DocSecRefusalAsync(Intent + "import_binding_basis_name = 'ProducerChain'" + ByIntent, org, legacy), StringComparison.Ordinal);
+
+        Assert.StartsWith("23514", await DocSecRefusalAsync(BasisIntentInsert("NULL", "'Phase1Fallback'"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.StartsWith("23514", await DocSecRefusalAsync(BasisIntentInsert("1", "'Grandfathered'"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(BasisIntentInsert("2", "'ProducerChain'"), org, Guid.CreateVersion7()));
+    }
 }

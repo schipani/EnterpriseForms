@@ -242,6 +242,25 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-1 AI review items 1 and 2 (C-253): an Import intent records its binding basis (one nullable column, one check
+        // constraint) and the intent guard is replaced so the import document ordinal and the basis are frozen. Its only SQL is that guard:
+        // CREATE OR REPLACE of the same function (search_path pinned, not a definer function, not executable by PUBLIC), in Up and in Down.
+        Assert.Equal("20261205184253_AuthorityBlDocSec01ImportBindingBasis", ids[^1]);
+        var importBindingBasis = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205184253_AuthorityBlDocSec01ImportBindingBasis.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("CREATE TRIGGER", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("DROP ", importBindingBasis, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(importBindingBasis, "migrationBuilder.Sql("));
+        Assert.Equal(2, CountOf(importBindingBasis, "CREATE OR REPLACE FUNCTION authority.guard_document_attachment_intent_transition() RETURNS trigger"));
+        Assert.Equal(2, CountOf(importBindingBasis, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(2, CountOf(importBindingBasis, "REVOKE ALL ON FUNCTION authority.guard_document_attachment_intent_transition() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(importBindingBasis, "OR NEW.import_attachment_ordinal IS DISTINCT FROM OLD.import_attachment_ordinal"));
+        Assert.Equal(1, CountOf(importBindingBasis, "OR NEW.import_binding_basis_name IS DISTINCT FROM OLD.import_binding_basis_name"));
+        Assert.Contains("import_binding_basis_name IN ('ProducerChain','Phase1Fallback')", importBindingBasis, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 AI review N-2 (C-253): an Import intent records its approved manifest document (one nullable column, one partial
         // unique index, one check constraint; no function, trigger or privilege); no content acceptance floor.
         Assert.Equal("20261205181000_AuthorityBlDocSec01ImportAttachmentOrdinal", ids[^1]);
@@ -553,6 +572,17 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Equal(ContentAcceptanceRuleSql.MigrationId, ids[^7]);
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, ContentDataKeyLedgerSql.TriggersSql, StringComparison.Ordinal);
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, ContentDataKeyLedgerSql.LockTimeoutSql + ContentDataKeyLedgerSql.DownGuardSql, StringComparison.Ordinal);
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static string RepositoryRoot(params string[] parts)
