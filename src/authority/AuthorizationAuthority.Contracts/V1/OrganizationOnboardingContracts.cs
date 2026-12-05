@@ -67,7 +67,8 @@ public sealed record OrganizationOnboardingStatement(
 /// defaults are unchanged); at initialization the Authority registers the organization's catalogue heads from it (ORGANIZATION_DEFAULTS
 /// with these defaults, every other head the empty set). Natural keys as stored in the business organization settings.
 /// </summary>
-public sealed record OrganizationOnboardingInitialDefaults(string DefaultCountryCode, Guid? DefaultRegionId, string DefaultIanaTimeZoneId, string DefaultLanguageCode, string DefaultDateFormatPresetKey, string DefaultNumberFormatPresetKey);
+public sealed record OrganizationOnboardingInitialDefaults(string DefaultCountryCode, Guid? DefaultRegionId, string DefaultIanaTimeZoneId, string DefaultLanguageCode, string DefaultDateFormatPresetKey, string DefaultNumberFormatPresetKey,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? PermittedLanguageCodes = null);
 
 public sealed record OrganizationOnboardingOwnerStatement(Guid AuthorityUserId, string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference);
 

@@ -21,12 +21,24 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
 {
     private readonly Dictionary<string, VerifiedHead> heads;
     private readonly Dictionary<string, HashSet<Guid>> disabledByType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<Guid>> policyDisabledByType = new(StringComparer.Ordinal);
+    private readonly HashSet<string> permittedLanguages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> awaitingLanguages = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, OptionListItem> organizationItems;
     private readonly Dictionary<Guid, OptionList> organizationLists;
     private readonly Dictionary<Guid, List<(Guid Child, int Order)>> childrenByParent = [];
     private readonly Dictionary<Guid, OrganizationListConfiguration> listConfigurations = [];
 
-    public OrganizationCatalogState(Guid organizationId, ReferenceCatalogSnapshot? reference, OrganizationCatalogRows rows, IReadOnlyCollection<VerifiedHead> verifiedHeads)
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="reference">The verified reference snapshot.</param>
+    /// <param name="rows">The organization's rows.</param>
+    /// <param name="verifiedHeads">The verified heads of the request.</param>
+    /// <param name="languageEntitlement">
+    /// BL-LANG-01 (C-245): the Authority's language entitlement of the organization (null: no entitlement = unrestricted, behaviour identical to
+    /// before the entitlement existed). It is merged into the LANGUAGE disabled set only while the LANGUAGE head is verified (an unverifiable
+    /// LANGUAGE head stays unverified); it is never read from BusinessDb rows.
+    /// </param>
+    public OrganizationCatalogState(Guid organizationId, ReferenceCatalogSnapshot? reference, OrganizationCatalogRows rows, IReadOnlyCollection<VerifiedHead> verifiedHeads, AuthorityLanguageEntitlement? languageEntitlement = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(verifiedHeads);
@@ -40,6 +52,22 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
         foreach (var type in CatalogTypeKeys.All.Where(IsVerified))
         {
             disabledByType[type] = [.. rows.Policies.Where(p => p.CatalogTypeKey == type && !p.IsOptionEnabled).Select(p => CatalogTypedReferences.Read(p)?.EntryId ?? Guid.Empty)];
+            policyDisabledByType[type] = [.. disabledByType[type]];
+        }
+
+        LanguageEntitlement = languageEntitlement;
+        if (languageEntitlement is not null && IsVerified(CatalogTypeKeys.Language))
+        {
+            // The seam of BL-LANG-01: a supported language that is not permitted, or is permitted but awaiting the organization's
+            // enablement, is "disabled" exactly like a LANGUAGE-policy-disabled one, so every consumer of language availability (preferences,
+            // form source language, translations, display/preview, imports, exports, pickers) honours it without a per-consumer change.
+            // English is the fallback of every form: it is always effective (the Authority enforces the same invariant).
+            permittedLanguages.UnionWith(languageEntitlement.PermittedLanguageCodes);
+            awaitingLanguages.UnionWith(languageEntitlement.AwaitingEnablementLanguageCodes);
+            foreach (var entry in reference!.EntriesOf(CatalogTypeKeys.Language).Where(e => !IsLanguageEntitled(e.Key)))
+            {
+                disabledByType[CatalogTypeKeys.Language].Add(entry.EntryId);
+            }
         }
 
         if (IsVerified(CatalogHeadKeys.ListDependency))
@@ -68,6 +96,20 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
     }
 
     public Guid OrganizationId { get; }
+
+    /// <summary>BL-LANG-01: the Authority's language entitlement (null: unrestricted); only meaningful while the LANGUAGE head is verified.</summary>
+    public AuthorityLanguageEntitlement? LanguageEntitlement { get; }
+
+    /// <summary>True when the platform permits the supported language for the organization (no entitlement: every language). <c>en</c> always.</summary>
+    public bool IsLanguagePermitted(string languageCode) =>
+        LanguageEntitlement is null || string.Equals(languageCode, "en", StringComparison.Ordinal) || permittedLanguages.Contains(languageCode);
+
+    /// <summary>True when the language is permitted but not yet accepted by the organization (so not available to its users). Never <c>en</c>.</summary>
+    public bool IsLanguageAwaitingEnablement(string languageCode) =>
+        LanguageEntitlement is not null && !string.Equals(languageCode, "en", StringComparison.Ordinal) && IsLanguagePermitted(languageCode) && awaitingLanguages.Contains(languageCode);
+
+    /// <summary>Permitted and not awaiting enablement (the entitlement half of "effective"; the LANGUAGE policy is the other half).</summary>
+    public bool IsLanguageEntitled(string languageCode) => IsLanguagePermitted(languageCode) && !IsLanguageAwaitingEnablement(languageCode);
 
     public ReferenceCatalogSnapshot? Reference { get; }
 
@@ -162,6 +204,12 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
     public bool IsDisabled(string catalogTypeKey, Guid entryId) => disabledByType.TryGetValue(catalogTypeKey, out var set) && set.Contains(entryId);
 
     public IReadOnlySet<Guid> DisabledEntries(string catalogTypeKey) => disabledByType.TryGetValue(catalogTypeKey, out var set) ? set : [];
+
+    /// <summary>The entries the organization's own policy rows disable (without the BL-LANG-01 entitlement merge): what PG-044 shows and counts.</summary>
+    public bool IsDisabledByPolicy(string catalogTypeKey, Guid entryId) => policyDisabledByType.TryGetValue(catalogTypeKey, out var set) && set.Contains(entryId);
+
+    /// <summary>The number of entries the organization's own policy rows disable (excludes languages unavailable through the platform entitlement).</summary>
+    public int PolicyDisabledCount(string catalogTypeKey) => policyDisabledByType.TryGetValue(catalogTypeKey, out var set) ? set.Count : 0;
 
     public OptionAvailabilityResolution ResolveFieldOption(FieldOptionAvailabilityRequest request)
     {

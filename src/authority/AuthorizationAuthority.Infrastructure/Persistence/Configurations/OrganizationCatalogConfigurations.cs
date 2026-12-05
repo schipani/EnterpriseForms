@@ -1,5 +1,6 @@
 using AuthorizationAuthority.Domain.Features.OrganizationCatalogs;
 using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -91,6 +92,39 @@ public sealed class OrganizationCatalogHeadRevisionConfiguration : IEntityTypeCo
             t.HasCheckConstraint("ck_organization_catalog_head_revision_digest", "octet_length(policy_digest) = 32");
             t.HasCheckConstraint("ck_organization_catalog_head_revision_number", "head_revision >= 1");
             t.HasCheckConstraint("ck_organization_catalog_head_revision_scheme", "digest_scheme_name = 'organization-catalog/v1'");
+        });
+    }
+}
+
+/// <summary>
+/// BL-LANG-01 (C-245): the language pack entitlement of an organization, at most one row each. No row means unrestricted. The permitted set
+/// is non-empty, contains the fallback language and holds only the ten supported languages; the awaiting set is a subset of it and never
+/// holds the fallback language (design §2); a CHECK cannot hold a sub-select, so the guard trigger (migration) also rejects duplicate codes, keeps
+/// the identity fixed and makes the revision strictly increase.
+/// </summary>
+public sealed class OrganizationLanguageEntitlementConfiguration : IEntityTypeConfiguration<OrganizationLanguageEntitlementRow>
+{
+    private const string Supported = "ARRAY['en','fr','es','it','zh-Hans','de','pt','ar','hi','ru']::text[]";
+
+    public void Configure(EntityTypeBuilder<OrganizationLanguageEntitlementRow> builder)
+    {
+        builder.MapSnakeCase("organization_language_entitlements");
+        builder.HasKey(e => e.OrganizationLanguageEntitlementId);
+        builder.Property(e => e.OrganizationLanguageEntitlementId).ValueGeneratedNever();
+        builder.Property(e => e.PermittedLanguageCodes).HasColumnName("permitted_language_codes").HasColumnType("text[]");
+        builder.Property(e => e.AwaitingEnablementLanguageCodes).HasColumnName("awaiting_enablement_language_codes").HasColumnType("text[]");
+        builder.HasIndex(e => e.OrganizationId).IsUnique().HasDatabaseName("uq_organization_language_entitlement_org");
+        builder.HasIndex(e => e.ModifiedByPlatformOperatorId).HasDatabaseName("ix_organization_language_entitlement_operator");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_organization_language_entitlement_org");
+        builder.HasOne<PlatformOperator>().WithMany().HasForeignKey(e => e.ModifiedByPlatformOperatorId).HasConstraintName("fk_organization_language_entitlement_operator").OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_organization_language_entitlement_permitted",
+                $"cardinality(permitted_language_codes) BETWEEN 1 AND 10 AND permitted_language_codes <@ {Supported} AND 'en' = ANY(permitted_language_codes)");
+            t.HasCheckConstraint("ck_organization_language_entitlement_awaiting",
+                "awaiting_enablement_language_codes <@ permitted_language_codes AND NOT ('en' = ANY(awaiting_enablement_language_codes))");
+            t.HasCheckConstraint("ck_organization_language_entitlement_revision", "entitlement_revision >= 1");
+            t.HasCheckConstraint("ck_organization_language_entitlement_actor", "(modified_by_platform_operator_id IS NULL) <> (modified_by_authority_user_id IS NULL)");
         });
     }
 }

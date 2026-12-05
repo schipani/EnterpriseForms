@@ -44,5 +44,11 @@ public sealed partial class AuthorityHttpClient : IOrganizationCatalogAuthority
     public Task<AuthorityCatalogHeads> BootstrapHeadsAsync(BootstrapOrganizationCatalogueHeadsRequest request, CancellationToken cancellationToken) =>
         SendAsync<AuthorityCatalogHeads>(HttpMethod.Post, OrganizationCatalogs + "/bootstrap", null, request, null, cancellationToken);
 
+    public Task<AuthorityLanguageEntitlementResult> EnableLanguagesAsync(DelegatedUserContext user, EnableOrganizationLanguagesRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return SendAsync<AuthorityLanguageEntitlementResult>(HttpMethod.Post, OrganizationCatalogs + "/language-entitlement/enable", user, request, null, cancellationToken);
+    }
+
     private sealed record CommandReference(Guid OrganizationId);
 }

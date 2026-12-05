@@ -56,6 +56,12 @@ public static class OrganizationCatalogErrorCodes
     /// <summary>422: an entry id is unknown, of another organization, or (FIELD_OPTION) of a form the caller may not read — one code for all (no existence signal).</summary>
     public const string CatalogEntryUnavailable = "CATALOG_ENTRY_UNAVAILABLE";
 
+    /// <summary>
+    /// 422 (BL-LANG-01, C-245): the language is not permitted for the organization by the platform (it cannot be enabled, be the organization's
+    /// default language or be chosen); permitting is a platform-plane action, never an organization one.
+    /// </summary>
+    public const string LanguageNotPermittedForOrganization = "LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION";
+
     /// <summary>422: the request changes nothing (every entry already has the requested state).</summary>
     public const string CatalogNoChange = "CATALOG_NO_CHANGE";
 
@@ -78,5 +84,6 @@ public static class OrganizationCatalogErrorCodes
         [PolicyReferenceInvalid] = 422,
         [CatalogEntryUnavailable] = 422,
         [CatalogNoChange] = 422,
+        [LanguageNotPermittedForOrganization] = 422,
     };
 }

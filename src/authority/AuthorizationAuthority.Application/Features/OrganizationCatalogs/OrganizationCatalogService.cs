@@ -118,7 +118,9 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             views.Add(await ViewAsync(scope, heads.FirstOrDefault(h => h.CatalogTypeKey == key), key, cancellationToken).ConfigureAwait(false));
         }
 
-        return new OrganizationCatalogHeads(state.OrganizationId, OrganizationCatalogDigestV1.SchemeName, heads.Count == OrganizationCatalogTypeKeys.All.Count, views, correlationId);
+        // BL-LANG-01 (C-245): the language entitlement rides the same batched read (null: no row, unrestricted).
+        var entitlement = OrganizationLanguageEntitlementService.ForHeads(await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
+        return new OrganizationCatalogHeads(state.OrganizationId, OrganizationCatalogDigestV1.SchemeName, heads.Count == OrganizationCatalogTypeKeys.All.Count, views, correlationId, entitlement);
     }
 
     /// <summary>The committed body of a head, or the body a named command wrote for it. Read-only.</summary>
@@ -217,7 +219,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
             var committed = await CommittedBodiesAsync(scope, heads, cancellationToken).ConfigureAwait(false);
             await AuthorizeAsync(scope, state.OrganizationId, graph, bound.AuthorityUserId, committed, candidates, cancellationToken).ConfigureAwait(false);
-            RequireInvariants(heads, committed, candidates, request.ReferenceListDependencies);
+            RequireInvariants(heads, committed, candidates, request.ReferenceListDependencies, await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
 
             var command = new OrganizationCatalogCommand
             {
@@ -353,7 +355,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             // Review m-12 (backend review): the cycle check at Commit spans the then-committed organization dependencies and the global
             // edges the command was prepared with.
             var references = command.ReferenceListDependenciesJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<List<ReferenceListDependency>>(command.ReferenceListDependenciesJson, CanonicalJson.Options);
-            RequireInvariants(heads, committed, candidates, references);
+            RequireInvariants(heads, committed, candidates, references, await scope.OrganizationCatalogs.GetLanguageEntitlementAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
         }
         catch (AuthorityException refused)
         {
@@ -734,6 +736,10 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             CanonicalJson.Digest(CanonicalJson.SerializeBytes(digests.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => Convert.ToHexStringLower(d.Value)).ToList())), correlationId);
     }
 
+    /// <summary>BL-LANG-01 (C-245): the onboarding hook for an approved explicit permitted-language set (same transaction as <see cref="RegisterOnboardingHeads"/>).</summary>
+    public void RegisterOnboardingLanguageEntitlement(IAuthorityScope scope, OrganizationAuthorizationState state, IReadOnlyList<string> permittedLanguageCodes, string defaultLanguageCode, Guid platformOperatorId, Guid correlationId) =>
+        OrganizationLanguageEntitlementService.RegisterInitial(scope, state, permittedLanguageCodes, defaultLanguageCode, platformOperatorId, correlationId, clock);
+
     private void RegisterInitialHeads(IAuthorityScope scope, OrganizationAuthorizationState state, Dictionary<string, OrganizationCatalogBodyV1> bodies, Dictionary<string, byte[]> digests,
         Dictionary<string, string> provenances, string commandKind, byte[] requestDigest, Guid correlationId)
     {
@@ -954,9 +960,13 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         return digests;
     }
 
-    /// <summary>m-4: the cross-head invariants over the committed bodies of every head with this command's candidates applied.</summary>
+    /// <summary>
+    /// m-4: the cross-head invariants over the committed bodies of every head with this command's candidates applied. BL-LANG-01: when the
+    /// organization has a language entitlement and the command moves ORGANIZATION_DEFAULTS or LANGUAGE, the resulting default language must
+    /// be effective (permitted and not awaiting enablement), re-checked at Commit like every other check.
+    /// </summary>
     private static void RequireInvariants(Dictionary<string, OrganizationCatalogHead> heads, Dictionary<string, OrganizationCatalogBodyV1> committed, Dictionary<string, OrganizationCatalogBodyV1> candidates,
-        IReadOnlyList<ReferenceListDependency>? referenceDependencies = null)
+        IReadOnlyList<ReferenceListDependency>? referenceDependencies = null, OrganizationLanguageEntitlementRow? languageEntitlement = null)
     {
         if (!candidates.Keys.Any(OrganizationCatalogPermissions.AffectsInvariants))
         {
@@ -975,6 +985,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         OrganizationCatalogBodies.RequireInvariants(effective, referenceDependencies);
+        if (languageEntitlement is not null && (candidates.ContainsKey(OrganizationCatalogTypeKeys.OrganizationDefaults) || candidates.ContainsKey(OrganizationCatalogTypeKeys.Language)))
+        {
+            var defaults = (effective.TryGetValue(OrganizationCatalogTypeKeys.OrganizationDefaults, out var defaultsBody) ? defaultsBody.OrganizationDefaults : null) ?? OrganizationCatalogBodies.SystemDefaults;
+            if (!OrganizationLanguageEntitlementRules.IsEffective(languageEntitlement, defaults.DefaultLanguageCode))
+            {
+                throw new AuthorityException(OrganizationLanguageEntitlementErrorCodes.NotPermitted, 422, false, "the default language is not permitted for the organization or awaits its enablement");
+            }
+        }
     }
 
     private static void RequireNotBlocked(OrganizationCatalogHead head)

@@ -2637,6 +2637,67 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow", b =>
+                {
+                    b.Property<Guid>("OrganizationLanguageEntitlementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_language_entitlement_id");
+
+                    b.PrimitiveCollection<string[]>("AwaitingEnablementLanguageCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("awaiting_enablement_language_codes");
+
+                    b.Property<DateTimeOffset>("EntitlementCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entitlement_created_on");
+
+                    b.Property<DateTimeOffset>("EntitlementModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entitlement_modified_on");
+
+                    b.Property<long>("EntitlementRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entitlement_revision");
+
+                    b.Property<Guid?>("ModifiedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_authority_user_id");
+
+                    b.Property<Guid?>("ModifiedByPlatformOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_platform_operator_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.PrimitiveCollection<string[]>("PermittedLanguageCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("permitted_language_codes");
+
+                    b.HasKey("OrganizationLanguageEntitlementId");
+
+                    b.HasIndex("ModifiedByPlatformOperatorId")
+                        .HasDatabaseName("ix_organization_language_entitlement_operator");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_organization_language_entitlement_org");
+
+                    b.ToTable("organization_language_entitlements", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_language_entitlement_actor", "(modified_by_platform_operator_id IS NULL) <> (modified_by_authority_user_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_organization_language_entitlement_awaiting", "awaiting_enablement_language_codes <@ permitted_language_codes AND NOT ('en' = ANY(awaiting_enablement_language_codes))");
+
+                            t.HasCheckConstraint("ck_organization_language_entitlement_permitted", "cardinality(permitted_language_codes) BETWEEN 1 AND 10 AND permitted_language_codes <@ ARRAY['en','fr','es','it','zh-Hans','de','pt','ar','hi','ru']::text[] AND 'en' = ANY(permitted_language_codes)");
+
+                            t.HasCheckConstraint("ck_organization_language_entitlement_revision", "entitlement_revision >= 1");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Organizations.AuthorityResource", b =>
                 {
                     b.Property<Guid>("AuthorityResourceId")
@@ -7961,6 +8022,23 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_organization_catalog_head_revision_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.PlatformOperators.PlatformOperator", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedByPlatformOperatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_organization_language_entitlement_operator");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_language_entitlement_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Organizations.AuthorityResource", b =>

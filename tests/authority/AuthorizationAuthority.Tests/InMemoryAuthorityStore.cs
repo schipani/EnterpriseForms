@@ -459,6 +459,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision> CatalogRevisions { get; } = [];
 
+    /// <summary>BL-LANG-01: organization language pack entitlements (no row = unrestricted).</summary>
+    public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow> LanguageEntitlements { get; } = [];
+
     private InMemoryOrganizationCatalogStore? catalogs;
 
     public IOrganizationCatalogStore CatalogStore => catalogs ??= new InMemoryOrganizationCatalogStore(this);
@@ -502,6 +505,19 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public Task<List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>> GetRevisionsOfCommandAsync(Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.CatalogRevisions.Where(r => r.OrganizationCatalogCommandId == organizationCatalogCommandId).OrderBy(r => r.CatalogTypeKey, StringComparer.Ordinal).ToList());
+
+        public Task<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow?> GetLanguageEntitlementAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.LanguageEntitlements.FirstOrDefault(e => e.OrganizationId == organizationId));
+
+        public void AddLanguageEntitlement(AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationLanguageEntitlementRow row)
+        {
+            if (owner.LanguageEntitlements.Any(e => e.OrganizationId == row.OrganizationId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_organization_language_entitlement_org");
+            }
+
+            owner.LanguageEntitlements.Add(row);
+        }
 
         public Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.Publications.Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == AuthorizationAuthority.Domain.Features.FieldSearch.FormVersionPublicationStates.Registered)

@@ -2,10 +2,12 @@ import { Card, LoadingBlock, Select, SearchableSelect, StatusMessage } from "@en
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { consoleApi, type OnboardingDefaultsInput, type OnboardingDefaultsSuggestion, type ReferenceName } from "../api/client";
+import { forcedLanguages, normalizeSelection } from "../app/languageEntitlement";
 import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
 import { getConsoleLanguage } from "../i18n/language";
 import { ErrorStatus } from "./DecisionParts";
+import { LanguageChecklist } from "./LanguageChecklist";
 
 /** The form state of the regional defaults: the explicit country, an optional region and the editable proposal (C14b, OD-C14b-8 A). */
 export interface DefaultsState {
@@ -15,14 +17,16 @@ export interface DefaultsState {
   languageCode: string;
   dateFormatPresetKey: string;
   numberFormatPresetKey: string;
+  /** BL-LANG-01: the languages available to the organization, in the catalogue's order (all of them until the operator narrows it). */
+  permittedLanguageCodes: string[];
   /** The country the proposal below was derived for; a changed country re-derives it. */
   proposedFor: string;
 }
 
-export const emptyDefaults = (): DefaultsState => ({ countryCode: "", regionId: null, ianaTimeZoneId: "", languageCode: "", dateFormatPresetKey: "", numberFormatPresetKey: "", proposedFor: "" });
+export const emptyDefaults = (): DefaultsState => ({ countryCode: "", regionId: null, ianaTimeZoneId: "", languageCode: "", dateFormatPresetKey: "", numberFormatPresetKey: "", permittedLanguageCodes: [], proposedFor: "" });
 
 export const defaultsComplete = (d: DefaultsState): boolean =>
-  d.countryCode !== "" && d.proposedFor === d.countryCode && d.ianaTimeZoneId !== "" && d.languageCode !== "" && d.dateFormatPresetKey !== "" && d.numberFormatPresetKey !== "";
+  d.countryCode !== "" && d.proposedFor === d.countryCode && d.ianaTimeZoneId !== "" && d.languageCode !== "" && d.dateFormatPresetKey !== "" && d.numberFormatPresetKey !== "" && d.permittedLanguageCodes.includes("en") && d.permittedLanguageCodes.includes(d.languageCode);
 
 export const toDefaultsInput = (d: DefaultsState): OnboardingDefaultsInput => ({
   countryCode: d.countryCode,
@@ -31,6 +35,7 @@ export const toDefaultsInput = (d: DefaultsState): OnboardingDefaultsInput => ({
   languageCode: d.languageCode,
   dateFormatPresetKey: d.dateFormatPresetKey,
   numberFormatPresetKey: d.numberFormatPresetKey,
+  permittedLanguageCodes: d.permittedLanguageCodes,
 });
 
 const NO_REGION = "none";
@@ -74,8 +79,11 @@ export function OnboardingDefaultsCard({ value, onChange, showErrors, disabled }
 
   // Apply the proposal once per chosen country (the operator's later edits are kept until the country changes).
   const proposal: OnboardingDefaultsSuggestion | undefined = suggestion.data?.countryCode === value.countryCode ? suggestion.data : undefined;
+  const data = reference.data;
   useEffect(() => {
-    if (proposal && value.proposedFor !== value.countryCode) {
+    if (proposal && data && value.proposedFor !== value.countryCode) {
+      // The permitted languages start as every supported language (kept when the country changes), plus the proposed default.
+      const order = data.languages.map((l) => l.languageCode);
       onChange({
         countryCode: value.countryCode,
         regionId: null,
@@ -83,12 +91,12 @@ export function OnboardingDefaultsCard({ value, onChange, showErrors, disabled }
         languageCode: proposal.languageCode,
         dateFormatPresetKey: proposal.dateFormatPresetKey,
         numberFormatPresetKey: proposal.numberFormatPresetKey,
+        permittedLanguageCodes: normalizeSelection(order, value.permittedLanguageCodes.length > 0 ? value.permittedLanguageCodes : order, forcedLanguages(proposal.languageCode)),
         proposedFor: value.countryCode,
       });
     }
-  }, [proposal, value.countryCode, value.proposedFor, onChange]);
+  }, [proposal, data, value.countryCode, value.proposedFor, value.permittedLanguageCodes, onChange]);
 
-  const data = reference.data;
   const countryOptions = useMemo(() => (data?.countries ?? []).map((c) => ({ value: c.countryCode, label: pick(c.name, language), textValue: pick(c.name, language) })), [data, language]);
   const country = data?.countries.find((c) => c.countryCode === value.countryCode);
   const region = data?.regions.find((r) => r.regionId === country?.regionId);
@@ -144,7 +152,7 @@ export function OnboardingDefaultsCard({ value, onChange, showErrors, disabled }
               label={t("console.onboardingNew.country")}
               required
               value={value.countryCode || undefined}
-              onValueChange={(countryCode) => onChange({ ...emptyDefaults(), countryCode })}
+              onValueChange={(countryCode) => onChange({ ...emptyDefaults(), countryCode, permittedLanguageCodes: value.permittedLanguageCodes })}
               options={countryOptions}
               error={countryError}
               helpText={t("console.onboardingNew.country.help")}
@@ -177,10 +185,25 @@ export function OnboardingDefaultsCard({ value, onChange, showErrors, disabled }
                   helpText={t("console.onboardingNew.zone.help")}
                   disabled={disabled}
                 />
-                <Select label={t("console.onboardingNew.language")} required value={value.languageCode} onValueChange={(languageCode) => onChange({ ...value, languageCode })} options={languageOptions} helpText={t("console.onboardingNew.language.help")} disabled={disabled} />
+                <Select
+                  label={t("console.onboardingNew.language")}
+                  required
+                  value={value.languageCode}
+                  onValueChange={(languageCode) => onChange({ ...value, languageCode, permittedLanguageCodes: normalizeSelection(data.languages.map((l) => l.languageCode), value.permittedLanguageCodes, forcedLanguages(languageCode)) })}
+                  options={languageOptions} helpText={t("console.onboardingNew.language.help")}
+                  disabled={disabled}
+                />
                 <Select label={t("console.onboardingNew.datePreset")} required value={value.dateFormatPresetKey} onValueChange={(dateFormatPresetKey) => onChange({ ...value, dateFormatPresetKey })} options={dateOptions} disabled={disabled} />
                 <Select label={t("console.onboardingNew.numberPreset")} required value={value.numberFormatPresetKey} onValueChange={(numberFormatPresetKey) => onChange({ ...value, numberFormatPresetKey })} options={numberOptions} disabled={disabled} />
               </div>
+              <LanguageChecklist
+                choices={data.languages}
+                selected={value.permittedLanguageCodes}
+                defaultLanguageCode={value.languageCode}
+                onChange={(permittedLanguageCodes) => onChange({ ...value, permittedLanguageCodes })}
+                helpText={t("console.languages.onboardingHelp")}
+                disabled={disabled}
+              />
               {preview ? (
                 <StatusMessage tone="info" title={t("console.onboardingNew.preview.title")}>
                   <span className="block">{t("console.onboardingNew.preview.date", { sample: preview.date })}</span>

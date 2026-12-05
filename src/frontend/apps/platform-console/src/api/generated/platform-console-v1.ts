@@ -257,6 +257,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console-api/v1/organizations/{organizationId}/language-entitlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PG-072 (BL-LANG-01): the languages the platform permits for the organization, those awaiting its enablement and the revision to edit against (no row: every supported language, unrestricted). */
+        get: operations["GetOrganizationLanguageEntitlement"];
+        /** PG-072 (BL-LANG-01): replaces the permitted language set (English and the default language stay; newly permitted languages await the organization's enablement; stored data is never changed). */
+        put: operations["SetOrganizationLanguageEntitlement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console-api/v1/organization-onboarding": {
         parameters: {
             query?: never;
@@ -757,6 +775,12 @@ export interface components {
                 [key: string]: string;
             };
         };
+        LanguageEntitlementInput: {
+            permittedLanguageCodes: string[];
+            /** Format: int64 */
+            expectedEntitlementRevision: number | string;
+            justification: string;
+        };
         OffboardingApprovalView: {
             /** Format: uuid */
             approvalId: string;
@@ -942,6 +966,7 @@ export interface components {
             languageCode: string;
             dateFormatPresetKey: string;
             numberFormatPresetKey: string;
+            permittedLanguageCodes?: null | string[];
         };
         OnboardingDefaultsReference: {
             catalogVersion: string;
@@ -1060,6 +1085,21 @@ export interface components {
             /** Format: int32 */
             limit: number | string;
             filter: string;
+            /** Format: uuid */
+            correlationId: string;
+        };
+        OrganizationLanguageEntitlementView: {
+            /** Format: uuid */
+            organizationId: string;
+            defaultLanguageCode: string;
+            supportedLanguageCodes: string[];
+            permittedLanguageCodes: string[];
+            awaitingEnablementLanguageCodes: string[];
+            /** Format: int64 */
+            entitlementRevision: number | string;
+            isRestricted: boolean;
+            /** Format: date-time */
+            modifiedOn: null | string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -1962,6 +2002,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationDirectoryDetail"];
+                };
+            };
+        };
+    };
+    GetOrganizationLanguageEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationLanguageEntitlementView"];
+                };
+            };
+        };
+    };
+    SetOrganizationLanguageEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LanguageEntitlementInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationLanguageEntitlementView"];
                 };
             };
         };

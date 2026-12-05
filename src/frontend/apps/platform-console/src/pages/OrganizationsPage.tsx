@@ -9,6 +9,7 @@ import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
 import { PAGE_SIZE, useNarrowViewport } from "./ApprovalsPage";
 import { ErrorStatus } from "./DecisionParts";
+import { OrganizationLanguagesCard } from "./OrganizationLanguagesCard";
 
 /** The directory filters (values are the Authority's filter codes). */
 export const ORGANIZATION_FILTERS = ["all", "needs_owners"] as const;
@@ -274,6 +275,7 @@ export function OrganizationDetailPage({ organizationId }: { organizationId: str
               </ul>
             )}
           </Card>
+          <OrganizationLanguagesCard organizationId={organizationId} />
           <details className="rounded-panel border border-line bg-surface p-4">
             <summary className="cursor-pointer text-sm font-medium">{t("console.common.technicalDetails")}</summary>
             <div className="mt-3">

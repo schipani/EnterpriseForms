@@ -858,6 +858,8 @@ export const en = {
   "errors.reason.FIELD_SCOPE_CHANGE_REFUSED.FIELD_PUBLISHED": "{fieldKey} is part of published version {versionNumber}, so it stays in its section",
   "errors.reason.INVALID_REQUEST.CATALOG_TYPE_UNKNOWN": "This catalogue type is not recognized",
   "errors.code.LANGUAGE_DISABLED_BY_ORGANIZATION": "Your organization has disabled this language",
+  "errors.code.LANGUAGE_ENTITLEMENT_REVISION_STALE": "The languages permitted for your organization were changed; reload",
+  "errors.code.LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION": "This language is not permitted for your organization",
   "errors.code.LIST_DISABLED_BY_ORGANIZATION": "Your organization has disabled this list; it cannot be newly used in a form",
   "errors.code.ORGANIZATION_DEFAULT_DISABLED": "An organization default cannot be disabled unless another default replaces it in the same change",
   "errors.reason.ORGANIZATION_OPTION_DISABLED.DESIGNER_DEACTIVATED": "A selected option is no longer offered by this form; choose another option",

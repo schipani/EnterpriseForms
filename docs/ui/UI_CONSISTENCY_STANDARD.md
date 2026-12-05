@@ -51,6 +51,7 @@ Further inconsistencies found in the review:
 | `FieldShell` | 13 px label, 12 px help, note and error. New exports: `fieldLabelClass`, `legendClass`, `helpTextClass`, `errorTextClass` and `RequiredMarker`. |
 | `Checkbox` | 40 px row, reference label style, shared help and error styles. |
 | `RadioGroup` | **New.** Native radios in a fieldset with a legend; same styling as Checkbox; optional per-choice details. |
+| `CheckboxGroup` | **New (BL-LANG-01).** A list of the shared `Checkbox` rows in a fieldset with a legend, optional secondary text and per-choice help; same help/error placement as `RadioGroup`. |
 | `Button` | 40 px medium and 36 px small, 8 px radius, 14 px label; `danger` uses the token. New `buttonClass()` for links that must look like buttons. |
 | `IconButton` | **New.** Square icon-only button, 40 px (or 32 px small), accessible name and tooltip from `label`. |
 | `Card` | 12 px radius, 20 px padding, 16 px gap, 16 px semibold title. |

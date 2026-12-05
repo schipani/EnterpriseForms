@@ -31,4 +31,12 @@ public interface IOrganizationCatalogStore
 
     /// <summary>Review M-3: the field manifests of every Registered publication of a form (C-188 registry; read-only).</summary>
     Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// BL-LANG-01 (C-245): the organization's language pack entitlement (table organization_language_entitlements), tracked: a change to the
+    /// returned row is written by the scope's commit. Null: no row, which means unrestricted (every supported language permitted, none awaiting).
+    /// </summary>
+    Task<OrganizationLanguageEntitlementRow?> GetLanguageEntitlementAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    void AddLanguageEntitlement(OrganizationLanguageEntitlementRow row);
 }

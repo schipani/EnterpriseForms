@@ -75,6 +75,9 @@ export const ERROR_GROUPS = {
   organizationWriteFrozen: { tone: "warning", reload: false, retryable: false },
   organizationOffboarded: { tone: "danger", reload: false, retryable: false },
   offboardingLegalHoldsMismatch: { tone: "danger", reload: true, retryable: false },
+  languageEntitlementInvalid: { tone: "danger", reload: false, retryable: false },
+  languageEntitlementDefaultRequired: { tone: "danger", reload: false, retryable: false },
+  languageEntitlementStale: { tone: "warning", reload: true, retryable: false },
   invalidRequest: { tone: "danger", reload: false, retryable: false },
   operatorsUnavailable: { tone: "danger", reload: false, retryable: false },
   serviceUnavailable: { tone: "warning", reload: false, retryable: true },
@@ -187,6 +190,10 @@ export const CONSOLE_ERROR_CODES = {
   ORGANIZATION_WRITE_FROZEN: "organizationWriteFrozen",
   ORGANIZATION_OFFBOARDED: "organizationOffboarded",
   OFFBOARDING_LEGAL_HOLDS_MISMATCH: "offboardingLegalHoldsMismatch",
+  // BL-LANG-01 organization language entitlements.
+  LANGUAGE_ENTITLEMENT_INVALID: "languageEntitlementInvalid",
+  LANGUAGE_ENTITLEMENT_DEFAULT_REQUIRED: "languageEntitlementDefaultRequired",
+  LANGUAGE_ENTITLEMENT_REVISION_STALE: "languageEntitlementStale",
   // Authority platform plane: the operator registry and shared refusals.
   PLATFORM_OPERATORS_UNAVAILABLE: "operatorsUnavailable",
   PLATFORM_OPERATOR_NOT_ACTIVE: "operatorAccessEnded",

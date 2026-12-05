@@ -67,6 +67,13 @@ public static class PlatformConsoleHarness
         }
     }
 
+    /// <summary>BL-LANG-01: the signed-in operator assertion of the first harness operator (platform-plane calls with the console credential).</summary>
+    public static async Task<string> OperatorAssertionAsync(StageBFixture fixture)
+    {
+        ArgumentNullException.ThrowIfNull(fixture);
+        return (await HarnessOperatorsAsync(fixture))[0].Assertion;
+    }
+
     public static async Task SuspendAsync(StageBFixture fixture, Guid target)
     {
         ArgumentNullException.ThrowIfNull(fixture);

@@ -17,6 +17,8 @@ export type OnboardingItem = S["OrganizationOnboardingListItem"];
 export type OnboardingDetail = S["OrganizationOnboardingDetail"];
 export type OnboardingCreateResponse = S["OrganizationOnboardingCreateResponse"];
 export type OnboardingDecisionResponse = S["OrganizationOnboardingDecisionResponse"];
+export type LanguageEntitlementView = S["OrganizationLanguageEntitlementView"];
+export type LanguageEntitlementInput = S["LanguageEntitlementInput"];
 export type RecoveryPage = S["OwnerRecoveryPage"];
 export type RecoveryItem = S["OwnerRecoveryListItem"];
 export type RecoveryDetail = S["OwnerRecoveryCaseDetail"];
@@ -52,7 +54,7 @@ export const setCsrfToken = (value: string): void => {
   csrfToken = value;
 };
 
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function request<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
     headers["X-CSRF-Token"] = csrfToken;
@@ -116,6 +118,8 @@ export interface OnboardingDefaultsInput {
   languageCode: string;
   dateFormatPresetKey: string;
   numberFormatPresetKey: string;
+  /** BL-LANG-01: the languages the platform permits for the organization (always sent explicitly; omitted means unrestricted). */
+  permittedLanguageCodes?: string[];
 }
 
 export interface OnboardingCreateInput {
@@ -235,6 +239,9 @@ export const consoleApi = {
     return request<DirectoryPage>("GET", `/organizations?${params.toString()}`);
   },
   organization: (organizationId: string) => request<DirectoryDetail>("GET", `/organizations/${encodeURIComponent(organizationId)}`),
+  languageEntitlement: (organizationId: string) => request<LanguageEntitlementView>("GET", `/organizations/${encodeURIComponent(organizationId)}/language-entitlement`),
+  setLanguageEntitlement: (organizationId: string, input: LanguageEntitlementInput) =>
+    request<LanguageEntitlementView>("PUT", `/organizations/${encodeURIComponent(organizationId)}/language-entitlement`, input),
   onboardingQueue: ({ q, status, cursor, limit }: QueueQuery) => {
     const params = new URLSearchParams({ status, limit: String(limit) });
     if (q.trim()) {

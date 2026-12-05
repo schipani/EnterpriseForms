@@ -28,7 +28,7 @@ namespace AuthorizationAuthority.Tests;
 /// initialization and retry, archive outage and platform journal replay, the organizations directory, and the legacy fixture
 /// bootstrap restriction and OB-F2 fix. The Docker path is OrganizationOnboardingStackTests (Stage B).
 /// </summary>
-public sealed class OrganizationOnboardingTests : IDisposable
+public sealed partial class OrganizationOnboardingTests : IDisposable
 {
     private const string OwnerIssuer = "https://idp.test.invalid";
     private const string OperatorIssuer = "https://platform-operators.test.invalid/";

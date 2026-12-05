@@ -76,6 +76,13 @@ public static class OrganizationCatalogEndpoints
             .WithName("BootstrapOrganizationCatalogueHeads")
             .WithSummary("Business workload only (CM-2). Registers all twelve heads of an existing organization, accepted only while it has none: the nine policy heads as the empty set (provenance Command, no business data); ORGANIZATION_DEFAULTS, and LIST_DEPENDENCY / OPTION_AFFINITY when rows exist, as TrustOnFirstUse only where the Authority's deployment permits it (Development/Testing; 403 CATALOG_BOOTSTRAP_NOT_PERMITTED elsewhere). An identical replay returns the heads; otherwise 409 CATALOG_ALREADY_BOOTSTRAPPED.");
 
+        // BL-LANG-01 (C-245): the organization accepts permitted languages (delegated localization manager). The platform plane sets the
+        // permitted set (OrganizationLanguageEntitlementEndpoints); nothing here can permit a language.
+        group.MapPost("/language-entitlement/enable", static async Task<Ok<OrganizationLanguageEntitlement>> (EnableOrganizationLanguagesRequest request, HttpContext context, OrganizationLanguageEntitlementService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.EnableAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("EnableOrganizationLanguages")
+            .WithSummary("BL-LANG-01 (delegated user; organization owner: manage_organization_localization). Clears the awaiting-enablement flag of permitted languages (the organization accepts them) with CAS on the entitlement revision. A language that is not permitted is refused (422 LANGUAGE_NOT_PERMITTED_FOR_ORGANIZATION); a stale revision is 409 LANGUAGE_ENTITLEMENT_REVISION_STALE; languages already accepted are an idempotent success. The accepted languages still need the existing LANGUAGE catalogue policy to be enabled. Journalled on the audit stream before the response.");
+
         // m13: the exit from RecoveryBlocked is an operator-plane operation (operator credential + two independent approvals), never the
         // business workload credential and never an organization member.
         var operatorGroup = endpoints.MapGroup(InternalApi.Prefix + "/operator").WithTags("Operator").RequireAuthorization(InternalAuthentication.OperatorPolicy);

@@ -166,7 +166,10 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
 
         var (defaults, countryId, regionId) = OrganizationContext(state);
         language ??= defaults.DefaultLanguageCode;
-        var entries = reference.EntriesOf(type).Where(e => parentKey is null || string.Equals(e.ParentKey, parentKey, StringComparison.Ordinal)).ToList();
+        // BL-LANG-01: a language the platform has not permitted for the organization is not part of its catalogue at all (not even the
+        // manager's "unavailable" group); a permitted one awaiting enablement is listed there as AwaitingEnablement.
+        var entries = reference.EntriesOf(type).Where(e => parentKey is null || string.Equals(e.ParentKey, parentKey, StringComparison.Ordinal))
+            .Where(e => type != CatalogTypeKeys.Language || state.IsLanguagePermitted(e.Key)).ToList();
         var available = entries.Where(e => e.IsGloballyActive && !state.IsDisabled(type, e.EntryId)).ToList();
         var includeUnavailable = await IncludeUnavailableAsync(context, type, query, cancellationToken).ConfigureAwait(false);
         var unavailable = includeUnavailable ? entries.Except(available).ToList() : [];
@@ -214,7 +217,9 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
         {
             var e = byId[o.Candidate.Id];
             var (label, labelLanguage) = reference.Label(type, e.EntryId, language, e.Key);
-            var status = availableIds.Contains(e.EntryId) ? OptionAvailabilityStatuses.Available : OptionAvailabilityStatuses.DisabledByOrganization;
+            var status = availableIds.Contains(e.EntryId) ? OptionAvailabilityStatuses.Available
+                : type == CatalogTypeKeys.Language && state.IsLanguageAwaitingEnablement(e.Key) ? OptionAvailabilityStatuses.AwaitingEnablement
+                : OptionAvailabilityStatuses.DisabledByOrganization;
             var response = new CatalogOptionResponse(e.EntryId, e.Key, label, e.DatabaseSortOrder, o.ContextPriority, o.ContextReason, o.EffectiveSortOrder, e.EntryId == defaultId, status, labelLanguage,
                 ParentKey: e.ParentKey, TopLevelChoiceSortOrder: e.TopLevelChoiceSortOrder);
             return type switch
@@ -239,7 +244,8 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
     /// <summary>The revisions of the heads (besides the type's own) the ordering and filtering depend on, for the cursor binding.</summary>
     private static string OrderingRevisions(OrganizationCatalogState state, bool dependent) =>
         string.Join("/", "od", state.HeadRevision(CatalogHeadKeys.OrganizationDefaults).ToString(CultureInfo.InvariantCulture), "oa", state.HeadRevision(CatalogHeadKeys.OptionAffinity).ToString(CultureInfo.InvariantCulture),
-            dependent ? "ld" + state.HeadRevision(CatalogHeadKeys.ListDependency).ToString(CultureInfo.InvariantCulture) : "-");
+            dependent ? "ld" + state.HeadRevision(CatalogHeadKeys.ListDependency).ToString(CultureInfo.InvariantCulture) : "-",
+            "le" + (state.LanguageEntitlement?.EntitlementRevision ?? 0).ToString(CultureInfo.InvariantCulture));
 
     /// <summary>Security review m-2: the disabled group only for a caller holding the type's manage permission (the flag is ignored otherwise).</summary>
     private async Task<bool> IncludeUnavailableAsync(RequestContext context, string type, CatalogLookupQuery query, CancellationToken cancellationToken)

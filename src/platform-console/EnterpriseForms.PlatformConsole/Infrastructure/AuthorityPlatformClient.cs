@@ -114,6 +114,14 @@ public sealed class AuthorityPlatformClient(HttpClient http, IOptions<PlatformCo
     public Task<OrganizationDirectoryDetail> GetOrganizationAsync(string subject, Guid organizationId, Guid correlationId, CancellationToken cancellationToken) =>
         SendAsync<OrganizationDirectoryDetail>(HttpMethod.Get, $"internal/v1/platform/organizations/{organizationId:D}", subject, null, correlationId, cancellationToken);
 
+    /// <summary>BL-LANG-01: one organization's language entitlement (a read; only changes are audited).</summary>
+    public Task<OrganizationLanguageEntitlementView> GetLanguageEntitlementAsync(string subject, Guid organizationId, Guid correlationId, CancellationToken cancellationToken) =>
+        SendAsync<OrganizationLanguageEntitlementView>(HttpMethod.Get, $"internal/v1/platform/organizations/{organizationId:D}/language-entitlement", subject, null, correlationId, cancellationToken);
+
+    /// <summary>BL-LANG-01: replaces the permitted language set of one organization (revision-checked; audited by the Authority before it answers).</summary>
+    public Task<OrganizationLanguageEntitlementView> SetLanguageEntitlementAsync(string subject, Guid organizationId, SetOrganizationLanguageEntitlementRequest request, Guid correlationId, CancellationToken cancellationToken) =>
+        SendAsync<OrganizationLanguageEntitlementView>(HttpMethod.Put, $"internal/v1/platform/organizations/{organizationId:D}/language-entitlement", subject, request, correlationId, cancellationToken);
+
     private static string RequestPath(Guid organizationId, Guid requestId, string action) =>
         $"internal/v1/platform/organizations/{organizationId:D}/membership-requests/{requestId:D}{action}";
 

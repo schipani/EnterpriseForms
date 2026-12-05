@@ -182,6 +182,7 @@ export const en = {
   "presentation.availability.DisabledByOrganization": "Disabled by organization",
   "presentation.availability.DeactivatedByDesigner": "No longer available",
   "presentation.availability.IncompatibleWithParent": "Does not fit the selected parent value",
+  "presentation.availability.AwaitingEnablement": "Awaiting enablement",
   "presentation.catalogType.REGION": "Regions",
   "presentation.catalogType.COUNTRY": "Countries",
   "presentation.catalogType.ADMINISTRATIVE_DIVISION": "Provinces, territories and states",
