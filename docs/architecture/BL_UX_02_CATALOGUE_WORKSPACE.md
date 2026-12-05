@@ -64,3 +64,8 @@ Remaining checks are in the C19 register (C19-V-33).
 
 The earlier per-catalogue card components remain only where PG-045 still uses them (country and subdivision cards, the dependency
 editor); the other cards are no longer rendered by any page and can be removed in a later clean-up.
+
+## Known limits (focused review, 2026-12-04)
+
+- Each list of list items has its own default, so the review asks for one replacement per list; a staged change is still capped only by the server (2000 changes per command), which refuses a larger save with a typed error.
+- If the final language-acceptance step fails after the policy command committed, the refetch drops the now-applied staged changes of that type with the generic "changed since you chose them" notice; the data is correct, the wording is not specific. Recorded in C19-V-33.

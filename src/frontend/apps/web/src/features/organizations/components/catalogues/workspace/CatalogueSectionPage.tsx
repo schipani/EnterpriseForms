@@ -119,11 +119,24 @@ export function CatalogueSectionPage({ sectionKey }: { sectionKey: CatalogueSect
   // Changes chosen at another revision of this catalogue (someone else changed it) would no longer apply to what is shown.
   const stagedRevision = ws.stagedRevision(type);
   const { dropStale } = ws;
+  const saving = ws.save.isPending;
   useEffect(() => {
-    if (stagedRevision !== null && revision !== null && !policies.isPlaceholderData && revision !== stagedRevision) {
+    if (stagedRevision !== null && revision !== null && !policies.isPlaceholderData && !saving && revision !== stagedRevision) {
       dropStale(type);
     }
-  }, [stagedRevision, revision, policies.isPlaceholderData, dropStale, type]);
+  }, [stagedRevision, revision, policies.isPlaceholderData, saving, dropStale, type]);
+
+  // A page cursor is bound to the head revision it was issued at: when the catalogue changes (someone else saved), start again at page 1.
+  const cursorRevision = useRef<number | null>(null);
+  useEffect(() => {
+    if (revision === null || policies.isPlaceholderData) {
+      return;
+    }
+    if (cursorRevision.current !== null && cursorRevision.current !== revision && view.cursors.length > 1) {
+      ws.patchView(sectionKey, {}, true);
+    }
+    cursorRevision.current = revision;
+  }, [revision, policies.isPlaceholderData]);
 
   const stageShown = (value: boolean) => {
     if (revision === null) {

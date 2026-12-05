@@ -21,7 +21,7 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c), session: { organizationId: "org-1" } }),
 }));
 
-const { CatalogueWorkspaceLayout } = await import("./CatalogueWorkspaceLayout");
+const { CatalogueWorkspaceLayout, groupsNeedingReplacement } = await import("./CatalogueWorkspaceLayout");
 const { CatalogueSectionPage } = await import("./CatalogueSectionPage");
 
 /** What the (mocked) server holds per catalogue type; the list and summary queries both read it, with the server's own filtering. */
@@ -337,6 +337,56 @@ describe("PG-044 Catalogues and Availability workspace (BL-UX-02)", () => {
     const request = api.bulkUpdatePolicies.mock.calls[0]![0];
     expect(request.expectedHeadRevisions).toEqual({ COUNTRY: 7, ORGANIZATION_DEFAULTS: 11 });
     expect(request.defaultReplacements).toEqual([expect.objectContaining({ catalogTypeKey: "COUNTRY" })]);
+  });
+
+  it("starts again at the first page after a save, because a page cursor is bound to the revision it was issued at", async () => {
+    const user = userEvent.setup();
+    api.policies.mockImplementation(async (type: string, query: { cursor?: string }) => {
+      const held = store[type]!;
+      if (query.cursor && query.cursor !== `at-${held.revision}`) {
+        throw problem(422, "CURSOR_INVALID");
+      }
+      return policiesPage(type, held.entries, { policyRevision: held.revision, nextCursor: query.cursor ? null : `at-${held.revision}` });
+    });
+    api.bulkUpdatePolicies.mockImplementation(async () => {
+      store.COUNTRY!.revision = 8;
+      return {};
+    });
+    renderWorkspace();
+    await screen.findByText("Canada");
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await waitFor(() => expect(api.policies.mock.calls.some(([, query]) => query.cursor === "at-7")).toBe(true));
+    await user.click(switchOf("US"));
+    const dialog = await openReview(user);
+    await user.type(within(dialog).getByRole("textbox", { name: /Reason for the change/ }), "Page two");
+    await user.click(within(dialog).getByRole("button", { name: "Apply 1 change" }));
+    await waitFor(() => expect(screen.queryByTestId("catalog-save-bar")).not.toBeInTheDocument());
+    const staleCursorCalls = () => api.policies.mock.calls.filter(([type, query]) => type === "COUNTRY" && query.cursor === "at-7").length;
+    const before = staleCursorCalls();
+    // The list is shown again (no error panel), read from the first page at the new revision; the old cursor is never used with it.
+    expect(await screen.findByText("Canada")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(staleCursorCalls()).toBe(before);
+  });
+
+  it("asks for a replacement default per list of list items, never one for several lists", () => {
+    const entryOf = (optionListId: string, optionKey: string, isDefault: boolean) => policyEntry({ optionKey, label: optionKey, isDefault, optionListId });
+    const staged = new Map([
+      [
+        "LIST_OPTION" as const,
+        {
+          revision: 4,
+          changes: new Map([
+            ["a1", { entry: entryOf("list-a", "A1", false), enabled: false }],
+            ["b1", { entry: entryOf("list-b", "B1", true), enabled: false }],
+            ["c1", { entry: entryOf("list-c", "C1", true), enabled: true }],
+          ]),
+        },
+      ],
+    ]);
+    const groups = groupsNeedingReplacement(staged, false);
+    expect(groups.map((group) => group.optionListId)).toEqual(["list-b"]);
+    expect(groupsNeedingReplacement(staged, true).map((group) => group.optionListId)).toEqual(["list-a", "list-b"]);
   });
 
   it("drops changes chosen at an older revision when the catalogue changed meanwhile, and says so", async () => {

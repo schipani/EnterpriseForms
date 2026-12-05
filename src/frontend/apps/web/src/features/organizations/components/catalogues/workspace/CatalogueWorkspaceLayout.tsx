@@ -11,7 +11,7 @@ import { OrganizationLayout } from "../../OrganizationLayout";
 import { CatalogWriteProblem } from "../CatalogWriteProblem";
 import { catalogTypeText, classifyWriteFailure, useOrganizationKey } from "../catalogText";
 import { OwnerOnly, canManageCatalogues } from "../OwnerOnly";
-import { CatalogueWorkspaceProvider, useCatalogueWorkspace, useOrganizationSettings, type StagedType } from "./catalogueWorkspace";
+import { CatalogueWorkspaceProvider, useCatalogueWorkspace, useOrganizationSettings, type StagedChange, type StagedType } from "./catalogueWorkspace";
 import { isCatalogueSectionPath } from "./catalogueSections";
 
 /**
@@ -122,7 +122,34 @@ function SaveBar({ onReview }: { onReview: () => void }) {
   );
 }
 
-const isDefaultDisable = (type: CatalogTypeKey, state: StagedType) => type !== "FIELD_OPTION" && [...state.changes.values()].some((change) => !change.enabled && change.entry.isDefault);
+/** The staged changes of one catalogue type within one list (list items have a default per list), where a default may be disabled. */
+interface DefaultGroup {
+  key: string;
+  type: CatalogTypeKey;
+  optionListId: string | undefined;
+  changes: StagedChange[];
+}
+
+/**
+ * The groups that need a replacement default: those disabling an option that was a default or, after the server asked, any group that
+ * disables something. Each list of list items has its own default, so groups are per type and list, never per type alone.
+ */
+export function groupsNeedingReplacement(staged: ReadonlyMap<CatalogTypeKey, StagedType>, serverAsked: boolean): DefaultGroup[] {
+  const groups = new Map<string, DefaultGroup>();
+  for (const [type, state] of staged) {
+    if (type === "FIELD_OPTION") {
+      continue;
+    }
+    for (const change of state.changes.values()) {
+      const optionListId = change.entry.optionListId ?? undefined;
+      const key = `${type}|${optionListId ?? ""}`;
+      const group = groups.get(key) ?? { key, type, optionListId, changes: [] };
+      group.changes.push(change);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].filter((group) => group.changes.some((change) => !change.enabled && (change.entry.isDefault || serverAsked)));
+}
 
 /**
  * Review and save: every unsaved change by catalogue, the required audit reason and, where an organization default is being disabled, its
@@ -134,11 +161,11 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const ws = useCatalogueWorkspace();
   const [reason, setReason] = useState("");
   const [reasonMissing, setReasonMissing] = useState(false);
-  const [replacements, setReplacements] = useState<Partial<Record<CatalogTypeKey, CatalogOptionPolicyResponse>>>({});
-  const [replacementMissing, setReplacementMissing] = useState<ReadonlySet<CatalogTypeKey>>(new Set());
+  const [replacements, setReplacements] = useState<Readonly<Record<string, CatalogOptionPolicyResponse>>>({});
+  const [replacementMissing, setReplacementMissing] = useState<ReadonlySet<string>>(new Set());
 
   const types = [...ws.staged.entries()];
-  const needing = types.filter(([type, state]) => isDefaultDisable(type, state) || (ws.serverAskedForReplacement && type !== "FIELD_OPTION" && [...state.changes.values()].some((change) => !change.enabled))).map(([type]) => type);
+  const needing = groupsNeedingReplacement(ws.staged, ws.serverAskedForReplacement);
   const needsReplacement = needing.length > 0;
   const settings = useOrganizationSettings(needsReplacement);
   const defaultsHead = settings.data?.headRevisions?.ORGANIZATION_DEFAULTS;
@@ -147,11 +174,11 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const includesLanguage = ws.staged.has("LANGUAGE");
 
   const submit = () => {
-    const missing = needing.filter((type) => replacements[type] === undefined);
+    const missing = needing.filter((group) => replacements[group.key] === undefined).map((group) => group.key);
     setReasonMissing(reason.trim().length === 0);
     setReplacementMissing(new Set(missing));
     if (reason.trim().length > 0 && missing.length === 0 && !defaultsUnknown) {
-      ws.save.run({ reason, replacements: Object.fromEntries(needing.map((type) => [type, replacements[type]])), defaultsRevision });
+      ws.save.run({ reason, replacements: needing.map((group) => ({ type: group.type, optionListId: group.optionListId, entry: replacements[group.key]! })), defaultsRevision });
     }
   };
 
@@ -213,16 +240,17 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        {needing.map((type) => (
+        {needing.map((group) => (
           <ReplacementPicker
-            key={type}
-            type={type}
-            state={ws.staged.get(type)!}
-            value={replacements[type]?.catalogOptionId}
-            error={replacementMissing.has(type)}
+            key={group.key}
+            group={group}
+            qualified={needing.filter((other) => other.type === group.type).length > 1}
+            state={ws.staged.get(group.type)!}
+            value={replacements[group.key]?.catalogOptionId}
+            error={replacementMissing.has(group.key)}
             onChange={(entry) => {
-              setReplacements((current) => ({ ...current, [type]: entry }));
-              setReplacementMissing((current) => new Set([...current].filter((t) => t !== type)));
+              setReplacements((current) => ({ ...current, [group.key]: entry }));
+              setReplacementMissing((current) => new Set([...current].filter((k) => k !== group.key)));
             }}
           />
         ))}
@@ -260,12 +288,12 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** Chooses the option that replaces a default being disabled: any other option of that catalogue that stays enabled. */
-function ReplacementPicker({ type, state, value, error, onChange }: { type: CatalogTypeKey; state: StagedType; value: string | undefined; error: boolean; onChange: (entry: CatalogOptionPolicyResponse) => void }) {
+function ReplacementPicker({ group, qualified, state, value, error, onChange }: { group: DefaultGroup; qualified: boolean; state: StagedType; value: string | undefined; error: boolean; onChange: (entry: CatalogOptionPolicyResponse) => void }) {
+  const { type, optionListId } = group;
   const t = useText();
   const api = useCatalogueApi();
   const language = useRenderedLanguage();
   const organization = useOrganizationKey();
-  const optionListId = [...state.changes.values()].map((change) => change.entry.optionListId).find((id) => Boolean(id)) ?? undefined;
   const candidates = useQuery({
     queryKey: ["organization", organization, "catalog-policies", type, "replacement", optionListId, language],
     queryFn: ({ signal }) => api.policies(type, { optionListId, languageCode: language, pageSize: 1000 }, signal),
@@ -273,7 +301,7 @@ function ReplacementPicker({ type, state, value, error, onChange }: { type: Cata
   const options = (candidates.data?.policies ?? []).filter((entry) => entry.isGloballyActive && !entry.isDefault && (state.changes.get(entry.catalogOptionId)?.enabled ?? entry.isOptionEnabled));
   return (
     <Select
-      label={t("organizations.catalogs.workspace.review.replacementFor", { catalogue: catalogTypeText(type, language) })}
+      label={t("organizations.catalogs.workspace.review.replacementFor", { catalogue: qualified ? `${catalogTypeText(type, language)} (${group.changes.find((change) => !change.enabled && change.entry.isDefault)?.entry.label ?? ""})` : catalogTypeText(type, language) })}
       helpText={t("organizations.catalogs.review.replacementHelp")}
       value={value}
       onValueChange={(id) => {

@@ -49,7 +49,7 @@ export interface StagedType {
 export interface SaveInput {
   reason: string;
   /** The chosen replacement default of each type whose default is being disabled. */
-  replacements: Partial<Record<CatalogTypeKey, CatalogOptionPolicyResponse>>;
+  replacements: ReadonlyArray<{ type: CatalogTypeKey; optionListId: string | undefined; entry: CatalogOptionPolicyResponse }>;
   /** The ORGANIZATION_DEFAULTS head revision, needed only with a replacement. */
   defaultsRevision: number | null;
 }
@@ -186,7 +186,7 @@ export function CatalogueWorkspaceProvider({ children }: { children: ReactNode }
       for (const [type, state] of staged.entries()) {
         expectedHeadRevisions[type] = state.revision;
       }
-      const replacements = Object.entries(input.replacements).filter((pair): pair is [string, CatalogOptionPolicyResponse] => pair[1] !== undefined);
+      const replacements = input.replacements;
       if (replacements.length > 0) {
         if (input.defaultsRevision === null) {
           throw new Error("ORGANIZATION_DEFAULTS head revision unknown");
@@ -198,7 +198,7 @@ export function CatalogueWorkspaceProvider({ children }: { children: ReactNode }
         reasonText: input.reason.trim(),
         expectedHeadRevisions,
         ...(replacements.length > 0
-          ? { defaultReplacements: replacements.map(([type, replacement]) => ({ catalogTypeKey: type, defaultOptionId: replacement.catalogOptionId, ...(replacement.optionListId ? { optionListId: replacement.optionListId } : {}) })) }
+          ? { defaultReplacements: replacements.map(({ type, optionListId, entry }) => ({ catalogTypeKey: type, defaultOptionId: entry.catalogOptionId, ...(optionListId ? { optionListId } : {}) })) }
           : {}),
       };
       return api.bulkUpdatePolicies(request, keyFor(JSON.stringify(request)));
@@ -207,15 +207,19 @@ export function CatalogueWorkspaceProvider({ children }: { children: ReactNode }
       const count = pendingCount;
       idempotency.current = null;
       setServerAskedForReplacement(false);
-      setStaged(new Map());
-      setDropped(new Set());
-      setApplied(count);
+      // Page cursors are bound to the head revision they were issued at: after a save every section starts again at its first page.
+      setViews((current) => Object.fromEntries(Object.entries(current).map(([key, v]) => [key, { ...v, cursors: [undefined] }])) as typeof current);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["organization", organization, "catalog-policies"] }),
         // Every picker cache of every feature holds effective options: they must be read again.
         queryClient.invalidateQueries({ queryKey: ["catalog"] }),
         queryClient.invalidateQueries({ queryKey: ["organization", organization, "settings"] }),
       ]);
+      // Only now, with the fresh state read, are the saved changes released (the mutation stays pending until here, so no section
+      // mistakes them for outdated ones, and the rows never flip back to their old state).
+      setStaged(new Map());
+      setDropped(new Set());
+      setApplied(count);
     },
     onError: (error) => {
       if (idempotency.current) {
