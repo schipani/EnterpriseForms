@@ -310,7 +310,25 @@ public sealed record RegisterDocumentIntentRequest(
     DocumentRestoreSource? RestoreSource = null,
     DocumentImportBinding? ImportBinding = null,
     bool RestoreIntoNewAttachment = false,
-    DocumentCurrentAttachmentRow? CurrentAttachmentRow = null);
+    DocumentCurrentAttachmentRow? CurrentAttachmentRow = null,
+    string? DocumentPin = null)
+{
+    // BL-DOCSEC-01 DS-2a (§5.2, §5.7): the PIN of a new Protected document travels once, in this body; it is never printed.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId).Append(", ");
+        builder.Append("FormRecordId = ").Append(FormRecordId).Append(", ");
+        builder.Append("FieldDefinitionId = ").Append(FieldDefinitionId).Append(", ");
+        builder.Append("IntentKind = ").Append(IntentKind).Append(", ");
+        builder.Append("DeclaredContentSizeBytes = ").Append(DeclaredContentSizeBytes).Append(", ");
+        builder.Append("UploadSessionReference = ").Append(UploadSessionReference).Append(", ");
+        builder.Append("RequestedDocumentSecurityLevel = ").Append(RequestedDocumentSecurityLevel).Append(", ");
+        builder.Append("ReplacesFileAttachmentId = ").Append(ReplacesFileAttachmentId).Append(", ");
+        builder.Append("RestoreIntoNewAttachment = ").Append(RestoreIntoNewAttachment).Append(", ");
+        builder.Append("DocumentPin = ").Append(DocumentPin is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// The registered intent. <c>IntentTokenBase64</c> (256 bits) is returned once, only for interactive intents; the Authority keeps its

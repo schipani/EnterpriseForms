@@ -169,6 +169,22 @@ public enum SecurityCommandKind
     /// step-up, If-Match on the policy revision; advances the authorization revision; the journal body holds previous and new values.
     /// </summary>
     UpdateDocumentSecurityPolicy,
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (§5.6): Secured → Protected with a new PIN (<see cref="DocumentPinCommandPayload"/>; resource = the record). Current
+    /// record owner, step-up, the caller's own record unlock if challenged, If-Match on the registration revision; advances the revision and
+    /// revokes the document's unlocks. The PIN never reaches the command row, its digest or the journal.
+    /// </summary>
+    ProtectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.6): sets a new PIN (also leaves <c>PinResetRequired</c>); increments the credential revision.</summary>
+    ChangeDocumentPin,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.6): Protected → Secured; refused where the effective minimum is Protected or higher and for Sealed.</summary>
+    UnprotectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.4, §5.6): lifts one user's block for the document and resets that user's counters.</summary>
+    ReadmitDocumentPinUser,
 }
 
 /// <summary>command_payload is validated against the exact command-specific schema in the authority; unknown fields are rejected.</summary>
