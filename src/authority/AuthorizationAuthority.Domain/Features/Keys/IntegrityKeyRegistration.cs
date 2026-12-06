@@ -22,11 +22,26 @@ public sealed class IntegrityKeyRegistration
     public DateTimeOffset KeyRegisteredOn { get; set; }
 
     public DateTimeOffset KeyModifiedOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (§5.9.4): the provider's own reference of <see cref="CurrentSigningKeyVersion"/> (opaque; Managed HSM and AWS do not
+    /// number versions). Null for the local and Vault Transit providers, whose versions are the ordinal. Kept beside the Authority's ordinal.
+    /// </summary>
+    public string? ProviderKeyVersionReference { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (§5.9.1): when the provisioning ceremony last proved the key (inspect + sign/verify probe). Protected documents are
+    /// effectively available in the organization only while its <see cref="IntegrityKeyPurposes.DocumentPinVerifierV1"/> key is proven.
+    /// </summary>
+    public DateTimeOffset? KeyProvenOn { get; set; }
 }
 
 public static class IntegrityKeyPurposes
 {
     public const string RowIntegrityV1 = "row-integrity-v1";
 
-    public static bool IsAllowed(string purpose) => purpose is RowIntegrityV1;
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.9): the PIN-protection key K_pin. Used only by the Authority's internal PIN service; never a signing endpoint.</summary>
+    public const string DocumentPinVerifierV1 = "document-pin-verifier-v1";
+
+    public static bool IsAllowed(string purpose) => purpose is RowIntegrityV1 or DocumentPinVerifierV1;
 }

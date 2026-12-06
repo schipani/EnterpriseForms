@@ -348,7 +348,8 @@ public sealed class DocumentSecurityContentTests
         var next = await RegisterAsync(h, new RegisterDocumentIntentRequest(h.Org, h.Record, Ids.DocumentField, DocumentIntentKinds.Replacement, 1000, "s", ReplacesFileAttachmentId: added.FileAttachmentId));
         await BindAsync(h, next, 6);
         registration.DocumentSecurityLevel = DocumentSecurityLevels.Protected; // as if a level change had been accepted
-        Assert.Equal(DocumentSecurityErrorCodes.CommitIntentMismatch,
+        // BL-DOCSEC-01 DS-2a (Commit rule 5): a document that became Protected after the intent was registered is refused as a PIN change.
+        Assert.Equal(DocumentPinErrorCodes.PinChanged,
             await RefusedAsync(() => WriteAsync(h, [.. Replaced(h, fill: 4), Doc(h, added.FileAttachmentId, 6, version: 2)])));
         Assert.Equal(1, registration.RegistrationRevision);
     }

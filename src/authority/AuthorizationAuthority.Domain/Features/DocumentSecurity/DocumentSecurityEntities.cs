@@ -126,6 +126,32 @@ public sealed class DocumentAttachmentIntent
 
     /// <summary>The content operation whose Commit consumed the intent.</summary>
     public Guid? ConsumedByContentChangeOperationId { get; set; }
+
+    // ---- BL-DOCSEC-01 DS-2a (§5.1, §5.2, §5.3, §10.4): the pending verifier of a Protected intent, and the bound credential revision ----
+
+    /// <summary>The protection lineage the pending verifier is bound to (a new lineage for a new document; the source's for a restore copy).</summary>
+    public Guid? PendingPinProtectionLineageId { get; set; }
+
+    /// <summary>The pending protected verifier (32 bytes, HMAC under K_pin); purged when the intent is abandoned or consumed.</summary>
+    public byte[]? PendingPinSecretVerifier { get; set; }
+
+    public byte[]? PendingPinHashSalt { get; set; }
+
+    public int? PendingPinHashParametersVersion { get; set; }
+
+    public int? PendingPinProtectionKeyVersion { get; set; }
+
+    /// <summary>The provider's own reference of that key version (opaque; null for providers whose versions are the ordinal).</summary>
+    public string? PendingPinProtectionKeyVersionReference { get; set; }
+
+    /// <summary>A restore copy only: the credential revision the new registration starts at (the source's plus one; never reused).</summary>
+    public long? PendingPinCredentialRevision { get; set; }
+
+    /// <summary>
+    /// A replacement or same-attachment restore of a Protected document: the document's credential revision when the intent was registered
+    /// (rule 5 refuses Commit when it changed). Null for an intent registered while the document was not Protected.
+    /// </summary>
+    public long? BoundPinCredentialRevision { get; set; }
 }
 
 public static class DocumentIntentStateNames
@@ -161,16 +187,141 @@ public sealed class DocumentSecurityRegistration
 
     public string DocumentSecurityLevel { get; set; } = "Secured";
 
-    /// <summary>Starts at 1; advanced only by owner level commands (DS-2a).</summary>
+    /// <summary>Starts at 1; advanced only by owner level and PIN commands (DS-2a) and the purge scrub.</summary>
     public long RegistrationRevision { get; set; } = 1;
 
-    /// <summary>The content operation whose Commit created the registration.</summary>
-    public Guid RegisteredByContentChangeOperationId { get; set; }
+    /// <summary>The content operation whose Commit created the registration; null when an owner command created it (DS-2a).</summary>
+    public Guid? RegisteredByContentChangeOperationId { get; set; }
 
-    /// <summary>The record's committed content revision that first accepted the attachment under this registration.</summary>
+    /// <summary>DS-2a: the owner command that created the registration (ProtectDocument on an unregistered pre-cut-over document); null otherwise.</summary>
+    public Guid? RegisteredBySecurityCommandId { get; set; }
+
+    /// <summary>The record's committed content revision that first accepted the attachment under this registration (0 when an owner command created it).</summary>
     public long RegisteredOnContentRevision { get; set; }
 
     public DateTimeOffset RegistrationCreatedOn { get; set; }
+
+    // ---- BL-DOCSEC-01 DS-2a (§5.1, §5.4): PIN protection ----
+
+    /// <summary>Set when the document is first protected and kept across UnprotectDocument, re-protection and a restore copy (counters follow it).</summary>
+    public Guid? PinProtectionLineageId { get; set; }
+
+    /// <summary>HMAC-SHA-256(K_pin[v], label ‖ organization ‖ lineage ‖ Argon2id(pin)); 32 bytes; null when not Protected.</summary>
+    public byte[]? PinSecretVerifier { get; set; }
+
+    public byte[]? PinHashSalt { get; set; }
+
+    public int? PinHashParametersVersion { get; set; }
+
+    /// <summary>The Authority's ordinal of the K_pin version the verifier was computed under.</summary>
+    public int? PinProtectionKeyVersion { get; set; }
+
+    /// <summary>The provider's own reference of that version (opaque; null for providers whose versions are the ordinal).</summary>
+    public string? PinProtectionKeyVersionReference { get; set; }
+
+    /// <summary>Monotonic and never reused: incremented by every PIN change, removal, re-protection and reset requirement; 0 before any protection.</summary>
+    public long PinCredentialRevision { get; set; }
+
+    /// <summary><c>Active</c>, <c>PinResetRequired</c> or <c>Removed</c> (the tombstone keeps the lineage and revision); null when never protected.</summary>
+    public string? PinProtectionStateName { get; set; }
+
+    public DateTimeOffset? RegistrationModifiedOn { get; set; }
+}
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (§5.1, §5.10): session-bound evidence that a user verified a Protected document's PIN. Valid only while every bound
+/// revision is current and the record's challenge policy version is unchanged (C-254), the session is live and the expiry has not passed.
+/// Never journalled (a recovery cutover discards unlocks); revocation is an update, never a delete.
+/// </summary>
+public sealed class DocumentAccessUnlock
+{
+    public Guid DocumentAccessUnlockId { get; set; }
+
+    public Guid OrganizationId { get; set; }
+
+    public Guid FormRecordId { get; set; }
+
+    public Guid FileAttachmentId { get; set; }
+
+    public Guid AuthorityUserId { get; set; }
+
+    public Guid AuthenticatedSessionId { get; set; }
+
+    public long UnlockAuthorizationRevision { get; set; }
+
+    public long UnlockPinCredentialRevision { get; set; }
+
+    public long UnlockRegistrationRevision { get; set; }
+
+    /// <summary>C-254: the record's own challenge policy version when the unlock was issued (0 when the record has no challenge row).</summary>
+    public long UnlockRecordChallengePolicyVersion { get; set; }
+
+    public DateTimeOffset UnlockCreatedOn { get; set; }
+
+    public DateTimeOffset UnlockExpiresOn { get; set; }
+
+    public DateTimeOffset? UnlockRevokedOn { get; set; }
+
+    public string? UnlockRevocationReason { get; set; }
+}
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (§5.4): one durable throttle counter. Per-document scopes are keyed by the protection lineage, never by the attachment;
+/// a scope that has no user or no lineage stores <see cref="Guid.Empty"/> there (so the conflict target of the atomic reservation is total).
+/// </summary>
+public sealed class DocumentPinAttempt
+{
+    public Guid DocumentPinAttemptId { get; set; }
+
+    public Guid OrganizationId { get; set; }
+
+    public string AttemptScopeName { get; set; } = string.Empty;
+
+    public Guid AuthorityUserId { get; set; }
+
+    public Guid PinProtectionLineageId { get; set; }
+
+    public DateTimeOffset AttemptWindowStartedOn { get; set; }
+
+    public int AttemptFailureCount { get; set; }
+
+    public DateTimeOffset? AttemptLastFailureOn { get; set; }
+
+    public DateTimeOffset? AttemptLockoutUntil { get; set; }
+
+    /// <summary>UserDocumentConsecutive only: set when the tenth consecutive failure is recorded; lifted only by owner re-admission.</summary>
+    public DateTimeOffset? UserDocumentBlockedOn { get; set; }
+
+    /// <summary>DocumentAllUsersAlert only: when the alert was last raised (at most once per document per 24 h).</summary>
+    public DateTimeOffset? AlertLastRaisedOn { get; set; }
+
+    /// <summary>The reservation that last incremented the counter (tells a caller whether its own reservation counted).</summary>
+    public Guid? AttemptLastReservationId { get; set; }
+
+    public DateTimeOffset AttemptRowModifiedOn { get; set; }
+}
+
+/// <summary>The throttle scopes (§5.1, §5.4), plus the two PIN-creation quota scopes.</summary>
+public static class DocumentPinAttemptScopes
+{
+    public const string UserDocumentWindow = "UserDocumentWindow";
+    public const string UserDocumentConsecutive = "UserDocumentConsecutive";
+    public const string UserOrganizationWindow = "UserOrganizationWindow";
+    public const string UserOrganizationVerifyRequests = "UserOrganizationVerifyRequests";
+    public const string DocumentAllUsersAlert = "DocumentAllUsersAlert";
+    public const string UserPinCreationWindow = "UserPinCreationWindow";
+    public const string OrganizationPinCreationWindow = "OrganizationPinCreationWindow";
+
+    public static readonly IReadOnlyList<string> All = [UserDocumentWindow, UserDocumentConsecutive, UserOrganizationWindow, UserOrganizationVerifyRequests, DocumentAllUsersAlert,
+        UserPinCreationWindow, OrganizationPinCreationWindow];
+}
+
+/// <summary>The protection states of <see cref="DocumentSecurityRegistration.PinProtectionStateName"/>.</summary>
+public static class DocumentPinProtectionStateNames
+{
+    public const string Active = "Active";
+    public const string PinResetRequired = "PinResetRequired";
+    public const string Removed = "Removed";
 }
 
 /// <summary>

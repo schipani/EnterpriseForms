@@ -9,14 +9,14 @@ namespace AuthorizationAuthority.Tests;
 /// <summary>
 /// BL-DOCSEC-01 DS-1 (C-253) on a disposable PostgreSQL 18 with the real Authority migrations and runtime grants (started by
 /// <c>scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1</c>): the DS-1 tables and the two new publication columns use multiword snake_case
-/// names; the runtime role holds exactly the G08 privileges (registrations and the legacy set are read and insert only, the policy and the
-/// intents are read, insert and update, nothing is deleted or truncated); and the guard triggers refuse, from the runtime role, a policy
+/// names; the runtime role holds exactly the G08 privileges (the legacy set is read and insert only; the policy, the intents and, since DS-2a,
+/// the registrations, unlocks and PIN attempt counters are read, insert and update; nothing is deleted or truncated); and the guard triggers refuse, from the runtime role, a policy
 /// change without a revision advance, a decreasing revision, a second activation, a rewritten intent, a second content binding, any
 /// change to a closed intent and any legacy row after the activation (review note 7). Synthetic data only; Development/Testing evidence, not production evidence.
 /// </summary>
 public sealed partial class JournalVerificationPostgresIntegrationTests
 {
-    private static readonly string[] DocSecTables = ["organization_document_security_policies", "document_attachment_intents", "document_security_registrations", "document_security_legacy_attachments"];
+    private static readonly string[] DocSecTables = ["organization_document_security_policies", "document_attachment_intents", "document_security_registrations", "document_security_legacy_attachments", "document_access_unlocks", "document_pin_attempts"];
 
     private static async Task<int> DocSecRuntimeSqlAsync(string sql, Guid org, Guid row)
     {
@@ -96,7 +96,8 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         foreach (var table in DocSecTables)
         {
-            var mutable = table is "organization_document_security_policies" or "document_attachment_intents";
+            // DS-2a: registrations, unlocks and the PIN throttle counters became updatable (guarded); only the legacy set stays insert-only.
+            var mutable = table is not "document_security_legacy_attachments";
             Assert.True(await HasAsync(table, "SELECT"), table);
             Assert.True(await HasAsync(table, "INSERT"), table);
             Assert.Equal(mutable, await HasAsync(table, "UPDATE"));
@@ -112,7 +113,7 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         // The guard functions are not executable by PUBLIC.
         await using var functions = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition', 'guard_document_security_legacy_attachment_insert') AND has_function_privilege('public', p.oid, 'EXECUTE')",
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition', 'guard_document_security_legacy_attachment_insert', 'guard_document_security_registration_write', 'guard_document_access_unlock_write') AND has_function_privilege('public', p.oid, 'EXECUTE')",
             connection);
         Assert.Equal(0L, (long)(await functions.ExecuteScalarAsync(Ct))!);
         // ...and none of them runs with its owner's rights.
@@ -162,13 +163,16 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         Assert.Contains("is final", await DocSecRefusalAsync(Intent + "intent_state_name = 'Open', intent_closed_on = NULL, consumed_by_content_change_operation_id = NULL" + ByIntent, org, intent), StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("DELETE FROM authority.document_attachment_intents" + ByIntent, org, intent), StringComparison.Ordinal);
 
-        // Registrations and the legacy set are insert-only to the runtime.
+        // DS-2a: a registration is updatable by the runtime, but a level change without advancing both revisions is refused by its guard;
+        // it is never deleted. The legacy set stays insert-only.
         var registration = Guid.CreateVersion7();
         Assert.Equal(1, await DocSecRuntimeSqlAsync(
             "INSERT INTO authority.document_security_registrations (document_security_registration_id, organization_id, form_record_id, file_attachment_id, document_security_level, "
             + "registration_revision, registered_by_content_change_operation_id, registered_on_content_revision, registration_created_on) VALUES (@row, @org, gen_random_uuid(), gen_random_uuid(), "
             + "'Secured', 1, gen_random_uuid(), 2, now())", org, registration));
-        Assert.StartsWith("42501", await DocSecRefusalAsync("UPDATE authority.document_security_registrations SET document_security_level = 'Protected' WHERE document_security_registration_id = @row", org, registration), StringComparison.Ordinal);
+        var levelChange = await DocSecRefusalAsync("UPDATE authority.document_security_registrations SET document_security_level = 'Protected' WHERE document_security_registration_id = @row", org, registration);
+        Assert.StartsWith("23514", levelChange, StringComparison.Ordinal);
+        Assert.Contains("advances the registration and credential revisions", levelChange, StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("DELETE FROM authority.document_security_registrations WHERE document_security_registration_id = @row", org, registration), StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("UPDATE authority.document_security_legacy_attachments SET cut_over_content_revision = 0 WHERE organization_id = @org", org, registration), StringComparison.Ordinal);
         Assert.StartsWith("42501", await DocSecRefusalAsync("TRUNCATE authority.document_security_legacy_attachments", org, registration), StringComparison.Ordinal);

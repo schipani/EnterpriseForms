@@ -21,7 +21,7 @@ namespace AuthorizationAuthority.Application.Features.OperatorPlane;
 /// former false success (OB-F2). An organization id reserved by an onboarding request is refused.
 /// </para>
 /// </summary>
-public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegrityMacProvider macProvider, ISpiceDbProjection spiceDb, OrganizationOnboardingPolicy onboardingPolicy, TimeProvider clock)
+public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegrityMacProvider macProvider, ISpiceDbProjection spiceDb, OrganizationOnboardingPolicy onboardingPolicy, TimeProvider clock, DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
 {
     public async Task<BootstrapOrganizationResponse> BootstrapAsync(BootstrapOrganizationRequest request, string operatorName, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -120,6 +120,13 @@ public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegri
             KeyRegisteredOn = now,
             KeyModifiedOn = now,
         });
+
+        if (documentSecurityAvailability is { ProtectedAvailable: true })
+        {
+            // BL-DOCSEC-01 DS-2a (§5.9.1): a deployment that offers Protected documents provisions and proves the organization's PIN-protection
+            // key at bootstrap, exactly as the row-integrity key (no fallback: a provider failure fails the bootstrap).
+            scope.AddKeyRegistration(await DocumentSecurity.DocumentPinKeys.ProvisionAndProveAsync(macProvider, request.OrganizationId, now, cancellationToken).ConfigureAwait(false));
+        }
 
         scope.AddResource(new AuthorityResource
         {

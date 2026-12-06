@@ -111,8 +111,29 @@ public static class ContentCheckpointBodies
             {
                 return false;
             }
+
+            // BL-DOCSEC-01 DS-2a: a Protected registration created by the commit carries its established protection (verifier material,
+            // never a PIN); nothing else may carry one.
+            var isProtected = string.Equals(level.GetString(), DocumentSecurityLevels.Protected, StringComparison.Ordinal);
+            var hasEstablished = entry.TryGetProperty(EstablishedProperty, out var established);
+            if (hasEstablished != (isProtected && created.ValueKind == JsonValueKind.True) || (hasEstablished && !EstablishedValid(established)))
+            {
+                return false;
+            }
         }
 
         return true;
     }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the optional protection body of one consumed-intent entry.</summary>
+    public const string EstablishedProperty = "document_protection_established";
+
+    private static bool EstablishedValid(JsonElement established) =>
+        established.ValueKind == JsonValueKind.Object
+        && established.TryGetProperty("pin_material", out var material) && material.ValueKind == JsonValueKind.Object
+        && material.TryGetProperty("pin_protection_lineage_id", out var lineage) && lineage.ValueKind == JsonValueKind.String && lineage.TryGetGuid(out var lineageId) && lineageId != Guid.Empty
+        && material.TryGetProperty("pin_secret_verifier", out var verifier) && verifier.ValueKind == JsonValueKind.String
+        && material.TryGetProperty("pin_hash_salt", out var salt) && salt.ValueKind == JsonValueKind.String
+        && !material.TryGetProperty("document_pin", out _)
+        && established.TryGetProperty("pin_credential_revision", out var revision) && revision.ValueKind == JsonValueKind.Number && revision.TryGetInt64(out var number) && number >= 1;
 }

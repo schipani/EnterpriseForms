@@ -17,3 +17,26 @@ public interface IChallengeSecretHasher
     /// <summary>False for a wrong passphrase, an unknown parameter version or a malformed stored hash (never throws on a mismatch).</summary>
     bool Verify(string normalizedSecret, byte[] secretHash, byte[] hashSalt, int parametersVersion);
 }
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (§5.4, §5.9.1): the raw Argon2id derivation the document PIN verifier needs. Implemented by the same C15 hasher
+/// (<c>Argon2idChallengeSecretHasher</c>, same parameter sets): <see cref="IChallengeSecretHasher"/> deliberately never returns the raw output.
+/// The output is written into a caller-owned buffer, which the caller clears after use; no copy is kept.
+/// </summary>
+public interface IDocumentPinSecretDerivation
+{
+    int CurrentParametersVersion { get; }
+
+    /// <summary>The salt length in bytes (16).</summary>
+    int SaltLength { get; }
+
+    /// <summary>The output length in bytes (32).</summary>
+    int OutputLength { get; }
+
+    /// <summary>
+    /// Derives Argon2id(<paramref name="pin"/>, <paramref name="salt"/>, parameter set <paramref name="parametersVersion"/>) into
+    /// <paramref name="destination"/> (exactly <see cref="OutputLength"/> bytes). False for an unknown parameter version or a malformed salt
+    /// (nothing is written). The PIN's UTF-8 bytes are cleared after use.
+    /// </summary>
+    bool TryDerive(string pin, ReadOnlySpan<byte> salt, int parametersVersion, Span<byte> destination);
+}

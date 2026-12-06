@@ -1726,6 +1726,87 @@
         }
       }
     },
+    "/internal/v1/document-security/pin-verifications": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.4): verifies a Protected document's PIN and issues a short unlock (5, 15 or 30 minutes; default 15) bound to the user, the live session, the authorization revision, the credential and registration revisions and the record challenge policy version. Order: Download permission on the document (otherwise 404 before any PIN evaluation), the record challenge, the atomic attempt reservation (503 DOCUMENT_PIN_SERVICE_BUSY releases it), the verification. A wrong PIN is 403 DOCUMENT_PIN_INVALID; the remaining attempts are never disclosed. The PIN is never logged, journalled or echoed.",
+        "operationId": "VerifyDocumentPin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyDocumentPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUnlockResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/{organizationId}/records/{formRecordId}/documents/{fileAttachmentId}/pin-state": {
+      "get": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a: a document's level, PIN state, revisions and the caller's own unlock expiry and block (Download or Replace on the document; otherwise 404). No attempt counts are disclosed.",
+        "operationId": "GetDocumentPinState",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations/{organizationId}/document-security/activate-enforcement": {
       "post": {
         "tags": [
@@ -1761,6 +1842,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DocumentSecurityEnforcementActivation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/document-security/pin-key": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.9.1): the idempotent K_pin ceremony for one organization: provisions the document-pin-verifier-v1 key through the configured signing provider when absent, inspects and probes it, and records it as proven (journalled). Protected becomes available to the organization only once its K_pin is proven.",
+        "operationId": "ProvisionDocumentPinKey",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionDocumentPinKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinKeyProvisioningResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/document-security/revoke-unlocks": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.10): the recovery runbook step that revokes every live document unlock of one organization (journalled with the count).",
+        "operationId": "RevokeDocumentUnlocks",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeDocumentUnlocksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeDocumentUnlocksResult"
                 }
               }
             }
@@ -9598,6 +9763,130 @@
           }
         }
       },
+      "DocumentPinKeyProvisioningResult": {
+        "required": [
+          "organization_id",
+          "key_purpose_name",
+          "provider_name",
+          "provider_key_name",
+          "current_signing_key_version",
+          "provider_key_version_reference",
+          "key_proven_on",
+          "already_provisioned"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key_purpose_name": {
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "provider_key_name": {
+            "type": "string"
+          },
+          "current_signing_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "provider_key_version_reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key_proven_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "already_provisioned": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DocumentPinState": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "document_security_level",
+          "pin_protection_state",
+          "registration_revision",
+          "can_manage_pin",
+          "caller_unlock_expires_on",
+          "caller_locked_out_until",
+          "caller_blocked",
+          "authorization_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_security_level": {
+            "type": "string"
+          },
+          "pin_protection_state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "can_manage_pin": {
+            "type": "boolean"
+          },
+          "caller_unlock_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "caller_locked_out_until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "caller_blocked": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "DocumentRestoreSource": {
         "required": [
           "source_file_attachment_id",
@@ -9805,6 +10094,32 @@
           },
           "is_default_policy": {
             "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DocumentUnlockResult": {
+        "required": [
+          "document_access_unlock_id",
+          "unlock_expires_on",
+          "authorization_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "document_access_unlock_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unlock_expires_on": {
+            "type": "string",
+            "format": "date-time"
           },
           "authorization_revision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -20555,6 +20870,17 @@
           }
         }
       },
+      "ProvisionDocumentPinKeyRequest": {
+        "required": [
+          "change_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
       "PublishedDocumentSecuritySettings": {
         "required": [
           "permitted_document_security_levels",
@@ -21783,6 +22109,43 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "RevokeDocumentUnlocksRequest": {
+        "required": [
+          "change_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RevokeDocumentUnlocksResult": {
+        "required": [
+          "organization_id",
+          "revoked_unlock_count",
+          "revoked_on"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_unlock_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revoked_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -24778,6 +25141,44 @@
           "item_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "VerifyDocumentPinRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "document_pin"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_pin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unlock_lifetime_minutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

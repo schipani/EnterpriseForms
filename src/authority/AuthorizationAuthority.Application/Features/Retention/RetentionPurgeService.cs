@@ -430,6 +430,8 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             ContentDisposedOn = now,
         });
         await revisions.AdvanceForRecordPurgeAsync(scope, state, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+        // BL-DOCSEC-01 DS-2a: the record's PIN protections, unlocks, counters and open intents go with its content (scrubbed, never deleted).
+        await ContentService.ScrubRecordPinProtectionAsync(scope, state, request.FormRecordId, now, correlationId, clock, cancellationToken).ConfigureAwait(false);
         var body = new RecordContentPurgedBody(request.FormRecordId, head.CommittedContentRevision, head.CommittedOperationId, authorization.RetentionPurgeAuthorizationId,
             authorization.DispositionBasisName, request.CategoryName, authorization.ProposedByAuthorityUserId, authorization.DecidedByAuthorityUserId, authorization.DecidedByPlatformOperatorId, now, correlationId);
         scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, RecordContentPurgedKind, body, null, head.CommittedOperationId, clock));

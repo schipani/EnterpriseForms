@@ -19,8 +19,8 @@ public static class AuthorityRuntimeGrants
         "import_identity_mapping_approvals",
         // C16-AIR-R02: the write-once first encryption upgrade of a field.
         "field_protection_first_upgrades",
-        // BL-DOCSEC-01 DS-1: document security registrations (DS-1 never changes one) and the legacy set (written once at activation).
-        "document_security_registrations", "document_security_legacy_attachments"];
+        // BL-DOCSEC-01 DS-1: the legacy set (written once at activation). (Registrations became mutable in DS-2a.)
+        "document_security_legacy_attachments"];
 
     private static readonly string[] AppendOnlyTables =
     [
@@ -70,6 +70,9 @@ public static class AuthorityRuntimeGrants
         // BL-DOCSEC-01 DS-1: the organization document security policy (policy changes and the once-only activation are updates, guarded by a
         // trigger) and attachment intents (binding, consumption and abandonment are updates, guarded by a trigger); never deleted by the runtime.
         "organization_document_security_policies", "document_attachment_intents",
+        // BL-DOCSEC-01 DS-2a: registrations (owner PIN commands, verifier re-computation and the purge scrub are updates guarded by a trigger),
+        // document unlocks (revocation is an update guarded by a trigger) and the PIN throttle counters; never deleted by the runtime.
+        "document_security_registrations", "document_access_unlocks", "document_pin_attempts",
     ];
 
     /// <summary>

@@ -80,6 +80,9 @@ public static partial class SecurityCommandTimelineCatalog
         Id("requested_by_authority_user_id"), Id("decided_by_authority_user_id"), Code("approval_status"), Time("expires_on"), Count("completed_mac_key_version"), Count("released_ledger_entry_count"),
         Id("correlation_id"));
 
+    private static KindRule DocumentPinRule() => Rule(Id("form_record_id"), Id("file_attachment_id"), Code("previous_document_security_level"), Code("document_security_level"),
+        Code("pin_protection_state_name"), Count("registration_revision"), Count("pin_credential_revision"), Count("revoked_unlock_count"));
+
     /// <summary>Included command kinds and their envelopes (contract §5.2; R-2: UpdateShareScope and PublishFormSecurityRevision).</summary>
     public static IReadOnlyDictionary<string, KindRule> CommandKinds { get; } = new Dictionary<string, KindRule>(StringComparer.Ordinal)
     {
@@ -113,6 +116,12 @@ public static partial class SecurityCommandTimelineCatalog
         // BL-DOCSEC-01 DS-1: the organization document security policy (previous and new values; the step-up evidence is stripped).
         [nameof(SecurityCommandKind.UpdateDocumentSecurityPolicy)] = Rule(Codes("permitted_document_security_levels"), Code("minimum_document_security_level"),
             Codes("previous_permitted_document_security_levels"), Code("previous_minimum_document_security_level"), Count("document_security_policy_revision")),
+        // BL-DOCSEC-01 DS-2a: the owner's document PIN commands (the document, its level and revisions; never the PIN, the verifier material
+        // or the step-up evidence, which are not allowlisted). Readmission shows the readmitted user.
+        [nameof(SecurityCommandKind.ProtectDocument)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.ChangeDocumentPin)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.UnprotectDocument)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.ReadmitDocumentPinUser)] = Rule(Id("form_record_id"), Id("file_attachment_id"), Id("readmitted_user_id", "readmitted_authority_user_id")),
         [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id"), Id("migration_import_job_id"), Code("source_principal_kind"), Id("source_principal_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),

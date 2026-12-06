@@ -9,7 +9,7 @@ using AuthorizationAuthority.Domain.Features.SecurityCommands;
 namespace AuthorizationAuthority.Application.Features.SecurityCommands;
 
 /// <summary>Authoritative security-commit point (CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md §2 "Command sequence").</summary>
-public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
+public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinCrypto? documentPinCrypto = null)
 {
     // G27: HumanCommandStepUpGate is optional and defaults to Unavailable, so existing callers and fixtures compile
     // while the host registers the gate from configuration.
@@ -25,7 +25,8 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
 
         // Idempotent identity = (organization, actor, key, canonical body WITHOUT the CAS precondition): a legitimate retry
         // after the original commit observes a newer authorization revision; the precondition is enforced separately below.
-        var requestDigest = CanonicalJson.Digest(CanonicalJson.SerializeBytes(request with { ExpectedAuthorizationRevision = 0 }));
+        // BL-DOCSEC-01 DS-2a: a PIN never enters the digest (an unkeyed SHA-256 of a 6-12 digit PIN would be brute-forced offline from the row).
+        var requestDigest = CanonicalJson.Digest(CanonicalJson.SerializeBytes(request with { ExpectedAuthorizationRevision = 0, CommandPayload = WithoutDocumentPin(request.CommandKind, request.CommandPayload) }));
 
         // C-137 (R-37): phase durations for the optional diagnostics observer (no effect on the command).
         var timer = new LockTiming();
@@ -66,6 +67,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                     or SecurityCommandKind.UpdateRecordImporters or SecurityCommandKind.RegisterImportedRecords
                     or SecurityCommandKind.ArchiveFormDefinition or SecurityCommandKind.UnarchiveFormDefinition
                     or SecurityCommandKind.UpdateDocumentSecurityPolicy
+                    or SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin or SecurityCommandKind.UnprotectDocument or SecurityCommandKind.ReadmitDocumentPinUser
                 ? "{}"
                 // BL-DOCSEC-01 DS-1: a publication payload may carry a loosening confirmation's step-up evidence; never stored.
                 : request.CommandKind is SecurityCommandKind.PrepareFormVersionPublication or SecurityCommandKind.RegisterPublishedFormVersion
@@ -100,7 +102,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             var graph = new DesiredStateGraph(edges);
             graphMs = timer.ElapsedMilliseconds - graphStarted;
             var planStarted = timer.ElapsedMilliseconds;
-            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate, effectiveDocumentSecurityAvailability).ConfigureAwait(false);
+            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate, effectiveDocumentSecurityAvailability, documentPinCrypto).ConfigureAwait(false);
             command.CommandPayloadJson = plan.NormalizedPayloadJson;
             if (plan.CommandReasonOverride is { } reasonOverride)
             {
@@ -328,6 +330,9 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             metadata.ShareInvalidationReasonCode = reason;
             metadata.ShareMetadataModifiedOn = now;
         }
+
+        // BL-DOCSEC-01 DS-2a: an owner PIN command's registration change and the document's unlock revocations.
+        plan.DocumentPinChange?.Apply(scope, command.SecurityCommandId, now);
 
         if (plan.DocumentSecurityPolicy is { } documentSecurityPolicy)
         {
@@ -582,6 +587,19 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
         IReadOnlyList<string> RevokedResources,
         string? ChangeReason,
         Guid CorrelationId);
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the payload of a PIN command without its <c>document_pin</c> (for the request digest); other kinds unchanged.</summary>
+    private static System.Text.Json.JsonElement WithoutDocumentPin(SecurityCommandKind kind, System.Text.Json.JsonElement payload)
+    {
+        if (kind is not (SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin) || payload.ValueKind != System.Text.Json.JsonValueKind.Object || !payload.TryGetProperty("document_pin", out _))
+        {
+            return payload;
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(payload.GetRawText())!.AsObject();
+        node.Remove("document_pin");
+        return System.Text.Json.JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+    }
 
     /// <summary>BL-DOCSEC-01 DS-1: the raw payload without its top-level <c>step_up_evidence</c> (rejected publication commands).</summary>
     private static string WithoutStepUpEvidence(System.Text.Json.JsonElement payload)

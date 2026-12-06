@@ -75,4 +75,66 @@ public interface IDocumentSecurityStore
 
     /// <summary>The organization's legacy set (read-only), ordered by attachment id.</summary>
     Task<List<DocumentSecurityLegacyAttachment>> GetOrganizationLegacyAttachmentsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    // ---- BL-DOCSEC-01 DS-2a (§5.1, §5.4, §5.10) ----
+
+    /// <summary>The registrations of one record (tracked; purge scrub, record-level revocations).</summary>
+    Task<List<DocumentSecurityRegistration>> GetRecordRegistrationsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>The registrations of one protection lineage (read-only).</summary>
+    Task<List<DocumentSecurityRegistration>> GetLineageRegistrationsAsync(Guid organizationId, Guid pinProtectionLineageId, CancellationToken cancellationToken);
+
+    /// <summary>The Open intents of one record (tracked; purge abandons them).</summary>
+    Task<List<DocumentAttachmentIntent>> GetRecordOpenIntentsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken);
+
+    void AddUnlock(DocumentAccessUnlock unlock);
+
+    /// <summary>The unrevoked unlocks of one user and session for one attachment (tracked). Callers still apply the full validity predicate.</summary>
+    Task<List<DocumentAccessUnlock>> GetUnrevokedUnlocksAsync(Guid organizationId, Guid fileAttachmentId, Guid authorityUserId, Guid authenticatedSessionId, CancellationToken cancellationToken);
+
+    /// <summary>Every unrevoked unlock of the given attachments, any user and session (tracked; owner commands and purge revoke them).</summary>
+    Task<List<DocumentAccessUnlock>> GetUnrevokedUnlocksForAttachmentsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken);
+
+    /// <summary>Every unrevoked unlock of the organization (tracked; the recovery runbook revocation).</summary>
+    Task<List<DocumentAccessUnlock>> GetOrganizationUnrevokedUnlocksAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The counter rows (read-only snapshots) of one user for one lineage (every per-document scope) and the user's organization-wide scopes
+    /// (lineage <see cref="Guid.Empty"/>).
+    /// </summary>
+    Task<List<DocumentPinAttempt>> ReadAttemptsAsync(Guid organizationId, Guid authorityUserId, Guid pinProtectionLineageId, CancellationToken cancellationToken);
+
+    /// <summary>Every counter row of one lineage, all users (read-only snapshots).</summary>
+    Task<List<DocumentPinAttempt>> ReadLineageAttemptsAsync(Guid organizationId, Guid pinProtectionLineageId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The atomic reservation (§5.4): one <c>INSERT … ON CONFLICT … DO UPDATE … RETURNING</c> that counts one failure in the scope's row and
+    /// returns the row after the increment. With a <paramref name="window"/>, a row whose window started at or before <c>now - window</c>
+    /// restarts at 1 (window start <paramref name="now"/>); without one the count only grows. The last failure time and the reservation id are
+    /// set. Never read through the change tracker (callers use <see cref="ReadAttemptsAsync"/> snapshots).
+    /// </summary>
+    Task<DocumentPinAttempt> IncrementAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DateTimeOffset now, TimeSpan? window, Guid reservationId,
+        CancellationToken cancellationToken);
+
+    /// <summary>One guarded change of one existing counter row (no-op when the row does not exist), in a single UPDATE statement.</summary>
+    Task ChangeAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DocumentPinAttemptChange change, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Resets the window and consecutive counts and lockouts of every user of one lineage; blocks stay (§5.6 PIN change).</summary>
+    Task ResetLineageCountersAsync(Guid organizationId, Guid pinProtectionLineageId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Clears every counter, lockout, block and alert of one lineage (record purge).</summary>
+    Task ClearLineageAttemptsAsync(Guid organizationId, Guid pinProtectionLineageId, DateTimeOffset now, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a: one change of a counter row. <c>FailureCountDelta</c> is added (never below zero) unless <c>ResetFailureCount</c>;
+/// a lockout or block is set (a block keeps its first time) or cleared; an alert time is set.
+/// </summary>
+public sealed record DocumentPinAttemptChange(
+    int FailureCountDelta = 0,
+    bool ResetFailureCount = false,
+    DateTimeOffset? SetLockoutUntil = null,
+    bool ClearLockout = false,
+    DateTimeOffset? SetBlockedOn = null,
+    bool ClearBlock = false,
+    DateTimeOffset? SetAlertRaisedOn = null);

@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace AuthorizationAuthority.Api.Features.DocumentSecurity;
 
 /// <summary>
-/// BL-DOCSEC-01 DS-1: document-security intents, the content-release decision and the policy and field-settings reads (business workload
+/// BL-DOCSEC-01 DS-1 and DS-2a: document-security intents, PIN verification and state, the content-release decision and the policy and field-settings reads (business workload
 /// credential plus the delegated user assertion), and the operator-plane Phase 2 activation and intent backstop (operator credential).
 /// The policy itself changes only through the <c>UpdateDocumentSecurityPolicy</c> security command. No route signs anything, returns a
 /// token digest or returns protected content; every response is <c>Cache-Control: no-store</c>.
@@ -77,6 +77,22 @@ public static class DocumentSecurityEndpoints
             .WithName("GetFieldDocumentSecuritySettings")
             .WithSummary("BL-DOCSEC-01 DS-1: the field's governing registered entry (the latest registered publication containing it) and its effective settings under the current policy and availability.");
 
+        group.MapPost("/document-security/pin-verifications", static async Task<Ok<DocumentUnlockResult>> (VerifyDocumentPinRequest request, HttpContext context, ContentService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.VerifyDocumentPinAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("VerifyDocumentPin")
+            .WithSummary("BL-DOCSEC-01 DS-2a (§5.4): verifies a Protected document's PIN and issues a short unlock (5, 15 or 30 minutes; default 15) bound to the user, the live session, the authorization revision, the credential and registration revisions and the record challenge policy version. Order: Download permission on the document (otherwise 404 before any PIN evaluation), the record challenge, the atomic attempt reservation (503 DOCUMENT_PIN_SERVICE_BUSY releases it), the verification. A wrong PIN is 403 DOCUMENT_PIN_INVALID; the remaining attempts are never disclosed. The PIN is never logged, journalled or echoed.");
+
+        group.MapGet("/document-security/{organizationId:guid}/records/{formRecordId:guid}/documents/{fileAttachmentId:guid}/pin-state", static async Task<Ok<DocumentPinState>> (Guid organizationId, Guid formRecordId, Guid fileAttachmentId, HttpContext context, ContentService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.GetDocumentPinStateAsync(InternalAuthentication.RequireActor(context, validator), organizationId, formRecordId, fileAttachmentId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetDocumentPinState")
+            .WithSummary("BL-DOCSEC-01 DS-2a: a document's level, PIN state, revisions and the caller's own unlock expiry and block (Download or Replace on the document; otherwise 404). No attempt counts are disclosed.");
+
         var operatorGroup = endpoints.MapGroup(InternalApi.Prefix + "/operator").WithTags("Operator").RequireAuthorization(InternalAuthentication.OperatorPolicy);
 
         operatorGroup.MapPost("/organizations/{organizationId:guid}/document-security/activate-enforcement", static async Task<Ok<DocumentSecurityEnforcementActivation>> (Guid organizationId, ActivateDocumentSecurityEnforcementRequest request, HttpContext context, DocumentSecurityEnforcementService service, CancellationToken cancellationToken) =>
@@ -86,6 +102,22 @@ public static class DocumentSecurityEndpoints
             })
             .WithName("ActivateDocumentSecurityEnforcement")
             .WithSummary("BL-DOCSEC-01 DS-1 (§4.3): activates Phase 2 for one organization under its lock: records the cut-over content-integrity revision and the once-only legacy set (journalled with its digest and list). Idempotent; no deactivation.");
+
+        operatorGroup.MapPost("/organizations/{organizationId:guid}/document-security/pin-key", static async Task<Ok<DocumentPinKeyProvisioningResult>> (Guid organizationId, ProvisionDocumentPinKeyRequest request, HttpContext context, DocumentPinOperatorService service, CancellationToken cancellationToken) =>
+            {
+                var operatorName = context.User.FindFirst("workload_name")?.Value ?? "operator";
+                return TypedResults.Ok(await service.ProvisionKeyAsync(organizationId, request, operatorName, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("ProvisionDocumentPinKey")
+            .WithSummary("BL-DOCSEC-01 DS-2a (§5.9.1): the idempotent K_pin ceremony for one organization: provisions the document-pin-verifier-v1 key through the configured signing provider when absent, inspects and probes it, and records it as proven (journalled). Protected becomes available to the organization only once its K_pin is proven.");
+
+        operatorGroup.MapPost("/organizations/{organizationId:guid}/document-security/revoke-unlocks", static async Task<Ok<RevokeDocumentUnlocksResult>> (Guid organizationId, RevokeDocumentUnlocksRequest request, HttpContext context, DocumentPinOperatorService service, CancellationToken cancellationToken) =>
+            {
+                var operatorName = context.User.FindFirst("workload_name")?.Value ?? "operator";
+                return TypedResults.Ok(await service.RevokeAllUnlocksAsync(organizationId, request, operatorName, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("RevokeDocumentUnlocks")
+            .WithSummary("BL-DOCSEC-01 DS-2a (§5.10): the recovery runbook step that revokes every live document unlock of one organization (journalled with the count).");
 
         operatorGroup.MapPost("/document-security/intent-backstop", static async Task<Ok<DocumentIntentBackstopResult>> (int? limit, HttpContext context, ContentService service, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.AbandonExpiredDocumentIntentsAsync(limit ?? 500, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))

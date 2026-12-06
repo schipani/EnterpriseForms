@@ -242,6 +242,26 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a (C-254): Protected documents. PIN columns on registrations, pending-verifier columns on intents, the unlock and
+        // attempt tables; the intent guard is replaced (pending verifier and bound credential revision frozen) and two new guards are added
+        // (registrations, unlocks). Every function pins its search_path, is not a definer function and is not executable by PUBLIC; no grant,
+        // no content acceptance floor.
+        Assert.Equal("20261206014808_AuthorityBlDocSec01Ds2aProtectedPin", ids[^1]);
+        var protectedPin = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206014808_AuthorityBlDocSec01Ds2aProtectedPin.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, protectedPin, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", protectedPin, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", protectedPin, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(protectedPin, "CREATE OR REPLACE FUNCTION authority.guard_document_attachment_intent_transition() RETURNS trigger"));
+        Assert.Equal(1, CountOf(protectedPin, "CREATE FUNCTION authority.guard_document_security_registration_write() RETURNS trigger"));
+        Assert.Equal(1, CountOf(protectedPin, "CREATE FUNCTION authority.guard_document_access_unlock_write() RETURNS trigger"));
+        Assert.Equal(4, CountOf(protectedPin, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(1, CountOf(protectedPin, "REVOKE ALL ON FUNCTION authority.guard_document_security_registration_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(protectedPin, "REVOKE ALL ON FUNCTION authority.guard_document_access_unlock_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(protectedPin, "OR NEW.bound_pin_credential_revision IS DISTINCT FROM OLD.bound_pin_credential_revision"));
+        Assert.Contains("\"document_access_unlocks\"", protectedPin, StringComparison.Ordinal);
+        Assert.Contains("\"document_pin_attempts\"", protectedPin, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 AI review items 1 and 2 (C-253): an Import intent records its binding basis (one nullable column, one check
         // constraint) and the intent guard is replaced so the import document ordinal and the basis are frozen. Its only SQL is that guard:
         // CREATE OR REPLACE of the same function (search_path pinned, not a definer function, not executable by PUBLIC), in Up and in Down.

@@ -111,8 +111,9 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.RecordSecurityHistoryService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.MyAccessService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.OwnedRecordsService>();
-        // BL-DOCSEC-01 DS-1: only Secured is available in this deployment (no PIN, no K_pin, no Sealed); a fixed value, never configuration.
-        services.TryAddSingleton(AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.SecuredOnly);
+        // BL-DOCSEC-01 DS-2a: Secured and Protected in this deployment (Sealed unavailable); a fixed value, never configuration. Protected is
+        // offered to an organization only once its document-pin-verifier-v1 key is proven (DocumentPinKeys.AvailabilityAsync).
+        services.TryAddSingleton(AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.ProtectedDeployment);
         services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityEnforcementService>();
         services.AddSingleton<ContentService>();
         services.AddSingleton<ProjectionProcessor>();

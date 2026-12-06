@@ -50,6 +50,8 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
         builder.Property(e => e.IntentStateName).HasMaxLength(20);
         builder.Property(e => e.IntentClosureReasonCode).HasMaxLength(60);
         builder.Property(e => e.ImportBindingBasisName).HasMaxLength(20);
+        builder.Property(e => e.PendingPinProtectionKeyVersionReference).HasMaxLength(200);
+        builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId, e.IntentStateName }).HasDatabaseName("ix_document_attachment_intent_record");
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId, e.IntentStateName }).HasDatabaseName("ix_document_attachment_intent_attachment");
         // A new attachment id is allocated once: at most one new-attachment intent (any state) per attachment id in an organization.
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId }).IsUnique().HasFilter("replaced_attachment_version_number IS NULL").HasDatabaseName("uq_document_attachment_intent_new_attachment");
@@ -82,6 +84,15 @@ public sealed class DocumentAttachmentIntentConfiguration : IEntityTypeConfigura
             t.HasCheckConstraint("ck_document_attachment_intent_import_binding_basis",
                 "import_binding_basis_name IS NULL OR (intent_kind_name = 'Import' AND replaced_attachment_version_number IS NOT NULL AND import_binding_basis_name IN ('ProducerChain','Phase1Fallback'))");
             t.HasCheckConstraint("ck_document_attachment_intent_size", "declared_content_size_bytes >= 0 AND intent_expires_on > intent_created_on AND intent_authorization_revision >= 0");
+            // BL-DOCSEC-01 DS-2a (§5.2, §10.4): a pending verifier is complete or absent, only on an Open Protected intent (purged when it closes).
+            // COALESCE(..., false): a partly missing pending verifier must fail the check, not pass it as unknown.
+            t.HasCheckConstraint("ck_document_attachment_intent_pending_pin",
+                "COALESCE((pending_pin_protection_lineage_id IS NULL AND pending_pin_secret_verifier IS NULL AND pending_pin_hash_salt IS NULL AND pending_pin_hash_parameters_version IS NULL"
+                + " AND pending_pin_protection_key_version IS NULL AND pending_pin_protection_key_version_reference IS NULL AND pending_pin_credential_revision IS NULL)"
+                + " OR (intent_state_name = 'Open' AND intended_document_security_level = 'Protected' AND pending_pin_protection_lineage_id IS NOT NULL"
+                + " AND octet_length(pending_pin_secret_verifier) = 32 AND octet_length(pending_pin_hash_salt) = 16 AND pending_pin_hash_parameters_version >= 1"
+                + " AND pending_pin_protection_key_version >= 1 AND (pending_pin_credential_revision IS NULL OR pending_pin_credential_revision >= 1)), false)");
+            t.HasCheckConstraint("ck_document_attachment_intent_bound_pin_revision", "bound_pin_credential_revision IS NULL OR bound_pin_credential_revision >= 1");
         });
     }
 }
@@ -94,13 +105,31 @@ public sealed class DocumentSecurityRegistrationConfiguration : IEntityTypeConfi
         builder.MapSnakeCase("document_security_registrations");
         builder.HasKey(e => e.DocumentSecurityRegistrationId);
         builder.Property(e => e.DocumentSecurityLevel).HasMaxLength(20);
+        builder.Property(e => e.PinProtectionKeyVersionReference).HasMaxLength(200);
+        builder.Property(e => e.PinProtectionStateName).HasMaxLength(20);
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId }).IsUnique().HasDatabaseName("uq_document_security_registration_attachment");
+        builder.HasIndex(e => new { e.OrganizationId, e.PinProtectionLineageId }).HasFilter("pin_protection_lineage_id IS NOT NULL").HasDatabaseName("ix_document_security_registration_lineage");
         builder.HasIndex(e => new { e.OrganizationId, e.FormRecordId }).HasDatabaseName("ix_document_security_registration_record");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_security_registration_org");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_document_security_registration_level", "document_security_level IN ('Secured','Protected','Sealed')");
-            t.HasCheckConstraint("ck_document_security_registration_revision", "registration_revision >= 1 AND registered_on_content_revision >= 1");
+            // DS-2a: an owner command may create the registration of an unregistered pre-cut-over document (content revision 0 then).
+            t.HasCheckConstraint("ck_document_security_registration_revision", "registration_revision >= 1 AND registered_on_content_revision >= 0 AND pin_credential_revision >= 0");
+            t.HasCheckConstraint("ck_document_security_registration_origin",
+                "(registered_by_content_change_operation_id IS NOT NULL AND registered_by_security_command_id IS NULL AND registered_on_content_revision >= 1)"
+                + " OR (registered_by_content_change_operation_id IS NULL AND registered_by_security_command_id IS NOT NULL)");
+            // BL-DOCSEC-01 DS-2a (§5.1): the PIN columns by protection state. Never protected: nothing; Active: a complete verifier; PinResetRequired:
+            // Protected and the lineage kept; Removed: Secured, the lineage and the tombstone credential revision kept, no verifier.
+            // COALESCE(..., false): a NULL comparison (a missing verifier column) must fail the check, not pass it as unknown.
+            t.HasCheckConstraint("ck_document_security_registration_pin",
+                "COALESCE((pin_protection_state_name IS NULL AND pin_protection_lineage_id IS NULL AND pin_secret_verifier IS NULL AND pin_hash_salt IS NULL AND pin_hash_parameters_version IS NULL"
+                + " AND pin_protection_key_version IS NULL AND pin_protection_key_version_reference IS NULL AND pin_credential_revision = 0 AND document_security_level <> 'Protected')"
+                + " OR (pin_protection_state_name = 'Active' AND document_security_level = 'Protected' AND pin_protection_lineage_id IS NOT NULL AND octet_length(pin_secret_verifier) = 32"
+                + " AND octet_length(pin_hash_salt) = 16 AND pin_hash_parameters_version >= 1 AND pin_protection_key_version >= 1 AND pin_credential_revision >= 1)"
+                + " OR (pin_protection_state_name = 'PinResetRequired' AND document_security_level = 'Protected' AND pin_protection_lineage_id IS NOT NULL AND pin_credential_revision >= 1)"
+                + " OR (pin_protection_state_name = 'Removed' AND document_security_level = 'Secured' AND pin_protection_lineage_id IS NOT NULL AND pin_secret_verifier IS NULL AND pin_hash_salt IS NULL"
+                + " AND pin_hash_parameters_version IS NULL AND pin_protection_key_version IS NULL AND pin_protection_key_version_reference IS NULL AND pin_credential_revision >= 1), false)");
         });
     }
 }
@@ -115,5 +144,52 @@ public sealed class DocumentSecurityLegacyAttachmentConfiguration : IEntityTypeC
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId }).IsUnique().HasDatabaseName("uq_document_security_legacy_attachment");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_security_legacy_attachment_org");
         builder.ToTable(t => t.HasCheckConstraint("ck_document_security_legacy_attachment_revision", "cut_over_content_revision >= 0"));
+    }
+}
+
+/// <summary>BL-DOCSEC-01 DS-2a (§5.1, §5.10): session-bound document unlocks. Rows are revoked by update, never deleted.</summary>
+public sealed class DocumentAccessUnlockConfiguration : IEntityTypeConfiguration<DocumentAccessUnlock>
+{
+    public void Configure(EntityTypeBuilder<DocumentAccessUnlock> builder)
+    {
+        builder.MapSnakeCase("document_access_unlocks");
+        builder.HasKey(e => e.DocumentAccessUnlockId);
+        builder.Property(e => e.UnlockRevocationReason).HasMaxLength(40);
+        builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId, e.AuthorityUserId, e.AuthenticatedSessionId }).HasDatabaseName("ix_document_access_unlock_lookup");
+        builder.HasIndex(e => new { e.OrganizationId, e.UnlockRevokedOn }).HasDatabaseName("ix_document_access_unlock_org");
+        builder.HasIndex(e => e.AuthenticatedSessionId).HasDatabaseName("ix_document_access_unlock_session");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_access_unlock_org");
+        builder.HasOne<AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession>().WithMany().HasForeignKey(e => e.AuthenticatedSessionId).HasConstraintName("fk_document_access_unlock_session").OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_document_access_unlock_revisions",
+                "unlock_authorization_revision >= 0 AND unlock_pin_credential_revision >= 1 AND unlock_registration_revision >= 1 AND unlock_record_challenge_policy_version >= 0");
+            t.HasCheckConstraint("ck_document_access_unlock_expiry", "unlock_expires_on > unlock_created_on AND unlock_expires_on <= unlock_created_on + interval '30 minutes'");
+            t.HasCheckConstraint("ck_document_access_unlock_revocation", "(unlock_revoked_on IS NULL AND unlock_revocation_reason IS NULL) OR (unlock_revoked_on IS NOT NULL AND unlock_revocation_reason IS NOT NULL)");
+        });
+    }
+}
+
+/// <summary>BL-DOCSEC-01 DS-2a (§5.4): durable throttle counters, one row per (organization, scope, user, lineage); Guid.Empty where a scope has no user or lineage.</summary>
+public sealed class DocumentPinAttemptConfiguration : IEntityTypeConfiguration<DocumentPinAttempt>
+{
+    public const string ScopesSql = "'UserDocumentWindow','UserDocumentConsecutive','UserOrganizationWindow','UserOrganizationVerifyRequests','DocumentAllUsersAlert','UserPinCreationWindow','OrganizationPinCreationWindow'";
+
+    public void Configure(EntityTypeBuilder<DocumentPinAttempt> builder)
+    {
+        builder.MapSnakeCase("document_pin_attempts");
+        builder.HasKey(e => e.DocumentPinAttemptId);
+        builder.Property(e => e.AttemptScopeName).HasMaxLength(40);
+        // The conflict target of the atomic reservation (INSERT ... ON CONFLICT ... DO UPDATE ... RETURNING).
+        builder.HasIndex(e => new { e.OrganizationId, e.AttemptScopeName, e.AuthorityUserId, e.PinProtectionLineageId }).IsUnique().HasDatabaseName("uq_document_pin_attempt_scope");
+        builder.HasIndex(e => new { e.OrganizationId, e.PinProtectionLineageId }).HasDatabaseName("ix_document_pin_attempt_lineage");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_pin_attempt_org");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_document_pin_attempt_scope", $"attempt_scope_name IN ({ScopesSql})");
+            t.HasCheckConstraint("ck_document_pin_attempt_count", "attempt_failure_count >= 0");
+            t.HasCheckConstraint("ck_document_pin_attempt_block", "user_document_blocked_on IS NULL OR attempt_scope_name = 'UserDocumentConsecutive'");
+            t.HasCheckConstraint("ck_document_pin_attempt_alert", "alert_last_raised_on IS NULL OR attempt_scope_name = 'DocumentAllUsersAlert'");
+        });
     }
 }

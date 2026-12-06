@@ -20,7 +20,7 @@ namespace AuthorizationAuthority.Application.Features.Content;
 /// commit proves the staged bytes equal the approved candidate and CAS-advances the trusted head, verify compares an
 /// observed projection with the complete accepted leaf index. No generic signing path exists (A9).
 /// </summary>
-public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacProvider macProvider, ProjectionIntegrityVerifier verifier, IFaultInjector faultInjector, TimeProvider clock, ShareContributorWriteSwitch contributorWrites, AuthorizationAuthority.Application.Features.SearchIndex.ContentRevisionCoordinator? revisionCoordinator = null, IOperationTimingObserver? timing = null, EnvelopeV2AcceptanceSwitch? envelopeV2Acceptance = null, EnvelopeCapabilityFloor? envelopeCapabilityFloor = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
+public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacProvider macProvider, ProjectionIntegrityVerifier verifier, IFaultInjector faultInjector, TimeProvider clock, ShareContributorWriteSwitch contributorWrites, AuthorizationAuthority.Application.Features.SearchIndex.ContentRevisionCoordinator? revisionCoordinator = null, IOperationTimingObserver? timing = null, EnvelopeV2AcceptanceSwitch? envelopeV2Acceptance = null, EnvelopeCapabilityFloor? envelopeCapabilityFloor = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinCrypto? documentPinCrypto = null)
 {
     /// <summary>
     /// E3-M2f-2 (CAP-O7): the one shared capability check of the seven content entry points; the protection census and the search-index
@@ -818,7 +818,7 @@ public sealed partial class ContentService(IAuthorityStore store, IIntegrityMacP
             faultInjector.CrashIfArmed(FaultNames.CrashAfterSearchIndexDerivation);
         }
         // BL-DOCSEC-01 DS-1: registrations and consumed intents, in the accepting transaction, recorded in the checkpoint body.
-        var documentSecurityEntries = ApplyDocumentSecurityPlan(scope, documentSecurityPlan, state.OrganizationId, request.FormRecordId, operationId, head.CommittedContentRevision, now);
+        var documentSecurityEntries = ApplyDocumentSecurityPlan(scope, documentSecurityPlan, state.OrganizationId, request.FormRecordId, operationId, head.CommittedContentRevision, state.AuthorizationRevision, now);
         // E3-M2e DK-8 (AM-3): the complete tuples of the New groups' bindings, always present from CARV 3 (empty when there are none).
         // Phase C16 AC-3: body version 2 carries the operation's intent and restore source (null when none was stated).
         var checkpointBody = new ContentCheckpointBody(request.FormRecordId, head.CommittedContentRevision, operationId, Convert.ToHexStringLower(head.CommittedManifestRoot), Convert.ToHexStringLower(commit.ManifestLeafIndexDigest), commit.ManifestLeafCount, operation.CandidateKeyVersion, bound.AuthorityUserId, state.AuthorizationRevision, correlationId,

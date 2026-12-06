@@ -41,11 +41,20 @@ public sealed partial class ContentService
     /// <summary>The closure reason the backstop records.</summary>
     public const string IntentExpiredReason = "INTENT_EXPIRED";
 
-    // The deployment's availability (DS-1: Secured only). Unit tests and tools without a host get the same.
-    private DocumentSecurityAvailability DocumentAvailability => documentSecurityAvailability ?? DocumentSecurityAvailability.SecuredOnly;
+    // The deployment's availability (DS-2a: Protected where the host offers it, Sealed never). Unit tests and tools without a host get Secured only.
+    private DocumentSecurityAvailability DeploymentAvailability => documentSecurityAvailability ?? DocumentSecurityAvailability.SecuredOnly;
 
-    /// <summary>One element of the optional <c>document_security_intents_consumed</c> array of a <c>ContentHeadCommitted</c> body.</summary>
-    internal sealed record DocumentSecurityCheckpointEntry(Guid DocumentAttachmentIntentId, Guid FileAttachmentId, string IntentKindName, string DocumentSecurityLevel, bool RegistrationCreated, long? RegistrationRevision);
+    /// <summary>The deployment's availability for one organization: Protected only once the organization's K_pin is proven (§5.9.1, §9.4).</summary>
+    private Task<DocumentSecurityAvailability> OrganizationAvailabilityAsync(IAuthorityScope scope, Guid organizationId, CancellationToken cancellationToken) =>
+        DocumentPinKeys.AvailabilityAsync(scope, organizationId, DeploymentAvailability, cancellationToken);
+
+    /// <summary>
+    /// One element of the optional <c>document_security_intents_consumed</c> array of a <c>ContentHeadCommitted</c> body. DS-2a: a Protected
+    /// registration created by the commit carries its <c>document_protection_established</c> body (the verifier material, never the PIN), so the
+    /// content stream alone rebuilds it (one journal entry per content revision; non-advancing for authorization).
+    /// </summary>
+    internal sealed record DocumentSecurityCheckpointEntry(Guid DocumentAttachmentIntentId, Guid FileAttachmentId, string IntentKindName, string DocumentSecurityLevel, bool RegistrationCreated, long? RegistrationRevision,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] object? DocumentProtectionEstablished = null);
 
     /// <summary>The verified, not yet applied, effect of the Commit rules (applied only after every abort check of the commit passed).</summary>
     private sealed record DocumentSecurityCommitPlan(IReadOnlyList<(DocumentAttachmentIntent Intent, bool CreateRegistration, string Level)> Consumed)
@@ -123,8 +132,9 @@ public sealed partial class ContentService
         }
 
         var (policyRow, policy) = await DocumentSecurityGoverningEntry.ReadPolicyAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);
-        var effective = DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, DocumentAvailability);
-        if (request.RequestedDocumentSecurityLevel is { } requested && DocumentSecurityLevels.IsKnown(requested) && !DocumentAvailability.IsAvailable(requested))
+        var availability = await OrganizationAvailabilityAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var effective = DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, availability);
+        if (request.RequestedDocumentSecurityLevel is { } requested && DocumentSecurityLevels.IsKnown(requested) && !availability.IsAvailable(requested))
         {
             throw new AuthorityException(DocumentSecurityErrorCodes.LevelUnavailable, 422, false, $"{requested} documents are not available");
         }
@@ -150,7 +160,7 @@ public sealed partial class ContentService
         {
             case DocumentIntentKinds.NewDocument:
                 intent.FileAttachmentId = Guid.CreateVersion7();
-                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireNewDocumentLevel(request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireNewDocumentLevel(request.RequestedDocumentSecurityLevel, effective, availability);
                 break;
             case DocumentIntentKinds.Replacement:
             {
@@ -159,7 +169,7 @@ public sealed partial class ContentService
                 intent.FileAttachmentId = target.ManifestItemId;
                 intent.ReplacedAttachmentVersionNumber = acceptedVersion;
                 var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
-                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, availability);
                 break;
             }
 
@@ -190,7 +200,7 @@ public sealed partial class ContentService
                     sourceLevel = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
                 }
 
-                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(sourceLevel, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(sourceLevel, request.RequestedDocumentSecurityLevel, effective, availability);
                 break;
             }
 
@@ -210,7 +220,7 @@ public sealed partial class ContentService
                 intent.ImportBindingBasisName = basis;
                 intent.BoundContentSha256 = contentSha256;
                 var current = await RequireResolvedLevelAsync(scope, state.OrganizationId, target.ManifestItemId, cancellationToken).ConfigureAwait(false);
-                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireExistingDocumentLevel(current, request.RequestedDocumentSecurityLevel, effective, availability);
                 break;
             }
 
@@ -222,13 +232,16 @@ public sealed partial class ContentService
                 intent.ImportManifestDigest = manifestDigest;
                 intent.ImportAttachmentOrdinal = ordinal;
                 intent.BoundContentSha256 = contentSha256;
-                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireNewDocumentLevel(request.RequestedDocumentSecurityLevel, effective, DocumentAvailability);
+                intent.IntendedDocumentSecurityLevel = DocumentSecurityRules.RequireNewDocumentLevel(request.RequestedDocumentSecurityLevel, effective, availability);
                 break;
             }
 
             default:
                 throw new AuthorityException(DocumentSecurityErrorCodes.IntentInvalid, 422, false, "unknown intent kind");
         }
+
+        // BL-DOCSEC-01 DS-2a: the PIN rules of the intent (a new Protected document's verifier, the unlock of a Protected document, a restore copy).
+        await ApplyIntentPinRulesAsync(scope, state, actor, bound, graph, intent, request, now, cancellationToken).ConfigureAwait(false);
 
         if (request.IntentKind is DocumentIntentKinds.NewDocument or DocumentIntentKinds.Replacement)
         {
@@ -392,6 +405,7 @@ public sealed partial class ContentService
         intent.IntentStateName = DocumentIntentStateNames.Abandoned;
         intent.IntentClosedOn = clock.GetUtcNow();
         intent.IntentClosureReasonCode = reasonCode;
+        PurgePendingPin(intent); // DS-2a: the pending verifier never outlives the open intent (same update as the closure).
         AuditJournal.Append(scope, state, IntentAbandonedEvent, new
         {
             document_attachment_intent_id = intent.DocumentAttachmentIntentId,
@@ -441,6 +455,11 @@ public sealed partial class ContentService
         import_attachment_ordinal = intent.ImportAttachmentOrdinal,
         import_binding_basis_name = intent.ImportBindingBasisName,
         intent_authorization_revision = intent.IntentAuthorizationRevision,
+        // DS-2a: the pending protection's identity (never the verifier: it is journalled when Commit establishes the protection).
+        pending_pin_protection_lineage_id = intent.PendingPinProtectionLineageId,
+        pending_pin_protection_key_version = intent.PendingPinProtectionKeyVersion,
+        pending_pin_credential_revision = intent.PendingPinCredentialRevision,
+        bound_pin_credential_revision = intent.BoundPinCredentialRevision,
         intent_created_on = intent.IntentCreatedOn,
         intent_expires_on = intent.IntentExpiresOn,
         correlation_id = correlationId,
@@ -827,6 +846,7 @@ public sealed partial class ContentService
         }
 
         var (policyRow, policy) = await DocumentSecurityGoverningEntry.ReadPolicyAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
+        var availability = await OrganizationAvailabilityAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         var enforced = DocumentSecurityGoverningEntry.EnforcementActive(policyRow);
         var intents = (await scope.DocumentSecurity.GetOpenIntentsAsync(organizationId, produced.Select(p => p.FileAttachmentId).ToList(), cancellationToken).ConfigureAwait(false))
             .Where(i => i.FormRecordId == formRecordId).ToList();
@@ -911,16 +931,20 @@ public sealed partial class ContentService
                 throw new AuthorityException(DocumentSecurityErrorCodes.FieldNotRegistered, 409, false, "the field is no longer a registered File field");
             }
 
-            var effective = DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, DocumentAvailability);
+            var effective = DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, availability);
             var level = matched.IntendedDocumentSecurityLevel;
             if (matched.ReplacedAttachmentVersionNumber is null && matched.IntentKindName is DocumentIntentKinds.NewDocument or DocumentIntentKinds.Import)
             {
-                DocumentSecurityRules.RequireNewDocumentLevel(level, effective, DocumentAvailability);
+                DocumentSecurityRules.RequireNewDocumentLevel(level, effective, availability);
             }
             else
             {
-                DocumentSecurityRules.RequireExistingDocumentLevel(level, null, effective, DocumentAvailability);
+                DocumentSecurityRules.RequireExistingDocumentLevel(level, null, effective, availability);
             }
+
+            // Rule 5 (DS-2a): the PIN credential the intent was registered against is still the document's; a Protected new document or
+            // restore copy carries its complete pending verifier.
+            await RequirePinRuleAtCommitAsync(scope, organizationId, matched, isNew, registrations.GetValueOrDefault(fileAttachmentId), level, cancellationToken).ConfigureAwait(false);
 
             if (matched.IntentKindName == DocumentIntentKinds.Import)
             {
@@ -970,7 +994,7 @@ public sealed partial class ContentService
 
             if (!isNew && levels.TryGetValue(fileAttachmentId, out var resolved) && !string.Equals(resolved.DocumentSecurityLevel, level, StringComparison.Ordinal))
             {
-                // Rule 5 hook: a level change has no issuer in DS-1; a replacement keeps the registered level.
+                // A replacement keeps the registered level (the level changes only through the owner commands, which rule 5 above detects).
                 throw new AuthorityException(DocumentSecurityErrorCodes.CommitIntentMismatch, 409, false, "the intent's level is not the document's registered level");
             }
 
@@ -1033,7 +1057,7 @@ public sealed partial class ContentService
     }
 
     /// <summary>Applies a verified plan in the accepting transaction: registrations and consumed intents; returns the checkpoint body entries.</summary>
-    private static List<DocumentSecurityCheckpointEntry>? ApplyDocumentSecurityPlan(IAuthorityScope scope, DocumentSecurityCommitPlan plan, Guid organizationId, Guid formRecordId, Guid operationId, long committedContentRevision, DateTimeOffset now)
+    private static List<DocumentSecurityCheckpointEntry>? ApplyDocumentSecurityPlan(IAuthorityScope scope, DocumentSecurityCommitPlan plan, Guid organizationId, Guid formRecordId, Guid operationId, long committedContentRevision, long authorizationRevision, DateTimeOffset now)
     {
         if (plan.Consumed.Count == 0)
         {
@@ -1047,6 +1071,7 @@ public sealed partial class ContentService
             intent.IntentClosedOn = now;
             intent.ConsumedByContentChangeOperationId = operationId;
             long? revision = null;
+            object? established = null;
             if (createRegistration)
             {
                 var registration = new DocumentSecurityRegistration
@@ -1061,11 +1086,18 @@ public sealed partial class ContentService
                     RegisteredOnContentRevision = committedContentRevision,
                     RegistrationCreatedOn = now,
                 };
+                if (level == DocumentSecurityLevels.Protected)
+                {
+                    // DS-2a (§5.2, §10.4): the protection the intent prepared becomes the registration's (a new lineage, or the restore source's).
+                    established = EstablishProtection(registration, intent, authorizationRevision);
+                }
+
                 scope.DocumentSecurity.AddRegistration(registration);
                 revision = registration.RegistrationRevision;
             }
 
-            entries.Add(new DocumentSecurityCheckpointEntry(intent.DocumentAttachmentIntentId, intent.FileAttachmentId, intent.IntentKindName, level, createRegistration, revision));
+            PurgePendingPin(intent); // the pending verifier is purged in the update that consumes the intent
+            entries.Add(new DocumentSecurityCheckpointEntry(intent.DocumentAttachmentIntentId, intent.FileAttachmentId, intent.IntentKindName, level, createRegistration, revision, established));
         }
 
         return entries;
@@ -1079,7 +1111,7 @@ public sealed partial class ContentService
     /// Each attachment's level: its registration; without one, Secured with revision 0 before the cut-over or for a legacy attachment;
     /// otherwise registration missing (reported as Sealed so a consumer that ignores the flag still releases nothing).
     /// </summary>
-    private static async Task<Dictionary<Guid, AttachmentDocumentSecurity>> AttachmentLevelsAsync(IAuthorityScope scope, Guid organizationId, List<Guid> fileAttachmentIds, CancellationToken cancellationToken)
+    internal static async Task<Dictionary<Guid, AttachmentDocumentSecurity>> AttachmentLevelsAsync(IAuthorityScope scope, Guid organizationId, List<Guid> fileAttachmentIds, CancellationToken cancellationToken)
     {
         var result = new Dictionary<Guid, AttachmentDocumentSecurity>();
         if (fileAttachmentIds.Count == 0)
@@ -1240,7 +1272,12 @@ public sealed partial class ContentService
         var decision = level.DocumentSecurityLevel switch
         {
             DocumentSecurityLevels.Secured => Decide(true, null),
-            DocumentSecurityLevels.Protected => Decide(false, exportPurpose ? DocumentSecurityErrorCodes.WithheldFromExport : DocumentSecurityErrorCodes.PinRequired),
+            // DS-2a: export and governance purposes withhold Protected documents; an interactive download or stream recheck needs a valid
+            // document unlock of the caller in this live session (§5.5, §5.10).
+            DocumentSecurityLevels.Protected when exportPurpose => Decide(false, DocumentSecurityErrorCodes.WithheldFromExport),
+            DocumentSecurityLevels.Protected => await HasValidDocumentUnlockAsync(scope, state, actor, bound, request.FileAttachmentId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false)
+                ? Decide(true, null)
+                : Decide(false, DocumentSecurityErrorCodes.PinRequired),
             _ => Decide(false, DocumentSecurityErrorCodes.LevelUnavailable),
         };
         if (decision.Released)
@@ -1302,8 +1339,9 @@ public sealed partial class ContentService
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var (state, _) = await RequireOrganizationOwnerAsync(scope, actor, organizationId, cancellationToken).ConfigureAwait(false);
         var (row, policy) = await DocumentSecurityGoverningEntry.ReadPolicyAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
+        var availability = await OrganizationAvailabilityAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         return new DocumentSecurityPolicyView(organizationId, policy.PermittedLevels, policy.MinimumLevel, row?.DocumentSecurityPolicyRevision ?? 0, row?.EnforcementPhaseName ?? DocumentSecurityEnforcementPhaseNames.IntentsRecorded,
-            row?.EnforcementCutOverContentRevision, row?.EnforcementActivatedOn, [.. DocumentSecurityLevels.Ordered.Where(DocumentAvailability.IsAvailable)], row is null, state.AuthorizationRevision);
+            row?.EnforcementCutOverContentRevision, row?.EnforcementActivatedOn, [.. DocumentSecurityLevels.Ordered.Where(availability.IsAvailable)], row is null, state.AuthorizationRevision);
     }
 
     /// <summary>
@@ -1317,10 +1355,11 @@ public sealed partial class ContentService
         await RequireOrganizationOwnerAsync(scope, actor, organizationId, cancellationToken).ConfigureAwait(false);
         var (row, current) = await DocumentSecurityGoverningEntry.ReadPolicyAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         var revision = row?.DocumentSecurityPolicyRevision ?? 0;
+        var availability = await OrganizationAvailabilityAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         DocumentSecurityOrganizationPolicy proposed;
         try
         {
-            proposed = DocumentSecurityRules.ValidateProposedPolicy(request.PermittedDocumentSecurityLevels, request.MinimumDocumentSecurityLevel, DocumentAvailability);
+            proposed = DocumentSecurityRules.ValidateProposedPolicy(request.PermittedDocumentSecurityLevels, request.MinimumDocumentSecurityLevel, availability);
         }
         catch (AuthorityException ex)
         {
@@ -1335,8 +1374,8 @@ public sealed partial class ContentService
             foreach (var fieldId in fileFields)
             {
                 var entry = DocumentSecurityGoverningEntry.Find(versions, fieldId)!.Entry;
-                var before = DocumentSecurityRules.Effective(entry.DocumentSecurity, current, DocumentAvailability);
-                var after = DocumentSecurityRules.Effective(entry.DocumentSecurity, proposed, DocumentAvailability);
+                var before = DocumentSecurityRules.Effective(entry.DocumentSecurity, current, availability);
+                var after = DocumentSecurityRules.Effective(entry.DocumentSecurity, proposed, availability);
                 if (!before.EffectivePermittedLevels.SequenceEqual(after.EffectivePermittedLevels) || before.EffectiveMinimumLevel != after.EffectiveMinimumLevel || before.EffectiveDefaultLevel != after.EffectiveDefaultLevel)
                 {
                     changed++;
@@ -1372,8 +1411,9 @@ public sealed partial class ContentService
 
         var (row, policy) = await DocumentSecurityGoverningEntry.ReadPolicyAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         var pending = await scope.FindPendingFormVersionPublicationAsync(organizationId, formDefinitionId, cancellationToken).ConfigureAwait(false) is not null;
+        var availability = await OrganizationAvailabilityAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         return new FieldDocumentSecuritySettingsView(organizationId, formDefinitionId, fieldDefinitionId, governing.FormVersionNumber, DocumentSecurityRules.FieldSettingsOrDefault(governing.Entry.DocumentSecurity),
-            DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, DocumentAvailability), row?.DocumentSecurityPolicyRevision ?? 0, pending);
+            DocumentSecurityRules.Effective(governing.Entry.DocumentSecurity, policy, availability), row?.DocumentSecurityPolicyRevision ?? 0, pending);
     }
 
     private static async Task<(OrganizationAuthorizationState State, BoundActor Bound)> RequireOrganizationOwnerAsync(IAuthorityScope scope, VerifiedActor actor, Guid organizationId, CancellationToken cancellationToken)

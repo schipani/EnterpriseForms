@@ -23,6 +23,18 @@ public sealed record DocumentSecurityAvailability(bool ProtectedAvailable, bool 
     };
 
     public IReadOnlyList<string> AvailableLevels => [.. DocumentSecurityLevels.Ordered.Where(IsAvailable)];
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: the deployment that offers Protected documents (Sealed stays unavailable). Protected is still effectively
+    /// available in an organization only once its K_pin is proven (<see cref="ForOrganization"/>).
+    /// </summary>
+    public static DocumentSecurityAvailability ProtectedDeployment { get; } = new(true, false);
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (§5.9.1, §9.4): this deployment's availability for one organization. Protected requires the organization's proven
+    /// <c>document-pin-verifier-v1</c> key, so users never meet a 503 for a level that is offered.
+    /// </summary>
+    public DocumentSecurityAvailability ForOrganization(bool pinKeyProven) => this with { ProtectedAvailable = ProtectedAvailable && pinKeyProven };
 }
 
 /// <summary>The organization policy as the rules read it (permitted set and minimum).</summary>

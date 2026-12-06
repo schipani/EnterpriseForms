@@ -1017,6 +1017,87 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAccessUnlock", b =>
+                {
+                    b.Property<Guid>("DocumentAccessUnlockId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_access_unlock_id");
+
+                    b.Property<Guid>("AuthenticatedSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authenticated_session_id");
+
+                    b.Property<Guid>("AuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_user_id");
+
+                    b.Property<Guid>("FileAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_attachment_id");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<long>("UnlockAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unlock_authorization_revision");
+
+                    b.Property<DateTimeOffset>("UnlockCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_created_on");
+
+                    b.Property<DateTimeOffset>("UnlockExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_expires_on");
+
+                    b.Property<long>("UnlockPinCredentialRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unlock_pin_credential_revision");
+
+                    b.Property<long>("UnlockRecordChallengePolicyVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unlock_record_challenge_policy_version");
+
+                    b.Property<long>("UnlockRegistrationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unlock_registration_revision");
+
+                    b.Property<string>("UnlockRevocationReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("unlock_revocation_reason");
+
+                    b.Property<DateTimeOffset?>("UnlockRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_revoked_on");
+
+                    b.HasKey("DocumentAccessUnlockId");
+
+                    b.HasIndex("AuthenticatedSessionId")
+                        .HasDatabaseName("ix_document_access_unlock_session");
+
+                    b.HasIndex("OrganizationId", "UnlockRevokedOn")
+                        .HasDatabaseName("ix_document_access_unlock_org");
+
+                    b.HasIndex("OrganizationId", "FileAttachmentId", "AuthorityUserId", "AuthenticatedSessionId")
+                        .HasDatabaseName("ix_document_access_unlock_lookup");
+
+                    b.ToTable("document_access_unlocks", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_access_unlock_expiry", "unlock_expires_on > unlock_created_on AND unlock_expires_on <= unlock_created_on + interval '30 minutes'");
+
+                            t.HasCheckConstraint("ck_document_access_unlock_revisions", "unlock_authorization_revision >= 0 AND unlock_pin_credential_revision >= 1 AND unlock_registration_revision >= 1 AND unlock_record_challenge_policy_version >= 0");
+
+                            t.HasCheckConstraint("ck_document_access_unlock_revocation", "(unlock_revoked_on IS NULL AND unlock_revocation_reason IS NULL) OR (unlock_revoked_on IS NOT NULL AND unlock_revocation_reason IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent", b =>
                 {
                     b.Property<Guid>("DocumentAttachmentIntentId")
@@ -1027,6 +1108,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<byte[]>("BoundContentSha256")
                         .HasColumnType("bytea")
                         .HasColumnName("bound_content_sha256");
+
+                    b.Property<long?>("BoundPinCredentialRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bound_pin_credential_revision");
 
                     b.Property<Guid?>("ConsumedByContentChangeOperationId")
                         .HasColumnType("uuid")
@@ -1120,6 +1205,35 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<long?>("PendingPinCredentialRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pending_pin_credential_revision");
+
+                    b.Property<int?>("PendingPinHashParametersVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_pin_hash_parameters_version");
+
+                    b.Property<byte[]>("PendingPinHashSalt")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pending_pin_hash_salt");
+
+                    b.Property<int?>("PendingPinProtectionKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_pin_protection_key_version");
+
+                    b.Property<string>("PendingPinProtectionKeyVersionReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("pending_pin_protection_key_version_reference");
+
+                    b.Property<Guid?>("PendingPinProtectionLineageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pending_pin_protection_lineage_id");
+
+                    b.Property<byte[]>("PendingPinSecretVerifier")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pending_pin_secret_verifier");
+
                     b.Property<int?>("ReplacedAttachmentVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("replaced_attachment_version_number");
@@ -1151,6 +1265,9 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "FileAttachmentId", "IntentStateName")
                         .HasDatabaseName("ix_document_attachment_intent_attachment");
 
+                    b.HasIndex("OrganizationId", "FormRecordId", "IntentStateName")
+                        .HasDatabaseName("ix_document_attachment_intent_record");
+
                     b.HasIndex("OrganizationId", "ImportAuthorizationId", "FormRecordId", "FieldDefinitionId", "ImportAttachmentOrdinal", "ReplacedAttachmentVersionNumber")
                         .IsUnique()
                         .HasDatabaseName("uq_document_attachment_intent_import_document")
@@ -1160,6 +1277,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("document_attachment_intents", "authority", t =>
                         {
+                            t.HasCheckConstraint("ck_document_attachment_intent_bound_pin_revision", "bound_pin_credential_revision IS NULL OR bound_pin_credential_revision >= 1");
+
                             t.HasCheckConstraint("ck_document_attachment_intent_digests", "(intent_token_digest IS NULL OR octet_length(intent_token_digest) = 32) AND (bound_content_sha256 IS NULL OR octet_length(bound_content_sha256) = 32) AND (import_manifest_digest IS NULL OR octet_length(import_manifest_digest) = 32)");
 
                             t.HasCheckConstraint("ck_document_attachment_intent_import_binding_basis", "import_binding_basis_name IS NULL OR (intent_kind_name = 'Import' AND replaced_attachment_version_number IS NOT NULL AND import_binding_basis_name IN ('ProducerChain','Phase1Fallback'))");
@@ -1170,11 +1289,91 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_document_attachment_intent_level", "intended_document_security_level IN ('Secured','Protected','Sealed')");
 
+                            t.HasCheckConstraint("ck_document_attachment_intent_pending_pin", "COALESCE((pending_pin_protection_lineage_id IS NULL AND pending_pin_secret_verifier IS NULL AND pending_pin_hash_salt IS NULL AND pending_pin_hash_parameters_version IS NULL AND pending_pin_protection_key_version IS NULL AND pending_pin_protection_key_version_reference IS NULL AND pending_pin_credential_revision IS NULL) OR (intent_state_name = 'Open' AND intended_document_security_level = 'Protected' AND pending_pin_protection_lineage_id IS NOT NULL AND octet_length(pending_pin_secret_verifier) = 32 AND octet_length(pending_pin_hash_salt) = 16 AND pending_pin_hash_parameters_version >= 1 AND pending_pin_protection_key_version >= 1 AND (pending_pin_credential_revision IS NULL OR pending_pin_credential_revision >= 1)), false)");
+
                             t.HasCheckConstraint("ck_document_attachment_intent_shape", "(intent_kind_name = 'NewDocument' AND intent_token_digest IS NOT NULL AND replaced_attachment_version_number IS NULL AND restore_source_file_attachment_id IS NULL AND import_authorization_id IS NULL) OR (intent_kind_name = 'Replacement' AND intent_token_digest IS NOT NULL AND replaced_attachment_version_number >= 1 AND restore_source_file_attachment_id IS NULL AND import_authorization_id IS NULL) OR (intent_kind_name = 'Restore' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND restore_source_file_attachment_id IS NOT NULL AND restore_source_attachment_version_number >= 1 AND import_authorization_id IS NULL) OR (intent_kind_name = 'Import' AND intent_token_digest IS NULL AND bound_content_sha256 IS NOT NULL AND (replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL AND import_manifest_digest IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_document_attachment_intent_size", "declared_content_size_bytes >= 0 AND intent_expires_on > intent_created_on AND intent_authorization_revision >= 0");
 
                             t.HasCheckConstraint("ck_document_attachment_intent_state", "(intent_state_name = 'Open' AND intent_closed_on IS NULL AND intent_closure_reason_code IS NULL AND consumed_by_content_change_operation_id IS NULL) OR (intent_state_name = 'Consumed' AND intent_closed_on IS NOT NULL AND intent_closure_reason_code IS NULL AND consumed_by_content_change_operation_id IS NOT NULL AND bound_content_sha256 IS NOT NULL) OR (intent_state_name = 'Abandoned' AND intent_closed_on IS NOT NULL AND intent_closure_reason_code IS NOT NULL AND consumed_by_content_change_operation_id IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt", b =>
+                {
+                    b.Property<Guid>("DocumentPinAttemptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_pin_attempt_id");
+
+                    b.Property<DateTimeOffset?>("AlertLastRaisedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("alert_last_raised_on");
+
+                    b.Property<int>("AttemptFailureCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_failure_count");
+
+                    b.Property<DateTimeOffset?>("AttemptLastFailureOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_last_failure_on");
+
+                    b.Property<Guid?>("AttemptLastReservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_last_reservation_id");
+
+                    b.Property<DateTimeOffset?>("AttemptLockoutUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_lockout_until");
+
+                    b.Property<DateTimeOffset>("AttemptRowModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_row_modified_on");
+
+                    b.Property<string>("AttemptScopeName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("attempt_scope_name");
+
+                    b.Property<DateTimeOffset>("AttemptWindowStartedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_window_started_on");
+
+                    b.Property<Guid>("AuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_user_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("PinProtectionLineageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pin_protection_lineage_id");
+
+                    b.Property<DateTimeOffset?>("UserDocumentBlockedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("user_document_blocked_on");
+
+                    b.HasKey("DocumentPinAttemptId");
+
+                    b.HasIndex("OrganizationId", "PinProtectionLineageId")
+                        .HasDatabaseName("ix_document_pin_attempt_lineage");
+
+                    b.HasIndex("OrganizationId", "AttemptScopeName", "AuthorityUserId", "PinProtectionLineageId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_pin_attempt_scope");
+
+                    b.ToTable("document_pin_attempts", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_pin_attempt_alert", "alert_last_raised_on IS NULL OR attempt_scope_name = 'DocumentAllUsersAlert'");
+
+                            t.HasCheckConstraint("ck_document_pin_attempt_block", "user_document_blocked_on IS NULL OR attempt_scope_name = 'UserDocumentConsecutive'");
+
+                            t.HasCheckConstraint("ck_document_pin_attempt_count", "attempt_failure_count >= 0");
+
+                            t.HasCheckConstraint("ck_document_pin_attempt_scope", "attempt_scope_name IN ('UserDocumentWindow','UserDocumentConsecutive','UserOrganizationWindow','UserOrganizationVerifyRequests','DocumentAllUsersAlert','UserPinCreationWindow','OrganizationPinCreationWindow')");
                         });
                 });
 
@@ -1242,9 +1441,47 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
-                    b.Property<Guid>("RegisteredByContentChangeOperationId")
+                    b.Property<long>("PinCredentialRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("pin_credential_revision");
+
+                    b.Property<int?>("PinHashParametersVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pin_hash_parameters_version");
+
+                    b.Property<byte[]>("PinHashSalt")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pin_hash_salt");
+
+                    b.Property<int?>("PinProtectionKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pin_protection_key_version");
+
+                    b.Property<string>("PinProtectionKeyVersionReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("pin_protection_key_version_reference");
+
+                    b.Property<Guid?>("PinProtectionLineageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pin_protection_lineage_id");
+
+                    b.Property<string>("PinProtectionStateName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("pin_protection_state_name");
+
+                    b.Property<byte[]>("PinSecretVerifier")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pin_secret_verifier");
+
+                    b.Property<Guid?>("RegisteredByContentChangeOperationId")
                         .HasColumnType("uuid")
                         .HasColumnName("registered_by_content_change_operation_id");
+
+                    b.Property<Guid?>("RegisteredBySecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registered_by_security_command_id");
 
                     b.Property<long>("RegisteredOnContentRevision")
                         .HasColumnType("bigint")
@@ -1253,6 +1490,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RegistrationCreatedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("registration_created_on");
+
+                    b.Property<DateTimeOffset?>("RegistrationModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registration_modified_on");
 
                     b.Property<long>("RegistrationRevision")
                         .HasColumnType("bigint")
@@ -1267,11 +1508,19 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "FormRecordId")
                         .HasDatabaseName("ix_document_security_registration_record");
 
+                    b.HasIndex("OrganizationId", "PinProtectionLineageId")
+                        .HasDatabaseName("ix_document_security_registration_lineage")
+                        .HasFilter("pin_protection_lineage_id IS NOT NULL");
+
                     b.ToTable("document_security_registrations", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_document_security_registration_level", "document_security_level IN ('Secured','Protected','Sealed')");
 
-                            t.HasCheckConstraint("ck_document_security_registration_revision", "registration_revision >= 1 AND registered_on_content_revision >= 1");
+                            t.HasCheckConstraint("ck_document_security_registration_origin", "(registered_by_content_change_operation_id IS NOT NULL AND registered_by_security_command_id IS NULL AND registered_on_content_revision >= 1) OR (registered_by_content_change_operation_id IS NULL AND registered_by_security_command_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_document_security_registration_pin", "COALESCE((pin_protection_state_name IS NULL AND pin_protection_lineage_id IS NULL AND pin_secret_verifier IS NULL AND pin_hash_salt IS NULL AND pin_hash_parameters_version IS NULL AND pin_protection_key_version IS NULL AND pin_protection_key_version_reference IS NULL AND pin_credential_revision = 0 AND document_security_level <> 'Protected') OR (pin_protection_state_name = 'Active' AND document_security_level = 'Protected' AND pin_protection_lineage_id IS NOT NULL AND octet_length(pin_secret_verifier) = 32 AND octet_length(pin_hash_salt) = 16 AND pin_hash_parameters_version >= 1 AND pin_protection_key_version >= 1 AND pin_credential_revision >= 1) OR (pin_protection_state_name = 'PinResetRequired' AND document_security_level = 'Protected' AND pin_protection_lineage_id IS NOT NULL AND pin_credential_revision >= 1) OR (pin_protection_state_name = 'Removed' AND document_security_level = 'Secured' AND pin_protection_lineage_id IS NOT NULL AND pin_secret_verifier IS NULL AND pin_hash_salt IS NULL AND pin_hash_parameters_version IS NULL AND pin_protection_key_version IS NULL AND pin_protection_key_version_reference IS NULL AND pin_credential_revision >= 1), false)");
+
+                            t.HasCheckConstraint("ck_document_security_registration_revision", "registration_revision >= 1 AND registered_on_content_revision >= 0 AND pin_credential_revision >= 0");
                         });
                 });
 
@@ -2671,6 +2920,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("key_modified_on");
 
+                    b.Property<DateTimeOffset?>("KeyProvenOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("key_proven_on");
+
                     b.Property<string>("KeyPurposeName")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -2698,6 +2951,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("provider_key_name");
+
+                    b.Property<string>("ProviderKeyVersionReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("provider_key_version_reference");
 
                     b.Property<string>("ProviderName")
                         .IsRequired()
@@ -8063,6 +8321,24 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_manifest_leaf_commit");
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAccessUnlock", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
+                        .WithMany()
+                        .HasForeignKey("AuthenticatedSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_access_unlock_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_access_unlock_org");
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent", b =>
                 {
                     b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
@@ -8072,6 +8348,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_document_attachment_intent_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_pin_attempt_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment", b =>

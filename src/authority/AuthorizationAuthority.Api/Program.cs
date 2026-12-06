@@ -176,7 +176,10 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationLanguageEntitlementService>(); // BL-LANG-01
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogReconciliationService>();
         // Phase C15: record access challenges (Authority-held passphrase hashes, unlocks and throttling; no security command, no revision change).
-        builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IChallengeSecretHasher, AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IChallengeSecretHasher>(sp => sp.GetRequiredService<AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>());
+        // BL-DOCSEC-01 DS-2a: the document PIN derivation is the same Argon2id implementation (its own salt and parameters version).
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IDocumentPinSecretDerivation>(sp => sp.GetRequiredService<AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>());
         // C15 review M2: process-wide Argon2id concurrency bound and per-user verify rate limit (section RecordChallenges; validated at start-up).
         var recordChallengeOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions.SectionName)
             .Get<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions>() ?? new AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions();
@@ -188,6 +191,11 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordSecurityPolicyService>(); // Phase C15 outstanding
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeRecoveryService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Retention.RetentionPurgeService>(); // Phase C16
+        // BL-DOCSEC-01 DS-2a: document PIN hashing shares the C15 Argon2id concurrency bound (with a per-organization share); K_pin through the
+        // configured IIntegrityMacProvider; the operator-plane K_pin ceremony and runbook unlock revocation.
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinHashingGate>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinCrypto>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinOperatorService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).

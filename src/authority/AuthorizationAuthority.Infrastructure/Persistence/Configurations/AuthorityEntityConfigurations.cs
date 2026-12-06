@@ -423,6 +423,7 @@ public sealed class IntegrityKeyRegistrationConfiguration : IEntityTypeConfigura
         builder.Property(e => e.KeyPurposeName).HasMaxLength(60);
         builder.Property(e => e.ProviderName).HasMaxLength(40);
         builder.Property(e => e.ProviderKeyName).HasMaxLength(200);
+        builder.Property(e => e.ProviderKeyVersionReference).HasMaxLength(200); // BL-DOCSEC-01 DS-2a (§5.9.4)
         builder.HasIndex(e => new { e.OrganizationId, e.KeyPurposeName }).IsUnique().HasDatabaseName("uq_integrity_key_org_purpose");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_integrity_key_org");
     }

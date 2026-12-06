@@ -1,3 +1,6 @@
+using DocumentSecurityRegistrationRow = AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration;
+using DocumentAccessUnlockRow = AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAccessUnlock;
+using DocumentPinAttemptRow = AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt;
 using AuthorizationAuthority.Domain.Features.Catalogue;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Domain.Features.Content;
@@ -248,6 +251,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent> DocumentIntents { get; } = [];
     public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration> DocumentRegistrations { get; } = [];
     public List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment> DocumentLegacyAttachments { get; } = [];
+    public List<DocumentAccessUnlockRow> DocumentUnlocks { get; } = [];
+    public List<DocumentPinAttemptRow> DocumentPinAttempts { get; } = [];
 
     private InMemoryDocumentSecurityStore? documentSecurity;
 
@@ -349,6 +354,156 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment>> GetOrganizationLegacyAttachmentsAsync(Guid organizationId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.DocumentLegacyAttachments.Where(l => l.OrganizationId == organizationId).OrderBy(l => l.FileAttachmentId).ToList());
+
+        // ---- BL-DOCSEC-01 DS-2a (the in-memory store has no transactions; counter updates are atomic under one lock) ----
+
+        public Task<List<DocumentSecurityRegistrationRow>> GetRecordRegistrationsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentRegistrations.Where(r => r.OrganizationId == organizationId && r.FormRecordId == formRecordId).OrderBy(r => r.FileAttachmentId).ToList());
+
+        public Task<List<DocumentSecurityRegistrationRow>> GetLineageRegistrationsAsync(Guid organizationId, Guid pinProtectionLineageId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentRegistrations.Where(r => r.OrganizationId == organizationId && r.PinProtectionLineageId == pinProtectionLineageId).OrderBy(r => r.FileAttachmentId).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>> GetRecordOpenIntentsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.DocumentIntents.Where(i => i.OrganizationId == organizationId && i.FormRecordId == formRecordId && i.IntentStateName == "Open").OrderBy(i => i.DocumentAttachmentIntentId).ToList());
+
+        public void AddUnlock(DocumentAccessUnlockRow unlock)
+        {
+            lock (owner.DocumentUnlocks)
+            {
+                owner.DocumentUnlocks.Add(unlock);
+            }
+        }
+
+        public Task<List<DocumentAccessUnlockRow>> GetUnrevokedUnlocksAsync(Guid organizationId, Guid fileAttachmentId, Guid authorityUserId, Guid authenticatedSessionId, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentUnlocks)
+            {
+                return Task.FromResult(owner.DocumentUnlocks.Where(u => u.OrganizationId == organizationId && u.FileAttachmentId == fileAttachmentId && u.AuthorityUserId == authorityUserId
+                    && u.AuthenticatedSessionId == authenticatedSessionId && u.UnlockRevokedOn == null).OrderBy(u => u.DocumentAccessUnlockId).ToList());
+            }
+        }
+
+        public Task<List<DocumentAccessUnlockRow>> GetUnrevokedUnlocksForAttachmentsAsync(Guid organizationId, IReadOnlyCollection<Guid> fileAttachmentIds, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentUnlocks)
+            {
+                return Task.FromResult(owner.DocumentUnlocks.Where(u => u.OrganizationId == organizationId && fileAttachmentIds.Contains(u.FileAttachmentId) && u.UnlockRevokedOn == null)
+                    .OrderBy(u => u.DocumentAccessUnlockId).ToList());
+            }
+        }
+
+        public Task<List<DocumentAccessUnlockRow>> GetOrganizationUnrevokedUnlocksAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentUnlocks)
+            {
+                return Task.FromResult(owner.DocumentUnlocks.Where(u => u.OrganizationId == organizationId && u.UnlockRevokedOn == null).OrderBy(u => u.DocumentAccessUnlockId).ToList());
+            }
+        }
+
+        private static DocumentPinAttemptRow Snapshot(DocumentPinAttemptRow a) => new()
+        {
+            DocumentPinAttemptId = a.DocumentPinAttemptId, OrganizationId = a.OrganizationId, AttemptScopeName = a.AttemptScopeName, AuthorityUserId = a.AuthorityUserId,
+            PinProtectionLineageId = a.PinProtectionLineageId, AttemptWindowStartedOn = a.AttemptWindowStartedOn, AttemptFailureCount = a.AttemptFailureCount,
+            AttemptLastFailureOn = a.AttemptLastFailureOn, AttemptLockoutUntil = a.AttemptLockoutUntil, UserDocumentBlockedOn = a.UserDocumentBlockedOn,
+            AlertLastRaisedOn = a.AlertLastRaisedOn, AttemptLastReservationId = a.AttemptLastReservationId, AttemptRowModifiedOn = a.AttemptRowModifiedOn,
+        };
+
+        public Task<List<DocumentPinAttemptRow>> ReadAttemptsAsync(Guid organizationId, Guid authorityUserId, Guid pinProtectionLineageId, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                return Task.FromResult(owner.DocumentPinAttempts.Where(a => a.OrganizationId == organizationId && a.AuthorityUserId == authorityUserId
+                    && (a.PinProtectionLineageId == pinProtectionLineageId || a.PinProtectionLineageId == Guid.Empty)).Select(Snapshot).ToList());
+            }
+        }
+
+        public Task<List<DocumentPinAttemptRow>> ReadLineageAttemptsAsync(Guid organizationId, Guid pinProtectionLineageId, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                return Task.FromResult(owner.DocumentPinAttempts.Where(a => a.OrganizationId == organizationId && a.PinProtectionLineageId == pinProtectionLineageId).Select(Snapshot).ToList());
+            }
+        }
+
+        public Task<DocumentPinAttemptRow> IncrementAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DateTimeOffset now, TimeSpan? window, Guid reservationId,
+            CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                var row = owner.DocumentPinAttempts.FirstOrDefault(a => a.OrganizationId == organizationId && a.AttemptScopeName == attemptScopeName && a.AuthorityUserId == authorityUserId && a.PinProtectionLineageId == pinProtectionLineageId);
+                if (row is null)
+                {
+                    row = new DocumentPinAttemptRow
+                    {
+                        DocumentPinAttemptId = Guid.CreateVersion7(), OrganizationId = organizationId, AttemptScopeName = attemptScopeName, AuthorityUserId = authorityUserId,
+                        PinProtectionLineageId = pinProtectionLineageId, AttemptWindowStartedOn = now, AttemptFailureCount = 0,
+                    };
+                    owner.DocumentPinAttempts.Add(row);
+                }
+                else if (window is { } w && row.AttemptWindowStartedOn <= now - w)
+                {
+                    row.AttemptWindowStartedOn = now;
+                    row.AttemptFailureCount = 0;
+                }
+
+                row.AttemptFailureCount++;
+                row.AttemptLastFailureOn = now;
+                row.AttemptLastReservationId = reservationId;
+                row.AttemptRowModifiedOn = now;
+                return Task.FromResult(Snapshot(row));
+            }
+        }
+
+        public Task ChangeAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, AuthorizationAuthority.Application.Common.Ports.DocumentPinAttemptChange change, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                var row = owner.DocumentPinAttempts.FirstOrDefault(a => a.OrganizationId == organizationId && a.AttemptScopeName == attemptScopeName && a.AuthorityUserId == authorityUserId && a.PinProtectionLineageId == pinProtectionLineageId);
+                if (row is not null)
+                {
+                    row.AttemptFailureCount = change.ResetFailureCount ? 0 : Math.Max(row.AttemptFailureCount + change.FailureCountDelta, 0);
+                    row.AttemptLockoutUntil = change.ClearLockout ? null : change.SetLockoutUntil ?? row.AttemptLockoutUntil;
+                    row.UserDocumentBlockedOn = change.ClearBlock ? null : row.UserDocumentBlockedOn ?? change.SetBlockedOn;
+                    row.AlertLastRaisedOn = change.SetAlertRaisedOn ?? row.AlertLastRaisedOn;
+                    row.AttemptRowModifiedOn = now;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task ResetLineageCountersAsync(Guid organizationId, Guid pinProtectionLineageId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                foreach (var row in owner.DocumentPinAttempts.Where(a => a.OrganizationId == organizationId && a.PinProtectionLineageId == pinProtectionLineageId
+                    && a.AttemptScopeName is "UserDocumentWindow" or "UserDocumentConsecutive"))
+                {
+                    row.AttemptFailureCount = 0;
+                    row.AttemptLockoutUntil = null;
+                    row.AttemptRowModifiedOn = now;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task ClearLineageAttemptsAsync(Guid organizationId, Guid pinProtectionLineageId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            lock (owner.DocumentPinAttempts)
+            {
+                foreach (var row in owner.DocumentPinAttempts.Where(a => a.OrganizationId == organizationId && a.PinProtectionLineageId == pinProtectionLineageId
+                    && a.AttemptScopeName is "UserDocumentWindow" or "UserDocumentConsecutive" or "DocumentAllUsersAlert"))
+                {
+                    row.AttemptFailureCount = 0;
+                    row.AttemptLockoutUntil = null;
+                    row.UserDocumentBlockedOn = null;
+                    row.AttemptRowModifiedOn = now;
+                }
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private InMemoryRecordChallengeStore? recordChallenges;

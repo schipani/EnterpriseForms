@@ -54,6 +54,7 @@ public sealed partial class ProjectionIntegrityBoundaryTests
             [
                 "AuthorizationAuthority.Application/Features/Authorization/PermissionCheckService.cs",
                 "AuthorizationAuthority.Application/Features/Catalogue/SearchCatalogueService.cs",
+                "AuthorizationAuthority.Application/Features/Content/ContentService.DocumentPin.cs", // BL-DOCSEC-01 DS-2a: the PIN target (permission before any PIN), one pin, one completion
                 "AuthorizationAuthority.Application/Features/Content/ContentService.DocumentSecurity.cs", // BL-DOCSEC-01 DS-1: the content-release decision, one pin, one completion
                 "AuthorizationAuthority.Application/Features/Content/ContentService.cs",
                 "AuthorizationAuthority.Application/Features/Exports/ExportAuthorizationService.Governance.cs", // C17 review C17-B1: governance holders, pinned and completed

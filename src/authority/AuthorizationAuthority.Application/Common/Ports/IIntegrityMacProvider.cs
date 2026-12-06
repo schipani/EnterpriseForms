@@ -3,7 +3,12 @@ using AuthorizationAuthority.Domain.Features.Keys;
 namespace AuthorizationAuthority.Application.Common.Ports;
 
 /// <summary>Reference to a managed key version; never key material (CRYPTOGRAPHIC_SIGNING_AUTHORITY.md §3).</summary>
-public sealed record IntegrityKeyReference(Guid OrganizationId, string KeyPurpose, string ProviderKeyName, int KeyVersion);
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a (§5.9.4): <c>KeyVersion</c> is the Authority's own ordinal; <c>ProviderKeyVersionReference</c> is the provider's opaque
+/// reference of that version where the provider does not number versions (Managed HSM, AWS). The local and Vault Transit providers use the
+/// ordinal and leave it null. Recorded beside the ordinal for the K_pin purpose (the row-integrity key keeps the ordinal only; PRD-3).
+/// </remarks>
+public sealed record IntegrityKeyReference(Guid OrganizationId, string KeyPurpose, string ProviderKeyName, int KeyVersion, string? ProviderKeyVersionReference = null);
 
 public sealed record IntegrityMacResult(byte[] Mac, int KeyVersion, string Algorithm);
 
