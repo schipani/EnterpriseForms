@@ -131,10 +131,16 @@ public sealed record ImportSourceRecord(
     IReadOnlyList<ImportSourceGroupEntry> GroupEntries,
     IReadOnlyList<ImportSourceDocumentVersion> Documents,
     IReadOnlyList<string> OwnershipClaims,
-    bool PartialSource);
+    bool PartialSource,
+    int WithheldDocumentCount = 0);
 
-/// <summary>The verified signed statement of an archive (authenticity only; it confers nothing).</summary>
-public sealed record ImportArchiveStatement(Guid OrganizationId, Guid ExportJobId, Guid ExportAuthorizationId, Guid RequestedByUserId, string ManifestSha256, DateTimeOffset PublishedOn);
+/// <summary>
+/// The verified signed statement of an archive (authenticity only; it confers nothing). <see cref="WithheldDocumentCount"/> (BL-DOCSEC-01
+/// DS-2a review M1) is the number of document versions the signed manifest lists as withheld: above zero the archive is a partial package,
+/// and its approval needs the importer's acknowledgement of <see cref="ManifestSha256"/> (held by the Authority).
+/// </summary>
+public sealed record ImportArchiveStatement(Guid OrganizationId, Guid ExportJobId, Guid ExportAuthorizationId, Guid RequestedByUserId, string ManifestSha256, DateTimeOffset PublishedOn,
+    int WithheldDocumentCount = 0);
 
 /// <summary>
 /// A parsed source (in memory only). CSV: <see cref="ColumnCount"/> and the NFC header texts, used only to detect ownership-claim columns and

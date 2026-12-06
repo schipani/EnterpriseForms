@@ -40,7 +40,13 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
     /// <summary>BL-DOCSEC-01 DS-2a: the level and registration revision per attachment (overrides <see cref="Level"/>).</summary>
     public ConcurrentDictionary<Guid, (string Level, long Revision)> Levels { get; } = new();
 
+    /// <summary>DS-2a review m8: the level per (attachment, version) of a retained-version request (overrides <see cref="Levels"/>).</summary>
+    public ConcurrentDictionary<(Guid FileAttachmentId, int VersionNumber), (string Level, long Revision)> VersionLevels { get; } = new();
+
     private (string Level, long Revision) LevelOf(Guid fileAttachmentId) => Levels.TryGetValue(fileAttachmentId, out var level) ? level : Level;
+
+    private (string Level, long Revision) LevelOf(Guid fileAttachmentId, int? versionNumber) =>
+        versionNumber is { } version && VersionLevels.TryGetValue((fileAttachmentId, version), out var level) ? level : LevelOf(fileAttachmentId);
 
     public string Token { get; } = Convert.ToBase64String(Guid.NewGuid().ToByteArray());
 
@@ -96,7 +102,7 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
             throw thrown;
         }
 
-        var level = LevelOf(request.FileAttachmentId);
+        var level = LevelOf(request.FileAttachmentId, request.AttachmentVersionNumber);
         if (ReleaseRefusals.TryGetValue(request.FileAttachmentId, out var code))
         {
             return Task.FromResult(new DocumentContentReleaseDecision(false, code, level.Level, level.Revision, 1, 1, Guid.CreateVersion7(), request.FormRecordId, request.FileAttachmentId, request.AttachmentVersionNumber));

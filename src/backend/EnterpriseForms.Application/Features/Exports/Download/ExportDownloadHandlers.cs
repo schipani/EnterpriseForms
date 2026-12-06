@@ -392,6 +392,13 @@ public sealed class ExportDownloadHandlers(
             throw new ExportArtifactFormatException("MANIFEST_CLAIM_MISMATCH");
         }
 
+        if (!ExportJobLifecycle.WithheldHintMatches(job, manifest.WithheldDocuments) || publication.WithheldDocumentCount != (manifest.WithheldDocuments?.Count ?? 0))
+        {
+            // BL-DOCSEC-01 DS-2a review m1: the job card's withheld hint (and the Authority's published count) equal the signed manifest's list,
+            // so an edited business row can neither hide a withheld document nor make a partial export look complete.
+            throw new ExportArtifactFormatException("MANIFEST_WITHHELD_HINT_MISMATCH");
+        }
+
         // Every delivered entry hash equals the manifest; nothing undeclared is delivered (step indexes and the manifest itself excepted).
         var delivered = entries.Where(e => !e.Name.StartsWith(ExportEntryNames.IndexPrefix, StringComparison.Ordinal) && e.PartKind != ExportPartKinds.Manifest).ToList();
         long csvLength = 0;

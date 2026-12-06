@@ -644,7 +644,8 @@ internal sealed class C12ExportWorld
                 ExportIntents.AuthorizedProjection, a.Format, published, KeyName, 1);
             var bytes = ExportManifestSealV1.Serialize(statement);
             var signature = seal.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            a.Publication = new AuthorityExportPublication(manifestSha, a.RecordSetDigest, parts, request.ContentSha256Hex, request.Parts, Convert.ToBase64String(bytes), Convert.ToBase64String(signature), "ES256", KeyName, 1, published, published.AddHours(24));
+            a.Publication = new AuthorityExportPublication(manifestSha, a.RecordSetDigest, parts, request.ContentSha256Hex, request.Parts, Convert.ToBase64String(bytes), Convert.ToBase64String(signature), "ES256", KeyName, 1, published, published.AddHours(24),
+                manifest.WithheldDocuments?.Count ?? 0);
             a.BindDigest = bindDigest;
             if (LoseNextBindResponse)
             {

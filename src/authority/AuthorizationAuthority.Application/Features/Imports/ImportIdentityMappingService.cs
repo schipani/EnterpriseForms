@@ -65,6 +65,11 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
             throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "mapping_digest_hex, package_manifest_sha256_hex (64 lower-case hex) and source_export_authorization_id are required");
         }
 
+        if (request.AcknowledgedPartialPackageManifestSha256Hex is { } acknowledgedHex && !DigestHex().IsMatch(acknowledgedHex))
+        {
+            throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "acknowledged_partial_package_manifest_sha256_hex is 64 lower-case hex");
+        }
+
         // Every entry names its source claim once (the persisted mapping is keyed by it; a transfer must name it).
         if (request.Targets.Any(t => t.SourcePrincipalKind is not (ImportIdentityPrincipalKinds.User or ImportIdentityPrincipalKinds.Team) || t.SourcePrincipalId is null || t.SourcePrincipalId == Guid.Empty
                 || t.SourcePrincipalKind != t.PrincipalKind)
@@ -97,6 +102,16 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
         if (export is not { PublishedManifestSha256: { } published } || !CryptographicOperations.FixedTimeEquals(published, manifestSha256) || !destinedHere)
         {
             throw new AuthorityException(PackageNotRecognized, 422, false, "the mapping does not belong to a package this Authority published for this organization");
+        }
+
+        // BL-DOCSEC-01 DS-2a (owner decision, review M1): a partial package (its export withheld document versions, as this Authority published
+        // it; never a business value) is approved only with the approver's acknowledgement of exactly its manifest digest.
+        var withheld = export.PublishedWithheldDocumentCount;
+        if (withheld > 0 ? request.AcknowledgedPartialPackageManifestSha256Hex != request.PackageManifestSha256Hex : request.AcknowledgedPartialPackageManifestSha256Hex is not null)
+        {
+            throw withheld > 0
+                ? new AuthorityException(ImportErrorCodes.PartialSourceNotAcknowledged, 422, false, "the package is partial (document versions were withheld from it); the approval must acknowledge exactly its manifest digest")
+                : new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "only a partial package is acknowledged");
         }
 
         var available = await AvailableAsync(scope, state.OrganizationId, request.Targets, cancellationToken).ConfigureAwait(false);
@@ -147,13 +162,15 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
                 .Where(e => e.SubjectTypeName is ResourceTypeNames.User or ResourceTypeNames.Team)
                 .Select(e => (e.SubjectTypeName == ResourceTypeNames.User ? ImportIdentityPrincipalKinds.User : ImportIdentityPrincipalKinds.Team) + ":" + e.SubjectEntityId.ToString("D"))
                 .Order(StringComparer.Ordinal).ToList())),
+            SourceWithheldDocumentCount = withheld,
+            AcknowledgedPartialPackageManifestSha256 = withheld > 0 ? manifestSha256 : null,
         };
         scope.ImportAuthorizations.AddIdentityMappingApproval(approval);
         AuditJournal.Append(scope, state, ApprovedJournalKind, new ApprovedBody(request.MigrationImportJobId, bound.AuthorityUserId, request.MappingDigestHex, mapped, ownerMappings,
-            state.AuthorizationRevision, correlationId), clock);
+            state.AuthorizationRevision, correlationId, withheld), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new Contracts.V1.ImportIdentityMappingApproval(state.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, bound.AuthorityUserId, now, mapped, ownerMappings,
-            state.AuthorizationRevision, correlationId, approval.ImportIdentityMappingApprovalId, approval.ApprovalExpiresOn);
+            state.AuthorizationRevision, correlationId, approval.ImportIdentityMappingApprovalId, approval.ApprovalExpiresOn, withheld, withheld > 0 ? request.PackageManifestSha256Hex : null);
     }
 
     /// <summary>
@@ -246,5 +263,6 @@ public sealed partial class ImportIdentityMappingService(IAuthorityStore store, 
         return result;
     }
 
-    private sealed record ApprovedBody(Guid MigrationImportJobId, Guid AuthorityUserId, string MappingDigest, int MappedTargetCount, int OwnerMappingCount, long AuthorizationRevision, Guid CorrelationId);
+    private sealed record ApprovedBody(Guid MigrationImportJobId, Guid AuthorityUserId, string MappingDigest, int MappedTargetCount, int OwnerMappingCount, long AuthorizationRevision, Guid CorrelationId,
+        int WithheldDocumentCount = 0);
 }

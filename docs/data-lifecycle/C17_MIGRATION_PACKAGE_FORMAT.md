@@ -140,7 +140,8 @@ The C12 entry (header, form version, content revision, committed operation, type
 
 | Member | Meaning |
 |---|---|
-| `projection` | always `Complete` |
+| `projection` | always `Complete` (the field projection) |
+| `withheldDocumentCount` | BL-DOCSEC-01 DS-2a: present only when versions of this record's documents are listed in `withheldDocuments[]` (their number); the record's documents are then not complete |
 | `ownerClaim` | `{ "principalKind": "User" \| "Team", "sourcePrincipalId": "uuid" }` or null — a **claim** |
 | `createdByClaim` | `{ "principalKind": "User", "sourcePrincipalId": "uuid" }` or null — a claim |
 | `parentLink` | on an exported **child**: `{ "parentFormRecordId", "formRelationshipDefinitionId", "listSortOrder" }` from the child's own signed header (null for a top-level record); the parent's `childFormRecordIds` lists the exported children as in C12 |
@@ -227,6 +228,13 @@ imported-provenance marker; original actor and time remain provenance metadata (
 1. Verify `manifest.signature.json` (ES256, pinned key) over the canonical statement; `intent` must be the expected governance intent.
 2. SHA-256 of `manifest.json` equals the statement's `manifestSha256`; parse it strictly (schema 3 for governance intents).
 3. Every entry's SHA-256 and length equals its `entries` line; no unlisted entry is accepted (except `manifest.signature.json`).
-   A document listed in `withheldDocuments[]` has no entry: its content was withheld (DS-2a), and the package is partial.
+   A document listed in `withheldDocuments[]` has no entry: its content was withheld (DS-2a), and the package is partial. The C17
+   migration reader binds `withheldDocuments` and `fidelity` with the shape rule of the strict parser (`RequireWithheldShape`) and
+   refuses a record entry whose `withheldDocumentCount` differs from the list; a migration reader built before DS-2a tolerated unknown
+   members and would not notice them. The importer accepts a partial package only with the approver's explicit acknowledgement of
+   exactly its manifest digest: the Authority's identity-mapping approval compares it with its own publication (published manifest
+   digest and withheld count) and keeps both (`IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` otherwise); every import step requires the
+   recorded acknowledgement; affected records are reported with `MIGRATION_IMPORT_DOCUMENTS_WITHHELD`; the import ends
+   `PartiallyCompleted`, and its outcome and audit evidence keep the withheld count and the excluded challenged record count.
 4. Cross-organization: `governance.targetOrganizationId` must equal the importing organization, otherwise the package is for the same
    organization only. A valid signature proves origin and integrity; **it confers no permission** in the importing organization.

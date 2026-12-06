@@ -128,6 +128,17 @@ public sealed class ImportExecutionService(
 
         var mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
 
+        // BL-DOCSEC-01 DS-2a review M1 (owner decision): a partial package (the verified signed manifest withheld document versions) is approved
+        // only with the importer's explicit acknowledgement of exactly its manifest digest; the Authority checks it against its own publication
+        // (withheld count and manifest digest) and keeps it in the authorization, and every execution step requires it there.
+        var archive = plan.Archive;
+        var withheld = archive?.WithheldDocumentCount ?? 0;
+        if (withheld > 0 && request.AcknowledgedPartialSourceManifestSha256Hex != archive!.ManifestSha256)
+        {
+            throw new BusinessException(ImportErrorCodes.PartialSourceNotAcknowledged, 422,
+                "the archive is a partial package: document versions were withheld from it; acknowledge exactly its manifest digest to approve the import");
+        }
+
         // Owner decision 2026-11-29 (item 4): the keyed source-key MAC of every approved keyed item and the keyed source digest are computed now,
         // under the organization's current duplicate-ledger MAC key, and stored with the approval, so the ledger entry of a record this import
         // commits can always be written from Authority evidence alone (after a crash, a cancellation, an expiry or the source's erasure).
@@ -159,7 +170,7 @@ public sealed class ImportExecutionService(
             plan.BoundForms.Select(f => new AuthorityImportFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList(),
             plan.ApprovedItems.Select(i => new AuthorityImportApprovedItem(i.RowNumber, i.ItemPath, i.ParentItemPath, i.FormDefinitionId, i.FormVersionId, i.FormRecordId, i.FormRelationshipDefinitionId,
                 i.ItemCandidateDigest, i.Documents.Select(d => new AuthorityImportDocumentEntry(d.AttachmentOrdinal, d.DocumentVersionNumber, d.FileFieldDefinitionId, d.ManifestSha256, d.DocumentSizeBytes)).ToList())).ToList(),
-            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp));
+            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp), archive?.ExportAuthorizationId, archive?.ManifestSha256, withheld > 0 ? archive!.ManifestSha256 : null);
         AuthorityImportAuthorization authorization;
         try
         {
@@ -176,7 +187,8 @@ public sealed class ImportExecutionService(
         }
 
         if (authorization.ImportJobId != job.ImportJobId || authorization.DryRunDigestHex != plan.DryRunDigestHex || authorization.ApprovedItemSetDigestHex != plan.ApprovedItemSetDigestHex
-            || authorization.PartsDigestHex != job.PartsDigestHex || authorization.JobSeedDigestHex != job.JobSeedDigestHex)
+            || authorization.PartsDigestHex != job.PartsDigestHex || authorization.JobSeedDigestHex != job.JobSeedDigestHex
+            || authorization.SourceWithheldDocumentCount != withheld || authorization.AcknowledgedPartialSourceManifestSha256Hex != (withheld > 0 ? archive!.ManifestSha256 : null))
         {
             throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's import authorization did not match the approval");
         }
@@ -246,7 +258,8 @@ public sealed class ImportExecutionService(
                         tracked.ExpiresOn = authorization.ExpiresOn;
                         ImportJobLifecycle.Move(tracked, ImportJobStates.Approved, now);
                         reconciler.Record(scope, context, tracked, AuditActions.ImportApproved, "import approved with step-up; the Authority bound the approved item set",
-                            new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex, yieldedItemCount = yieldedAtApproval });
+                            new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex, yieldedItemCount = yieldedAtApproval,
+                                withheldDocumentCount = authorization.SourceWithheldDocumentCount });
                         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                     }
                 }
@@ -530,7 +543,8 @@ public sealed class ImportExecutionService(
         try
         {
             plan = await planning.PlanAsync(job, scan: false, new ImportExecutionBinding(approvedPaths, check.DryRunDigestHex, check.ApprovedItemSetDigestHex, check.PartsDigestHex, check.JobSeedDigestHex,
-                check.OwnerSubjectKind, check.OwnerTeamId, check.FormVersions.Select(f => new ImportBoundFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList()), cancellationToken).ConfigureAwait(false);
+                check.OwnerSubjectKind, check.OwnerTeamId, check.FormVersions.Select(f => new ImportBoundFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList(),
+                check.SourceWithheldDocumentCount, check.AcknowledgedPartialSourceManifestSha256Hex), cancellationToken).ConfigureAwait(false);
         }
         catch (ImportCatalogChangedException ex)
         {

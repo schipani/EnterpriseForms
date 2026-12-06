@@ -39,7 +39,11 @@ public sealed class BlDocSec01ExportWithholdingTests
         Assert.Equal([(secured.FileAttachmentId, secured.VersionNumber)], world.Source.Opened);
         Assert.Equal(1, ready.ExportedDocumentCount);
         Assert.Equal(1, ready.WithheldDocumentCount);
-        var listed = Assert.Single(ready.WithheldDocuments!);
+        // Review m7: step and list responses carry the count only; the single-job read carries the (capped) list.
+        Assert.Null(ready.WithheldDocuments);
+        var read = await world.Jobs.GetAsync(As(Owner), job.ExportJobId, CancellationToken.None);
+        Assert.False(read.WithheldDocumentsTruncated);
+        var listed = Assert.Single(read.WithheldDocuments!);
         Assert.Equal((records[1].FormRecordId, protectedDocument.FileAttachmentId, protectedDocument.VersionNumber, ExportManifestJsonV1.WithheldReasonPinRequired),
             (listed.FormRecordId, listed.FileAttachmentId, listed.VersionNumber, listed.WithheldReasonCode));
         Assert.False(ready.FullFidelity);
@@ -51,7 +55,7 @@ public sealed class BlDocSec01ExportWithholdingTests
         Assert.Equal(new ExportManifestWithheldDocumentV1(records[1].FormRecordId, protectedDocument.FileAttachmentId, protectedDocument.VersionNumber, DocumentSecurityLevels.Protected, 3,
             ExportManifestJsonV1.WithheldReasonPinRequired), withheld);
         Assert.Equal(ExportManifestJsonV1.PartialFidelity, manifest.Fidelity);
-        Assert.False(ExportManifestJsonV1.IsFullFidelity(manifest));
+        Assert.NotNull(manifest.WithheldDocuments);
         Assert.Empty(manifest.Records.Single(r => r.FormRecordId == records[1].FormRecordId).Documents);
 
         // The download delivers the same package; only the included document is re-evaluated, and the archive holds no withheld bytes.
@@ -95,7 +99,7 @@ public sealed class BlDocSec01ExportWithholdingTests
         var text = System.Text.Encoding.UTF8.GetString(bytes);
         Assert.DoesNotContain("withheldDocuments", text, StringComparison.Ordinal);
         Assert.DoesNotContain("fidelity", text, StringComparison.Ordinal);
-        Assert.True(ExportManifestJsonV1.IsFullFidelity(ExportManifestJsonV1.Parse(bytes)));
+        Assert.Null(ExportManifestJsonV1.Parse(bytes).Fidelity);
 
         // Not yet ready is never labelled full fidelity.
         var pending = new C12ExportWorld(records: 1, documents: true);
@@ -159,6 +163,52 @@ public sealed class BlDocSec01ExportWithholdingTests
         Assert.Equal((409, DocumentSecurityErrorCodes.ExportDocumentSecurityChanged), (refusal.HttpStatusCode, refusal.ErrorCode));
         Assert.Equal(ExportJobStates.Invalidated, world.Store.Jobs.Single().ExportJobState);
     }
+
+    [Fact]
+    public async Task OneVersionReleasedAndAnotherWithheldOfTheSameAttachmentInvalidatesAndOpensNothing()
+    {
+        // Review m8: the level is per attachment, so a retained version withheld while the current version is released means the level
+        // changed during the read; the guard invalidates the export before any byte is decrypted.
+        var world = new C12ExportWorld(records: 1, documents: true);
+        var (recordId, content) = world.Source.Records.Single();
+        var current = content.Documents.Single();
+        var retained = current with { VersionNumber = 1, RetainedVersion = true };
+        world.Source.Records[recordId] = content with { Documents = [retained, current with { VersionNumber = 2 }] };
+        world.Source.DocumentSecurity.VersionLevels[(current.FileAttachmentId, 1)] = (DocumentSecurityLevels.Protected, 2);
+        var job = await world.SubmitAsync(documents: true);
+
+        await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
+
+        var stored = world.Store.Jobs.Single();
+        Assert.Equal((ExportJobStates.Invalidated, ExportInvalidationReasons.AuthorizationChanged), (stored.ExportJobState, stored.InvalidationReasonCode));
+        Assert.Empty(world.Source.Opened);
+        Assert.Empty(world.Authority.BoundManifests);
+    }
+
+    [Fact]
+    public void AManifestWithNothingWithheldKeepsItsPreDs2aCanonicalBytes()
+    {
+        // Review m8: a fixed fixture of a schema-2 manifest serialized before DS-2a (no withheldDocuments, no fidelity) round-trips byte for
+        // byte through the DS-2a serializer, and a record entry with nothing withheld writes no withheldDocumentCount member.
+        var fixture = System.Text.Encoding.UTF8.GetBytes(PreDs2aManifestFixture);
+        var parsed = ExportManifestJsonV1.Parse(fixture);
+        Assert.Null(parsed.WithheldDocuments);
+        Assert.Null(parsed.Fidelity);
+        Assert.Equal(fixture, ExportManifestJsonV1.Serialize(parsed));
+
+        var entry = new Application.Features.Exports.ArtifactFormat.ExportRecordEntryV1(2, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1, Guid.CreateVersion7(), "Complete", "Draft", null,
+            "America/Toronto", [], [], []);
+        Assert.DoesNotContain("withheldDocumentCount", System.Text.Encoding.UTF8.GetString(Application.Features.Exports.ArtifactFormat.ExportJson.Serialize(entry)), StringComparison.Ordinal);
+        Assert.Contains("\"withheldDocumentCount\":2", System.Text.Encoding.UTF8.GetString(Application.Features.Exports.ArtifactFormat.ExportJson.Serialize(entry with { WithheldDocumentCount = 2 })), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A schema-2 manifest (one record with one document) exactly as the pre-DS-2a serializer wrote it: generated with
+    /// <c>ExportManifestJsonV1.Serialize</c> of <c>src/shared/EnterpriseForms.Integrity</c> at commit 11c5728b (before C-254).
+    /// </summary>
+    private const string PreDs2aManifestFixture = """
+        {"schemaVersion":2,"exportJobId":"0193a000-0000-7000-8000-000000000002","organizationId":"0193a000-0000-7000-8000-000000000001","intent":"AuthorizedProjection","format":"JsonArchive","createdOn":"2026-12-01T09:30:00.125+00:00","requestedByUserId":"0193a000-0000-7000-8000-000000000004","exportAuthorizationId":"0193a000-0000-7000-8000-000000000003","recordSetDigest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","authorizationRevision":42,"valueConventions":{"valueFormat":"Invariant","dateTimeTimeZone":"America/Toronto"},"identityMapping":{"identifierScope":"OrganizationLocalAuthority","reimportRequiresIdentityMapping":true},"fields":[{"fieldDefinitionId":"0193a000-0000-7000-8000-000000000009","formDefinitionId":"0193a000-0000-7000-8000-000000000005","fieldLabel":"Family name","fieldDataType":"String","fieldClassification":"Internal","labelLanguage":"en"}],"records":[{"formRecordId":"0193a000-0000-7000-8000-000000000007","formDefinitionId":"0193a000-0000-7000-8000-000000000005","formVersionId":"0193a000-0000-7000-8000-000000000006","contentRevision":3,"committedOperationId":"0193a000-0000-7000-8000-000000000008","merkleRoot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","leafCount":4,"items":[{"itemKind":"FieldValue","itemId":"0193a000-0000-7000-8000-00000000000a","fieldDefinitionId":"0193a000-0000-7000-8000-000000000009","formRecordGroupId":null}],"documents":[{"fileAttachmentId":"0193a000-0000-7000-8000-00000000000b","versionNumber":1}],"childFormRecordIds":[]}],"documents":[{"fileAttachmentId":"0193a000-0000-7000-8000-00000000000b","versionNumber":1,"formRecordId":"0193a000-0000-7000-8000-000000000007","contentType":"application/pdf","byteLength":1234,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],"entries":[{"entryName":"records/0193a000-0000-7000-8000-000000000007.json","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","byteLength":321}],"lossy":false,"csvContentSha256":null,"formVersions":[{"formDefinitionId":"0193a000-0000-7000-8000-000000000005","formVersionId":"0193a000-0000-7000-8000-000000000006","labelLanguage":"en"}]}
+        """;
 
     [Fact]
     public void TheWithholdingRuleIsTheSameForGovernancePackages()
@@ -239,5 +289,33 @@ public sealed class BlDocSec01ExportWithholdingTests
         }
 
         return ExportManifestJsonV1.Parse(manifestStream.ToArray());
+    }
+
+    [Fact]
+    public async Task ListResponsesCarryTheCountOnlyAndTheSingleReadCapsTheListWithATruncationFlag()
+    {
+        var world = new C12ExportWorld(records: 2, documents: true);
+        var protectedDocument = world.Source.Records.Values.ToList()[1].Documents.Single();
+        world.Source.DocumentSecurity.Levels[protectedDocument.FileAttachmentId] = (DocumentSecurityLevels.Protected, 3);
+        var job = await world.SubmitAsync(documents: true);
+        Assert.Equal(ExportJobStates.Ready, (await world.RunToEndAsync(As(Owner), job.ExportJobId)).ExportJobState);
+
+        // Review m7: a page entry carries the count and never the list.
+        var listed = Assert.Single((await world.Jobs.ListAsync(As(Owner), null, CancellationToken.None)).Items);
+        Assert.Equal(1, listed.WithheldDocumentCount);
+        Assert.Null(listed.WithheldDocuments);
+        Assert.False(listed.FullFidelity);
+
+        // The single read caps a long list (here a synthetic 501-entry hint) and flags the truncation; the count stays the full count.
+        var stored = world.Store.Jobs.Single(j => j.ExportJobId == job.ExportJobId);
+        var many = Enumerable.Range(0, Contracts.Features.ExportJobResponse.MaximumWithheldDocumentsInResponse + 1)
+            .Select(_ => new ExportManifestWithheldDocumentV1(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, DocumentSecurityLevels.Protected, 1, ExportManifestJsonV1.WithheldReasonPinRequired))
+            .ToList();
+        stored.WithheldDocumentsJson = ExportJobLifecycle.AppendWithheld(null, many);
+        stored.WithheldDocumentCount = many.Count;
+        var read = await world.Jobs.GetAsync(As(Owner), job.ExportJobId, CancellationToken.None);
+        Assert.Equal(many.Count, read.WithheldDocumentCount);
+        Assert.Equal(Contracts.Features.ExportJobResponse.MaximumWithheldDocumentsInResponse, read.WithheldDocuments!.Count);
+        Assert.True(read.WithheldDocumentsTruncated);
     }
 }

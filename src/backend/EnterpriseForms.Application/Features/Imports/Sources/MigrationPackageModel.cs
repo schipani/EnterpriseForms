@@ -81,7 +81,8 @@ public sealed record MigrationRecordEntry(
     MigrationParentLink? ParentLink,
     DateTimeOffset? AcceptedOn = null,
     MigrationPrincipalClaim? ActorClaim = null,
-    string? ActorKind = null);
+    string? ActorKind = null,
+    int WithheldDocumentCount = 0);
 
 public sealed record MigrationIdentityUser(Guid SourceUserId, string? DisplayNameClaim, string? EmailAddressClaim, string? SubjectIdentifierClaim = null);
 
@@ -111,9 +112,16 @@ public sealed record MigrationPackage(
     MigrationIdentities Identities,
     int DocumentCount,
     IReadOnlyDictionary<(Guid SourceAttachmentId, int VersionNumber), MigrationDocumentVersion> Documents,
-    int ExcludedChallengedRecordCount = 0)
+    int ExcludedChallengedRecordCount = 0,
+    IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null)
 {
     public Guid SourceOrganizationId => Statement.OrganizationId;
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the document versions the signed manifest withheld (Protected content; level kept). Above zero the
+    /// package is partial: its approval needs the acknowledgement of its manifest digest, and its import is never complete.
+    /// </summary>
+    public int WithheldDocumentCount => WithheldDocuments?.Count ?? 0;
 
     public int HistoryRevisionCount => Records.Sum(r => r.History.Count);
 }

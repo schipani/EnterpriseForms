@@ -164,24 +164,18 @@ public static partial class ExportManifestJsonV1
 
     /// <summary>
     /// BL-DOCSEC-01 DS-2a: the <c>fidelity</c> label of a manifest that withholds documents. <c>withheldDocuments</c> and <c>fidelity</c> are
-    /// both present (a non-empty list and this label) or both absent; a manifest without them serializes to exactly its earlier bytes. A
-    /// reader built before DS-2a refuses a manifest that carries them (unknown members), so a partial package is never mistaken for a
-    /// complete one.
+    /// both present (a non-empty list and this label) or both absent; a manifest without them serializes to exactly its earlier bytes. What
+    /// each reader does with them: this strict parser (<see cref="Parse"/>: the Authority's publication, the business download and the C13
+    /// archive import reader) binds them and refuses any malformed shape (<c>RequireWithheldShape</c>);
+    /// a strict parser built before DS-2a refuses them as unknown members; the C17 migration package reader binds them with the same shape
+    /// rule (its parser otherwise tolerates unknown members; a migration reader built before DS-2a would not notice them). Both import
+    /// readers identify a partial package (a non-blocking finding with the withheld count); the import runs only with an Authority-checked
+    /// acknowledgement of exactly its manifest digest, and its outcome is never complete.
     /// </summary>
     public const string PartialFidelity = "PartialDocumentsWithheld";
 
     /// <summary>BL-DOCSEC-01 DS-2a: the one reason a document is withheld (a Protected document is never exported, OD-DS-11b, OD-DS-11c).</summary>
     public const string WithheldReasonPinRequired = "DOCUMENT_PIN_REQUIRED";
-
-    /// <summary>
-    /// Whether the manifest describes a full-fidelity package: not the lossy CSV, no document withheld and (governance) no challenged
-    /// record excluded. An export that withholds anything is never full fidelity (§10.3).
-    /// </summary>
-    public static bool IsFullFidelity(ExportManifestV1 manifest)
-    {
-        ArgumentNullException.ThrowIfNull(manifest);
-        return !manifest.Lossy && manifest.WithheldDocuments is null && manifest.Fidelity is null && (manifest.Governance?.ExcludedChallengedRecordCount ?? 0) == 0;
-    }
 
     public const string InvariantValueFormat = "Invariant";
 
@@ -294,27 +288,34 @@ public static partial class ExportManifestJsonV1
         }
     }
 
+    private static void RequireWithheldShape(ExportManifestV1 manifest) =>
+        RequireWithheldShape(manifest.WithheldDocuments, manifest.Fidelity, (manifest.Records ?? []).Where(r => r is not null).Select(r => r.FormRecordId),
+            (manifest.Documents ?? []).Where(d => d is not null).Select(d => (d.FormRecordId, d.FileAttachmentId)));
+
     /// <summary>
     /// BL-DOCSEC-01 DS-2a: <c>withheldDocuments</c> and <c>fidelity</c> are both absent, or a non-empty list of distinct document versions
     /// (each of an exported record, level Protected, a registration revision ≥ 1, the one reason) with the partial label; no withheld
-    /// attachment is also an included document (the level is per attachment, so every version of a withheld attachment is withheld).
+    /// attachment is also an included document (the level is per attachment, so every version of a withheld attachment is withheld). Shared
+    /// by this strict parser and the C17 migration package reader, so both apply the one rule. Throws <see cref="IntegrityFormatException"/>.
     /// </summary>
-    private static void RequireWithheldShape(ExportManifestV1 manifest)
+    public static void RequireWithheldShape(IReadOnlyList<ExportManifestWithheldDocumentV1>? withheld, string? fidelity, IEnumerable<Guid> recordIds,
+        IEnumerable<(Guid FormRecordId, Guid FileAttachmentId)> includedDocuments)
     {
-        if (manifest.WithheldDocuments is null && manifest.Fidelity is null)
+        ArgumentNullException.ThrowIfNull(recordIds);
+        ArgumentNullException.ThrowIfNull(includedDocuments);
+        if (withheld is null && fidelity is null)
         {
             return;
         }
 
-        var withheld = manifest.WithheldDocuments;
-        if (withheld is null || withheld.Count == 0 || manifest.Fidelity != PartialFidelity
+        if (withheld is null || withheld.Count == 0 || fidelity != PartialFidelity
             || withheld.Any(w => w is null || w.VersionNumber < 1 || w.RegistrationRevision < 1 || w.DocumentSecurityLevel != "Protected" || w.WithheldReasonCode != WithheldReasonPinRequired))
         {
             throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: withheldDocuments and fidelity must both be absent, or a non-empty list of valid withheld documents with the partial label");
         }
 
-        var records = (manifest.Records ?? []).Where(r => r is not null).Select(r => r.FormRecordId).ToHashSet();
-        var included = (manifest.Documents ?? []).Where(d => d is not null).Select(d => (d.FormRecordId, d.FileAttachmentId)).ToHashSet();
+        var records = recordIds.ToHashSet();
+        var included = includedDocuments.ToHashSet();
         if (withheld.Select(w => (w.FormRecordId, w.FileAttachmentId, w.VersionNumber)).Distinct().Count() != withheld.Count
             || withheld.Any(w => !records.Contains(w.FormRecordId) || included.Contains((w.FormRecordId, w.FileAttachmentId))))
         {

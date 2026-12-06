@@ -12,7 +12,7 @@ using EnterpriseForms.Integrity.Exports;
 namespace EnterpriseForms.Application.Features.Exports;
 
 /// <summary>
-/// Business configuration section <c>Exports</c> (WP-0 Â§8 engineering defaults; PB-09: validated at startup, replaced by staging benchmarks).
+/// Business configuration section <c>Exports</c> (WP-0 §8 engineering defaults; PB-09: validated at startup, replaced by staging benchmarks).
 /// <see cref="TrustedSealKeyFingerprints"/>: SHA-256 fingerprints (lower-case hex) of the export manifest seal keys this business host
 /// accepts in addition to the Authority's own pins (published with release evidence, PB-12); empty means the Authority's pins alone.
 /// </summary>
@@ -69,7 +69,7 @@ public sealed class ExportOptions
             || MaximumGovernanceRecords is < 1 or > 10000 || MaximumGovernanceDocuments is < 1 or > 20000 || MaximumHistoryRevisionsPerRecord is < 1 or > 100
             || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
-            throw new InvalidOperationException("Exports: bounds outside the WP-0 Â§8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
+            throw new InvalidOperationException("Exports: bounds outside the WP-0 §8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
         }
     }
 
@@ -90,7 +90,7 @@ public sealed class ExportOptions
     }
 }
 
-/// <summary>Codes of the business export API (WP-0 Â§5) beyond the Authority's own (which pass through unchanged).</summary>
+/// <summary>Codes of the business export API (WP-0 §5) beyond the Authority's own (which pass through unchanged).</summary>
 public static class ExportErrorCodes
 {
     public const string NotFound = "EXPORT_NOT_FOUND";
@@ -352,21 +352,31 @@ public static class ExportJobLifecycle
         }
     }
 
-    public static ExportJobResponse ToResponse(ExportJob job)
+    /// <param name="includeWithheldDocuments">
+    /// BL-DOCSEC-01 DS-2a review m7: only the single-export read lists the withheld document versions (capped, with a truncation flag); every
+    /// other response carries the count only.
+    /// </param>
+    public static ExportJobResponse ToResponse(ExportJob job) => ToResponse(job, includeWithheldDocuments: false);
+
+    public static ExportJobResponse ToResponse(ExportJob job, bool includeWithheldDocuments)
     {
         ArgumentNullException.ThrowIfNull(job);
+        var withheld = includeWithheldDocuments ? Withheld(job.WithheldDocumentsJson) : null;
         return new ExportJobResponse(job.ExportJobId, job.TenantId, job.ExportIntentName, job.ExportFormatName, job.ExportScopeKindName, job.ScopeFormDefinitionId, job.DocumentsIncluded,
             job.RelatedRecordsIncluded, job.PresentationIanaTimeZoneId, job.ExportJobState, job.JobRevisionNumber, job.TotalRecordCount, job.ProcessedRecordCount, job.PublicationCursorNumber,
             job.CommittedPartCount, job.ExportedDocumentCount, job.ArtifactPlaintextBytes, job.ManifestSha256Hex, job.LastErrorCode,
             job.ExportJobState == ExportJobStates.Failed ? ExportErrorCodes.IsRetryable(job.LastErrorCode) && job.AuthorityExportAuthorizationId is not null : ExportErrorCodes.IsRetryable(job.LastErrorCode),
             job.InvalidationReasonCode, job.CreatedOn, job.GenerationDeadlineOn, job.ScopeExpiresOn, job.ReadyOn, job.ExpiresOn, job.TerminalOn, job.ExportFormatName == ExportFormats.Csv,
-            job.DataGovernanceGrantId, job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount, job.WithheldDocumentCount, Withheld(job.WithheldDocumentsJson),
-            IsFullFidelity(job));
+            job.DataGovernanceGrantId, job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount, job.WithheldDocumentCount,
+            withheld?.Take(ExportJobResponse.MaximumWithheldDocumentsInResponse).ToList(), IsFullFidelity(job),
+            withheld is { Count: > ExportJobResponse.MaximumWithheldDocumentsInResponse });
     }
 
     /// <summary>
     /// BL-DOCSEC-01 DS-2a: a ready, lossless export with no withheld document and no excluded challenged record. A partial export is never
-    /// labelled full fidelity; anything not yet ready is not labelled full fidelity either.
+    /// labelled full fidelity; anything not yet ready is not labelled full fidelity either. A display hint from the job row (review m1): the
+    /// Authority checked its published withheld count against this job at publication, and a download refuses a job whose withheld hint
+    /// differs from the signed manifest (<see cref="WithheldHintMatches"/>); the signed manifest is authoritative.
     /// </summary>
     public static bool IsFullFidelity(ExportJob job)
     {
@@ -383,12 +393,27 @@ public static class ExportJobLifecycle
         return JsonSerializer.Serialize(list, WithheldJsonOptions);
     }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review m1: whether the job's withheld hint (count and list) is exactly the signed manifest's withheld list. A
+    /// hostile business database that edits the hint cannot make a partial export look complete or change what it lists: the download
+    /// refuses the mismatch.
+    /// </summary>
+    public static bool WithheldHintMatches(ExportJob job, IReadOnlyList<ExportManifestWithheldDocumentV1>? signedWithheld)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        var listed = signedWithheld ?? [];
+        var hinted = Withheld(job.WithheldDocumentsJson) ?? [];
+        return job.WithheldDocumentCount == listed.Count && hinted.Count == listed.Count
+            && hinted.Select(h => (h.FormRecordId, h.FileAttachmentId, h.VersionNumber, h.WithheldReasonCode)).ToHashSet()
+                .SetEquals(listed.Select(w => (w.FormRecordId, w.FileAttachmentId, w.VersionNumber, w.WithheldReasonCode)));
+    }
+
     private static List<ExportWithheldDocumentResponse>? Withheld(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<List<ExportWithheldDocumentResponse>>(json, WithheldJsonOptions);
 
     private static readonly JsonSerializerOptions WithheldJsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>The record-set digest (Â§3.8.1) recomputed from the job's record rows (hints): a remapped, added or deleted row changes it.</summary>
+    /// <summary>The record-set digest (§3.8.1) recomputed from the job's record rows (hints): a remapped, added or deleted row changes it.</summary>
     public static string RecordSetDigest(IEnumerable<ExportJobRecord> records) =>
         ExportManifestSealV1.RecordSetDigest(records.Select(r => new ExportRecordLineV1(r.FormRecordId, r.FormDefinitionId, r.ExportedCommittedOperationId)));
 

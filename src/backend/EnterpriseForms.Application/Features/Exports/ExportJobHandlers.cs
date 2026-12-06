@@ -240,7 +240,7 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
         ArgumentNullException.ThrowIfNull(context);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var job = await scope.FindExportJobAsync(context.OrganizationId, context.LocalUserId, exportJobId, cancellationToken).ConfigureAwait(false);
-        return job is null || job.AuthorityExportAuthorizationId is null ? throw ExportErrorCodes.JobNotFound() : ExportJobLifecycle.ToResponse(job);
+        return job is null || job.AuthorityExportAuthorizationId is null ? throw ExportErrorCodes.JobNotFound() : ExportJobLifecycle.ToResponse(job, includeWithheldDocuments: true);
     }
 
     public async Task<ExportJobPageResponse> ListAsync(RequestContext context, string? cursor, CancellationToken cancellationToken)

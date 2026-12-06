@@ -106,7 +106,8 @@ public sealed record AuthorityExportPublication(
     string SigningKeyName,
     int SigningKeyVersion,
     DateTimeOffset PublishedOn,
-    DateTimeOffset ArtifactExpiresOn);
+    DateTimeOffset ArtifactExpiresOn,
+    int WithheldDocumentCount = 0);
 
 public sealed record AuthorityExportCheckResult(
     Guid ExportAuthorizationId,

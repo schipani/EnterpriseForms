@@ -22,6 +22,12 @@ public static class ImportIssueCodes
     public const string ParentNotImported = "PARENT_NOT_IMPORTED";
     public const string OwnerClaimIgnored = "IMPORT_OWNER_CLAIM_IGNORED";
     public const string PartialSource = "PartialSource";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the archive withheld document versions of this record (Protected documents; the signed manifest lists
+    /// them). A warning: the record imports without them, and its documents are not complete.
+    /// </summary>
+    public const string DocumentsWithheld = "IMPORT_DOCUMENTS_WITHHELD";
     public const string ExcludedByMapping = "EXCLUDED_BY_MAPPING";
     public const string DuplicateExcluded = "DUPLICATE_EXCLUDED";
     public const string FormNotImportable = "FORM_NOT_IMPORTABLE";
@@ -33,7 +39,7 @@ public static class ImportIssueCodes
     public const string TreeTooDeep = "IMPORT_TREE_TOO_DEEP";
 
     /// <summary>Issues that do not make an item invalid (warnings carried in the report).</summary>
-    public static readonly IReadOnlySet<string> Warnings = new HashSet<string>(StringComparer.Ordinal) { OwnerClaimIgnored, PartialSource, ExcludedByMapping };
+    public static readonly IReadOnlySet<string> Warnings = new HashSet<string>(StringComparer.Ordinal) { OwnerClaimIgnored, PartialSource, DocumentsWithheld, ExcludedByMapping };
 }
 
 /// <summary>One structural issue: a code with the target field key or the source column index (never a value or a header).</summary>
@@ -188,6 +194,11 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
             if (record.PartialSource)
             {
                 item.Issues.Add(new ImportIssue(ImportIssueCodes.PartialSource));
+            }
+
+            if (record.WithheldDocumentCount > 0)
+            {
+                item.Issues.Add(new ImportIssue(ImportIssueCodes.DocumentsWithheld));
             }
 
             switch (source.Format)

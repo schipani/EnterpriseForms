@@ -75,7 +75,11 @@ public sealed record ExportDownloadCheckRequest(Guid OrganizationId, string Sess
 /// <summary>One committed artifact part (sequence from 1, attempt id, SHA-256 of its ciphertext, lower-case hex).</summary>
 public sealed record ExportArtifactPart(int PartSequence, Guid PartAttemptId, string CiphertextSha256Hex);
 
-/// <summary>The Authority-held publication: digests, part list, the canonical statement and its ES256 signature.</summary>
+/// <summary>
+/// The Authority-held publication: digests, part list, the canonical statement and its ES256 signature. BL-DOCSEC-01 DS-2a:
+/// <c>WithheldDocumentCount</c> is the number of withheld document versions the Authority re-verified in the signed manifest (zero when
+/// nothing is withheld); the business runtime compares its job hint with it.
+/// </summary>
 public sealed record ExportPublication(
     string ManifestSha256Hex,
     string RecordSetDigestHex,
@@ -88,7 +92,8 @@ public sealed record ExportPublication(
     string SigningKeyName,
     int SigningKeyVersion,
     DateTimeOffset PublishedOn,
-    DateTimeOffset ArtifactExpiresOn);
+    DateTimeOffset ArtifactExpiresOn,
+    int WithheldDocumentCount = 0);
 
 /// <summary>A successful Check (every refusal is an error). <c>Publication</c> is present once bound.</summary>
 public sealed record ExportAuthorizationCheckResult(

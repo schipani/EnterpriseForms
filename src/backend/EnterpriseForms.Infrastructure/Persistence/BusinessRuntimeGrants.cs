@@ -125,6 +125,8 @@ public static class BusinessRuntimeGrants
             "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "pacing_reserved_until", "item_count", "valid_item_count", "error_item_count", "excluded_item_count",
             "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count", "committed_document_version_count", "last_error_code",
             "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on", "artifacts_erased_on", "ledger_reconciled_on", "approved_keyed_item_count", "evidence_reconciliation_attempt_count", "evidence_reconciliation_attempted_on", "evidence_reconciliation_stopped_on", "outcome_evidence_read_on", "job_modified_on",
+            // BL-DOCSEC-01 DS-2a review M1: the archive source hints recorded by the dry run.
+            "source_withheld_document_count", "source_manifest_sha256_hex",
         ],
         ["record_registration_abandonment_checks"] = ["abandonment_outcome_name", "abandonment_reason_code", "abandonment_security_command_id", "abandonment_checked_on", "abandonment_check_count", "business_cleanup_completed_on"],
         ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
@@ -135,6 +137,8 @@ public static class BusinessRuntimeGrants
             "identity_claim_count", "identity_mapping_json", "identity_mapping_digest_hex", "identity_mapping_approved_on", "identity_mapping_approved_by_user_id", "approval_used_development_step_up",
             "migration_progress_json", "imported_form_count", "published_version_count", "imported_record_count", "imported_revision_count", "applied_owner_count", "ignored_claim_count",
             "failed_item_count", "skipped_document_count", "last_error_code", "job_modified_on", "terminal_on",
+            // BL-DOCSEC-01 DS-2a review M1: the verified package's withheld count and the partial-package acknowledgement recorded at approval.
+            "withheld_document_count", "acknowledged_partial_package_manifest_sha256_hex",
         ],
         ["migration_import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on"],
         ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],

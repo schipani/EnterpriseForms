@@ -269,6 +269,15 @@ public sealed class ExportGenerationService(
             {
                 var release = await source.AuthorizeDocumentReleaseAsync(context, new ExportDocumentReleaseRequest(record.FormRecordId, document.FileAttachmentId, document.VersionNumber,
                     document.RetainedVersion, job.IsGovernance ? DocumentContentReleasePurposes.GovernancePackage : DocumentContentReleasePurposes.ExportGeneration, job.AuthorityExportAuthorizationId!.Value), cancellationToken).ConfigureAwait(false);
+                if (!release.Covers(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion)
+                    && release.FormRecordId == record.FormRecordId && release.FileAttachmentId == document.FileAttachmentId)
+                {
+                    // C-253 N-5, DS-2a review m6: the decision (released or withheld) is about another version of this very document: it was
+                    // replaced after the record was read. That is a content change (the same invalidation; nothing is decrypted), not an
+                    // authorization change, and never a withholding of a version the decision did not cover. Checked before the withhold branch.
+                    throw new ExportRecordException(ExportRecordFailures.ContentChanged, "EXPORT_DOCUMENT_REPLACED", record.FormRecordId);
+                }
+
                 if (!release.Released && ExportDocumentWithholding.Withholds(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
                 {
                     withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber));
@@ -278,14 +287,6 @@ public sealed class ExportGenerationService(
                 if (!release.Released)
                 {
                     throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, record.FormRecordId);
-                }
-
-                if (!release.Covers(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion)
-                    && release.FormRecordId == record.FormRecordId && release.FileAttachmentId == document.FileAttachmentId)
-                {
-                    // C-253 N-5: the decision released another version of this very document: it was replaced after the record was read. That
-                    // is a content change (the same invalidation; nothing is decrypted), not an authorization change.
-                    throw new ExportRecordException(ExportRecordFailures.ContentChanged, "EXPORT_DOCUMENT_REPLACED", record.FormRecordId);
                 }
 
                 releases[(document.FileAttachmentId, document.VersionNumber)] = release;
@@ -314,7 +315,7 @@ public sealed class ExportGenerationService(
             var principals = new List<ExportPrincipalClaimV1>();
             var entry = new ExportRecordEntryV1(1, content.FormRecordId, content.FormDefinitionId, content.FormVersionId, content.ContentRevision, content.CommittedOperationId,
                 content.CompleteProjection ? "Complete" : "Partial", content.RecordStatus, content.SubmittedOn, job.PresentationIanaTimeZoneId,
-                ExportValues(content.Values, zone), children, entryDocuments);
+                ExportValues(content.Values, zone), children, entryDocuments, WithheldDocumentCount: withheld.Count);
             if (job.IsGovernance)
             {
                 // Phase C17 (format §5): schema 2 with claims; a governance export is always a complete projection.
@@ -657,6 +658,12 @@ public sealed class ExportGenerationService(
         if (current!.ExportJobState != ExportJobStates.Publishing)
         {
             throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while it was published");
+        }
+
+        if (publication.WithheldDocumentCount != current.WithheldDocumentCount)
+        {
+            // BL-DOCSEC-01 DS-2a review m1: the job's withheld hint must equal the count the Authority re-verified in the signed manifest.
+            throw new ExportArtifactFormatException("PUBLICATION_WITHHELD_MISMATCH");
         }
 
         current.ManifestSha256Hex = manifestSha;

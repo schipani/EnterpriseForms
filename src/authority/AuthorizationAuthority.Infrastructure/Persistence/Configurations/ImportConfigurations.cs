@@ -34,6 +34,13 @@ public sealed class ImportAuthorizationConfiguration : IEntityTypeConfiguration<
                 "original_expires_on > approved_on AND authorization_expires_on >= original_expires_on AND authorization_expires_on <= original_expires_on + interval '24 hours'"
                 + " AND (expiry_extended_on IS NULL) = (authorization_expires_on = original_expires_on)");
             t.HasCheckConstraint("ck_import_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
+            // BL-DOCSEC-01 DS-2a (review M1): an archive source names its export authorization and manifest digest together; a partial source
+            // (withheld documents) carries the acknowledgement of exactly that digest, and only a partial source does.
+            t.HasCheckConstraint("ck_import_authorization_source",
+                "(source_export_authorization_id IS NULL) = (source_manifest_sha256 IS NULL) AND (source_manifest_sha256 IS NULL OR octet_length(source_manifest_sha256) = 32)"
+                + " AND source_withheld_document_count >= 0 AND (source_withheld_document_count = 0 OR source_export_authorization_id IS NOT NULL)"
+                + " AND (source_withheld_document_count > 0) = (acknowledged_partial_source_manifest_sha256 IS NOT NULL)"
+                + " AND (acknowledged_partial_source_manifest_sha256 IS NULL OR acknowledged_partial_source_manifest_sha256 = source_manifest_sha256)");
         });
     }
 }
@@ -58,6 +65,10 @@ public sealed class ImportIdentityMappingApprovalConfiguration : IEntityTypeConf
             t.HasCheckConstraint("ck_import_identity_mapping_approval_digests", "octet_length(mapping_digest) = 32 AND octet_length(package_manifest_sha256) = 32");
             t.HasCheckConstraint("ck_import_identity_mapping_approval_counts", "mapped_target_count >= 0 AND owner_mapping_count >= 0");
             t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
+            // BL-DOCSEC-01 DS-2a (review M1): a partial package carries the acknowledgement of exactly its manifest digest, and only a partial one does.
+            t.HasCheckConstraint("ck_import_identity_mapping_approval_partial",
+                "source_withheld_document_count >= 0 AND (source_withheld_document_count > 0) = (acknowledged_partial_package_manifest_sha256 IS NOT NULL)"
+                + " AND (acknowledged_partial_package_manifest_sha256 IS NULL OR acknowledged_partial_package_manifest_sha256 = package_manifest_sha256)");
         });
     }
 }

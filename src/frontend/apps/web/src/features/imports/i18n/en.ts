@@ -403,6 +403,7 @@ export const en = {
   "imports.issue.AMBIGUOUS_RELATIONSHIP": "The related record cannot be placed under one parent",
   "imports.issue.PARENT_NOT_IMPORTED": "Its parent record is not imported",
   "imports.issue.IMPORT_OWNER_CLAIM_IGNORED": "An owner, team, share or role claim in the file was ignored",
+  "imports.issue.IMPORT_DOCUMENTS_WITHHELD": "Protected document versions were withheld from the archive and are not imported",
   "imports.issue.PartialSource": "The archive held only part of this record; nothing missing was invented",
   "imports.issue.EXCLUDED_BY_MAPPING": "Values marked Do not import were left out",
   "imports.issue.DUPLICATE_EXCLUDED": "Left out as a duplicate, as you chose",

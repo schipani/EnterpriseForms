@@ -40,6 +40,11 @@ public sealed record ImportIdentityMappingResolution(IReadOnlyList<ImportIdentit
 /// with the target approval recorded. Every target must be available and every entry names its source claim once; owner-type entries require
 /// the approver to be an Organization Owner (<c>IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED</c>); the approver needs the designer role (a migration
 /// import creates forms).
+/// <para>
+/// BL-DOCSEC-01 DS-2a (owner decision, review M1): when the package withheld document versions (the export's published withheld count),
+/// <c>AcknowledgedPartialPackageManifestSha256Hex</c> must be exactly <c>PackageManifestSha256Hex</c> (422
+/// <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>); otherwise it must be absent. The approval keeps the count and the acknowledgement.
+/// </para>
 /// </summary>
 public sealed record ApproveImportIdentityMappingRequest(
     Guid OrganizationId,
@@ -48,7 +53,8 @@ public sealed record ApproveImportIdentityMappingRequest(
     IReadOnlyList<ImportIdentityMappingTarget> Targets,
     string? StepUpEvidence = null,
     Guid? SourceExportAuthorizationId = null,
-    string? PackageManifestSha256Hex = null);
+    string? PackageManifestSha256Hex = null,
+    string? AcknowledgedPartialPackageManifestSha256Hex = null);
 
 public sealed record ImportIdentityMappingApproval(
     Guid OrganizationId,
@@ -61,4 +67,6 @@ public sealed record ImportIdentityMappingApproval(
     long AuthorizationRevision,
     Guid CorrelationId,
     Guid? ImportIdentityMappingApprovalId = null,
-    DateTimeOffset? ApprovalExpiresOn = null);
+    DateTimeOffset? ApprovalExpiresOn = null,
+    int SourceWithheldDocumentCount = 0,
+    string? AcknowledgedPartialPackageManifestSha256Hex = null);

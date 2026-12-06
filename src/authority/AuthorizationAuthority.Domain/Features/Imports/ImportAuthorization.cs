@@ -74,6 +74,27 @@ public sealed class ImportAuthorization
     public string? AuthorizationRevocationReasonCode { get; set; }
 
     public string? AuthorizationRevokedByName { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (owner decision, review M1): the export authorization of the sealed archive this import reads, when the source is a
+    /// C12 <c>JsonArchive</c> (null for CSV and JSON sources). Write-once with <see cref="SourceManifestSha256"/> (database guard).
+    /// </summary>
+    public Guid? SourceExportAuthorizationId { get; set; }
+
+    /// <summary>The archive's published manifest digest (the export authorization's <c>published_manifest_sha256</c>, checked at approval).</summary>
+    public byte[]? SourceManifestSha256 { get; set; }
+
+    /// <summary>
+    /// The number of document versions the source export withheld (the Authority-published <c>published_withheld_document_count</c> of
+    /// <see cref="SourceExportAuthorizationId"/>, read at approval, never the business value). Above zero the source is a partial package.
+    /// </summary>
+    public int SourceWithheldDocumentCount { get; set; }
+
+    /// <summary>
+    /// The importer's explicit acknowledgement that the source is a partial package: the manifest digest acknowledged, equal to
+    /// <see cref="SourceManifestSha256"/>. Present exactly when <see cref="SourceWithheldDocumentCount"/> is above zero.
+    /// </summary>
+    public byte[]? AcknowledgedPartialSourceManifestSha256 { get; set; }
 }
 
 /// <summary>

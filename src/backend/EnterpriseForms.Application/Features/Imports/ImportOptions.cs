@@ -147,6 +147,13 @@ public static class ImportErrorCodes
     /// <summary>The business catalog no longer reproduces the approval (the job is Stale; AI review M1).</summary>
     public const string CatalogChanged = "IMPORT_CATALOG_CHANGED";
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1 (owner decision): the source is a partial package (its export withheld Protected document versions) and the
+    /// approval does not acknowledge exactly its manifest digest (422 at approval, here or at the Authority), or an execution step found no
+    /// such acknowledgement in the Authority's authorization (an integrity failure).
+    /// </summary>
+    public const string PartialSourceNotAcknowledged = AuthorityImportErrorCodes.PartialSourceNotAcknowledged;
+
     /// <summary>A record or document refusal of the existing create or upload path for one item (a per-item outcome; AI review M6).</summary>
     public const string ItemRefused = "IMPORT_ITEM_REFUSED";
 

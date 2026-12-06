@@ -46,6 +46,18 @@ public sealed class ImportIdentityMappingApproval
     /// not the live source graph, so a later change or offboarding of the source does not block it.
     /// </summary>
     public string SourceRecordOwnersJson { get; set; } = "{}";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (owner decision, review M1): the document versions the package withheld, as the Authority published them for
+    /// <see cref="SourceExportAuthorizationId"/> (<c>published_withheld_document_count</c>, read at approval). Above zero the package is partial.
+    /// </summary>
+    public int SourceWithheldDocumentCount { get; set; }
+
+    /// <summary>
+    /// The approver's explicit acknowledgement that the package is partial: the manifest digest acknowledged, equal to
+    /// <see cref="PackageManifestSha256"/>. Present exactly when <see cref="SourceWithheldDocumentCount"/> is above zero.
+    /// </summary>
+    public byte[]? AcknowledgedPartialPackageManifestSha256 { get; set; }
 }
 
 /// <summary>One approved mapping entry: a source claim of the package and its target principal in the importing organization.</summary>

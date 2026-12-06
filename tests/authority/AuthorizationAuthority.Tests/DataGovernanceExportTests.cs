@@ -253,7 +253,7 @@ public sealed class DataGovernanceExportTests
 
         var manifest = ExportWithholdingPublicationTests.Withholding(full, record, revision: 4);
         Assert.Equal("Protected", manifest.WithheldDocuments!.Single().DocumentSecurityLevel);
-        Assert.False(ExportManifestJsonV1.IsFullFidelity(ExportManifestJsonV1.Parse(ExportManifestJsonV1.Serialize(manifest))));
+        Assert.NotNull(ExportManifestJsonV1.Parse(ExportManifestJsonV1.Serialize(manifest)).WithheldDocuments);
         await w.Service.BindPublicationAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, w.Bind(manifest, w.Owner), Guid.CreateVersion7(), Ct);
 
         Assert.Equal(1, authorization.PublishedWithheldDocumentCount);

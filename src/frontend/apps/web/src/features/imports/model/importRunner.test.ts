@@ -35,6 +35,8 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     registeredOnlyItemCount: 0,
     notStartedItemCount: 3,
     rejectedDocumentCount: 0,
+    sourceWithheldDocumentCount: 0,
+    partialSource: false,
     committedDocumentVersionCount: 0,
     ownerSubjectKind: "User",
     ownerTeamId: null,

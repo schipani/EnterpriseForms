@@ -39,6 +39,9 @@ public static class AuthorityImportErrorCodes
     public const string ParentNotRegistered = "IMPORT_PARENT_NOT_REGISTERED";
     public const string BatchInvalid = "IMPORT_BATCH_INVALID";
     public const string ContentNotAuthorized = "IMPORT_CONTENT_NOT_AUTHORIZED";
+
+    /// <summary>BL-DOCSEC-01 DS-2a review M1: a partial package approved without the acknowledgement of exactly its manifest digest.</summary>
+    public const string PartialSourceNotAcknowledged = "IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED";
 }
 
 public sealed record AuthorityImportFormVersion(Guid FormDefinitionId, Guid FormVersionId, string LayoutDigestHex);
@@ -68,7 +71,10 @@ public sealed record AuthorityApproveImportRequest(
     Guid? OwnerTeamId,
     IReadOnlyList<AuthorityImportFormVersion> FormVersions,
     IReadOnlyList<AuthorityImportApprovedItem> Items,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null,
+    Guid? SourceExportAuthorizationId = null,
+    string? SourceManifestSha256Hex = null,
+    string? AcknowledgedPartialSourceManifestSha256Hex = null);
 
 public sealed record AuthorityImportAuthorizedItem(
     int ItemOrdinal,
@@ -101,7 +107,9 @@ public sealed record AuthorityImportAuthorization(
     int SessionRebindCount,
     long AuthorizationRevision,
     IReadOnlyList<AuthorityImportAuthorizedItem> Items,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int SourceWithheldDocumentCount = 0,
+    string? AcknowledgedPartialSourceManifestSha256Hex = null);
 
 /// <summary>CheckImport from the bound session; <c>ItemPaths</c> (at most 100) selects the approved items returned.</summary>
 public sealed record AuthorityCheckImportRequest(Guid OrganizationId, string SessionDigestBase64, IReadOnlyList<string>? ItemPaths = null);
@@ -146,7 +154,8 @@ public sealed record AuthorityImportEvidence(
     int? NextOffset,
     long AuthorizationRevision,
     long ContentIntegrityRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int SourceWithheldDocumentCount = 0);
 
 /// <summary>One item of a RegisterImportedRecords batch (must equal its approved item; a root of a team-owned import names the bound team).</summary>
 public sealed record AuthorityImportedRecordRegistration(

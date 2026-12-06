@@ -2128,6 +2128,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("import_authorization_id");
 
+                    b.Property<byte[]>("AcknowledgedPartialSourceManifestSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("acknowledged_partial_source_manifest_sha256");
+
                     b.Property<byte[]>("ApprovalRequestDigest")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -2243,6 +2247,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("session_rebind_count");
 
+                    b.Property<Guid?>("SourceExportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_export_authorization_id");
+
+                    b.Property<byte[]>("SourceManifestSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("source_manifest_sha256");
+
+                    b.Property<int>("SourceWithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_withheld_document_count");
+
                     b.HasKey("ImportAuthorizationId");
 
                     b.HasIndex("BoundAuthenticatedSessionId");
@@ -2267,6 +2283,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_authorization_owner", "(owner_subject_kind_name = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind_name = 'Team' AND owner_team_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_import_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
+
+                            t.HasCheckConstraint("ck_import_authorization_source", "(source_export_authorization_id IS NULL) = (source_manifest_sha256 IS NULL) AND (source_manifest_sha256 IS NULL OR octet_length(source_manifest_sha256) = 32) AND source_withheld_document_count >= 0 AND (source_withheld_document_count = 0 OR source_export_authorization_id IS NOT NULL) AND (source_withheld_document_count > 0) = (acknowledged_partial_source_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_source_manifest_sha256 IS NULL OR acknowledged_partial_source_manifest_sha256 = source_manifest_sha256)");
                         });
                 });
 
@@ -2391,6 +2409,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("import_identity_mapping_approval_id");
 
+                    b.Property<byte[]>("AcknowledgedPartialPackageManifestSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("acknowledged_partial_package_manifest_sha256");
+
                     b.Property<DateTimeOffset>("ApprovalExpiresOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approval_expires_on");
@@ -2449,6 +2471,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasDefaultValue("{}")
                         .HasColumnName("source_record_owners_json");
 
+                    b.Property<int>("SourceWithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_withheld_document_count");
+
                     b.HasKey("ImportIdentityMappingApprovalId");
 
                     b.HasIndex("ApprovedByIdentityBindingId");
@@ -2463,6 +2489,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_identity_mapping_approval_digests", "octet_length(mapping_digest) = 32 AND octet_length(package_manifest_sha256) = 32");
 
                             t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
+
+                            t.HasCheckConstraint("ck_import_identity_mapping_approval_partial", "source_withheld_document_count >= 0 AND (source_withheld_document_count > 0) = (acknowledged_partial_package_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_package_manifest_sha256 IS NULL OR acknowledged_partial_package_manifest_sha256 = package_manifest_sha256)");
                         });
                 });
 

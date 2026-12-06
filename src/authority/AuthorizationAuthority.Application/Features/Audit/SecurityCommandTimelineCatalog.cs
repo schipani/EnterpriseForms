@@ -213,7 +213,7 @@ public static partial class SecurityCommandTimelineCatalog
         // never item paths, record ids, field values or file names.
         ["ImportAuthorized"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Ids("form_definition_ids"), Count("item_count"), Count("root_item_count"),
             Count("document_entry_count"), Code("owner_subject_kind"), Id("owner_team_id"), Digest("dry_run_digest"), Digest("parts_digest"), Digest("job_seed_digest"), Digest("approved_item_set_digest"),
-            Time("expires_on"), Count("authorization_revision"), Id("correlation_id")),
+            Time("expires_on"), Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count")),
         ["ImportAuthorizationRebound"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Count("session_rebind_count"), Flag("expiry_extended"), Time("expires_on"),
             Count("authorization_revision"), Id("correlation_id")),
         ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id"),
@@ -222,7 +222,7 @@ public static partial class SecurityCommandTimelineCatalog
             Count("authorization_revision"), Id("correlation_id")),
         // Phase C17 (OD-AI-16): a migration import's identity mapping approval (identifiers, counts and the mapping digest only; no claims).
         ["ImportIdentityMappingApproved"] = Rule(Id("migration_import_job_id"), Id("authority_user_id"), Digest("mapping_digest"), Count("mapped_target_count"), Count("owner_mapping_count"),
-            Count("authorization_revision"), Id("correlation_id")),
+            Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count")),
 
         // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals. Identifiers, codes, counts and times only; never the
         // reason text, a key or a source key.

@@ -23,7 +23,10 @@ public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNu
 /// <summary>
 /// <c>records/{formRecordId}.json</c> (WP-0 §3.1): the record header, form version, content revision and committed operation, the authorized
 /// typed values keyed by field and group occurrence, option ids with the published labels, the authorized child links and the exported
-/// document versions. A partial projection carries no lifecycle status and no repeating-section values.
+/// document versions. A partial projection carries no lifecycle status and no repeating-section values. BL-DOCSEC-01 DS-2a:
+/// <c>withheldDocumentCount</c> is the number of this record's document versions the export withheld (listed in the manifest's
+/// <c>withheldDocuments</c>); it is written only when non-zero, so a record with nothing withheld keeps its earlier bytes, and a record that
+/// carries it never claims its documents are complete (<c>projection</c> describes the field values only).
 /// </summary>
 public sealed record ExportRecordEntryV1(
     int SchemaVersion,
@@ -41,7 +44,8 @@ public sealed record ExportRecordEntryV1(
     IReadOnlyList<ExportRecordDocumentV1> Documents,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? OwnerClaim = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? CreatedByClaim = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportParentLinkV1? ParentLink = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportParentLinkV1? ParentLink = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WithheldDocumentCount = 0);
 
 /// <summary>Phase C17 (format §5): a principal reference as a <b>claim</b> of the source organization; it confers nothing anywhere.</summary>
 public sealed record ExportPrincipalClaimV1(string PrincipalKind, Guid SourcePrincipalId);

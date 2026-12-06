@@ -37,11 +37,22 @@ public sealed record MigrationIdentityMappingEntry(string PrincipalKind, Guid So
 public sealed record UpdateMigrationIdentityMappingRequest(IReadOnlyList<MigrationIdentityMappingEntry> Entries);
 
 /// <summary>Approve the mapping (step-up; If-Match). Owner mappings need an Organization Owner.</summary>
-public sealed record ApproveMigrationImportRequest(bool UseDevelopmentStepUp = false);
+/// <summary>
+/// Approve the identity mapping (step-up; If-Match). BL-DOCSEC-01 DS-2a (owner decision, review M1): a partial package
+/// (<c>WithheldDocumentCount</c> above zero) is approved only with <c>AcknowledgedPartialPackageManifestSha256Hex</c> equal to its
+/// <c>PackageManifestSha256Hex</c> (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>; the Authority checks it against its own publication and
+/// keeps it with the approval). Ignored for a complete package.
+/// </summary>
+public sealed record ApproveMigrationImportRequest(bool UseDevelopmentStepUp = false, string? AcknowledgedPartialPackageManifestSha256Hex = null);
 
 /// <summary>
 /// <c>ExcludedChallengedRecordCount</c> (job response): records the exporting organization left out of the package because a record access
 /// challenge protected them (a count only, from the signed manifest; never an error).
+/// <c>WithheldDocumentCount</c>, <c>PartialPackage</c> and <c>PackageManifestSha256Hex</c> (BL-DOCSEC-01 DS-2a review M1): the document
+/// versions the package's signed manifest withheld (Protected content, level kept), whether the package is therefore partial, and the
+/// manifest digest its approval must acknowledge. Display hints; approval and execution decide from the verified package and the Authority. A
+/// partial package's import is never complete (it ends <c>PartiallyCompleted</c>), and each record that lost documents is listed in
+/// <c>Issues</c> with <c>MIGRATION_IMPORT_DOCUMENTS_WITHHELD</c>.
 /// </summary>
 /// <summary>One record or form that could not be imported (source identifier and a code; never a value).</summary>
 public sealed record MigrationImportIssueResponse(Guid SourceEntityId, string Code);
@@ -78,6 +89,9 @@ public sealed record MigrationImportJobResponse(
     string? LastErrorCode,
     DateTimeOffset CreatedOn,
     DateTimeOffset? TerminalOn,
-    IReadOnlyList<MigrationImportIssueResponse> Issues);
+    IReadOnlyList<MigrationImportIssueResponse> Issues,
+    int WithheldDocumentCount = 0,
+    bool PartialPackage = false,
+    string? PackageManifestSha256Hex = null);
 
 public sealed record MigrationImportJobPageResponse(IReadOnlyList<MigrationImportJobResponse> Jobs);

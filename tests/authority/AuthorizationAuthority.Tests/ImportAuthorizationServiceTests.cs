@@ -31,6 +31,59 @@ public sealed class ImportAuthorizationServiceTests
 
     private List<string> AuditKinds() => world.Store.Journal.Where(e => e.JournalStreamName == JournalStreamNames.Audit).Select(e => e.JournalEventKind).ToList();
 
+    // ---------------------------------------------------------------- BL-DOCSEC-01 DS-2a review M1: partial archive sources
+
+    private (Guid Export, string ManifestHex) PublishedExport(int withheld, Guid? organization = null)
+    {
+        var manifest = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        var export = Guid.CreateVersion7();
+        world.Store.ExportAuthorizations.Add(new AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization
+        {
+            ExportAuthorizationId = export, OrganizationId = organization ?? world.Org, ExportJobId = Guid.CreateVersion7(), PublishedManifestSha256 = manifest, PublishedWithheldDocumentCount = withheld,
+        });
+        return (export, ImportWorld.Hex(manifest));
+    }
+
+    [Fact]
+    public async Task BlDocSec01APartialSourceIsApprovedOnlyWithTheAcknowledgementOfItsPublishedManifestDigest()
+    {
+        var (export, manifest) = PublishedExport(withheld: 2);
+        ApproveImportRequest Request(string? acknowledged, string? source = null, Guid? job = null) =>
+            world.Approval([world.Root(1, "r/1")], job: job) with { SourceExportAuthorizationId = export, SourceManifestSha256Hex = source ?? manifest, AcknowledgedPartialSourceManifestSha256Hex = acknowledged };
+
+        // Refused (and journaled) without the acknowledgement or with the acknowledgement of another digest, whatever the business client sends.
+        await RefusedAsync(() => world.ApproveAsync(Request(null)), ImportErrorCodes.PartialSourceNotAcknowledged);
+        await RefusedAsync(() => world.ApproveAsync(Request(ImportWorld.RandomHex())), ImportErrorCodes.PartialSourceNotAcknowledged);
+        Assert.Empty(world.Store.ImportAuthorizations);
+
+        // A digest this Authority did not publish, or another organization's export, is not a recognized source.
+        await RefusedAsync(() => world.ApproveAsync(Request(manifest, source: ImportWorld.RandomHex())), ImportErrorCodes.ApprovalInvalid);
+        var (foreign, foreignManifest) = PublishedExport(withheld: 2, organization: world.OtherOrg);
+        await RefusedAsync(() => world.ApproveAsync(world.Approval([world.Root(1, "r/1")]) with { SourceExportAuthorizationId = foreign, SourceManifestSha256Hex = foreignManifest, AcknowledgedPartialSourceManifestSha256Hex = foreignManifest }),
+            ImportErrorCodes.ApprovalInvalid);
+
+        // Acknowledged: the count and the acknowledgement are kept with the authorization and returned by Approve, Check and evidence.
+        var job = Guid.CreateVersion7();
+        var result = await world.ApproveAsync(Request(manifest, job: job));
+        Assert.Equal((2, manifest), (result.SourceWithheldDocumentCount, result.AcknowledgedPartialSourceManifestSha256Hex));
+        var stored = Assert.Single(world.Store.ImportAuthorizations);
+        Assert.Equal((export, manifest, 2, manifest), (stored.SourceExportAuthorizationId, ImportWorld.Hex(stored.SourceManifestSha256!), stored.SourceWithheldDocumentCount, ImportWorld.Hex(stored.AcknowledgedPartialSourceManifestSha256!)));
+        var check = await world.Service.CheckAsync(ImportWorld.Actor(world.Importer), result.ImportAuthorizationId, new CheckImportRequest(world.Org, world.Sessions[world.Importer]), Guid.CreateVersion7(), Ct);
+        Assert.Equal((2, manifest), (check.SourceWithheldDocumentCount, check.AcknowledgedPartialSourceManifestSha256Hex));
+        var evidence = await world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Importer), new ImportEvidenceRequest(world.Org, job), Guid.CreateVersion7(), Ct);
+        Assert.Equal(2, evidence.SourceWithheldDocumentCount);
+    }
+
+    [Fact]
+    public async Task BlDocSec01ACompleteSourceNeedsNoAcknowledgementAndRefusesOne()
+    {
+        var (export, manifest) = PublishedExport(withheld: 0);
+        await RefusedAsync(() => world.ApproveAsync(world.Approval([world.Root(1, "r/1")]) with { SourceExportAuthorizationId = export, SourceManifestSha256Hex = manifest, AcknowledgedPartialSourceManifestSha256Hex = manifest }),
+            ImportErrorCodes.ApprovalInvalid);
+        var result = await world.ApproveAsync(world.Approval([world.Root(1, "r/1")]) with { SourceExportAuthorizationId = export, SourceManifestSha256Hex = manifest });
+        Assert.Equal((0, (string?)null), (result.SourceWithheldDocumentCount, result.AcknowledgedPartialSourceManifestSha256Hex));
+    }
+
     // ---------------------------------------------------------------- approve
 
     [Fact]

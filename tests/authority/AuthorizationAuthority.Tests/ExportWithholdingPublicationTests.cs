@@ -111,6 +111,28 @@ public sealed class ExportWithholdingPublicationTests
     }
 
     [Fact]
+    public async Task AWithheldEntryWhoseRegistrationIsMissingAfterTheCutOverIsRefused()
+    {
+        // Review m8: after the Phase 2 cut-over an attachment that is neither registered nor legacy resolves as RegistrationMissing, never as
+        // Protected: a withheld claim on it is unconfirmed (a hostile delete of the registration cannot turn into a withheld listing).
+        var (w, resolution, secured, protectedRecord) = await SubmittedAsync();
+        using var world = w;
+        w.Store.DocumentSecurityPolicies.Add(new OrganizationDocumentSecurityPolicy
+        {
+            OrganizationDocumentSecurityPolicyId = Guid.CreateVersion7(), OrganizationId = w.Org, EnforcementPhaseName = DocumentSecurityEnforcementPhaseNames.Enforced, EnforcementCutOverContentRevision = 1,
+            EnforcementActivatedOn = DateTimeOffset.UtcNow,
+        });
+        w.Store.DocumentLegacyAttachments.Add(new DocumentSecurityLegacyAttachment
+        {
+            DocumentSecurityLegacyAttachmentId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = secured.FormRecordId, FileAttachmentId = secured.AttachmentId!.Value, CutOverContentRevision = 1,
+            LegacyRecordedOn = DateTimeOffset.UtcNow,
+        });
+        w.Store.DocumentRegistrations.RemoveAll(r => r.FileAttachmentId == protectedRecord.AttachmentId);
+        var manifest = Withholding(w.Manifest(resolution, w.Owner), protectedRecord);
+        Assert.Equal("WITHHELD_DOCUMENT_UNCONFIRMED", await RejectedAsync(w, resolution, manifest));
+    }
+
+    [Fact]
     public async Task AnUnlistedOmissionIsRefused()
     {
         var (w, resolution, _, protectedRecord) = await SubmittedAsync();

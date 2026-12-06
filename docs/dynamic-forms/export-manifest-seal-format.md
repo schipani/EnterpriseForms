@@ -97,12 +97,31 @@ export. The rules:
 
 - `withheldDocuments` and `fidelity` are both absent (a manifest without them serializes to exactly its earlier bytes) or both present
   (a non-empty list and the partial label). Each entry belongs to a listed record, is listed once, is Protected at a registration
-  revision ≥ 1 with the one reason code, and its attachment is not also an included document (the level is per attachment). The strict
-  reader refuses anything else; a reader built before DS-2a refuses the unknown members, so a partial package is never read as complete.
+  revision ≥ 1 with the one reason code, and its attachment is not also an included document (the level is per attachment). What each
+  reader does with them: the strict parser (`ExportManifestJsonV1.Parse`: the Authority's publication, the business download and the C13
+  archive import reader) binds them and refuses any other shape; the C17 migration package reader binds them with the same shape rule
+  (`ExportManifestJsonV1.RequireWithheldShape`) although it otherwise tolerates unknown members. A strict reader built before DS-2a
+  refuses the unknown members; a C17 migration reader built before DS-2a tolerates unknown members and would **not** notice them, so
+  only a DS-2a or later reader identifies a partial migration package.
+- Each record entry (`records/{formRecordId}.json`) whose documents were withheld carries `withheldDocumentCount` (the number of its
+  versions in `withheldDocuments[]`); the member is absent when nothing of that record is withheld, so a record entry without withheld
+  documents keeps exactly its earlier bytes. Its `projection` stays `Complete` (the field projection); `withheldDocumentCount` says its
+  documents are not complete. Both import readers refuse a record entry whose count differs from the manifest's list.
 - The withheld list is part of the signed manifest bytes, so dropping an entry, moving an item between the included and withheld lists or
   changing a level breaks the seal (`manifestSha256`) and is refused at download as any other tampering.
-- An export that withholds anything is never full fidelity (`ExportManifestJsonV1.IsFullFidelity`; the job response's `fullFidelity`,
-  `withheldDocumentCount` and `withheldDocuments` with identifiers and the reason code only).
+- An export that withholds anything is never full fidelity. The signed manifest is the evidence; the job response's `fullFidelity`,
+  `withheldDocumentCount` and `withheldDocuments` (identifiers and the reason code only) are non-authoritative display hints. The
+  Authority's publication returns its re-verified withheld count and generation refuses a different count
+  (`PUBLICATION_WITHHELD_MISMATCH`); a download refuses a job whose hint differs from the signed manifest
+  (`MANIFEST_WITHHELD_HINT_MISMATCH`). Only the single-export read returns `withheldDocuments` (at most 500 entries, with
+  `withheldDocumentsTruncated`); list and page responses carry the count only.
+- Importing a partial archive (C13) is accepted only with an explicit acknowledgement: the dry run reports the withheld count, the
+  manifest digest and `IMPORT_DOCUMENTS_WITHHELD` on each affected record; the approval must acknowledge exactly that manifest digest
+  (`acknowledgedPartialSourceManifestSha256Hex`), and the Authority's ApproveImport compares it with its own publication of the export
+  (organization, published manifest digest, published withheld count) and keeps the count and the acknowledgement with the
+  authorization (`IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` otherwise, a journaled refusal). Every execution step re-reads the sealed
+  archive and requires the Authority-held acknowledgement; the import ends `PartiallyCompleted` and reports the withheld count, never
+  complete.
 - A withheld document that becomes releasable after generation stays withheld: the delivered package does not change, and an export
   download re-evaluates only the included documents (`EXPORT_DOCUMENT_SECURITY_CHANGED` when one of them changed level or registration).
 

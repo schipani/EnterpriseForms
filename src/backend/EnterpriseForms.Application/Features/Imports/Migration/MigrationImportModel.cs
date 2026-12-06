@@ -88,6 +88,12 @@ public sealed class MigrationImportProgress
     /// <summary>Records the package left out because a record access challenge protected them (signed count; reported, never an error).</summary>
     public int ExcludedChallengedRecordCount { get; set; }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: per source record, the document versions the package withheld (from the verified signed manifest at
+    /// verification; reported with <c>MIGRATION_IMPORT_DOCUMENTS_WITHHELD</c>, never an error and never a failure count).
+    /// </summary>
+    public Dictionary<Guid, int> WithheldDocumentsByRecord { get; set; } = [];
+
     private static readonly JsonSerializerOptions Options_ = new(JsonSerializerDefaults.Web);
 
     public string Serialize() => JsonSerializer.Serialize(this, Options_);
