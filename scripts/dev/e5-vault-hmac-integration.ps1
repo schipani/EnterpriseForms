@@ -8,7 +8,8 @@
   (non-exportable, no plaintext backup), writes the development stack's Authority onboarding policy (read/hmac/verify on org-*
   only) and creates the Authority's token with it. It then provisions version 2 of the first organization's key with
   infrastructure/docker/vault/provision-integrity-key-version.sh, checks that script's refusals, runs only
-  IntegrityKeyActivationVaultIntegrationTests and removes the container. Tokens are random per run and never written to disk.
+  IntegrityKeyActivationVaultIntegrationTests and DocumentPinKeyVaultIntegrationTests (BL-DOCSEC-01 DS-2a: the K_pin purpose) and
+  removes the container. Tokens are random per run and never written to disk.
   Not Stage B, not a security-test stack run.
 #>
 param(
@@ -85,7 +86,8 @@ try {
     $env:E5_VAULT_AUTHORITY_TOKEN = $authority
     $env:E5_VAULT_ROTATED_ORGANIZATION = $rotated
     $env:E5_VAULT_SINGLE_VERSION_ORGANIZATION = $single
-    & $exe --filter-class 'AuthorizationAuthority.Tests.IntegrityKeyActivationVaultIntegrationTests'
+    # BL-DOCSEC-01 DS-2a: the PIN-protection key purpose (K_pin) on the same Vault; its throwaway keys are created by the test (root).
+    & $exe --filter-class 'AuthorizationAuthority.Tests.IntegrityKeyActivationVaultIntegrationTests' --filter-class 'AuthorizationAuthority.Tests.DocumentPinKeyVaultIntegrationTests'
     $code = $LASTEXITCODE
 }
 finally {

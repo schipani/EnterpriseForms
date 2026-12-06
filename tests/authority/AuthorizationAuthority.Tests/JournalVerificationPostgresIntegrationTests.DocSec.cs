@@ -96,8 +96,9 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         foreach (var table in DocSecTables)
         {
-            // DS-2a: registrations, unlocks and the PIN throttle counters became updatable (guarded); only the legacy set stays insert-only.
-            var mutable = table is not "document_security_legacy_attachments";
+            // DS-2a: registrations and the PIN throttle counters became updatable (guarded); unlocks only in their revocation columns (AI review
+            // M-2, checked below); the legacy set stays insert-only.
+            var mutable = table is not ("document_security_legacy_attachments" or "document_access_unlocks");
             Assert.True(await HasAsync(table, "SELECT"), table);
             Assert.True(await HasAsync(table, "INSERT"), table);
             Assert.Equal(mutable, await HasAsync(table, "UPDATE"));
@@ -111,14 +112,47 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             Assert.NotEqual(RuntimeRole, (string)(await owner.ExecuteScalarAsync(Ct))!);
         }
 
-        // The guard functions are not executable by PUBLIC.
+        // AI review M-2: the runtime updates an unlock's revocation columns only (column-level grant).
+        async Task<bool> HasColumnAsync(string table, string column)
+        {
+            await using var command = new NpgsqlCommand("SELECT has_column_privilege(@role, 'authority.' || @table, @column, 'UPDATE')", connection);
+            command.Parameters.AddWithValue("role", RuntimeRole!);
+            command.Parameters.AddWithValue("table", table);
+            command.Parameters.AddWithValue("column", column);
+            return (bool)(await command.ExecuteScalarAsync(Ct))!;
+        }
+
+        await using (var unlockColumns = new NpgsqlCommand("SELECT column_name FROM information_schema.columns WHERE table_schema = 'authority' AND table_name = 'document_access_unlocks'", connection))
+        {
+            var columns = new List<string>();
+            await using (var reader = await unlockColumns.ExecuteReaderAsync(Ct))
+            {
+                while (await reader.ReadAsync(Ct))
+                {
+                    columns.Add(reader.GetString(0));
+                }
+            }
+
+            Assert.Contains("unlock_record_gate_digest", columns);
+            Assert.Contains("issued_by_security_journal_entry_id", columns);
+            foreach (var column in columns)
+            {
+                Assert.Equal(AuthorityRuntimeGrants.DocumentUnlockRuntimeUpdatableColumns.Contains(column), await HasColumnAsync("document_access_unlocks", column));
+            }
+        }
+
+        // The guard functions (and the deferred M-2 journal checks) are not executable by PUBLIC.
         await using var functions = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition', 'guard_document_security_legacy_attachment_insert', 'guard_document_security_registration_write', 'guard_document_access_unlock_write') AND has_function_privilege('public', p.oid, 'EXECUTE')",
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_organization_document_security_policy_write', 'guard_document_attachment_intent_transition', 'guard_document_security_legacy_attachment_insert', 'guard_document_security_registration_write', 'guard_document_access_unlock_write', 'require_document_protection_change_journal', 'require_document_unlock_issuance') AND has_function_privilege('public', p.oid, 'EXECUTE')",
             connection);
         Assert.Equal(0L, (long)(await functions.ExecuteScalarAsync(Ct))!);
+        await using var present = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname IN ('guard_document_security_registration_write', 'guard_document_access_unlock_write', 'require_document_protection_change_journal', 'require_document_unlock_issuance')",
+            connection);
+        Assert.Equal(4L, (long)(await present.ExecuteScalarAsync(Ct))!);
         // ...and none of them runs with its owner's rights.
         await using var definers = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND p.proname LIKE 'guard_%document_security%' AND p.prosecdef",
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'authority' AND (p.proname LIKE 'guard_%document_security%' OR p.proname LIKE 'guard_document_access_%' OR p.proname LIKE 'require_document_%') AND p.prosecdef",
             connection);
         Assert.Equal(0L, (long)(await definers.ExecuteScalarAsync(Ct))!);
     }

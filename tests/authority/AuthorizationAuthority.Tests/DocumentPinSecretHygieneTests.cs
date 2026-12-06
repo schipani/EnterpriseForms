@@ -40,6 +40,42 @@ public sealed class DocumentPinSecretHygieneTests
     }
 
     [Fact]
+    public void ASecurityCommandRequestNeverPrintsItsPayload()
+    {
+        // AI review m-8: the command request carries the PIN and the step-up evidence inside its payload.
+        var id = Guid.CreateVersion7();
+        var request = new SecurityCommandRequest(id, SecurityCommandKind.ChangeDocumentPin, new ResourceRef(ResourceKind.FormRecord, id), 3,
+            JsonSerializer.SerializeToElement(new DocumentPinCommandPayload(id, W.Pin, 1, "step-up-secret"), CanonicalJson.Options), "reason");
+        var text = request.ToString();
+        Assert.DoesNotContain(W.Pin, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("step-up-secret", text, StringComparison.Ordinal);
+        Assert.Contains("CommandPayload = [redacted]", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryContractRecordCarryingAPinASecretOrStepUpEvidenceRedactsItWhenPrinted()
+    {
+        // AI review m-8: every record of the Authority contracts with such a member, found by reflection (so a new one cannot be missed).
+        string[] secretMembers = ["DocumentPin", "ChallengeSecret", "StepUpEvidence"];
+        var records = typeof(SecurityCommandRequest).Assembly.GetTypes()
+            .Where(t => t.IsClass && !t.IsAbstract && t.GetMethod("<Clone>$") is not null && t.GetProperties().Any(p => secretMembers.Contains(p.Name) && p.PropertyType == typeof(string)))
+            .ToList();
+        Assert.True(records.Count >= 30, $"only {records.Count} records found");
+        foreach (var type in records)
+        {
+            var instance = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+            foreach (var property in type.GetProperties().Where(p => secretMembers.Contains(p.Name) && p.PropertyType == typeof(string)))
+            {
+                property.SetValue(instance, W.Pin);
+            }
+
+            var text = instance.ToString()!;
+            Assert.False(text.Contains(W.Pin, StringComparison.Ordinal), $"{type.Name} prints a secret member");
+            Assert.Contains("[redacted]", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task NoTestPinAppearsAnywhereTheAuthorityKeepsOrReturnsText()
     {
         var w = await W.CreateAsync();

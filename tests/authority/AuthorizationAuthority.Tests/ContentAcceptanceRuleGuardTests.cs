@@ -242,6 +242,27 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a AI review (M-1, M-2, m-1 to m-3): the key check on key registrations, the protection-change journal reference and
+        // pending reservation count, the unlock's gate digest and issuing journal entry. Two deferred constraint triggers (a protection change
+        // names the journal entry that authorized it; an unlock names the DocumentUnlockIssued entry of its issuance) and the unlock guard is
+        // replaced so the two new unlock columns are frozen. Every function pins its search_path, is not a definer function and is not
+        // executable by PUBLIC; no grant (the column-level unlock UPDATE grant is in AuthorityRuntimeGrants), no content acceptance floor.
+        Assert.Equal("20261206032948_AuthorityBlDocSec01Ds2aPinIntegrity", ids[^1]);
+        var pinIntegrity = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206032948_AuthorityBlDocSec01Ds2aPinIntegrity.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, pinIntegrity, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", pinIntegrity, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", pinIntegrity, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE FUNCTION authority.require_document_protection_change_journal() RETURNS trigger"));
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE FUNCTION authority.require_document_unlock_issuance() RETURNS trigger"));
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE OR REPLACE FUNCTION authority.guard_document_access_unlock_write() RETURNS trigger"));
+        Assert.Equal(3, CountOf(pinIntegrity, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(2, CountOf(pinIntegrity, "DEFERRABLE INITIALLY DEFERRED"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.require_document_protection_change_journal() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.require_document_unlock_issuance() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.guard_document_access_unlock_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "OR NEW.issued_by_security_journal_entry_id IS DISTINCT FROM OLD.issued_by_security_journal_entry_id"));
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-2a (C-254): Protected documents. PIN columns on registrations, pending-verifier columns on intents, the unlock and
         // attempt tables; the intent guard is replaced (pending verifier and bound credential revision frozen) and two new guards are added
         // (registrations, unlocks). Every function pins its search_path, is not a definer function and is not executable by PUBLIC; no grant,

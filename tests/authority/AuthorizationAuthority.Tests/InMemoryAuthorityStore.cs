@@ -406,6 +406,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             PinProtectionLineageId = a.PinProtectionLineageId, AttemptWindowStartedOn = a.AttemptWindowStartedOn, AttemptFailureCount = a.AttemptFailureCount,
             AttemptLastFailureOn = a.AttemptLastFailureOn, AttemptLockoutUntil = a.AttemptLockoutUntil, UserDocumentBlockedOn = a.UserDocumentBlockedOn,
             AlertLastRaisedOn = a.AlertLastRaisedOn, AttemptLastReservationId = a.AttemptLastReservationId, AttemptRowModifiedOn = a.AttemptRowModifiedOn,
+            AttemptPendingReservationCount = a.AttemptPendingReservationCount,
         };
 
         public Task<List<DocumentPinAttemptRow>> ReadAttemptsAsync(Guid organizationId, Guid authorityUserId, Guid pinProtectionLineageId, CancellationToken cancellationToken)
@@ -426,7 +427,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         }
 
         public Task<DocumentPinAttemptRow> IncrementAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DateTimeOffset now, TimeSpan? window, Guid reservationId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, TimeSpan? evaluationBound = null)
         {
             lock (owner.DocumentPinAttempts)
             {
@@ -444,6 +445,11 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
                 {
                     row.AttemptWindowStartedOn = now;
                     row.AttemptFailureCount = 0;
+                }
+
+                if (evaluationBound is { } bound)
+                {
+                    row.AttemptPendingReservationCount = row.AttemptLastFailureOn is not { } last || last <= now - bound ? 1 : row.AttemptPendingReservationCount + 1;
                 }
 
                 row.AttemptFailureCount++;
@@ -465,6 +471,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
                     row.AttemptLockoutUntil = change.ClearLockout ? null : change.SetLockoutUntil ?? row.AttemptLockoutUntil;
                     row.UserDocumentBlockedOn = change.ClearBlock ? null : row.UserDocumentBlockedOn ?? change.SetBlockedOn;
                     row.AlertLastRaisedOn = change.SetAlertRaisedOn ?? row.AlertLastRaisedOn;
+                    row.AttemptPendingReservationCount = Math.Max(row.AttemptPendingReservationCount + change.PendingReservationDelta, 0);
                     row.AttemptRowModifiedOn = now;
                 }
             }

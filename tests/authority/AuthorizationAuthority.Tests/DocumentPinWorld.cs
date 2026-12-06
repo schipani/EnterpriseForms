@@ -345,9 +345,16 @@ internal sealed class DocumentPinWorld
     /// <summary>The K_pin provider with an outage switch (sign and verify throw <see cref="IntegrityProviderUnavailableException"/>).</summary>
     internal sealed class SwitchableMac(LocalHmacProvider inner) : IIntegrityMacProvider
     {
-        public LocalHmacProvider Inner { get; } = inner;
+        /// <summary>Settable: a test replaces it with a new provider to model a lost or recreated K_pin (AI review m-3).</summary>
+        public LocalHmacProvider Inner { get; set; } = inner;
 
         public bool Down { get; set; }
+
+        /// <summary>Signing fails (unavailable) while verification still works (AI review m-5: a re-computation that cannot be signed).</summary>
+        public bool SignDown { get; set; }
+
+        /// <summary>Vault Transit semantics for a key that is no longer the proven one: every verification answers <c>valid=false</c> (AI review m-3).</summary>
+        public bool AnswerInvalid { get; set; }
 
         public int Signs { get; private set; }
 
@@ -356,11 +363,11 @@ internal sealed class DocumentPinWorld
         public Task<IntegrityMacResult> SignAsync(IntegrityKeyReference keyReference, ReadOnlyMemory<byte> canonicalPayload, CancellationToken cancellationToken)
         {
             Signs++;
-            return Down ? throw new IntegrityProviderUnavailableException("test outage") : Inner.SignAsync(keyReference, canonicalPayload, cancellationToken);
+            return Down || SignDown ? throw new IntegrityProviderUnavailableException("test outage") : Inner.SignAsync(keyReference, canonicalPayload, cancellationToken);
         }
 
         public Task<bool> VerifyAsync(IntegrityKeyReference keyReference, ReadOnlyMemory<byte> canonicalPayload, ReadOnlyMemory<byte> expectedMac, CancellationToken cancellationToken) =>
-            Down ? throw new IntegrityProviderUnavailableException("test outage") : Inner.VerifyAsync(keyReference, canonicalPayload, expectedMac, cancellationToken);
+            Down ? throw new IntegrityProviderUnavailableException("test outage") : AnswerInvalid ? Task.FromResult(false) : Inner.VerifyAsync(keyReference, canonicalPayload, expectedMac, cancellationToken);
 
         public Task<int> ProvisionKeyAsync(Guid organizationId, string keyPurpose, string providerKeyName, CancellationToken cancellationToken) =>
             Down ? throw new IntegrityProviderUnavailableException("test outage") : Inner.ProvisionKeyAsync(organizationId, keyPurpose, providerKeyName, cancellationToken);

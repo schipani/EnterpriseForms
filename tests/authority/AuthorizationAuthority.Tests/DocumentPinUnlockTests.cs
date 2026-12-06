@@ -19,9 +19,13 @@ public sealed class DocumentPinUnlockTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
+    private static readonly byte[] GateDigest = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
+
     private sealed record Fixture(DocumentAccessUnlock Unlock, OrganizationAuthorizationState State, Guid User, AuthenticatedSession Session, DocumentSecurityRegistration Registration, long ChallengeVersion)
     {
-        public bool Valid => ContentService.IsDocumentUnlockValid(Unlock, State, User, Session, Registration, ChallengeVersion, Now);
+        public byte[] Gate { get; init; } = GateDigest;
+
+        public bool Valid => ContentService.IsDocumentUnlockValid(Unlock, State, User, Session, Registration, ChallengeVersion, Gate, Now);
     }
 
     private static Fixture Valid()
@@ -41,7 +45,7 @@ public sealed class DocumentPinUnlockTests
         {
             DocumentAccessUnlockId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, FileAttachmentId = attachment, AuthorityUserId = user,
             AuthenticatedSessionId = session.AuthenticatedSessionId, UnlockAuthorizationRevision = 12, UnlockPinCredentialRevision = 2, UnlockRegistrationRevision = 3,
-            UnlockRecordChallengePolicyVersion = 4, UnlockCreatedOn = Now.AddMinutes(-1), UnlockExpiresOn = Now.AddMinutes(14),
+            UnlockRecordChallengePolicyVersion = 4, UnlockRecordGateDigest = [.. GateDigest], UnlockCreatedOn = Now.AddMinutes(-1), UnlockExpiresOn = Now.AddMinutes(14),
         };
         return new Fixture(unlock, state, user, session, registration, 4);
     }
@@ -67,6 +71,9 @@ public sealed class DocumentPinUnlockTests
         Assert.False(ValidAfter(f => f.Registration.PinCredentialRevision = 3));
         Assert.False(ValidAfter(f => f.Registration.RegistrationRevision = 4));
         Assert.False((Valid() with { ChallengeVersion = 5 }).Valid);
+        // AI review m-1, m-2: the record gate binding (ancestor challenges, record security policies), and an unlock without one.
+        Assert.False((Valid() with { Gate = [.. Enumerable.Repeat((byte)9, 32)] }).Valid);
+        Assert.False(ValidAfter(f => f.Unlock.UnlockRecordGateDigest = null));
         Assert.False(ValidAfter(f => f.Registration.DocumentSecurityLevel = DocumentSecurityLevels.Secured));
         Assert.False(ValidAfter(f => f.Registration.PinProtectionStateName = DocumentPinProtectionStateNames.PinResetRequired));
         Assert.False(ValidAfter(f => f.Unlock.UnlockExpiresOn = Now));

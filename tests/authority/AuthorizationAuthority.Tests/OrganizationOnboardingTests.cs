@@ -74,7 +74,11 @@ public sealed partial class OrganizationOnboardingTests : IDisposable
     private PlatformJournal Journal => new(store, archive, alerts, clock);
 
     private OrganizationOnboardingService Service => new(store, Platform, Policy(), new PlatformOperatorEvidenceVerifier(Platform), Journal, mac, spiceProxy, alerts, clock,
-        new AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService(store, clock, AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(CatalogueEnvironment)));
+        new AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService(store, clock, AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(CatalogueEnvironment)),
+        OnboardingDocumentSecurity);
+
+    /// <summary>BL-DOCSEC-01 DS-2a (AI review m-9): the deployment's document security availability given to onboarding (none by default).</summary>
+    private AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? OnboardingDocumentSecurity { get; set; }
 
     /// <summary>Phase C14b (review M-4 b): the Authority environment the catalogue options are composed for (initial defaults optional only in Development/Testing).</summary>
     private string CatalogueEnvironment { get; set; } = "Testing";

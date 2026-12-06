@@ -157,7 +157,7 @@ public sealed class DocumentPinKeyTests
     }
 
     [Fact]
-    public async Task AVerifierBelowTheVerificationFloorIsRefusedAsUnavailable()
+    public async Task AVerifierBelowTheVerificationFloorNeedsANewPinAndIsNeverRetryable()
     {
         var w = await W.CreateAsync();
         var doc = await w.AddDocumentAsync();
@@ -165,7 +165,11 @@ public sealed class DocumentPinKeyTests
         w.Key.CurrentSigningKeyVersion = 2;
         w.Key.MinimumVerificationKeyVersion = 2;
 
-        Assert.Equal(DocumentPinErrorCodes.PinServiceUnavailable, await w.RefusedAsync(() => w.VerifyAsync(doc)));
+        // Deviation 5 (AI review): 409 DOCUMENT_PIN_RESET_REQUIRED, non-retryable; never a retryable 503, and no attempt is reserved.
+        var refusal = await Assert.ThrowsAsync<Application.Common.AuthorityException>(() => w.VerifyAsync(doc));
+        Assert.Equal(DocumentPinErrorCodes.PinResetRequired, refusal.ErrorCode);
+        Assert.Equal(409, refusal.HttpStatusCode);
+        Assert.False(refusal.Retryable);
         Assert.Equal(0, w.Failures(Domain.Features.DocumentSecurity.DocumentPinAttemptScopes.UserDocumentWindow, w.Owner));
 
         // The owner sets a new PIN under the current version; the document is usable again.
