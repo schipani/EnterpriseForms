@@ -293,6 +293,24 @@ public static class AuthorityErrorCodes
     /// Authority-held legal holds.
     /// </summary>
     public const string OffboardingLegalHoldsMismatch = "OFFBOARDING_LEGAL_HOLDS_MISMATCH";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255): the bound exclusion inventory destroys content that was not transferred (withheld Protected documents,
+    /// excluded challenged records); each AuthorizeDisposition approver must explicitly acknowledge that inventory digest.
+    /// </summary>
+    public const string OffboardingDestructionAcknowledgementRequired = "OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255): the exclusion inventory or the disposition evidence the case bound no longer matches the Authority's
+    /// evidence (or the acknowledged digest is not the bound one); open approvals of the affected stages are invalidated.
+    /// </summary>
+    public const string OffboardingExclusionInventoryChanged = "OFFBOARDING_EXCLUSION_INVENTORY_CHANGED";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255): the Authority cannot establish the exclusion inventory (export publication evidence missing or
+    /// inconsistent, or too many records to enumerate). Missing evidence is never treated as nothing excluded.
+    /// </summary>
+    public const string OffboardingExclusionEvidenceUnavailable = "OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE";
     /// <summary>
     /// Phase C16 (OD-AI-10, DR-C7-1): 409, not retryable: the record registration was abandoned (it never received accepted content); a
     /// resumption of the same creation or import is refused for ever. The client creates a new record.

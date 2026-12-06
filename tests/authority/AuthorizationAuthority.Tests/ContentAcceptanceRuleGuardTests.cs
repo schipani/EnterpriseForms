@@ -242,6 +242,24 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255): an offboarding case records its verification preview, binding exclusion inventory and disposition
+        // evidence generations, an approval its statement schema and destruction acknowledgement (columns, check constraints, the relaxed
+        // operator-stage index), and two separate guards bind them (search_path pinned, not definer functions, not executable by PUBLIC);
+        // existing rows are not rewritten; no content acceptance floor.
+        Assert.Equal("20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement", ids[^1]);
+        var destruction = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("UPDATE authority.", destruction, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_case_disposition_evidence_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_approval_acknowledgement_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_exclusion_inventory", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_disposition_evidence", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_approval_acknowledgement", destruction, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-2a review M1 (owner decision): an import authorization records its archive source and the partial-package
         // acknowledgement, a mapping approval its acknowledgement (columns and check constraints), and a separate guard freezes the import
         // source (search_path pinned, not a definer function, not executable by PUBLIC); no content acceptance floor.

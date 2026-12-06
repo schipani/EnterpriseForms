@@ -129,6 +129,53 @@ public sealed class OrganizationOffboardingCase
 
     public Guid? ClosedByPlatformOperatorId { get; set; }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the Authority-computed exclusion inventory preview (canonical JSON, kind <c>VerificationPreview</c>) the
+    /// Verify and Freeze stages bound: what would be withheld or excluded if the organization were exported now. A preview only; it never
+    /// authorizes anything and is replaced until the freeze.
+    /// </summary>
+    public string? VerificationInventoryJson { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the SHA-256 of <see cref="VerificationInventoryJson"/>.</summary>
+    public byte[]? VerificationInventorySha256 { get; set; }
+
+    public DateTimeOffset? VerificationInventoryComputedOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the binding exclusion inventory (canonical JSON, kind <c>Binding</c>) derived from the bound export's
+    /// Authority publication evidence: included, withheld and excluded content and what would be destroyed without transfer. Written once
+    /// (at Export, or at AuthorizeDisposition for a case exported before C-255).
+    /// </summary>
+    public string? ExclusionInventoryJson { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the exclusion inventory digest (SHA-256 of <see cref="ExclusionInventoryJson"/>).</summary>
+    public byte[]? ExclusionInventorySha256 { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: whether the binding inventory destroys content without transfer (both disposal approvers must acknowledge it).</summary>
+    public bool? DestructionAcknowledgementRequired { get; set; }
+
+    public DateTimeOffset? ExclusionInventoryBoundOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the digest of the disposition evidence the current AuthorizeDisposition generation bound (organization,
+    /// case, export identity and manifest, exclusion inventory, acknowledgement requirement, hold snapshot, revocation, generation). The
+    /// Authority recomputes it before every case-backed disposition and at the report; a difference fails closed.
+    /// </summary>
+    public byte[]? DispositionEvidenceSha256 { get; set; }
+
+    public DateTimeOffset? DispositionEvidenceBoundOn { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: how many times two operators bound disposition evidence (0 = never; each re-authorization adds one).</summary>
+    public int DispositionEvidenceGeneration { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the generation whose evidence was invalidated (equal to the current generation: re-authorization required).</summary>
+    public int? DispositionEvidenceInvalidatedGeneration { get; set; }
+
+    public DateTimeOffset? DispositionEvidenceInvalidatedOn { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: why the disposition evidence was invalidated (one of <see cref="OffboardingEvidenceInvalidationCodes"/>).</summary>
+    public string? DispositionEvidenceInvalidationCode { get; set; }
+
     public string? LastFailureCode { get; set; }
 
     public DateTimeOffset? LastFailureOn { get; set; }
@@ -166,6 +213,47 @@ public sealed class OrganizationOffboardingApproval
     public DateTimeOffset? ApprovalClosedOn { get; set; }
 
     public string? ApprovalClosureReasonName { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the statement schema the approval signed: 2 since C-255 (<c>OrganizationOffboardingStatement/v2</c>); 1 for
+    /// approvals recorded before it, which never count again (pre-change generic approvals). The default is 1 so an approval row without the
+    /// column (an older platform journal body replayed after a restore) is never mistaken for a C-255 approval; new approvals set 2.
+    /// </summary>
+    public int ApprovalStatementSchemaVersion { get; set; } = OffboardingStatementSchemas.Legacy;
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the operator explicitly acknowledged destroying the content the bound inventory lists as not transferred.</summary>
+    public bool DestructionAcknowledged { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the exclusion inventory digest the operator acknowledged (null without an acknowledgement).</summary>
+    public byte[]? AcknowledgedExclusionInventorySha256 { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the disposition evidence digest an AuthorizeDisposition approval signed (null for other stages and before C-255).</summary>
+    public byte[]? BoundDispositionEvidenceSha256 { get; set; }
+}
+
+/// <summary>BL-DOCSEC-01 DS-2a (C-255): the offboarding stage statement schemas.</summary>
+public static class OffboardingStatementSchemas
+{
+    /// <summary>Before C-255: no exclusion inventory, no destruction acknowledgement.</summary>
+    public const int Legacy = 1;
+
+    /// <summary>C-255: statements bind the exclusion inventory, and AuthorizeDisposition the disposition evidence and acknowledgement.</summary>
+    public const int Current = 2;
+}
+
+/// <summary>BL-DOCSEC-01 DS-2a (C-255): why a case's disposition evidence was invalidated (stable codes).</summary>
+public static class OffboardingEvidenceInvalidationCodes
+{
+    /// <summary>Two operators re-evaluated the legal holds after the disposition was authorized: the bound hold snapshot changed.</summary>
+    public const string LegalHoldsReevaluated = "LEGAL_HOLDS_REEVALUATED";
+
+    /// <summary>The disposition was authorized before C-255 without an exclusion inventory or acknowledgement.</summary>
+    public const string LegacyAuthorization = "DISPOSITION_EVIDENCE_MISSING";
+
+    /// <summary>The bound export, its inventory, the revocation or the hold snapshot no longer matches the bound evidence.</summary>
+    public const string EvidenceMismatch = "DISPOSITION_EVIDENCE_MISMATCH";
+
+    public static readonly IReadOnlyList<string> All = [LegalHoldsReevaluated, LegacyAuthorization, EvidenceMismatch];
 }
 
 public static class OffboardingStates
@@ -238,6 +326,15 @@ public static class OffboardingStages
     /// <summary>C17 re-review R-4: whether the holds of a case in this state can be re-evaluated (not interrupted, nothing reported yet).</summary>
     public static bool CanReevaluateHolds(OrganizationOffboardingCase c) =>
         c is not null && c.OffboardingStateName is OffboardingStates.HoldsEvaluated or OffboardingStates.Revoked && c.DispositionReportJson is null && c.InterruptedStateName is null;
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): whether the case's disposition is authorized now: two operators authorized it against bound disposition
+    /// evidence that was not invalidated since. A disposition authorized before C-255 (no evidence) or whose evidence was invalidated awaits a
+    /// fresh AuthorizeDisposition.
+    /// </summary>
+    public static bool DispositionAuthorized(OrganizationOffboardingCase c) =>
+        c is not null && c.DispositionAuthorizedOn is not null && c.DispositionEvidenceSha256 is not null && c.DispositionEvidenceGeneration > 0
+        && c.DispositionEvidenceInvalidatedGeneration != c.DispositionEvidenceGeneration;
 
     /// <summary>The stage the case awaits in <paramref name="state"/> (null when none: Revoked with disposition authorized awaits the business report).</summary>
     public static string? Next(string state, bool dispositionAuthorized) => state switch

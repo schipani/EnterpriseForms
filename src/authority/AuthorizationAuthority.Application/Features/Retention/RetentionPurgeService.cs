@@ -806,6 +806,14 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
                 throw Conflict("the organization's legal holds changed since the offboarding case evaluated them");
             }
 
+            // BL-DOCSEC-01 DS-2a (C-255): before every case-backed disposition the Authority revalidates the disposition evidence two operators
+            // bound (export, exclusion inventory, acknowledgements, revocation, holds) against its own state; an authorization from before C-255
+            // or any difference refuses (the case's evidence is then invalidated and two operators authorize again).
+            if (await OrganizationOffboarding.OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, OrganizationOffboarding.AuthorityOffboardingExportEvidence.Instance, cancellationToken).ConfigureAwait(false) is { } mismatch)
+            {
+                throw Conflict("the offboarding case's disposition evidence does not hold (" + mismatch + "); two operators authorize the disposition again");
+            }
+
             if (authorization is null)
             {
                 authorization = await OffboardingAuthorizationAsync(scope, state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
@@ -847,7 +855,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     }
 
     private static bool AwaitsDisposition(OrganizationOffboardingCase offboardingCase, Guid organizationId) =>
-        offboardingCase.OrganizationId == organizationId && offboardingCase.OffboardingStateName == OffboardingStates.Revoked && offboardingCase.DispositionAuthorizedOn is not null
+        offboardingCase.OrganizationId == organizationId && offboardingCase.OffboardingStateName == OffboardingStates.Revoked && OffboardingStages.DispositionAuthorized(offboardingCase)
         && offboardingCase.DispositionReportJson is null && offboardingCase.CaseClosedOn is null;
 
     /// <summary>
@@ -863,9 +871,8 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             return null;
         }
 
-        var approvals = (await scope.OrganizationOffboarding.GetApprovalsAsync(caseId, cancellationToken).ConfigureAwait(false))
-            .Where(a => a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && a.ApprovalStateName == OnboardingApprovalStates.Consumed)
-            .OrderBy(a => a.ApprovalRecordedOn).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255): only the consumed approvals bound to the case's current disposition evidence count (a pre-C-255 approval never does).
+        var approvals = await OrganizationOffboarding.OffboardingDispositionEvidence.BoundApprovalsAsync(scope, offboardingCase, cancellationToken).ConfigureAwait(false);
         if (approvals.Select(a => a.PlatformOperatorId).Distinct().Count() < 2)
         {
             return null; // the two-operator ceremony is the two-person rule
