@@ -657,6 +657,7 @@ export const fr = {
   "audit.metadata.versionCount": "Versions",
   "audit.metadata.versionNumber": "Version",
   "audit.metadata.viewedContentRevision": "Révision consultée",
+  "audit.metadata.withheldDocumentCount": "Documents exclus",
   "audit.action.FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED.metadata.registrationSource": "Retirée par",
   "audit.action.FORM_VERSION_AUTHORITY_REGISTERED.metadata.registrationSource": "Enregistrée par",
   "audit.action.FORM_VERSION_AUTHORITY_REGISTRATION_FAILED.metadata.registrationSource": "Enregistrée par",

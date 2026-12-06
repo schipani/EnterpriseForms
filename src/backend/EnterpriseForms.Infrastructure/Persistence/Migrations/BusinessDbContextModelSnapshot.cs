@@ -813,6 +813,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("total_record_count");
 
+                    b.Property<int>("WithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("withheld_document_count");
+
+                    b.Property<string>("WithheldDocumentsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("withheld_documents_json");
+
                     b.HasKey("ExportJobId");
 
                     b.HasIndex("RequestedByUserId");
@@ -848,6 +856,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_export_jobs_state", "export_job_state IN ('Admitted','Generating','Publishing','Ready','Cancelled','Failed','Invalidated','Expired')");
 
                             t.HasCheckConstraint("ck_export_jobs_terminal", "(export_job_state IN ('Cancelled','Failed','Invalidated','Expired')) = (terminal_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_export_jobs_withheld", "withheld_document_count >= 0 AND (withheld_document_count = 0) = (withheld_documents_json IS NULL)");
                         });
                 });
 

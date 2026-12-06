@@ -242,6 +242,19 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a (C-254): a published export records its re-verified withheld documents (two columns, one check constraint)
+        // and a separate guard binds them once with the publication (search_path pinned, not a definer function, not executable by PUBLIC);
+        // no content acceptance floor.
+        Assert.Equal("20261206013844_AuthorityBlDocSec01ExportWithheldDocuments", ids[^1]);
+        var exportWithheld = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206013844_AuthorityBlDocSec01ExportWithheldDocuments.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, exportWithheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", exportWithheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_withheld_update() FROM PUBLIC;", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_withheld", exportWithheld, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-1 AI review items 1 and 2 (C-253): an Import intent records its binding basis (one nullable column, one check
         // constraint) and the intent guard is replaced so the import document ordinal and the basis are frozen. Its only SQL is that guard:
         // CREATE OR REPLACE of the same function (search_path pinned, not a definer function, not executable by PUBLIC), in Up and in Down.

@@ -22,6 +22,7 @@ public sealed class ExportJobConfiguration : IEntityTypeConfiguration<ExportJob>
         builder.Property(j => j.ExportScopeKindName).HasMaxLength(20);
         builder.Property(j => j.SelectedFieldDefinitionIds).HasColumnType("jsonb");
         builder.Property(j => j.RequestedFormRecordIds).HasColumnType("jsonb");
+        builder.Property(j => j.WithheldDocumentsJson).HasColumnType("jsonb");
         builder.Property(j => j.PresentationIanaTimeZoneId).HasMaxLength(64);
         builder.Property(j => j.ScopeDigestHex).HasMaxLength(64).IsFixedLength();
         builder.Property(j => j.RecordSetDigestHex).HasMaxLength(64).IsFixedLength();
@@ -49,6 +50,8 @@ public sealed class ExportJobConfiguration : IEntityTypeConfiguration<ExportJob>
             t.HasCheckConstraint("ck_export_jobs_scope", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL)");
             t.HasCheckConstraint("ck_export_jobs_digests", "(scope_digest_hex IS NULL OR scope_digest_hex ~ '^[0-9a-f]{64}$') AND (record_set_digest_hex IS NULL OR record_set_digest_hex ~ '^[0-9a-f]{64}$') AND request_digest_hex ~ '^[0-9a-f]{64}$' AND (manifest_sha256_hex IS NULL OR manifest_sha256_hex ~ '^[0-9a-f]{64}$')");
             t.HasCheckConstraint("ck_export_jobs_counts", "job_revision_number >= 1 AND total_record_count >= 0 AND processed_record_count BETWEEN 0 AND total_record_count AND publication_cursor_number BETWEEN 0 AND total_record_count AND committed_part_count >= 0 AND artifact_plaintext_bytes >= 0 AND exported_document_count >= 0 AND consecutive_failure_count >= 0");
+            // BL-DOCSEC-01 DS-2a: the withheld-document hint is a count with its list, or neither.
+            t.HasCheckConstraint("ck_export_jobs_withheld", "withheld_document_count >= 0 AND (withheld_document_count = 0) = (withheld_documents_json IS NULL)");
             t.HasCheckConstraint("ck_export_jobs_codes", "(last_error_code IS NULL OR last_error_code ~ '^[A-Z0-9_]{1,64}$') AND (invalidation_reason_code IS NULL OR invalidation_reason_code ~ '^[A-Z0-9_]{1,64}$')");
             t.HasCheckConstraint("ck_export_jobs_ready", "export_job_state <> 'Ready' OR (ready_on IS NOT NULL AND expires_on IS NOT NULL AND manifest_sha256_hex IS NOT NULL)");
             t.HasCheckConstraint("ck_export_jobs_terminal", "(export_job_state IN ('Cancelled','Failed','Invalidated','Expired')) = (terminal_on IS NOT NULL)");

@@ -108,7 +108,10 @@ public sealed record ExportTeamClaimV1(Guid SourceTeamId, string TeamNameClaim);
 /// <summary>A field label as the record's layout shows it (designer metadata, never a value).</summary>
 public sealed record ExportIndexFieldLabelV1(Guid FieldDefinitionId, string FieldLabel);
 
-/// <summary>What one processed record contributes to the manifest and layouts (kept encrypted inside the artifact, never delivered).</summary>
+/// <summary>
+/// What one processed record contributes to the manifest and layouts (kept encrypted inside the artifact, never delivered).
+/// BL-DOCSEC-01 DS-2a: <c>WithheldDocuments</c> lists the record's document versions the Authority's release decision withheld (null when none).
+/// </summary>
 public sealed record ExportIndexRecordV1(
     Guid FormRecordId,
     Guid FormDefinitionId,
@@ -125,7 +128,8 @@ public sealed record ExportIndexRecordV1(
     IReadOnlyList<ExportManifestEntryV1> Entries,
     IReadOnlyList<ExportIndexFieldLabelV1> FieldLabels,
     IReadOnlyList<ExportManifestHistoryRevisionV3>? Histories = null,
-    IReadOnlyList<ExportPrincipalClaimV1>? Principals = null);
+    IReadOnlyList<ExportPrincipalClaimV1>? Principals = null,
+    IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null);
 
 /// <summary>The step index entry (<c>_index/{n}.json</c>) of one advance step.</summary>
 public sealed record ExportStepIndexV1(int SchemaVersion, IReadOnlyList<ExportIndexRecordV1> Records);

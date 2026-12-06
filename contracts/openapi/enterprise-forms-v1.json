@@ -18281,6 +18281,28 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "withheldDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "withheldDocuments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExportWithheldDocumentResponse"
+            }
+          },
+          "fullFidelity": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -18668,6 +18690,36 @@
             "items": {
               "$ref": "#/components/schemas/ExportSigningKeyResponse"
             }
+          }
+        }
+      },
+      "ExportWithheldDocumentResponse": {
+        "required": [
+          "formRecordId",
+          "fileAttachmentId",
+          "versionNumber",
+          "withheldReasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "formRecordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileAttachmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheldReasonCode": {
+            "type": "string"
           }
         }
       },

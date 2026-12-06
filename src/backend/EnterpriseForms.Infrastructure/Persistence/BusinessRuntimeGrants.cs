@@ -112,6 +112,8 @@ public static class BusinessRuntimeGrants
             "last_error_code", "consecutive_failure_count", "invalidation_reason_code", "generation_deadline_on", "scope_expires_on", "ready_on", "expires_on", "terminal_on", "job_modified_on",
             // Phase C17: the challenged-record count the Authority returned at submission (the grant id and history flag are insert-only).
             "excluded_challenged_record_count",
+            // BL-DOCSEC-01 DS-2a: the withheld-document hint, accumulated by each generation step.
+            "withheld_document_count", "withheld_documents_json",
         ],
         ["export_job_records"] = ["export_job_part_id"],
         ["export_job_parts"] = ["wrapped_data_key_bytes", "part_committed_on", "part_purged_on"],

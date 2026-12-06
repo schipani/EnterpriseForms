@@ -1619,6 +1619,14 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("published_statement_signature");
 
+                    b.Property<int>("PublishedWithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_withheld_document_count");
+
+                    b.Property<string>("PublishedWithheldDocumentsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("published_withheld_documents_json");
+
                     b.Property<byte[]>("ReadableProjectionDigest")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -1716,6 +1724,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
 
                             t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList','Organization') AND (export_scope_kind_name <> 'Organization' OR data_governance_grant_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_export_authorization_withheld", "published_withheld_document_count >= 0 AND (published_withheld_document_count = 0) = (published_withheld_documents_json IS NULL) AND (published_withheld_documents_json IS NULL OR published_on IS NOT NULL)");
                         });
                 });
 

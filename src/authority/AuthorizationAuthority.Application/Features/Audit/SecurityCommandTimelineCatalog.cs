@@ -201,7 +201,7 @@ public static partial class SecurityCommandTimelineCatalog
             Count("authorization_revision"), Id("correlation_id")),
         ["ExportPublished"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_format"), Digest("manifest_sha256"), Digest("record_set_digest"),
             Digest("artifact_parts_digest"), Digest("content_sha256"), Count("part_count"), Count("record_count"), Count("document_count"), Code("signing_key_name"), Count("signing_key_version"),
-            Time("published_on"), Time("artifact_expires_on"), Count("authorization_revision"), Id("correlation_id")),
+            Time("published_on"), Time("artifact_expires_on"), Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count")),
         ["ExportDownloadAuthorized"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Time("download_authorization_expires_on"),
             Id("correlation_id")),
         ["ExportDownloadStarted"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Digest("manifest_sha256"), Id("correlation_id")),

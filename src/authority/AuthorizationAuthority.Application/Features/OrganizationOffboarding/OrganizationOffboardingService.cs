@@ -15,6 +15,7 @@ using AuthorizationAuthority.Domain.Features.Organizations;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
 using AuthorizationAuthority.Domain.Features.Sessions;
+using EnterpriseForms.Integrity.Exports;
 
 namespace AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 
@@ -653,10 +654,11 @@ public sealed partial class OrganizationOffboardingService(
                 else if (next == OffboardingStages.Complete)
                 {
                     // C17 integration: records the governance export excluded because a passphrase challenge locked them are listed for manual review.
-                    var excluded = c.Case.ExportJobId is { } exportJobId
-                        ? (await c.Scope.Exports.FindByJobAsync(c.Case.OrganizationId, exportJobId, cancellationToken).ConfigureAwait(false))?.ExcludedChallengedRecordCount ?? 0
-                        : 0;
-                    receiptJson = ReceiptJsonFor(c.Case, c.State, excluded);
+                    // BL-DOCSEC-01 DS-2a: so are the Protected documents it withheld (re-verified by the Authority at publication).
+                    var exportAuthorization = c.Case.ExportJobId is { } exportJobId
+                        ? await c.Scope.Exports.FindByJobAsync(c.Case.OrganizationId, exportJobId, cancellationToken).ConfigureAwait(false)
+                        : null;
+                    receiptJson = ReceiptJsonFor(c.Case, c.State, exportAuthorization?.ExcludedChallengedRecordCount ?? 0, WithheldDocumentsOf(exportAuthorization));
                 }
 
                 break;
@@ -1107,8 +1109,31 @@ public sealed partial class OrganizationOffboardingService(
 
     private sealed record ReceiptClass(string ClassName, string Status, DateTimeOffset? ScheduledDeletionOn, string EvidenceSource, int? DeletedCount, int? RetainedCount, string? NoteCode);
 
-    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state, int excludedChallengedRecordCount)
+    /// <summary>BL-DOCSEC-01 DS-2a: the published withheld document versions of the bound export (empty when none).</summary>
+    private static List<ExportManifestWithheldDocumentV1> WithheldDocumentsOf(ExportAuthorization? authorization) =>
+        authorization?.PublishedWithheldDocumentsJson is { } json
+            ? JsonSerializer.Deserialize<List<ExportManifestWithheldDocumentV1>>(json, CanonicalJson.Options) ?? []
+            : [];
+
+    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state, int excludedChallengedRecordCount, List<ExportManifestWithheldDocumentV1> withheldDocuments)
     {
+        var exportBlock = new { export_job_id = c.ExportJobId, manifest_sha256 = c.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.ExportManifestSha256), exported_on = c.OffboardingExportedOn };
+
+        // BL-DOCSEC-01 DS-2a (OD-DS-11c): a package that withholds Protected documents is labelled partial and lists them (identifiers,
+        // level, registration revision and reason); a receipt never claims full fidelity then. Without withheld documents the block is
+        // unchanged (no fidelity claim is made either way).
+        object export = withheldDocuments.Count == 0
+            ? exportBlock
+            : new
+            {
+                exportBlock.export_job_id,
+                exportBlock.manifest_sha256,
+                exportBlock.exported_on,
+                document_fidelity = ExportManifestJsonV1.PartialFidelity,
+                withheld_document_count = withheldDocuments.Count,
+                withheld_documents = withheldDocuments,
+            };
+
         var receipt = new
         {
             receipt_format = ReceiptFormat,
@@ -1119,7 +1144,7 @@ public sealed partial class OrganizationOffboardingService(
             requested_on = c.OffboardingRequestedOn,
             approved_on = c.OffboardingApprovedOn,
             frozen_on = c.OffboardingFrozenOn,
-            export = new { export_job_id = c.ExportJobId, manifest_sha256 = c.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.ExportManifestSha256), exported_on = c.OffboardingExportedOn },
+            export,
             legal_hold = new
             {
                 determination = c.LegalHoldDeterminationName,
@@ -1145,7 +1170,7 @@ public sealed partial class OrganizationOffboardingService(
                 outcome = c.OffboardingStateName,
                 authority_verification_sha256 = c.DispositionVerificationJson is null ? null : Convert.ToHexStringLower(CanonicalJson.Digest(c.DispositionVerificationJson)),
             },
-            classes = Classes(c, excludedChallengedRecordCount),
+            classes = Classes(c, excludedChallengedRecordCount, withheldDocuments.Count),
         };
         return CanonicalJson.Serialize(receipt);
     }
@@ -1155,7 +1180,7 @@ public sealed partial class OrganizationOffboardingService(
     /// immutable evidence and key versions are always retained; the export package is scheduled by its own expiry; backup expiry is
     /// configuration, and unconfigured is reported as such rather than invented.
     /// </summary>
-    private List<ReceiptClass> Classes(OrganizationOffboardingCase c, int excludedChallengedRecordCount)
+    private List<ReceiptClass> Classes(OrganizationOffboardingCase c, int excludedChallengedRecordCount, int withheldDocumentCount)
     {
         var classes = new List<ReceiptClass>();
         foreach (var category in ReadReport(c.DispositionReportJson))
@@ -1191,6 +1216,14 @@ public sealed partial class OrganizationOffboardingService(
             // Not in the portable export (challenge-locked records are never exported for governance): an exception for manual review.
             classes.Add(new ReceiptClass("GovernanceExportExcludedChallengedRecords", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "ExportAuthorization", null,
                 excludedChallengedRecordCount, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"));
+        }
+
+        if (withheldDocumentCount > 0)
+        {
+            // BL-DOCSEC-01 DS-2a (OD-DS-11c): Protected documents are never in a governance package (their content is withheld; the
+            // manifest lists them with their level): an exception for manual review, never silently "exported".
+            classes.Add(new ReceiptClass("GovernanceExportWithheldProtectedDocuments", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "ExportAuthorization", null,
+                withheldDocumentCount, "PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT"));
         }
 
         // C17 (receipt access): the owners named on the case keep their identity bindings so they can read this receipt and retrieve the bound

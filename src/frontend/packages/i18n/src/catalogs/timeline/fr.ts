@@ -200,6 +200,7 @@ export const fr = {
   "timeline.detailKey.unlock_lifetime_minutes": "Durée du déverrouillage (minutes)",
   "timeline.detailKey.upstream_record_share_id": "Identifiant du partage de fiche en amont",
   "timeline.detailKey.waiting_period_ends_on": "Le délai d'attente prend fin le",
+  "timeline.detailKey.withheld_document_count": "Nombre de documents exclus",
   "timeline.detailKey.workload_name": "Nom de la charge de travail",
   "timeline.withheldField.approval_reference": "Référence d'approbation",
   "timeline.withheldField.change_reason": "Motif de la modification",

@@ -92,7 +92,16 @@ public sealed record ExportJobResponse(
     bool Lossy,
     Guid? DataGovernanceGrantId = null,
     bool RecordHistoryIncluded = false,
-    int ExcludedChallengedRecordCount = 0);
+    int ExcludedChallengedRecordCount = 0,
+    int WithheldDocumentCount = 0,
+    IReadOnlyList<ExportWithheldDocumentResponse>? WithheldDocuments = null,
+    bool FullFidelity = false);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a: one document version the export withheld (identifiers and the reason code only; never a file name, label or value).
+/// The signed manifest is the evidence; this list is the requester's view of it. <c>WithheldReasonCode</c> is <c>DOCUMENT_PIN_REQUIRED</c>.
+/// </summary>
+public sealed record ExportWithheldDocumentResponse(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string WithheldReasonCode);
 
 public sealed record ExportJobPageResponse(IReadOnlyList<ExportJobResponse> Items, string? NextCursor);
 

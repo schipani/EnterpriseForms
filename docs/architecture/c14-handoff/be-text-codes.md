@@ -1296,6 +1296,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `versionCount` | — | Count | Versions | L-MIGI (C17 Audit) |
 | `versionNumber` | — | Count | Version | L-BE-TEXT (Audit) |
 | `viewedContentRevision` | — | Count | Viewed revision | L-BE-TEXT (Audit) |
+| `withheldDocumentCount` | — | Count | Documents withheld | L-BE-TEXT (Audit) |
 | `categoryCount` | — | Count | Categories | L-RET (Audit) |
 | `deletedCount` | — | Count | Deleted | L-RET (Audit) |
 | `estimatedItemCount` | — | Count | Eligible items | L-RET (Audit) |
@@ -1705,6 +1706,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `unlock_lifetime_minutes` | timelineDetailKey | Unlock lifetime minutes | L-BE-TEXT |
 | `upstream_record_share_id` | timelineDetailKey | Upstream record share id | L-BE-TEXT |
 | `waiting_period_ends_on` | timelineDetailKey | Waiting period ends on | L-BE-TEXT |
+| `withheld_document_count` | timelineDetailKey | Withheld document count | L-BE-TEXT |
 | `workload_name` | timelineDetailKey | Workload name | L-BE-TEXT |
 | `approval_reference` | timelineWithheldField | Approval reference (withheld by policy) | L-BE-TEXT |
 | `change_reason` | timelineWithheldField | Change reason (withheld by policy) | L-BE-TEXT |

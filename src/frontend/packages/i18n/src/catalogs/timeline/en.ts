@@ -202,6 +202,7 @@ export const en = {
   "timeline.detailKey.unlock_lifetime_minutes": "Unlock duration (minutes)",
   "timeline.detailKey.upstream_record_share_id": "Upstream record share ID",
   "timeline.detailKey.waiting_period_ends_on": "Waiting period ends on",
+  "timeline.detailKey.withheld_document_count": "Withheld document count",
   "timeline.detailKey.workload_name": "Workload name",
   "timeline.withheldField.approval_reference": "Approval reference",
   "timeline.withheldField.change_reason": "Change reason",

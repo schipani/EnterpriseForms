@@ -449,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "7316e6638946c0306662e4c36b8b304d92ec577f8a2509759933bd19a9f579d7",
-      "bytes": 218257
+      "sha256": "9b011222110da9604a7b86fff48ce785767109fa9c2020d1a2007fc50712b600",
+      "bytes": 218428
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -509,8 +509,8 @@
     },
     {
       "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
-      "sha256": "3b902c233ce1342d16043adec2dab31ae9398c7b6f799b43fd8beee4b2f86c97",
-      "bytes": 17246
+      "sha256": "0231d2dbb733147805542ce2fd6f7b5d01bfd21c3aaf37df0e6d7577ca53c8a5",
+      "bytes": 18355
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -649,8 +649,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "9b1cf2f97bf6e61d6b8c29729bbbec2853e9af80d122e19f00afa6f31481bcc4",
-      "bytes": 13535
+      "sha256": "d17f4e2f1e65d97b190a9a667ddfde1304a79c35d2739f59e5eea5eeb8733b58",
+      "bytes": 17146
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",

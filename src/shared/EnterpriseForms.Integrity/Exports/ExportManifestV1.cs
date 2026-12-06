@@ -38,7 +38,19 @@ public sealed record ExportManifestV1(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportManifestGovernanceV3? Governance = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestDefinitionV3>? Definitions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestHistoryV3>? Histories = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IdentitiesEntryName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IdentitiesEntryName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Fidelity = null);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (C-254; proposal §5.5, §10.3, OD-DS-11b, OD-DS-11c): one document version the export withholds. Its content is not in
+/// the archive (never decrypted, never read from storage); its identity, its level and registration revision as the Authority's
+/// content-release decision reported them, and the reason are listed so the package is honestly partial. The Authority re-verifies every
+/// listed item at publication (refused-as-withheld by its release decision, its level and registration revision unchanged) and checks that
+/// the included and withheld documents together are exactly the authorized document set. A <c>MigrationPackage</c> keeps the level here
+/// (the content is withheld). <paramref name="WithheldReasonCode"/> is <see cref="ExportManifestJsonV1.WithheldReasonPinRequired"/>.
+/// </summary>
+public sealed record ExportManifestWithheldDocumentV1(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string DocumentSecurityLevel, long RegistrationRevision, string WithheldReasonCode);
 
 /// <summary>
 /// Schema 3 (Phase C17, <c>docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md</c> §4): the data-governance grant a
@@ -150,6 +162,27 @@ public static partial class ExportManifestJsonV1
 
     public static bool IsSupportedSchemaVersion(int schemaVersion) => schemaVersion is SchemaVersion or SchemaVersion2 or SchemaVersion3;
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: the <c>fidelity</c> label of a manifest that withholds documents. <c>withheldDocuments</c> and <c>fidelity</c> are
+    /// both present (a non-empty list and this label) or both absent; a manifest without them serializes to exactly its earlier bytes. A
+    /// reader built before DS-2a refuses a manifest that carries them (unknown members), so a partial package is never mistaken for a
+    /// complete one.
+    /// </summary>
+    public const string PartialFidelity = "PartialDocumentsWithheld";
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the one reason a document is withheld (a Protected document is never exported, OD-DS-11b, OD-DS-11c).</summary>
+    public const string WithheldReasonPinRequired = "DOCUMENT_PIN_REQUIRED";
+
+    /// <summary>
+    /// Whether the manifest describes a full-fidelity package: not the lossy CSV, no document withheld and (governance) no challenged
+    /// record excluded. An export that withholds anything is never full fidelity (§10.3).
+    /// </summary>
+    public static bool IsFullFidelity(ExportManifestV1 manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        return !manifest.Lossy && manifest.WithheldDocuments is null && manifest.Fidelity is null && (manifest.Governance?.ExcludedChallengedRecordCount ?? 0) == 0;
+    }
+
     public const string InvariantValueFormat = "Invariant";
 
     public const string OrganizationLocalIdentifiers = "OrganizationLocalAuthority";
@@ -193,6 +226,7 @@ public static partial class ExportManifestJsonV1
 
         RequireVersionShape(manifest);
         RequireDocumentSecurityShape(manifest);
+        RequireWithheldShape(manifest);
         return manifest;
     }
 
@@ -257,6 +291,34 @@ public static partial class ExportManifestJsonV1
             {
                 throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: a document's security level and registration revision must both be present and valid, or both absent");
             }
+        }
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: <c>withheldDocuments</c> and <c>fidelity</c> are both absent, or a non-empty list of distinct document versions
+    /// (each of an exported record, level Protected, a registration revision ≥ 1, the one reason) with the partial label; no withheld
+    /// attachment is also an included document (the level is per attachment, so every version of a withheld attachment is withheld).
+    /// </summary>
+    private static void RequireWithheldShape(ExportManifestV1 manifest)
+    {
+        if (manifest.WithheldDocuments is null && manifest.Fidelity is null)
+        {
+            return;
+        }
+
+        var withheld = manifest.WithheldDocuments;
+        if (withheld is null || withheld.Count == 0 || manifest.Fidelity != PartialFidelity
+            || withheld.Any(w => w is null || w.VersionNumber < 1 || w.RegistrationRevision < 1 || w.DocumentSecurityLevel != "Protected" || w.WithheldReasonCode != WithheldReasonPinRequired))
+        {
+            throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: withheldDocuments and fidelity must both be absent, or a non-empty list of valid withheld documents with the partial label");
+        }
+
+        var records = (manifest.Records ?? []).Where(r => r is not null).Select(r => r.FormRecordId).ToHashSet();
+        var included = (manifest.Documents ?? []).Where(d => d is not null).Select(d => (d.FormRecordId, d.FileAttachmentId)).ToHashSet();
+        if (withheld.Select(w => (w.FormRecordId, w.FileAttachmentId, w.VersionNumber)).Distinct().Count() != withheld.Count
+            || withheld.Any(w => !records.Contains(w.FormRecordId) || included.Contains((w.FormRecordId, w.FileAttachmentId))))
+        {
+            throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: a withheld document is listed twice, belongs to no exported record or is also included");
         }
     }
 

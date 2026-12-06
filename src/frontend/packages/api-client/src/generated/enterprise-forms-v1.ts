@@ -5312,6 +5312,14 @@ export interface components {
              * @default 0
              */
             excludedChallengedRecordCount: number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            withheldDocumentCount: number | string;
+            withheldDocuments?: null | components["schemas"]["ExportWithheldDocumentResponse"][];
+            /** @default false */
+            fullFidelity: boolean;
         };
         ExportManifestSignatureDocument: {
             statementBase64: string;
@@ -5410,6 +5418,15 @@ export interface components {
             domain: string;
             signingAvailable: boolean;
             keys: components["schemas"]["ExportSigningKeyResponse"][];
+        };
+        ExportWithheldDocumentResponse: {
+            /** Format: uuid */
+            formRecordId: string;
+            /** Format: uuid */
+            fileAttachmentId: string;
+            /** Format: int32 */
+            versionNumber: number | string;
+            withheldReasonCode: string;
         };
         FieldConceptCatalogueResponse: {
             concepts: components["schemas"]["FieldConceptResponse"][];

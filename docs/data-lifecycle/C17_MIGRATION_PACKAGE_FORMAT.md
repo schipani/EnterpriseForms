@@ -119,6 +119,14 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
 - `histories[].revisions[].leafCount` and `items` (review C17-m5): the accepted commit's leaf count and its field value and selection items
   (identity and binding). The importer refuses a history entry whose values are not exactly those items.
 - Every `entryName` above appears exactly once in `entries`.
+- BL-DOCSEC-01 DS-2a (C-254, OD-DS-11c): governance and migration packages withhold the content of every Protected document with the same
+  mechanism as ordinary exports (the `GovernancePackage` purpose of the Authority's release decision). Each withheld document is listed in
+  `withheldDocuments[]` with its `documentSecurityLevel` (the level is kept in the manifest; the content is not in the archive) and
+  registration revision, and the manifest carries `fidelity: PartialDocumentsWithheld`; the Authority re-verifies every entry before
+  signing (`docs/dynamic-forms/export-manifest-seal-format.md` §3). A package that withholds anything is never full fidelity. The
+  organization offboarding receipt then lists the withheld documents in its `export` block (`document_fidelity`,
+  `withheld_document_count`, `withheld_documents`) and adds the class `GovernanceExportWithheldProtectedDocuments`
+  (`ExceptionRequiresManualReview`, note `PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT`).
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
   exported operation); every history revision is an accepted, earlier operation of that record in the Authority's history, with that commit's leaf count and
@@ -219,5 +227,6 @@ imported-provenance marker; original actor and time remain provenance metadata (
 1. Verify `manifest.signature.json` (ES256, pinned key) over the canonical statement; `intent` must be the expected governance intent.
 2. SHA-256 of `manifest.json` equals the statement's `manifestSha256`; parse it strictly (schema 3 for governance intents).
 3. Every entry's SHA-256 and length equals its `entries` line; no unlisted entry is accepted (except `manifest.signature.json`).
+   A document listed in `withheldDocuments[]` has no entry: its content was withheld (DS-2a), and the package is partial.
 4. Cross-organization: `governance.targetOrganizationId` must equal the importing organization, otherwise the package is for the same
    organization only. A valid signature proves origin and integrity; **it confers no permission** in the importing organization.
