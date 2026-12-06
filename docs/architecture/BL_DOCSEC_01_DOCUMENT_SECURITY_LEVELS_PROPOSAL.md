@@ -2236,7 +2236,7 @@ BL-SEC-HDR-01 (C-250, PR #131) is decided separately and is not blocked by any o
 
 ## 15. Implementation work packages
 
-**Authorization status:** DS-1 authorized by the owner (C-253, 2026-12-05) and accepted for development progression; DS-2a authorized (C-254, 2026-12-05). Every other package is not authorized.
+**Authorization status:** DS-1 authorized by the owner (C-253, 2026-12-05) and accepted for development progression; DS-2a authorized (C-254, 2026-12-05) and expanded (C-255, 2026-12-05: offboarding destruction authorization of §10.5, retained-version completeness, partial-import acknowledgement). Every other package is not authorized; the optional pre-freeze owner remediation window of §10.5 is backlog item BL-OFFB-01.
 
 **Sequencing principle (C-251).** Protected is completed, independently reviewed and accepted **before** any Sealed work is merged.
 The Sealed library may be built in parallel, unmerged, to use the second lane without affecting Protected acceptance.
