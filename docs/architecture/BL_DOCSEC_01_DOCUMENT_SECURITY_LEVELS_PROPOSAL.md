@@ -351,6 +351,17 @@ instance uses the same rows, so limits hold across instances.
 | User across the organization | 30 failures in 1 h | 1 h lockout of PIN verification | That user, all documents |
 | Document, all users | 20 failures in 24 h from at least 3 distinct users | **Alert only**: owners notified (at most once per document per 24 h) and a security event recorded. **No lockout** | Nobody is locked out |
 
+**Fixed windows (DS-2a AI review m-11).** The window counters are fixed windows: a window starts at the first failure after the
+previous one has elapsed; they are not sliding. A user can therefore place 4 failures at the end of one window and 5 at the start of
+the next (9 failures within seconds; across the organization window, up to 59). This is accepted, because the consecutive block caps
+the total at 10 guesses per user and document between re-admissions, however the attempts are paced (see "Guess budget" below).
+
+**Reservations in flight (DS-2a AI review M-1).** The consecutive counter also counts reservations that are still being evaluated. A
+count of 10 or more without a recorded block is treated as a crashed tenth attempt, and recorded as a block, only when no reservation
+can still be in flight: none is pending, or the last one is older than the maximum evaluation time (2 minutes). Otherwise the request
+is refused as busy (503, retryable) and records nothing; the evaluations in flight decide. A PIN change converts such a crashed tenth
+attempt into a recorded block before it resets the counters (m-6).
+
 **Lockout cannot deny other authorized users.** The previous draft put the whole document into `PinResetRequired` after 40 failures
 from 3 users, which let a few authorized users deny everyone. That rule is removed. Every lockout above affects only the user who
 failed. An owner is subject to their own counters, but owner PIN management needs no PIN (§5.6), so owners can always recover.
