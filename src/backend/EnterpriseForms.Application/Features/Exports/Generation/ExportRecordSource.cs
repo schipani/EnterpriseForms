@@ -12,7 +12,17 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 namespace EnterpriseForms.Application.Features.Exports.Generation;
 
 /// <summary>What one record read for export requires (the Authority-resolved committed operation).</summary>
-public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommittedOperationId, bool DocumentsIncluded, IReadOnlySet<Guid>? SelectedFieldDefinitionIds);
+/// <param name="RequiredRetainedVersions">
+/// BL-DOCSEC-01 DS-2a WP-D (C-255), governance exports: the retained document versions the Authority's inventory requires (each with the
+/// accepted commit that last carried it). When set, retained versions are exactly these (never enumerated from BusinessDb staged rows), and
+/// a version whose staged row is missing or unverifiable is an integrity failure, never skipped. Null: an ordinary export's optional
+/// retained versions from the Authority's content history.
+/// </param>
+public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommittedOperationId, bool DocumentsIncluded, IReadOnlySet<Guid>? SelectedFieldDefinitionIds,
+    IReadOnlyList<ExportRequiredRetainedVersion>? RequiredRetainedVersions = null);
+
+/// <summary>BL-DOCSEC-01 DS-2a WP-D: one retained document version an export must carry, and the accepted operation that last carried it.</summary>
+public sealed record ExportRequiredRetainedVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId);
 
 /// <summary>One released value (invariant wire text; option id and the label published with the record's layout version).</summary>
 public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinitionId, Guid? FormRecordGroupId, string FieldDataType, string InvariantText, Guid? FieldOptionId, string? OptionLabel);
@@ -199,7 +209,9 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         }
 
         var values = await ValuesAsync(verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false);
-        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false) : [];
+        var documents = !request.DocumentsIncluded ? []
+            : request.RequiredRetainedVersions is { } required ? await RequiredDocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, required, cancellationToken).ConfigureAwait(false)
+            : await DocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false);
         var labels = new Dictionary<Guid, string>();
         foreach (var field in verified.Fields)
         {
@@ -258,7 +270,14 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
     {
         ArgumentNullException.ThrowIfNull(context);
         var entries = new List<ContentHistoryEntry>();
-        long? after = null;
+        if (maximum <= 0 || exportedRevision <= 1)
+        {
+            return [];
+        }
+
+        // BL-DOCSEC-01 DS-2a WP-D: paging starts just below the newest `maximum` revisions under the exported one (format §4 keeps only
+        // those), so a long history never reaches the entry cap; paging stops once the exported revision is reached.
+        long? after = exportedRevision - maximum - 1 > 0 ? exportedRevision - maximum - 1 : null;
         while (true)
         {
             ContentHistoryPage page;
@@ -277,7 +296,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
                 throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_TOO_LONG", formRecordId);
             }
 
-            if (page.NextAfterRevision is not { } next)
+            if (page.NextAfterRevision is not { } next || next >= exportedRevision - 1)
             {
                 break;
             }
@@ -766,9 +785,104 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         return result.OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber).ToList();
     }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D (C-255): a governance export's documents. Current versions as for every complete reader; retained versions
+    /// exactly as the Authority's inventory requires. Each source operation's staged snapshot is read once and verified through the
+    /// Authority's historic path (complete, at that operation) before its rows are used; each required version must have exactly one staged
+    /// <see cref="FileAttachmentVersion"/> row there. A missing or duplicated row, an attachment the verified projection does not carry or a
+    /// version that is not below the current one is an integrity failure with a security incident: never skipped, never withheld.
+    /// </summary>
+    private async Task<List<ExportDocumentVersion>> RequiredDocumentsAsync(RequestContext context, VerifiedRecord verified, IReadOnlySet<Guid>? selection,
+        IReadOnlyList<ExportRequiredRetainedVersion> required, CancellationToken cancellationToken)
+    {
+        var recordId = verified.Header.FormRecordId;
+        if (!verified.IsComplete)
+        {
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, "GOVERNANCE_PROJECTION_PARTIAL", recordId);
+        }
+
+        var attachments = verified.AuthorizedAttachments.GroupBy(a => a.FileAttachmentId).ToDictionary(g => g.Key, g => g.First());
+        var result = attachments.Values.Where(a => selection is null || selection.Contains(a.FieldDefinitionId)).Select(a => Version(recordId, a, retained: false)).ToList();
+        var wanted = new List<ExportRequiredRetainedVersion>();
+        foreach (var version in required)
+        {
+            if (!attachments.TryGetValue(version.FileAttachmentId, out var current) || version.VersionNumber < 1 || version.VersionNumber >= current.VersionNumber
+                || wanted.Any(w => w.FileAttachmentId == version.FileAttachmentId && w.VersionNumber == version.VersionNumber))
+            {
+                await RetainedIncidentAsync(context, recordId, "EXPORT_RETAINED_VERSION_INVENTORY_INCONSISTENT", cancellationToken).ConfigureAwait(false);
+                throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_INVENTORY_INCONSISTENT", recordId);
+            }
+
+            if (selection is null || selection.Contains(current.FieldDefinitionId))
+            {
+                wanted.Add(version);
+            }
+        }
+
+        foreach (var group in wanted.GroupBy(w => w.SourceCommittedOperationId))
+        {
+            if (group.Key == verified.Verification.CommittedOperationId)
+            {
+                // A retained version is below the current one, so the head's operation never carries it.
+                await RetainedIncidentAsync(context, recordId, "EXPORT_RETAINED_VERSION_INVENTORY_INCONSISTENT", cancellationToken).ConfigureAwait(false);
+                throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_INVENTORY_INCONSISTENT", recordId);
+            }
+
+            var snapshot = await ReadStagedAsync(context, recordId, group.Key, ExportIncidentSources.Generation, cancellationToken).ConfigureAwait(false);
+            VerifyRecordProjectionResult historic;
+            try
+            {
+                historic = await authority.VerifyRecordProjectionAsync(context.ToDelegatedUser(), new VerifyRecordProjectionRequest(context.OrganizationId, recordId, ProtectedAction.Read, snapshot.Items, group.Key), cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, recordId);
+            }
+
+            if (!historic.Verified || !historic.IsCompleteProjection || historic.CommittedOperationId != group.Key)
+            {
+                if (!historic.Verified && SecurityIncidentClassifier.FromVerificationFailure(historic.FailureReasonCode) is { } incidentType)
+                {
+                    await incidents.RecordAsync(SecurityIncidentObservation.For(context, incidentType, recordId, SecurityIncidentDetectionSources.DocumentVersionDownload, historic.FailureReasonCode ?? string.Empty, historic.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
+                }
+
+                throw new ExportRecordException(ExportRecordFailures.Integrity, historic.FailureReasonCode ?? "HISTORIC_VERIFICATION_FAILED", recordId);
+            }
+
+            var rows = snapshot.Rows.OfType<FileAttachmentVersion>().ToList();
+            foreach (var version in group)
+            {
+                var matching = rows.Where(r => r.FileAttachmentId == version.FileAttachmentId && r.VersionNumber == version.VersionNumber).ToList();
+                if (matching.Count != 1)
+                {
+                    await RetainedIncidentAsync(context, recordId, "EXPORT_RETAINED_VERSION_STAGED_ROW_MISSING", cancellationToken).ConfigureAwait(false);
+                    throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_STAGED_ROW_MISSING", recordId);
+                }
+
+                result.Add(Version(recordId, matching[0], retained: true));
+            }
+        }
+
+        return result.OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber).ToList();
+    }
+
+    private Task RetainedIncidentAsync(RequestContext context, Guid formRecordId, string detail, CancellationToken cancellationToken) =>
+        incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, ExportIncidentSources.Generation, detail), cancellationToken);
+
     private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained) =>
         new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
             Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained));
+}
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (C-255): the Authority cannot prove a governance record's retained versions complete
+/// (<c>RETAINED_VERSION_EVIDENCE_MISSING</c>, <c>RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED</c>). The export fails closed and is final.
+/// </summary>
+public sealed class ExportRetainedVersionEvidenceException(string code, Guid formRecordId) : Exception("retained-version evidence refused: " + code)
+{
+    public string Code { get; } = code;
+
+    public Guid FormRecordId { get; } = formRecordId;
 }
 
 /// <summary>Detection sources of export security incidents (codes only).</summary>

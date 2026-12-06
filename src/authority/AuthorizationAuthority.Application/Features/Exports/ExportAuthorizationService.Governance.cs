@@ -246,8 +246,10 @@ public sealed partial class ExportAuthorizationService
     /// <summary>
     /// Bind checks of the schema 3 members (format §4): the governance block equals the executed grant; <c>definitions</c> are exactly the
     /// authorization's forms, each listing every version the Authority registered for it (distinct numbers) and the versions of its exported
-    /// records; <c>histories</c> appear only with record history, each revision an accepted earlier commit of an exported record (at most the
-    /// configured number per record); every named entry is listed in <c>entries</c>. Null when all hold, otherwise a fixed failure code.
+    /// records; <c>histories</c> appear only with record history and then exactly: each exported record with exported revision R carries its
+    /// newest min(N, R - 1) accepted earlier revisions in ascending order, N the configured number per record (WP-D, C-255: a subset is
+    /// <c>HISTORY_INCOMPLETE</c>, an extra revision or record <c>HISTORY_MISMATCH</c>); every named entry is listed in <c>entries</c>. Null when
+    /// all hold, otherwise a fixed failure code.
     /// </summary>
     private async Task<string?> ValidateGovernanceManifestAsync(IAuthorityScope scope, Guid organizationId, ExportAuthorization authorization, EnterpriseForms.Integrity.Exports.ExportManifestV1 manifest, CancellationToken cancellationToken)
     {
@@ -299,24 +301,52 @@ public sealed partial class ExportAuthorizationService
 
         var records = manifest.Records.ToDictionary(r => r.FormRecordId);
         var histories = manifest.Histories!;
-        if ((!authorization.RecordHistoryIncluded && histories.Count > 0) || histories.Select(h => h.FormRecordId).Distinct().Count() != histories.Count)
+        if ((!authorization.RecordHistoryIncluded && histories.Count > 0) || histories.Select(h => h.FormRecordId).Distinct().Count() != histories.Count
+            || histories.Any(h => !records.ContainsKey(h.FormRecordId)))
         {
             return "HISTORY_MISMATCH";
         }
 
-        foreach (var history in histories)
+        // WP-D (C-255, format §4): with record history, every exported record carries exactly its newest min(N, R - 1) accepted revisions
+        // below its exported revision R (N = MaximumHistoryRevisionsPerRecord): no subset, no extra revision, no history for R = 1.
+        var historyOf = histories.ToDictionary(h => h.FormRecordId);
+        foreach (var record in authorization.RecordHistoryIncluded ? manifest.Records : [])
         {
-            if (!records.TryGetValue(history.FormRecordId, out var record) || history.Revisions.Count is 0 || history.Revisions.Count > options.MaximumHistoryRevisionsPerRecord)
+            var expectedCount = (int)Math.Min(options.MaximumHistoryRevisionsPerRecord, Math.Max(0, record.ContentRevision - 1));
+            if (!historyOf.TryGetValue(record.FormRecordId, out var history))
             {
-                return "HISTORY_MISMATCH";
+                if (expectedCount > 0)
+                {
+                    return "HISTORY_INCOMPLETE";
+                }
+
+                continue;
             }
 
-            var accepted = (await scope.GetManifestCommitsAsync(organizationId, history.FormRecordId, 0, 10_000, cancellationToken).ConfigureAwait(false))
-                .Where(c => c.CommittedContentRevision < record.ContentRevision).ToDictionary(c => c.CommittedContentRevision);
-            long previous = 0;
-            foreach (var revision in history.Revisions)
+            if (history.Revisions.Count != expectedCount)
             {
-                if (revision.ContentRevision <= previous || !accepted.TryGetValue(revision.ContentRevision, out var commit) || commit.CommittedOperationId != revision.CommittedOperationId)
+                return history.Revisions.Count < expectedCount ? "HISTORY_INCOMPLETE" : "HISTORY_MISMATCH";
+            }
+
+            var first = record.ContentRevision - expectedCount;
+            var accepted = await scope.GetManifestCommitsAsync(organizationId, history.FormRecordId, first - 1, expectedCount, cancellationToken).ConfigureAwait(false);
+            if (accepted.Count != expectedCount || accepted.Select((c, i) => c.CommittedContentRevision != first + i || c.OrganizationId != organizationId || c.FormRecordId != history.FormRecordId).Any(bad => bad))
+            {
+                // The Authority's own history below the exported revision is not contiguous: nothing can be confirmed (fail closed).
+                return "HISTORY_REVISION_UNCONFIRMED";
+            }
+
+            for (var i = 0; i < expectedCount; i++)
+            {
+                var revision = history.Revisions[i];
+                var commit = accepted[i];
+                if (revision.ContentRevision != commit.CommittedContentRevision)
+                {
+                    // In ascending order, exactly the expected revision numbers (a skipped or out-of-range revision is a subset or an extra).
+                    return revision.ContentRevision < first || revision.ContentRevision >= record.ContentRevision ? "HISTORY_MISMATCH" : "HISTORY_INCOMPLETE";
+                }
+
+                if (commit.CommittedOperationId != revision.CommittedOperationId)
                 {
                     return "HISTORY_REVISION_UNCONFIRMED";
                 }
@@ -333,7 +363,6 @@ public sealed partial class ExportAuthorizationService
                     return "HISTORY_REVISION_UNCONFIRMED";
                 }
 
-                previous = revision.ContentRevision;
                 named.Add(revision.EntryName);
             }
         }

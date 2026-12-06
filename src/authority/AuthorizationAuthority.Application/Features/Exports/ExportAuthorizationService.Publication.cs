@@ -114,7 +114,7 @@ public sealed partial class ExportAuthorizationService
         }
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        var (failure, manifest) = await ValidateManifestAsync(scope, state, bound, authorization, manifestBytes, request.ContentSha256Hex, now, correlationId, cancellationToken).ConfigureAwait(false);
+        var (failure, manifest, inventory) = await ValidateManifestAsync(scope, state, bound, authorization, manifestBytes, request.ContentSha256Hex, now, correlationId, cancellationToken).ConfigureAwait(false);
         if (failure == ScopeChangedFailure)
         {
             // C12 review finding 9: the caller's readable projection is no longer the one resolved at submission or resume (narrowed or
@@ -170,6 +170,13 @@ public sealed partial class ExportAuthorizationService
         authorization.PublishedWithheldDocumentsJson = manifest.WithheldDocuments is { } withheldDocuments
             ? CanonicalJson.Serialize(withheldDocuments.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).ThenBy(w => w.VersionNumber).ToList())
             : null;
+        // BL-DOCSEC-01 DS-2a WP-D (C-255): the published document inventory the Authority verified (offboarding consumes it): the four
+        // counts and the SHA-256 of the canonical sorted version list (export-manifest-seal-format.md, "Published document inventory").
+        authorization.PublishedIncludedCurrentDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Included && !l.Retained);
+        authorization.PublishedIncludedRetainedDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Included && l.Retained);
+        authorization.PublishedWithheldCurrentDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Withheld && !l.Retained);
+        authorization.PublishedWithheldRetainedDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Withheld && l.Retained);
+        authorization.PublishedDocumentInventorySha256 = ExportDocumentInventoryV1.Digest(inventory!);
         AuditJournal.Append(scope, state, ExportJournalKinds.Published, new PublishedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, authorization.ExportFormatName,
             Hex(manifestSha256), Hex(authorization.RecordSetDigest), partsDigest, request.ContentSha256Hex, request.Parts.Count, manifest.Records.Count, manifest.Documents.Count, seal.KeyName, seal.KeyVersion,
             publishedOn, authorization.ArtifactExpiresOn.Value, state.AuthorizationRevision, correlationId, authorization.PublishedWithheldDocumentCount), clock);
@@ -177,8 +184,11 @@ public sealed partial class ExportAuthorizationService
         return ToPublication(authorization)!;
     }
 
-    /// <summary>Returns a failure reason code (never values) or null with the parsed manifest. Transient conditions throw (503/423) and revoke nothing.</summary>
-    private async Task<(string? Failure, ExportManifestV1? Manifest)> ValidateManifestAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, ExportAuthorization authorization,
+    /// <summary>
+    /// Returns a failure reason code (never values) or null with the parsed manifest and the verified document inventory (one line per
+    /// included or withheld version). Transient conditions throw (503/423) and revoke nothing.
+    /// </summary>
+    private async Task<(string? Failure, ExportManifestV1? Manifest, List<ExportDocumentInventoryV1.Line>? Inventory)> ValidateManifestAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, ExportAuthorization authorization,
         byte[] manifestBytes, string? contentSha256Hex, DateTimeOffset now, Guid correlationId, CancellationToken cancellationToken)
     {
         ExportManifestV1 manifest;
@@ -188,7 +198,7 @@ public sealed partial class ExportAuthorizationService
         }
         catch (IntegrityFormatException)
         {
-            return ("MANIFEST_UNREADABLE", null);
+            return (ClassifyUnreadable(manifestBytes), null, null);
         }
 
         // (1)/(7) The manifest's own ids and conventions.
@@ -200,7 +210,7 @@ public sealed partial class ExportAuthorizationService
             || manifest.ExportAuthorizationId != authorization.ExportAuthorizationId || manifest.RequestedByUserId != authorization.RequestedByAuthorityUserId
             || manifest.Intent != authorization.ExportIntentName || manifest.Format != authorization.ExportFormatName)
         {
-            return ("MANIFEST_IDENTITY_MISMATCH", manifest);
+            return ("MANIFEST_IDENTITY_MISMATCH", manifest, null);
         }
 
         if (manifest.ValueConventions.ValueFormat != ExportManifestJsonV1.InvariantValueFormat || manifest.ValueConventions.DateTimeTimeZone != authorization.PresentationIanaTimeZoneId
@@ -209,7 +219,7 @@ public sealed partial class ExportAuthorizationService
             || manifest.AuthorizationRevision < authorization.ResolvedAuthorizationRevision || manifest.AuthorizationRevision > state.AuthorizationRevision
             || manifest.CreatedOn < authorization.AuthorizedOn - ClockTolerance || manifest.CreatedOn > now + ClockTolerance)
         {
-            return ("MANIFEST_CONVENTIONS_INVALID", manifest);
+            return ("MANIFEST_CONVENTIONS_INVALID", manifest, null);
         }
 
         var governance = authorization.IsGovernance;
@@ -217,12 +227,12 @@ public sealed partial class ExportAuthorizationService
             || manifest.Entries.Count is 0 || manifest.Entries.Count > (governance ? MaximumGovernanceEntries : MaximumEntries)
             || manifest.Records.Any(r => r.Items.Count > MaximumItemsPerRecord) || manifest.Fields.Count > 10_000)
         {
-            return ("MANIFEST_BOUNDS_EXCEEDED", manifest);
+            return ("MANIFEST_BOUNDS_EXCEEDED", manifest, null);
         }
 
         if (!EntriesValid(manifest.Entries))
         {
-            return ("MANIFEST_ENTRIES_INVALID", manifest);
+            return ("MANIFEST_ENTRIES_INVALID", manifest, null);
         }
 
         // (2) The record set: exactly the Authority's resolved set, forms and committed operations.
@@ -234,32 +244,38 @@ public sealed partial class ExportAuthorizationService
         }
         catch (IntegrityFormatException)
         {
-            return ("RECORD_SET_MISMATCH", manifest);
+            return ("RECORD_SET_MISMATCH", manifest, null);
         }
 
         if (manifest.RecordSetDigest != Hex(authorization.RecordSetDigest) || manifestRecordSet != manifest.RecordSetDigest || manifest.Records.Count != resolved.Count
             || manifest.Records.Any(r => !resolved.TryGetValue(r.FormRecordId, out var known) || known.FormDefinitionId != r.FormDefinitionId || known.CommittedOperationId != r.CommittedOperationId
                 || known.CommittedContentRevision != r.ContentRevision || r.FormVersionId == Guid.Empty))
         {
-            return ("RECORD_SET_MISMATCH", manifest);
+            return ("RECORD_SET_MISMATCH", manifest, null);
         }
 
         // (7) Documents and children consistent with the format and options; the top-level document list equals the records' references.
         var references = manifest.Records.SelectMany(r => r.Documents.Select(d => (r.FormRecordId, d.FileAttachmentId, d.VersionNumber))).ToList();
         var listed = manifest.Documents.Select(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)).ToList();
-        if (references.Distinct().Count() != references.Count || listed.Distinct().Count() != listed.Count || !references.ToHashSet().SetEquals(listed)
+        if (references.Distinct().Count() != references.Count || listed.Distinct().Count() != listed.Count)
+        {
+            // WP-D: a document version listed twice (included twice); a version withheld twice is refused by the parser (classified above).
+            return (RetainedVersionReasons.Duplicate, manifest, null);
+        }
+
+        if (!references.ToHashSet().SetEquals(listed)
             || manifest.Documents.Any(d => !ExportManifestSealV1.IsDigestHex(d.Sha256) || d.ByteLength < 0 || d.VersionNumber < 1 || string.IsNullOrWhiteSpace(d.ContentType) || d.ContentType.Length > 255)
             || (!authorization.DocumentsIncluded && (references.Count > 0 || manifest.WithheldDocuments is not null))
             || (!authorization.RelatedRecordsIncluded && manifest.Records.Any(r => r.ChildFormRecordIds.Count > 0)))
         {
-            return ("DOCUMENTS_INCONSISTENT", manifest);
+            return ("DOCUMENTS_INCONSISTENT", manifest, null);
         }
 
         // (6) Fields: unique, of an exported form, Authority-held data type and classification, and inside the selection.
         var forms = Forms(authorization).ToHashSet();
         if (manifest.Fields.Select(f => f.FieldDefinitionId).Distinct().Count() != manifest.Fields.Count || manifest.Fields.Any(f => !forms.Contains(f.FormDefinitionId) || string.IsNullOrEmpty(f.FieldLabel) || f.FieldLabel.Length > 500))
         {
-            return ("FIELD_LIST_INVALID", manifest);
+            return ("FIELD_LIST_INVALID", manifest, null);
         }
 
         var selection = authorization.SelectedFieldDefinitionIdsJson is { } selectedJson ? System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(selectedJson, CanonicalJson.Options)!.ToHashSet() : null;
@@ -269,12 +285,12 @@ public sealed partial class ExportAuthorizationService
         {
             if (!classifications.TryGetValue((field.FormDefinitionId, field.FieldDefinitionId), out var known) || known.FieldClassification != field.FieldClassification || known.FieldDataType != field.FieldDataType)
             {
-                return ("FIELD_CLASSIFICATION_MISMATCH", manifest);
+                return ("FIELD_CLASSIFICATION_MISMATCH", manifest, null);
             }
 
             if (selection is not null && !selection.Contains(field.FieldDefinitionId))
             {
-                return ("FIELD_NOT_SELECTED", manifest);
+                return ("FIELD_NOT_SELECTED", manifest, null);
             }
         }
 
@@ -284,7 +300,7 @@ public sealed partial class ExportAuthorizationService
             || manifest.Records.Any(r => r.Items.Any(i => i.ItemKind is not (nameof(ManifestItemKind.FieldValue) or nameof(ManifestItemKind.FieldSelection))
                 || !fieldsById.TryGetValue(i.FieldDefinitionId, out var f) || f.FormDefinitionId != r.FormDefinitionId)))
         {
-            return ("ITEM_NOT_AUTHORIZED", manifest);
+            return ("ITEM_NOT_AUTHORIZED", manifest, null);
         }
 
         var identities = itemIds.Count == 0 ? [] : (await scope.FindItemIdentitiesAsync(itemIds, cancellationToken).ConfigureAwait(false)).ToDictionary(i => i.ManifestItemId);
@@ -379,6 +395,8 @@ public sealed partial class ExportAuthorizationService
         var levelIds = manifest.Documents.Select(d => d.FileAttachmentId).Concat((manifest.WithheldDocuments ?? []).Select(w => w.FileAttachmentId)).Distinct().ToList();
         var levels = failure is null && levelIds.Count > 0 ? await ContentService.AttachmentLevelsAsync(scope, state.OrganizationId, levelIds, cancellationToken).ConfigureAwait(false) : [];
         var listedDocuments = failure is null ? manifest.Documents.ToDictionary(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)) : [];
+        var inventory = new List<ExportDocumentInventoryV1.Line>();
+        var documentRules = new DocumentVersionRules(governance, options.MaximumRetainedVersionHistoryCommits, authorization.AuthorizedOn);
 
         // Pass 2: the manifest's claims against those facts.
         foreach (var record in failure is null ? manifest.Records : [])
@@ -410,7 +428,8 @@ public sealed partial class ExportAuthorizationService
             }
 
             // (5) Items and documents: exactly the caller's readable projection (nothing hidden listed, nothing readable omitted).
-            failure = await CheckItemsAsync(scope, state.OrganizationId, record, projection, leaves, identities, fieldsById, [.. withheldByRecord[record.FormRecordId]], levels, listedDocuments, cancellationToken).ConfigureAwait(false);
+            failure = await CheckItemsAsync(scope, state.OrganizationId, record, projection, leaves, identities, fieldsById, [.. withheldByRecord[record.FormRecordId]], levels, listedDocuments,
+                documentRules, inventory, cancellationToken).ConfigureAwait(false);
             if (failure is not null)
             {
                 break;
@@ -431,23 +450,65 @@ public sealed partial class ExportAuthorizationService
             failure = "FIELD_NOT_AUTHORIZED";
         }
 
-        return (failure, manifest);
+        return (failure, manifest, failure is null ? inventory : null);
+    }
+
+    /// <summary>
+    /// WP-D: how listed document versions are checked. <paramref name="Completeness"/> (governance: FullTenantAuthorized, MigrationPackage,
+    /// offboarding) requires the included and withheld versions to equal the Authority's expected inventory exactly; otherwise (an ordinary
+    /// export) retained versions are optional and each listed one must be valid. <paramref name="AuthorizedOn"/> separates a disposal that
+    /// raced the export (stale) from one that preceded it.
+    /// </summary>
+    private sealed record DocumentVersionRules(bool Completeness, int MaximumHistoryCommits, DateTimeOffset AuthorizedOn);
+
+    /// <summary>
+    /// WP-D: a manifest the strict parser refuses is classified when the refusal is the same document version both included and withheld,
+    /// or a version withheld twice (reason codes only); anything else stays <c>MANIFEST_UNREADABLE</c>. The manifest is never used further.
+    /// </summary>
+    private static string ClassifyUnreadable(byte[] manifestBytes)
+    {
+        try
+        {
+            var loose = System.Text.Json.JsonSerializer.Deserialize<ExportManifestV1>(manifestBytes, ExportManifestJsonV1.Options);
+            if (loose?.WithheldDocuments is { Count: > 0 } withheld && withheld.All(w => w is not null))
+            {
+                var triples = withheld.Select(w => (w.FormRecordId, w.FileAttachmentId, w.VersionNumber)).ToList();
+                var included = (loose.Documents ?? []).Where(d => d is not null).Select(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)).ToHashSet();
+                if (triples.Any(included.Contains))
+                {
+                    return RetainedVersionReasons.IncludedAndWithheld;
+                }
+
+                if (triples.Distinct().Count() != triples.Count)
+                {
+                    return RetainedVersionReasons.Duplicate;
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        return "MANIFEST_UNREADABLE";
     }
 
     /// <summary>
     /// Check (5): the listed items equal the expected projection (an extra item is <c>ITEM_NOT_AUTHORIZED</c>, a readable item left out is
     /// <c>ITEMS_INCOMPLETE</c>, finding 3), each with its permanent binding; the listed documents are exactly the expected downloadable
-    /// attachments of the selected file fields (finding 7), at their current version or, for full readers, a retained version confirmed by
-    /// an earlier accepted commit of the record; and each document's file field is a listed field. BL-DOCSEC-01 DS-2a: the expected
-    /// attachments are the included documents and the withheld ones together (disjoint; a withheld attachment is never also included);
-    /// each withheld document is confirmed Protected at the registration revision it claims (<c>WITHHELD_DOCUMENT_UNCONFIRMED</c>
-    /// otherwise), and each included document is still Secured and, when its manifest entry records a level, at that level and
-    /// registration revision (<c>DOCUMENT_SECURITY_CHANGED</c> otherwise).
+    /// attachments of the selected file fields (finding 7), at their current version or, for full readers, a retained version of the
+    /// Authority's inventory (<see cref="RetainedVersionInventory"/>: accepted on an attachment leaf of an earlier commit and not disposed);
+    /// and each document's file field is a listed field. BL-DOCSEC-01 DS-2a: the expected attachments are the included documents and the
+    /// withheld ones together (disjoint); each withheld document is confirmed Protected at the registration revision it claims
+    /// (<c>WITHHELD_DOCUMENT_UNCONFIRMED</c> otherwise), and each included document is still Secured and, when its manifest entry records a
+    /// level, at that level and registration revision (<c>DOCUMENT_SECURITY_CHANGED</c> otherwise). WP-D (C-255): with completeness
+    /// (governance), the included and withheld versions of every expected attachment equal the inventory exactly (current plus every
+    /// retained version, each once): <see cref="RetainedVersionReasons"/> name the difference. Every verified version is appended to
+    /// <paramref name="inventory"/> (disposition, level, registration revision, retained or current).
     /// </summary>
     private static async Task<string?> CheckItemsAsync(IAuthorityScope scope, Guid organizationId, ExportManifestRecordV1 record, ExpectedProjection projection,
         List<RecordManifestLeaf> leaves, Dictionary<Guid, ContentItemIdentity> identities, Dictionary<Guid, ExportManifestFieldV1> fieldsById,
         List<ExportManifestWithheldDocumentV1> withheld, Dictionary<Guid, AttachmentDocumentSecurity> levels, Dictionary<(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber), ExportManifestDocumentV1> listedDocuments,
-        CancellationToken cancellationToken)
+        DocumentVersionRules rules, List<ExportDocumentInventoryV1.Line> inventory, CancellationToken cancellationToken)
     {
         var listed = new HashSet<(byte Kind, Guid ItemId)>();
         foreach (var item in record.Items)
@@ -474,11 +535,23 @@ public sealed partial class ExportAuthorizationService
         }
 
         var attachments = leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).ToDictionary(l => l.ManifestItemId);
-        List<RecordManifestCommit>? history = null;
-        var historicLeaves = new Dictionary<Guid, List<RecordManifestLeaf>>();
+        RetainedVersionInventoryResult? expected = null;
 
-        // One document version (included or withheld): an expected attachment of a listed file field, at its current version or a
-        // confirmed retained version (full readers only).
+        // The Authority's expected versions of the record's expected attachments (WP-D): computed once, strictly with completeness (before
+        // any claim is checked, so missing version evidence is reported as such) and lazily otherwise (only when a retained version is listed).
+        async Task<RetainedVersionInventoryResult> ExpectedAsync() => expected ??= await RetainedVersionInventory.ComputeAsync(scope, organizationId, record.FormRecordId, record.CommittedOperationId,
+            record.ContentRevision, projection.DocumentFields.Keys.ToDictionary(id => id, id => attachments.TryGetValue(id, out var leaf) ? leaf.AttachmentVersionNumber : null),
+            rules.Completeness, rules.MaximumHistoryCommits, cancellationToken).ConfigureAwait(false);
+
+        if (rules.Completeness && projection.DocumentFields.Count > 0 && (await ExpectedAsync().ConfigureAwait(false)).Failure is { } inventoryFailure)
+        {
+            return inventoryFailure;
+        }
+
+        string DisposalFailure(DisposedAttachmentVersionFact disposal) => disposal.ContentDisposedOn >= rules.AuthorizedOn ? RetainedVersionReasons.Stale : RetainedVersionReasons.Disposed;
+
+        // One document version (included or withheld): an expected attachment of a listed file field, at its current version or (full
+        // readers) a version of the Authority's inventory; with completeness the version set is compared as a whole below.
         async Task<string?> CheckDocumentAsync(Guid fileAttachmentId, int versionNumber)
         {
             if (!attachments.TryGetValue(fileAttachmentId, out var current) || !projection.DocumentFields.TryGetValue(fileAttachmentId, out var fileField))
@@ -495,7 +568,7 @@ public sealed partial class ExportAuthorizationService
             if (current.AttachmentVersionNumber is not { } currentVersion)
             {
                 // A leaf accepted before C10 WP8 has no version evidence: the version cannot be confirmed (fail closed).
-                return "DOCUMENT_VERSION_UNCONFIRMED";
+                return rules.Completeness ? RetainedVersionReasons.EvidenceMissing : "DOCUMENT_VERSION_UNCONFIRMED";
             }
 
             if (versionNumber == currentVersion)
@@ -506,26 +579,24 @@ public sealed partial class ExportAuthorizationService
             if (!projection.Complete || versionNumber > currentVersion)
             {
                 // Partial readers get the released version only (D-3); no version newer than the head exists.
-                return "DOCUMENT_NOT_AUTHORIZED";
+                return rules.Completeness ? RetainedVersionReasons.Unexpected : "DOCUMENT_NOT_AUTHORIZED";
             }
 
-            // A retained version (full readers): confirmed only by an earlier accepted commit of the same record carrying that version.
-            history ??= await scope.GetManifestCommitsAsync(organizationId, record.FormRecordId, 0, 10_000, cancellationToken).ConfigureAwait(false);
-            foreach (var commit in history.Where(c => c.CommittedContentRevision < record.ContentRevision))
+            if (rules.Completeness)
             {
-                if (!historicLeaves.TryGetValue(commit.RecordManifestCommitId, out var older))
-                {
-                    older = await scope.GetManifestLeavesAsync(commit.RecordManifestCommitId, cancellationToken).ConfigureAwait(false);
-                    historicLeaves[commit.RecordManifestCommitId] = older;
-                }
-
-                if (older.Any(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && l.ManifestItemId == fileAttachmentId && l.AttachmentVersionNumber == versionNumber))
-                {
-                    return null;
-                }
+                return null;
             }
 
-            return "DOCUMENT_VERSION_UNCONFIRMED";
+            // An ordinary export's optional retained version: valid only when the Authority's inventory holds it (accepted earlier, not disposed).
+            var known = await ExpectedAsync().ConfigureAwait(false);
+            if (known.Failure is { } failure)
+            {
+                return failure;
+            }
+
+            return known.IsRetained(fileAttachmentId, versionNumber) ? null
+                : known.DisposalOf(fileAttachmentId, versionNumber) is { } disposal ? DisposalFailure(disposal)
+                : "DOCUMENT_VERSION_UNCONFIRMED";
         }
 
         foreach (var document in record.Documents)
@@ -564,16 +635,72 @@ public sealed partial class ExportAuthorizationService
             withheldAttachments.Add(item.FileAttachmentId);
         }
 
-        // Every expected document is listed at its current version, included or withheld, never both (a retained version never stands
-        // in for the current one; an omission that is not listed as withheld is incomplete).
-        var currentListed = record.Documents.Where(d => attachments.TryGetValue(d.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == d.VersionNumber).Select(d => d.FileAttachmentId).ToHashSet();
-        var currentWithheld = withheld.Where(w => attachments.TryGetValue(w.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == w.VersionNumber).Select(w => w.FileAttachmentId).ToHashSet();
-        if (record.Documents.Any(d => withheldAttachments.Contains(d.FileAttachmentId)) || currentListed.Overlaps(currentWithheld))
+        if (record.Documents.Any(d => withheldAttachments.Contains(d.FileAttachmentId)))
         {
             return "DOCUMENTS_INCONSISTENT";
         }
 
-        return currentListed.Union(currentWithheld).ToHashSet().SetEquals(projection.DocumentFields.Keys) ? null : "DOCUMENTS_INCOMPLETE";
+        if (rules.Completeness)
+        {
+            // WP-D: per expected attachment, the included and withheld versions equal the Authority's inventory (current + retained) exactly.
+            var known = await ExpectedAsync().ConfigureAwait(false);
+            foreach (var attachment in projection.DocumentFields.Keys.Order())
+            {
+                var expectedVersions = known.Retained.Where(r => r.FileAttachmentId == attachment).Select(r => r.VersionNumber).Append(known.CurrentVersions[attachment]).ToHashSet();
+                var listedVersions = record.Documents.Where(d => d.FileAttachmentId == attachment).Select(d => d.VersionNumber)
+                    .Concat(withheld.Where(w => w.FileAttachmentId == attachment).Select(w => w.VersionNumber)).ToHashSet();
+                if (listedVersions.SetEquals(expectedVersions))
+                {
+                    continue;
+                }
+
+                var unexpected = listedVersions.Except(expectedVersions).ToList();
+                var missing = expectedVersions.Except(listedVersions).ToList();
+                if (unexpected.Count > 0 && missing.Count > 0 && listedVersions.Count == expectedVersions.Count)
+                {
+                    return RetainedVersionReasons.Renumbered;
+                }
+
+                if (unexpected.Count > 0)
+                {
+                    var disposals = unexpected.Select(v => known.DisposalOf(attachment, v)).OfType<DisposedAttachmentVersionFact>().ToList();
+                    return disposals.Count == 0 ? RetainedVersionReasons.Unexpected : disposals.Any(d => DisposalFailure(d) == RetainedVersionReasons.Stale) ? RetainedVersionReasons.Stale : RetainedVersionReasons.Disposed;
+                }
+
+                // A current version left out is the incompleteness of every export (DS-2a); a retained version left out is WP-D's.
+                return missing.Contains(known.CurrentVersions[attachment]) ? "DOCUMENTS_INCOMPLETE" : RetainedVersionReasons.Missing;
+            }
+        }
+
+        // Every expected document is listed at its current version, included or withheld, never both (a retained version never stands
+        // in for the current one; an omission that is not listed as withheld is incomplete).
+        var currentListed = record.Documents.Where(d => attachments.TryGetValue(d.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == d.VersionNumber).Select(d => d.FileAttachmentId).ToHashSet();
+        var currentWithheld = withheld.Where(w => attachments.TryGetValue(w.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == w.VersionNumber).Select(w => w.FileAttachmentId).ToHashSet();
+        if (currentListed.Overlaps(currentWithheld))
+        {
+            return "DOCUMENTS_INCONSISTENT";
+        }
+
+        if (!currentListed.Union(currentWithheld).ToHashSet().SetEquals(projection.DocumentFields.Keys))
+        {
+            return "DOCUMENTS_INCOMPLETE";
+        }
+
+        // The verified inventory of this record (levels as the one resolver reports them; withheld entries Protected at their revision).
+        foreach (var document in record.Documents)
+        {
+            var level = levels[document.FileAttachmentId];
+            inventory.Add(new ExportDocumentInventoryV1.Line(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, ExportDocumentInventoryV1.Included, level.DocumentSecurityLevel,
+                level.RegistrationRevision, document.VersionNumber != attachments[document.FileAttachmentId].AttachmentVersionNumber));
+        }
+
+        foreach (var item in withheld)
+        {
+            inventory.Add(new ExportDocumentInventoryV1.Line(record.FormRecordId, item.FileAttachmentId, item.VersionNumber, ExportDocumentInventoryV1.Withheld, item.DocumentSecurityLevel,
+                item.RegistrationRevision, item.VersionNumber != attachments[item.FileAttachmentId].AttachmentVersionNumber));
+        }
+
+        return null;
     }
 
     // C12 review findings 3, 7, 9: the readable projection (pinned decisions of the caller's pin; see ExportAuthorizationService.Projection.cs).

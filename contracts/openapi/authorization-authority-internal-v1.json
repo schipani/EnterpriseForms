@@ -2310,6 +2310,48 @@
         }
       }
     },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/retained-version-inventory": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a WP-D: for one record of a governance export (generation binding; the record at its resolved committed operation, still the accepted head), the retained document versions the package must carry (accepted on an earlier attachment leaf, not disposed) and, with record history, exactly the earlier revisions. Authority state only; records nothing. 422 RETAINED_VERSION_EVIDENCE_MISSING for a leaf without a version number, 422 RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED beyond the configured history bound, 409 CONTENT_REVISION_CONFLICT when the head moved, 423 when the history is inconsistent.",
+        "operationId": "GetExportRetainedVersionInventory",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRetainedVersionInventoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRetainedVersionInventory"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/export-authorizations/{exportAuthorizationId}/publication": {
       "post": {
         "tags": [
@@ -10237,6 +10279,27 @@
           }
         }
       },
+      "ExportHistoryRevisionReference": {
+        "required": [
+          "content_revision",
+          "committed_operation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ExportPublication": {
         "required": [
           "manifest_sha256_hex",
@@ -10349,6 +10412,112 @@
               "null",
               "string"
             ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportRetainedDocumentVersion": {
+        "required": [
+          "file_attachment_id",
+          "version_number",
+          "source_committed_operation_id",
+          "source_content_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source_committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ExportRetainedVersionInventory": {
+        "required": [
+          "form_record_id",
+          "committed_operation_id",
+          "content_revision",
+          "retained_versions",
+          "history_revisions",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "retained_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportRetainedDocumentVersion"
+            }
+          },
+          "history_revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportHistoryRevisionReference"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportRetainedVersionInventoryRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "form_record_id",
+          "committed_operation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_operation_id": {
+            "type": "string",
             "format": "uuid"
           }
         }

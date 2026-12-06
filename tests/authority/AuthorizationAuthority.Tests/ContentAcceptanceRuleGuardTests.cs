@@ -242,6 +242,20 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a WP-D (C-255): a published export records its document inventory (four counts and a digest, one check
+        // constraint) and a separate guard binds them once with the publication (search_path pinned, not a definer function, not
+        // executable by PUBLIC); no content acceptance floor.
+        Assert.Equal("20261206045719_AuthorityBlDocSec01ExportDocumentInventory", ids[^1]);
+        var documentInventory = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206045719_AuthorityBlDocSec01ExportDocumentInventory.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, documentInventory, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", documentInventory, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_document_inventory_update() FROM PUBLIC;", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_document_inventory", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("\"published_document_inventory_sha256\"", documentInventory, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-2a review M1 (owner decision): an import authorization records its archive source and the partial-package
         // acknowledgement, a mapping approval its acknowledgement (columns and check constraints), and a separate guard freezes the import
         // source (search_path pinned, not a definer function, not executable by PUBLIC); no content acceptance floor.

@@ -136,6 +136,21 @@ public sealed class ExportAuthorization
 
     /// <summary>BL-DOCSEC-01 DS-2a: the withheld document versions as canonical JSON (identifiers, level, registration revision, reason), or null.</summary>
     public string? PublishedWithheldDocumentsJson { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D (C-255): the published document inventory the Authority verified at publication, bound once with it (guard
+    /// trigger): included current versions, included retained versions, withheld current versions, withheld retained versions, and the
+    /// SHA-256 of the canonical sorted version list (<c>ExportDocumentInventoryV1</c>). Null digest and zero counts before publication.
+    /// </summary>
+    public int PublishedIncludedCurrentDocumentCount { get; set; }
+
+    public int PublishedIncludedRetainedDocumentCount { get; set; }
+
+    public int PublishedWithheldCurrentDocumentCount { get; set; }
+
+    public int PublishedWithheldRetainedDocumentCount { get; set; }
+
+    public byte[]? PublishedDocumentInventorySha256 { get; set; }
 }
 
 /// <summary>Phase C12 WP1 (WP-0 §3.4, §3.9): a single-use, session-bound download authorization (5 minutes by default).</summary>

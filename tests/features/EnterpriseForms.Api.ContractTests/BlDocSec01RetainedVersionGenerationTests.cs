@@ -1,0 +1,174 @@
+using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
+using EnterpriseForms.Application.Features.Exports.Generation;
+using EnterpriseForms.Application.Features.Exports.Ports;
+using EnterpriseForms.Domain.Features.Documents;
+using EnterpriseForms.Domain.Features.Exports;
+using EnterpriseForms.Domain.Features.FormRecords;
+using EnterpriseForms.Domain.Features.SecurityOperations;
+using Xunit;
+using static EnterpriseForms.Api.ContractTests.C12ExportWorld;
+
+namespace EnterpriseForms.Api.ContractTests;
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (C-255): governance export generation carries exactly the Authority's retained-version inventory. The real
+/// verified source reads each required version from its source operation's verified staged snapshot; a missing staged row is an integrity
+/// failure with a security incident, never skipped and never withheld. The generation step asks the Authority for the inventory of every
+/// governance record and maps its refusals: missing version evidence fails the export (final, with its own code), a content change
+/// invalidates it. Ordinary (C12) exports keep their optional retained versions.
+/// </summary>
+public sealed class BlDocSec01RetainedVersionGenerationTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private static (C12ExportWorld World, C12VerifiedSourceFixture Fixture, VerifiedExportRecordSource Source) VerifiedSource()
+    {
+        C12VerifiedSourceFixture? fixture = null;
+        var world = new C12ExportWorld(records: 0, recordSource: w => (fixture = new C12VerifiedSourceFixture(w)).Source(w));
+        return (world, fixture!, fixture!.Source(world));
+    }
+
+    private static (Guid Attachment, Guid Operation) FirstVersion(C12VerifiedSourceFixture.Record record)
+    {
+        var operation = record.Operations[0].OperationId;
+        return (record.Staged[operation].Rows.OfType<FileAttachmentVersion>().Single().FileAttachmentId, operation);
+    }
+
+    [Fact]
+    public async Task ARequiredRetainedVersionIsReadFromItsVerifiedSourceOperation()
+    {
+        var (_, fixture, source) = VerifiedSource();
+        var record = fixture.AddRecord(replaced: true);
+        var (attachment, operation) = FirstVersion(record);
+
+        var content = await source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null, [new ExportRequiredRetainedVersion(attachment, 1, operation)]), Ct);
+
+        Assert.Equal([(1, true), (2, false)], content.Documents.Select(d => (d.VersionNumber, d.RetainedVersion)));
+    }
+
+    [Fact]
+    public async Task AMissingRetainedStagedRowFailsGenerationClosedAndIsNeverSkipped()
+    {
+        var (world, fixture, source) = VerifiedSource();
+        var record = fixture.AddRecord(replaced: true);
+        var (attachment, operation) = FirstVersion(record);
+        record.Staged[operation].Rows.RemoveAll(r => r is FileAttachmentVersion); // a hostile or damaged BusinessDb lost the version row
+
+        var failure = await Assert.ThrowsAsync<ExportRecordException>(() =>
+            source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null, [new ExportRequiredRetainedVersion(attachment, 1, operation)]), Ct));
+
+        Assert.Equal((ExportRecordFailures.Integrity, "RETAINED_VERSION_STAGED_ROW_MISSING"), (failure.Failure, failure.DetailCode));
+        Assert.Contains(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch && o.VerificationErrorCode == "EXPORT_RETAINED_VERSION_STAGED_ROW_MISSING");
+
+        // An ordinary export (no required inventory) keeps today's optional retained versions: the current version alone.
+        var ordinary = await source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null), Ct);
+        Assert.Equal([2], ordinary.Documents.Select(d => d.VersionNumber));
+    }
+
+    [Fact]
+    public async Task AnInventoryTheVerifiedRecordContradictsIsAnIntegrityFailure()
+    {
+        var (_, fixture, source) = VerifiedSource();
+        var record = fixture.AddRecord(replaced: true);
+        var (attachment, operation) = FirstVersion(record);
+        ExportRequiredRetainedVersion[][] contradictions =
+        [
+            [new(attachment, 2, operation)],                       // the current version is never retained
+            [new(attachment, 3, operation)],                       // newer than the head
+            [new(Guid.CreateVersion7(), 1, operation)],            // an attachment the verified record does not carry
+            [new(attachment, 1, record.Head.OperationId)],         // the head operation never carries a retained version
+            [new(attachment, 1, operation), new(attachment, 1, operation)], // listed twice
+        ];
+
+        foreach (var required in contradictions)
+        {
+            var failure = await Assert.ThrowsAsync<ExportRecordException>(() =>
+                source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null, required), Ct));
+            Assert.Equal(ExportRecordFailures.Integrity, failure.Failure);
+        }
+    }
+
+    /// <summary>A submitted export whose job is made a governance job (the generation path under test; publication is not reached).</summary>
+    private static async Task<(C12ExportWorld World, Guid JobId)> GovernanceJobAsync()
+    {
+        var world = new C12ExportWorld(records: 1, documents: true);
+        var job = await world.SubmitAsync(documents: true);
+        world.Store.Jobs.Single().DataGovernanceGrantId = Guid.CreateVersion7();
+        return (world, job.ExportJobId);
+    }
+
+    [Fact]
+    public async Task GovernanceGenerationPassesTheAuthorityInventoryToTheSource()
+    {
+        var (world, jobId) = await GovernanceJobAsync();
+        var record = world.Source.Records.Values.Single();
+        var attachment = record.Documents.Single().FileAttachmentId;
+        var source = Guid.CreateVersion7();
+        world.Authority.RetainedInventory = request => new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, record.ContentRevision,
+            [new AuthorityExportRetainedDocumentVersion(attachment, 1, source, 1)], [], Guid.CreateVersion7());
+
+        await world.Generation.AdvanceAsync(As(Owner), jobId, new Contracts.Features.AdvanceExportRequest(), Ct);
+
+        Assert.Contains("RetainedInventory", world.Authority.Calls);
+        var read = world.Source.Requests.Single();
+        Assert.Equal([new ExportRequiredRetainedVersion(attachment, 1, source)], read.RequiredRetainedVersions!);
+    }
+
+    [Fact]
+    public async Task AnOrdinaryExportNeverAsksForTheInventory()
+    {
+        var world = new C12ExportWorld(records: 1, documents: true);
+        var job = await world.SubmitAsync(documents: true);
+        await world.RunToEndAsync(As(Owner), job.ExportJobId);
+
+        Assert.DoesNotContain("RetainedInventory", world.Authority.Calls);
+        Assert.All(world.Source.Requests, r => Assert.Null(r.RequiredRetainedVersions));
+    }
+
+    [Theory]
+    [InlineData(AuthorityExportErrorCodes.RetainedVersionEvidenceMissing)]
+    [InlineData(AuthorityExportErrorCodes.RetainedVersionInventoryBoundExceeded)]
+    public async Task MissingVersionEvidenceFailsTheGovernanceExportWithItsOwnCode(string code)
+    {
+        var (world, jobId) = await GovernanceJobAsync();
+        world.Authority.RetainedInventory = _ => throw new AuthorityClientException(code, 422, false, "refused");
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), jobId));
+
+        Assert.Equal((code, 422), (error.ErrorCode, error.HttpStatusCode));
+        var stored = world.Store.Jobs.Single();
+        Assert.Equal((ExportJobStates.Failed, code), (stored.ExportJobState, stored.LastErrorCode));
+        Assert.False((await world.Jobs.GetAsync(As(Owner), jobId, Ct)).Retryable);
+        Assert.Empty(world.Source.Requests); // nothing was read, nothing was written as if complete
+    }
+
+    [Fact]
+    public async Task AContentChangeOrAMismatchedInventoryInvalidatesTheExport()
+    {
+        foreach (var shape in new[] { "conflict", "other-revision" })
+        {
+            var (world, jobId) = await GovernanceJobAsync();
+            var record = world.Source.Records.Values.Single();
+            world.Authority.RetainedInventory = request => shape == "conflict"
+                ? throw new AuthorityClientException("CONTENT_REVISION_CONFLICT", 409, false, "changed")
+                : new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, record.ContentRevision + 1, [], [], Guid.CreateVersion7());
+
+            await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), jobId));
+
+            Assert.Equal((ExportJobStates.Invalidated, ExportInvalidationReasons.ContentChanged), (world.Store.Jobs.Single().ExportJobState, world.Store.Jobs.Single().InvalidationReasonCode));
+        }
+    }
+
+    [Fact]
+    public async Task AnInconsistentAuthorityHistoryIsAnIntegrityFailure()
+    {
+        var (world, jobId) = await GovernanceJobAsync();
+        world.Authority.RetainedInventory = _ => throw new AuthorityClientException("INTEGRITY_VERIFICATION_FAILED", 423, false, "inconsistent");
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), jobId));
+
+        Assert.Equal("INTEGRITY_VERIFICATION_FAILED", error.ErrorCode);
+        Assert.Equal(ExportJobStates.Failed, world.Store.Jobs.Single().ExportJobState);
+    }
+}

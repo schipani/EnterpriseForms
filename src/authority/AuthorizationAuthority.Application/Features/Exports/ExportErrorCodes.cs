@@ -59,4 +59,14 @@ public static class ExportErrorCodes
 
     /// <summary>503: the export manifest seal provider is not available here (outside Development/Testing until PRD-3); exports fail closed at publication.</summary>
     public const string SealUnavailable = "EXPORT_MANIFEST_SEAL_UNAVAILABLE";
+
+    /// <summary>
+    /// 422 (BL-DOCSEC-01 DS-2a WP-D, C-255): an export that promises every retained document version (FullTenantAuthorized,
+    /// MigrationPackage, offboarding) met an accepted attachment leaf without a version number (accepted before C10 WP8). The version set
+    /// cannot be proven complete, so the export fails closed; nothing is inferred, fabricated or exempted (format §4.3).
+    /// </summary>
+    public const string RetainedVersionEvidenceMissing = "RETAINED_VERSION_EVIDENCE_MISSING";
+
+    /// <summary>422 (WP-D): a record's accepted history is longer than <c>Exports:MaximumRetainedVersionHistoryCommits</c>; the export fails closed.</summary>
+    public const string RetainedVersionInventoryBoundExceeded = "RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED";
 }

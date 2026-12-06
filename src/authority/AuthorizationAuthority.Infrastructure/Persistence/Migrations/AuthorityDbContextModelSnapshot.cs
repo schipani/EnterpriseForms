@@ -1591,6 +1591,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("published_document_count");
 
+                    b.Property<byte[]>("PublishedDocumentInventorySha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_document_inventory_sha256");
+
+                    b.Property<int>("PublishedIncludedCurrentDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_included_current_document_count");
+
+                    b.Property<int>("PublishedIncludedRetainedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_included_retained_document_count");
+
                     b.Property<byte[]>("PublishedManifestSha256")
                         .HasColumnType("bytea")
                         .HasColumnName("published_manifest_sha256");
@@ -1619,6 +1631,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("published_statement_signature");
 
+                    b.Property<int>("PublishedWithheldCurrentDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_withheld_current_document_count");
+
                     b.Property<int>("PublishedWithheldDocumentCount")
                         .HasColumnType("integer")
                         .HasColumnName("published_withheld_document_count");
@@ -1626,6 +1642,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<string>("PublishedWithheldDocumentsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("published_withheld_documents_json");
+
+                    b.Property<int>("PublishedWithheldRetainedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_withheld_retained_document_count");
 
                     b.Property<byte[]>("ReadableProjectionDigest")
                         .IsRequired()
@@ -1712,6 +1732,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("export_authorizations", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
+
+                            t.HasCheckConstraint("ck_export_authorization_document_inventory", "published_included_current_document_count >= 0 AND published_included_retained_document_count >= 0 AND published_withheld_current_document_count >= 0 AND published_withheld_retained_document_count >= 0 AND (published_document_inventory_sha256 IS NULL OR (octet_length(published_document_inventory_sha256) = 32 AND published_on IS NOT NULL AND published_included_current_document_count + published_included_retained_document_count = published_document_count AND published_withheld_current_document_count + published_withheld_retained_document_count = published_withheld_document_count)) AND (published_document_inventory_sha256 IS NOT NULL OR (published_included_current_document_count = 0 AND published_included_retained_document_count = 0 AND published_withheld_current_document_count = 0 AND published_withheld_retained_document_count = 0))");
 
                             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
 

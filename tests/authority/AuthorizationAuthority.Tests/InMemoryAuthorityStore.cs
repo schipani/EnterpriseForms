@@ -184,6 +184,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.DataGovernanceGrants.Where(g => g.OrganizationId == organizationId || g.TargetOrganizationId == organizationId).OrderByDescending(g => g.GrantRequestedOn).Take(limit).ToList());
 
         public void AddGrant(DataGovernanceGrant grant) => owner.DataGovernanceGrants.Add(grant);
+
+        public Task<PublishedExportDocumentInventory?> GetPublishedExportDocumentInventoryAsync(Guid organizationId, Guid exportAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(PublishedExportDocumentInventory.Of(owner.ExportAuthorizations.FirstOrDefault(a => a.ExportAuthorizationId == exportAuthorizationId), organizationId));
     }
 
     /// <summary>Phase C17: data-governance grants (tracked by reference).</summary>

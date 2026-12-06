@@ -284,6 +284,8 @@ internal sealed class C12ExportWorld
                 nameof(IBusinessScope.FindFormVersionAsync) => Task.FromResult<Domain.Features.FormDefinitions.FormVersion?>((Guid)args[0]! == FormVersion ? world.Source.Version : null),
                 nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, TenantId = Organization, FormDefinitionName = "Inspection", CurrentFormVersionId = FormVersion }),
                 nameof(IBusinessScope.GetFieldDefinitionsAsync) => Task.FromResult(world.Source.Fields.ToList()),
+                // Governance owner claims (BL-DOCSEC-01 DS-2a WP-D generation tests): no business record projection in this world.
+                nameof(IBusinessScope.GetFormRecordsAsync) => Task.FromResult(new List<Domain.Features.FormRecords.FormRecord>()),
                 nameof(IBusinessScope.CommitAsync) => Commit(),
                 nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
                 _ => throw new NotSupportedException(method.Name),
@@ -715,6 +717,22 @@ internal sealed class C12ExportWorld
             return Task.FromResult(new AuthorityExportRevocation(a.AuthorizationId, a.JobId, world.Clock.GetUtcNow(), request.ReasonCode, already, Guid.CreateVersion7()));
         }
 
+        /// <summary>BL-DOCSEC-01 DS-2a WP-D: the retained-version inventory per record (default: none retained, no history).</summary>
+        public Func<AuthorityExportRetainedVersionInventoryRequest, AuthorityExportRetainedVersionInventory>? RetainedInventory { get; set; }
+
+        public Task<AuthorityExportRetainedVersionInventory> GetRetainedVersionInventoryAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityExportRetainedVersionInventoryRequest request, CancellationToken cancellationToken)
+        {
+            Calls.Add("RetainedInventory");
+            var a = Own(user, exportAuthorizationId, request.OrganizationId);
+            if (a.Revoked)
+            {
+                throw new AuthorityClientException(AuthorityExportErrorCodes.AuthorizationRevoked, 409, false);
+            }
+
+            return Task.FromResult(RetainedInventory?.Invoke(request)
+                ?? new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, world.Source.Records.TryGetValue(request.FormRecordId, out var known) ? known.ContentRevision : 1, [], [], Guid.CreateVersion7()));
+        }
+
         public Task<AuthorityExportSigningKeys> GetSigningKeysAsync(CancellationToken cancellationToken)
         {
             var spki = seal.ExportSubjectPublicKeyInfo();
@@ -793,8 +811,12 @@ internal sealed class C12ExportWorld
                 new Dictionary<Guid, string> { [TextField] = "Notes", [NumberField] = "Count", [OptionField] = "Status", [FileField] = "Files" });
         }
 
+        /// <summary>Every record read request (BL-DOCSEC-01 DS-2a WP-D: the required retained versions it carried).</summary>
+        public List<ExportRecordRequest> Requests { get; } = [];
+
         public Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken)
         {
+            Requests.Add(request);
             BeforeRead?.Invoke(request.FormRecordId);
             var content = Records[request.FormRecordId];
             if (content.CommittedOperationId != request.ExpectedCommittedOperationId)
