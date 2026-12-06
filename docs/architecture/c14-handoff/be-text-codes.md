@@ -172,7 +172,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `MIGRATION_PACKAGE_INTENT_NOT_SUPPORTED` | — | — | The file is not a migration package or a full organization archive | L-MIGI (C17 Imports) |
 | `MIGRATION_PACKAGE_TARGET_MISMATCH` | — | — | The package was exported from another organization and is not destined for this one | L-MIGI (C17 Imports) |
 | `OFFBOARDING_CASE_EXISTS` | — | — | The organization already has an offboarding case | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED` | — | — | Content that was not transferred will be destroyed; acknowledge its destruction explicitly with the exclusion inventory digest | Authority pass-through (BL-DOCSEC-01 DS-2a, C-255) |
 | `OFFBOARDING_DISPOSITION_REPORT_INVALID` | — | — | The disposition report is not valid | Authority pass-through (C17 offboarding) |
+| `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE` | — | — | The Authority cannot confirm what the export left out; nothing can be destroyed until it can | Authority pass-through (BL-DOCSEC-01 DS-2a, C-255) |
+| `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED` | — | — | The exclusion inventory or the export it was derived from changed; review the case again | Authority pass-through (BL-DOCSEC-01 DS-2a, C-255) |
 | `OFFBOARDING_EXPORT_NOT_VERIFIED` | — | — | The export could not be confirmed for the offboarding | Authority pass-through (C17 offboarding) |
 | `OFFBOARDING_IRREVERSIBLE` | — | — | The offboarding can no longer be withdrawn or cancelled | Authority pass-through (C17 offboarding) |
 | `OFFBOARDING_LEGAL_HOLDS_MISMATCH` | — | — | The legal-hold determination does not match the organization's active legal holds | Authority pass-through (C17 offboarding fix: hold snapshot) |
@@ -1487,6 +1490,21 @@ never translated or read as a code, always rendered as plain text and never as m
 | `OLD_FORM_REMAINING` | attestationIncompleteReason | — | Records still hold values in the old form | Authority |
 | `ENVELOPE_ISSUES` | attestationIncompleteReason | — | Records have encryption envelope issues | Authority |
 | `SEARCH_APPROVAL_ACTIVE` | attestationIncompleteReason | — | A search approval is active | Authority |
+| `LEGAL_HOLDS_REEVALUATED` | offboardingEvidenceInvalidation | — | The legal holds were re-evaluated after the disposition was authorized; two operators authorize it again (BL-DOCSEC-01 DS-2a, C-255) | Authority |
+| `DISPOSITION_EVIDENCE_MISSING` | offboardingEvidenceInvalidation | — | The disposition was authorized before destruction acknowledgements existed; two operators authorize it again with the acknowledgement | Authority |
+| `DISPOSITION_EVIDENCE_MISMATCH` | offboardingEvidenceInvalidation | — | The export, exclusion inventory, revocation, legal holds or approvals no longer match what the operators authorized; the case failed for review | Authority |
+| `NotBound` | offboardingEvidenceState | — | No disposition evidence is bound yet | Authority |
+| `Current` | offboardingEvidenceState | — | The disposition evidence two operators bound still holds | Authority |
+| `Invalidated` | offboardingEvidenceState | — | The bound disposition evidence was invalidated; two operators authorize the disposition again | Authority |
+| `RequiresReauthorization` | offboardingEvidenceState | — | The disposition was authorized before C-255 without evidence; two operators authorize it again | Authority |
+| `VerificationPreview` | offboardingInventoryKind | — | Preview computed before the freeze (informational, not binding) | Authority |
+| `Binding` | offboardingInventoryKind | — | Binding inventory derived from the bound export's Authority publication evidence | Authority |
+| `Full` | offboardingExportFidelity | — | Nothing was withheld or excluded from the export | Authority |
+| `Partial` | offboardingExportFidelity | — | Content was withheld or excluded; the export is not a full-fidelity preservation | Authority |
+| `PendingIntegration` | offboardingRetainedVersionEvidence | — | Retained-version counts are not yet bound by the Authority | Authority |
+| `AuthorityVerified` | offboardingRetainedVersionEvidence | — | Retained-version counts were verified by the Authority | Authority |
+| `AcknowledgedByTwoOperators` | offboardingReceiptAcknowledgement | — | Two operators explicitly acknowledged destroying what was not transferred | Authority |
+| `NotRecordedBeforeC255` | offboardingReceiptAcknowledgement | — | The case was authorized before destruction acknowledgements existed; none was recorded | Authority |
 
 `authenticationModeCode` (BFF) uses the assurance mode code `SyntheticDevelopment`. The owner-recovery eligibility texts
 (`approveRefusalText`, `executeRefusalText`) accompany their Authority error codes (`approveRefusalCode`, `executeRefusalCode`) and are

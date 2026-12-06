@@ -794,6 +794,14 @@ export interface components {
             recordedOn: string;
             state: string;
             closureReason: null | string;
+            /**
+             * Format: int32
+             * @default 2
+             */
+            statementSchemaVersion: number | string;
+            /** @default false */
+            destructionAcknowledged: boolean;
+            acknowledgedExclusionInventorySha256?: null | string;
         };
         OffboardingCaseDetail: {
             case: components["schemas"]["OffboardingCaseStatus"];
@@ -819,6 +827,17 @@ export interface components {
             organizationWriteFenceEnabled: boolean;
             /** Format: uuid */
             correlationId: string;
+            verificationPreview?: null | components["schemas"]["OffboardingExclusionInventoryView"];
+            exclusionInventory?: null | components["schemas"]["OffboardingExclusionInventoryView"];
+            exclusionInventoryUnavailableCode?: null | string;
+            /** @default NotBound */
+            dispositionEvidenceState: string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            dispositionEvidenceGeneration: number | string;
+            dispositionEvidenceInvalidationCode?: null | string;
         };
         OffboardingCaseStatus: {
             /** Format: uuid */
@@ -876,6 +895,8 @@ export interface components {
             placeHoldFormDefinitionId?: null | string;
             /** Format: uuid */
             placeHoldFormRecordId?: null | string;
+            acknowledgeDestructionWithoutTransfer?: null | boolean;
+            acknowledgedExclusionInventorySha256?: null | string;
         };
         OffboardingDecisionResponse: {
             dryRun: boolean;
@@ -895,6 +916,33 @@ export interface components {
             archiveState: null | string;
             /** Format: uuid */
             correlationId: string;
+        };
+        OffboardingExclusionInventoryView: {
+            inventoryKind: string;
+            inventorySha256: string;
+            stored: boolean;
+            exportFidelity: string;
+            /** Format: int32 */
+            includedRecordCount: number | string;
+            /** Format: int32 */
+            includedDocumentVersionCount: number | string;
+            /** Format: int32 */
+            withheldProtectedDocumentCount: number | string;
+            /** Format: int32 */
+            withheldProtectedDocumentVersionCount: number | string;
+            /** Format: int32 */
+            excludedChallengedRecordCount: number | string;
+            /** Format: int32 */
+            quarantinedRecordCount: number | string;
+            /** Format: int32 */
+            unexportableDocumentVersionCount: number | string;
+            /** Format: int32 */
+            organizationDeletedRecordCount: number | string;
+            /** Format: int32 */
+            destroyedWithoutTransferCount: number | string;
+            destructionAcknowledgementRequired: boolean;
+            retainedVersionEvidence: string;
+            inventoryJson: string;
         };
         OffboardingListItem: {
             /** Format: uuid */
@@ -936,6 +984,8 @@ export interface components {
             placeHoldFormDefinitionId?: null | string;
             /** Format: uuid */
             placeHoldFormRecordId?: null | string;
+            acknowledgeDestructionWithoutTransfer?: null | boolean;
+            acknowledgedExclusionInventorySha256?: null | string;
         };
         OnboardingCountryOption: {
             countryCode: string;

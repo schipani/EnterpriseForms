@@ -127,6 +127,13 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   organization offboarding receipt then lists the withheld documents in its `export` block (`document_fidelity`,
   `withheld_document_count`, `withheld_documents`) and adds the class `GovernanceExportWithheldProtectedDocuments`
   (`ExceptionRequiresManualReview`, note `PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT`).
+- BL-DOCSEC-01 DS-2a (C-255, proposal §10.5): a governance export that withholds Protected document versions or excludes challenged records
+  is partial, and its content is destroyed without transfer when the organization is disposed. The Authority binds an exclusion inventory
+  (counts, classifications and identifiers only) from the export's publication evidence at the Export stage; both AuthorizeDisposition
+  operators must acknowledge its digest, and the disposition evidence they bind (export, inventory, hold snapshot, revocation,
+  generation) is revalidated before every disposition; any change fails the case closed. C17-D-05 is never an authorization to destroy.
+  The receipt's `export` block then says `export_fidelity: "Partial"`, `full_fidelity_preservation: false` and how the destruction was
+  acknowledged. Design, codes and operator recovery: `docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md`.
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
   exported operation); every history revision is an accepted, earlier operation of that record in the Authority's history, with that commit's leaf count and

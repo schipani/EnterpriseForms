@@ -45,7 +45,7 @@ const caseStatus = (over: Record<string, unknown> = {}) => ({
 const detail = (over: Record<string, unknown> = {}): OffboardingCaseDetail => ({
   case: caseStatus(over), organizationDisplayName: "Harbour Legal", approvalsRecorded: 0, approvalsRequired: 2, approvals: [], revokedSessionCount: null, revokedUnlockCount: null,
   revokedExportAuthorizationCount: null, removedRelationshipCount: null, revocationSecurityCommandId: null, dispositionReportJson: null, receiptSha256: null, lastFailureCode: null,
-  organizationWriteFenceEnabled: false, correlationId: "x",
+  organizationWriteFenceEnabled: false, dispositionEvidenceState: "NotBound", dispositionEvidenceGeneration: 0, correlationId: "x",
 }) as OffboardingCaseDetail;
 
 const decision = (over: Partial<OffboardingDecisionResponse> = {}): OffboardingDecisionResponse => ({
