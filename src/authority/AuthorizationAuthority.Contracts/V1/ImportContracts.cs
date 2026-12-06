@@ -18,7 +18,18 @@ public static class ImportOwnerSubjectKinds
 /// naming teams is refused as an unknown member. Requires administer_security and step-up; a subject equal to the actor is refused
 /// (<c>IMPORT_SELF_GRANT_REFUSED</c>). <c>StepUpEvidence</c> is stripped from the journaled payload. Grants nothing else.
 /// </summary>
-public sealed record UpdateRecordImportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);
+public sealed record UpdateRecordImportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", GrantUserIds = ").Append(GrantUserIds)
+            .Append(", RevokeUserIds = ").Append(RevokeUserIds)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>The users holding a form's <c>record_importer</c> relation (desired state), for security administrators only.</summary>
 /// <summary>
@@ -76,7 +87,25 @@ public sealed record ApproveImportRequest(
     Guid? OwnerTeamId,
     IReadOnlyList<ImportApprovedFormVersion> FormVersions,
     IReadOnlyList<ImportApprovedItem> Items,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", ImportJobId = ").Append(ImportJobId)
+            .Append(", DryRunDigestHex = ").Append(DryRunDigestHex)
+            .Append(", PartsDigestHex = ").Append(PartsDigestHex)
+            .Append(", JobSeedDigestHex = ").Append(JobSeedDigestHex)
+            .Append(", OwnerSubjectKind = ").Append(OwnerSubjectKind)
+            .Append(", OwnerTeamId = ").Append(OwnerTeamId)
+            .Append(", FormVersions = ").Append(FormVersions)
+            .Append(", Items = ").Append(Items)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>An approved item as the Authority holds it (returned by Check for the requested item paths).</summary>
 public sealed record ImportAuthorizedItem(
@@ -117,7 +146,17 @@ public sealed record ImportAuthorizationResult(
 public sealed record CheckImportRequest(Guid OrganizationId, string SessionDigestBase64, IReadOnlyList<string>? ItemPaths = null);
 
 /// <summary>RebindImportSession (step-up): binds the authorization to the calling session of the same user (one bounded 24 h extension).</summary>
-public sealed record RebindImportSessionRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null);
+public sealed record RebindImportSessionRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Revoke-only (cancel, failure, expiry): exactly one of the authorization id and the job id, and an upper-case reason code.</summary>
 public sealed record RevokeImportRequest(Guid OrganizationId, Guid? ImportAuthorizationId, Guid? ImportJobId, string ReasonCode);

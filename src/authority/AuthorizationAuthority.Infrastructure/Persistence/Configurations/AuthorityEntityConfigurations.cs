@@ -425,6 +425,9 @@ public sealed class IntegrityKeyRegistrationConfiguration : IEntityTypeConfigura
         builder.Property(e => e.ProviderKeyName).HasMaxLength(200);
         builder.Property(e => e.ProviderKeyVersionReference).HasMaxLength(200); // BL-DOCSEC-01 DS-2a (§5.9.4)
         builder.HasIndex(e => new { e.OrganizationId, e.KeyPurposeName }).IsUnique().HasDatabaseName("uq_integrity_key_org_purpose");
+        // BL-DOCSEC-01 DS-2a AI review m-3: the key check of the proven key version (both or neither).
+        builder.ToTable(t => t.HasCheckConstraint("ck_integrity_key_check",
+            "(key_check_mac IS NULL AND key_check_key_version IS NULL) OR (octet_length(key_check_mac) = 32 AND key_check_key_version >= 1)"));
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_integrity_key_org");
     }
 }

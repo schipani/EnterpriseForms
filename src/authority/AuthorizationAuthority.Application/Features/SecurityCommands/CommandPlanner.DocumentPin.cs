@@ -147,20 +147,44 @@ public static partial class CommandPlanner
             throw new AuthorityException(DocumentPinErrorCodes.PinMissing, 400, false, "this command accepts no PIN");
         }
 
+        var changeLineage = material?.PinProtectionLineageId ?? registration?.PinProtectionLineageId;
+        var credentialRevision = change.PreviousPinCredentialRevision;
+        if (change.AdvanceCredential)
+        {
+            // AI review m-7: the next credential revision is above every revision the lineage has used (restore copies included), so a
+            // revision is never reused within a lineage, also after a restore.
+            var lineageMaximum = changeLineage is { } existingLineage
+                ? (await scope.DocumentSecurity.GetLineageRegistrationsAsync(organizationId, existingLineage, cancellationToken).ConfigureAwait(false)).Select(r => r.PinCredentialRevision).DefaultIfEmpty(0).Max()
+                : 0;
+            credentialRevision = checked(Math.Max(lineageMaximum, change.PreviousPinCredentialRevision) + 1);
+        }
+
         change = change with
         {
             RegistrationRevision = change.IsNew ? 1 : checked(change.PreviousRegistrationRevision + 1),
-            PinCredentialRevision = change.AdvanceCredential ? checked(change.PreviousPinCredentialRevision + 1) : change.PreviousPinCredentialRevision,
-            Lineage = material?.PinProtectionLineageId ?? registration?.PinProtectionLineageId,
+            PinCredentialRevision = credentialRevision,
+            Lineage = changeLineage,
             UnlocksToRevoke = await scope.DocumentSecurity.GetUnrevokedUnlocksForAttachmentsAsync(organizationId, [fileAttachmentId], cancellationToken).ConfigureAwait(false),
         };
 
         // Last (every refusal above has been raised; raw counter statements run in the command's transaction): a PIN change resets the
         // lineage's window and consecutive counts and lockouts (blocks stay, §5.6); a re-admission lifts the one user's block and counts.
+        var inferredBlocks = new List<Guid>();
         if (change.Lineage is { } counted)
         {
             if (request.CommandKind is SecurityCommandKind.ChangeDocumentPin or SecurityCommandKind.ProtectDocument)
             {
+                // AI review m-6: a consecutive count at the block limit with no recorded block and no reservation in flight is a crashed
+                // tenth failure (the crash rule of the reservation); it becomes a recorded block before the counts are reset, so a PIN change
+                // never lifts it. The users are journalled with the command (replay rebuilds the blocks).
+                foreach (var row in (await scope.DocumentSecurity.ReadLineageAttemptsAsync(organizationId, counted, cancellationToken).ConfigureAwait(false))
+                    .Where(r => r.AttemptScopeName == DocumentPinAttemptScopes.UserDocumentConsecutive && ContentService.IsInferredPinBlock(r, now))
+                    .OrderBy(r => r.AuthorityUserId))
+                {
+                    await scope.DocumentSecurity.ChangeAttemptAsync(organizationId, DocumentPinAttemptScopes.UserDocumentConsecutive, row.AuthorityUserId, counted, new DocumentPinAttemptChange(SetBlockedOn: now), now, cancellationToken).ConfigureAwait(false);
+                    inferredBlocks.Add(row.AuthorityUserId);
+                }
+
                 await scope.DocumentSecurity.ResetLineageCountersAsync(organizationId, counted, now, cancellationToken).ConfigureAwait(false);
             }
             else if (readmitted is { } user)
@@ -192,6 +216,7 @@ public static partial class CommandPlanner
                 pin_material = material is null ? null : DocumentPinMaterial.Body(material),
                 pin_material_cleared = change.ClearMaterial,
                 readmitted_authority_user_id = readmitted,
+                inferred_blocked_authority_user_ids = inferredBlocks,
                 unlock_revocation_reason = change.RevocationReason,
                 revoked_unlock_count = change.UnlocksToRevoke.Count,
                 revoked_document_access_unlock_ids = change.UnlocksToRevoke.Select(u => u.DocumentAccessUnlockId).Order().ToArray(),

@@ -48,7 +48,37 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                 throw new AuthorityException(AuthorityErrorCodes.IdempotencyConflict, 409, false, "idempotency key reused with a different request or actor");
             }
 
+            var pinReplay = existing.CommandStateName != SecurityCommandStates.Rejected
+                && request.CommandKind is SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin;
+            if (pinReplay)
+            {
+                // Deviation 1 (AI review): the PIN is not in the digest, so a retry with a different PIN would otherwise replay the
+                // original success. The retried PIN is evaluated against the verifier the command committed; a mismatch is a conflict. The
+                // evaluation counts against the PIN-creation quota, committed even when the replay is refused (no free Argon2id oracle).
+                AuthorityException? refusal = null;
+                try
+                {
+                    await RequireReplayedDocumentPinAsync(scope, state, bound, request, existing, cancellationToken).ConfigureAwait(false);
+                }
+                catch (AuthorityException ex)
+                {
+                    refusal = ex;
+                }
+
+                if (refusal is not null)
+                {
+                    await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    Report("ReplayRefused");
+                    throw refusal;
+                }
+            }
+
             var replayed = await ToStatusAsync(scope, state, existing, cancellationToken).ConfigureAwait(false);
+            if (pinReplay)
+            {
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             Report("Replayed");
             return replayed;
         }
@@ -454,7 +484,14 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             plan.RevokeResources.Select(r => $"{r.ResourceTypeName}:{r.ResourceEntityId}").ToList(),
             command.CommandReasonText,
             command.CorrelationIdentifier);
-        scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Authorization, revision, "SecurityCommandCommitted", body, command.SecurityCommandId, null, TimeProvider.System));
+        var committedEntry = JournalChain.Append(state, JournalStreamNames.Authorization, revision, "SecurityCommandCommitted", body, command.SecurityCommandId, null, TimeProvider.System);
+        scope.AddJournalEntry(committedEntry);
+        if (plan.DocumentPinChange is { } pinChange)
+        {
+            // BL-DOCSEC-01 DS-2a, AI review M-2 (G08): the registration names the entry that authorized this protection change; a deferred
+            // database trigger refuses a protection change (level, state, lineage, verifier material or revisions) without a matching entry.
+            pinChange.Registration.ProtectionChangeSecurityJournalEntryId = committedEntry.SecurityJournalEntryId;
+        }
 
         // C10 M1-WP9: named record-scoped share evidence on the audit stream, in this same transaction (the body above is unchanged).
         ShareLifecycleJournal.Append(scope, state, command, plan, revision);
@@ -589,6 +626,64 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
         Guid CorrelationId);
 
     /// <summary>BL-DOCSEC-01 DS-2a: the payload of a PIN command without its <c>document_pin</c> (for the request digest); other kinds unchanged.</summary>
+    /// <summary>
+    /// Deviation 1: the retried PIN of an idempotent ProtectDocument / ChangeDocumentPin replay against the verifier material the original
+    /// command committed (its normalized payload). Missing PIN, unreadable material or a mismatch: 409 <c>IDEMPOTENCY_CONFLICT</c>.
+    /// </summary>
+    private async Task RequireReplayedDocumentPinAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, SecurityCommandRequest request, SecurityCommand existing,
+        CancellationToken cancellationToken)
+    {
+        static AuthorityException Conflict() => new(AuthorityErrorCodes.IdempotencyConflict, 409, false, "idempotency key reused with a different request or actor");
+        var pin = CanonicalJson.Deserialize<DocumentPinCommandPayload>(request.CommandPayload).DocumentPin;
+        if (pin is not { Length: > 0 and <= Content.ContentService.PinLimits.MaximumInputLength } || ReplayMaterial(existing.CommandPayloadJson) is not { } material)
+        {
+            throw Conflict();
+        }
+
+        var crypto = documentPinCrypto ?? throw DocumentSecurity.DocumentPinCrypto.Unavailable();
+        var key = await DocumentSecurity.DocumentPinKeys.FindProvenAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw DocumentSecurity.DocumentPinCrypto.Unavailable();
+        await Content.ContentService.RequirePinCreationQuotaAsync(scope, state.OrganizationId, bound.AuthorityUserId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        bool matched;
+        try
+        {
+            matched = await crypto.MatchesAsync(state.OrganizationId, material, pin, key, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityException ex) when (ex.ErrorCode == DocumentPinErrorCodes.PinResetRequired)
+        {
+            // The committed verifier can no longer be evaluated (its key version is below the minimum): the retry cannot be confirmed.
+            throw Conflict();
+        }
+
+        if (!matched)
+        {
+            throw Conflict();
+        }
+    }
+
+    private static DocumentSecurity.DocumentPinVerifierMaterial? ReplayMaterial(string normalizedPayloadJson)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(normalizedPayloadJson);
+            if (!document.RootElement.TryGetProperty("pin_material", out var material) || material.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            return new DocumentSecurity.DocumentPinVerifierMaterial(
+                material.GetProperty("pin_protection_lineage_id").GetGuid(),
+                Convert.FromBase64String(material.GetProperty("pin_secret_verifier").GetString()!),
+                Convert.FromBase64String(material.GetProperty("pin_hash_salt").GetString()!),
+                material.GetProperty("pin_hash_parameters_version").GetInt32(),
+                material.GetProperty("pin_protection_key_version").GetInt32(),
+                material.TryGetProperty("pin_protection_key_version_reference", out var reference) && reference.ValueKind == System.Text.Json.JsonValueKind.String ? reference.GetString() : null);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private static System.Text.Json.JsonElement WithoutDocumentPin(SecurityCommandKind kind, System.Text.Json.JsonElement payload)
     {
         if (kind is not (SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin) || payload.ValueKind != System.Text.Json.JsonValueKind.Object || !payload.TryGetProperty("document_pin", out _))

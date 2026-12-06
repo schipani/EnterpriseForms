@@ -70,10 +70,21 @@ public static class AuthorityRuntimeGrants
         // BL-DOCSEC-01 DS-1: the organization document security policy (policy changes and the once-only activation are updates, guarded by a
         // trigger) and attachment intents (binding, consumption and abandonment are updates, guarded by a trigger); never deleted by the runtime.
         "organization_document_security_policies", "document_attachment_intents",
-        // BL-DOCSEC-01 DS-2a: registrations (owner PIN commands, verifier re-computation and the purge scrub are updates guarded by a trigger),
-        // document unlocks (revocation is an update guarded by a trigger) and the PIN throttle counters; never deleted by the runtime.
-        "document_security_registrations", "document_access_unlocks", "document_pin_attempts",
+        // BL-DOCSEC-01 DS-2a: registrations (owner PIN commands, verifier re-computation and the purge scrub are updates guarded by a trigger;
+        // a protection change must name its authorizing journal entry, checked by a deferred constraint trigger, AI review M-2) and the PIN
+        // throttle counters; never deleted by the runtime. Document unlocks are granted separately (<see cref="DocumentUnlockTable"/>).
+        "document_security_registrations", "document_pin_attempts",
     ];
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a AI review M-2 (G08): document unlocks. The runtime may read and insert them (an insert is checked at commit against the
+    /// DocumentUnlockIssued journal entry that names it) and update only the revocation columns (<see cref="DocumentUnlockRuntimeUpdatableColumns"/>);
+    /// a revoked unlock is final (trigger). No DELETE or TRUNCATE.
+    /// </summary>
+    public const string DocumentUnlockTable = "document_access_unlocks";
+
+    /// <summary>The only columns of <see cref="DocumentUnlockTable"/> the runtime may update (column-level grant).</summary>
+    public static readonly string[] DocumentUnlockRuntimeUpdatableColumns = ["unlock_revoked_on", "unlock_revocation_reason"];
 
     /// <summary>
     /// SEC-BL-01 G08 (C-158, A-7 §27 G8-5): the security journal. The runtime may read and insert it and update only the delivery columns
@@ -106,7 +117,7 @@ public static class AuthorityRuntimeGrants
     ];
 
     /// <summary>Every table the runtime role may touch; a model table missing here is a startup defect caught by the unit test, not in Docker.</summary>
-    public static IReadOnlyCollection<string> GrantedTables => [JournalTable, .. AppendOnlyTables, .. InsertOnlyTables, .. MutableTables, .. Configurations.SearchIndexSchema.DerivedTables, .. Configurations.SearchIndexSchema.StateTables, .. Configurations.SearchIndexSchema.ResultTables, .. Configurations.SearchAccessSchema.AllTables];
+    public static IReadOnlyCollection<string> GrantedTables => [JournalTable, DocumentUnlockTable, .. AppendOnlyTables, .. InsertOnlyTables, .. MutableTables, .. Configurations.SearchIndexSchema.DerivedTables, .. Configurations.SearchIndexSchema.StateTables, .. Configurations.SearchIndexSchema.ResultTables, .. Configurations.SearchAccessSchema.AllTables];
 
     /// <param name="searchReaderLogin">IX-3: the LOGIN user of the indexed-search query path (created by the cluster bootstrap with its
     /// own credential, never by a migration); it is made a member of <see cref="SearchReaderRole"/> and gets the reader's role settings.
@@ -153,6 +164,9 @@ public static class AuthorityRuntimeGrants
         // G08 (A-7 §27 G8-5): read and append the journal; update only the delivery columns. No DELETE or TRUNCATE.
         statements.Add($"GRANT SELECT, INSERT ON {schema}.{JournalTable} TO {runtimeRole}");
         statements.Add($"GRANT UPDATE ({string.Join(", ", JournalImmutabilitySql.RuntimeUpdatableColumns)}) ON {schema}.{JournalTable} TO {runtimeRole}");
+        // DS-2a AI review M-2: read and insert unlocks; update only the revocation columns.
+        statements.Add($"GRANT SELECT, INSERT ON {schema}.{DocumentUnlockTable} TO {runtimeRole}");
+        statements.Add($"GRANT UPDATE ({string.Join(", ", DocumentUnlockRuntimeUpdatableColumns)}) ON {schema}.{DocumentUnlockTable} TO {runtimeRole}");
         statements.Add($"GRANT SELECT ON {schema}.ef_migrations_history TO {runtimeRole}");
         foreach (var table in InsertOnlyTables)
         {

@@ -83,7 +83,16 @@ public sealed record VerifyRecordChallengeRequest(Guid OrganizationId, string? C
 public sealed record RecordUnlockResult(DateTimeOffset UnlockExpiresOn);
 
 /// <summary>Revoke every live unlock of the record (record owner or owning-team member, step-up).</summary>
-public sealed record RevokeRecordUnlocksRequest(Guid OrganizationId, string? StepUpEvidence = null);
+public sealed record RevokeRecordUnlocksRequest(Guid OrganizationId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 // ---- Phase C15 outstanding (OD-AI-1..5): record security policies and lost-passphrase recovery ----
 

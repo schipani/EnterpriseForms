@@ -115,6 +115,15 @@ public static class DocumentPinReplay
         }
 
         protections[attachment] = next;
+        if (lineage is { } blockedLineage && payload.TryGetProperty("inferred_blocked_authority_user_ids", out var inferred) && inferred.ValueKind == JsonValueKind.Array)
+        {
+            // AI review m-6: blocks the command recorded for crashed tenth failures before it reset the counts.
+            foreach (var blockedUser in inferred.EnumerateArray())
+            {
+                blocks.Add((blockedUser.GetGuid(), blockedLineage));
+            }
+        }
+
         if (kind == nameof(SecurityCommandKind.ReadmitDocumentPinUser) && Guid(payload, "readmitted_authority_user_id") is { } user && lineage is { } readmittedLineage)
         {
             blocks.Remove((user, readmittedLineage));

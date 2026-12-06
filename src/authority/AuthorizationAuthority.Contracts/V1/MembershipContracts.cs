@@ -7,32 +7,103 @@ namespace AuthorizationAuthority.Contracts.V1;
 /// <c>designer</c>. <c>ProposalId</c>: required for <c>organization_owner</c> — another owner's pending, unexpired
 /// ProposeOrganizationOwnerChange for exactly this person and change.
 /// </summary>
-public sealed record OrganizationRolePayload(Guid AuthorityUserId, string RoleName, string Reason, Guid? ProposalId = null, string? StepUpEvidence = null);
+public sealed record OrganizationRolePayload(Guid AuthorityUserId, string RoleName, string Reason, Guid? ProposalId = null, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("AuthorityUserId = ").Append(AuthorityUserId)
+            .Append(", RoleName = ").Append(RoleName)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", ProposalId = ").Append(ProposalId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Payload of ProposeOrganizationOwnerChange. <c>ProposedChange</c>: GrantOwner, RevokeOwner, DisableOwner, EnableOwner.</summary>
-public sealed record OwnerChangeProposalPayload(Guid AuthorityUserId, string ProposedChange, string Reason, string? StepUpEvidence = null);
+public sealed record OwnerChangeProposalPayload(Guid AuthorityUserId, string ProposedChange, string Reason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("AuthorityUserId = ").Append(AuthorityUserId)
+            .Append(", ProposedChange = ").Append(ProposedChange)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Payload of DisableIdentityBinding / EnableIdentityBinding. <c>ProposalId</c>: required when the person holds organization_owner.</summary>
-public sealed record MembershipStatePayload(Guid AuthorityUserId, string Reason, Guid? ProposalId = null, string? StepUpEvidence = null);
+public sealed record MembershipStatePayload(Guid AuthorityUserId, string Reason, Guid? ProposalId = null, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("AuthorityUserId = ").Append(AuthorityUserId)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", ProposalId = ").Append(ProposalId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// Payload of RequestOrganizationMembership. The issuer must be the organization's identity issuer (the Microsoft Entra
 /// tenant its owners were bootstrapped with); the subject is the immutable object id, never an email address.
 /// <c>InitialRoleName</c>: null or <c>designer</c>.
 /// </summary>
-public sealed record MembershipRequestPayload(string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string? InitialRoleName, string Reason, string? StepUpEvidence = null);
+public sealed record MembershipRequestPayload(string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string? InitialRoleName, string Reason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("IssuerUri = ").Append(IssuerUri)
+            .Append(", SubjectIdentifier = ").Append(SubjectIdentifier)
+            .Append(", DisplayNameHint = ").Append(DisplayNameHint)
+            .Append(", InitialRoleName = ").Append(InitialRoleName)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// Payload of CancelOrganizationMembershipRequest. <c>ExpectedRequestDigest</c> is the digest the roster showed for the request
 /// (<see cref="OrganizationMembershipRequestEntry.RequestDigest"/>); a request that changed meanwhile is refused (409 MEMBERSHIP_REQUEST_CHANGED).
 /// </summary>
-public sealed record CancelMembershipRequestPayload(Guid MembershipRequestId, string ExpectedRequestDigest, string Reason, string? StepUpEvidence = null);
+public sealed record CancelMembershipRequestPayload(Guid MembershipRequestId, string ExpectedRequestDigest, string Reason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("MembershipRequestId = ").Append(MembershipRequestId)
+            .Append(", ExpectedRequestDigest = ").Append(ExpectedRequestDigest)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// Payload of ReplaceOrganizationMembershipRequest. Only the display name, initial role (null or designer) and reason are supplied;
 /// the identity (issuer, subject) and the organization are always copied from the original request by the Authority.
 /// </summary>
-public sealed record ReplaceMembershipRequestPayload(Guid MembershipRequestId, string ExpectedRequestDigest, string DisplayNameHint, string? InitialRoleName, string Reason, string? StepUpEvidence = null);
+public sealed record ReplaceMembershipRequestPayload(Guid MembershipRequestId, string ExpectedRequestDigest, string DisplayNameHint, string? InitialRoleName, string Reason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("MembershipRequestId = ").Append(MembershipRequestId)
+            .Append(", ExpectedRequestDigest = ").Append(ExpectedRequestDigest)
+            .Append(", DisplayNameHint = ").Append(DisplayNameHint)
+            .Append(", InitialRoleName = ").Append(InitialRoleName)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record OrganizationRosterRequest(Guid OrganizationId);
 

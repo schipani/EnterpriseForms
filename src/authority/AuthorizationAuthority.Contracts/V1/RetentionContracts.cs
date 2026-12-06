@@ -66,7 +66,18 @@ public sealed record RetentionCategoryCutoff(string CategoryName, DateTimeOffset
 /// <summary>Approve (step-up) or Reject a proposed purge; the decider must differ from the proposer.</summary>
 /// <remarks>C16-AIR-R04: an approval carries the scope the approver was shown (<paramref name="ExpectedScope"/>); the Authority refuses it unless it is exactly the
 /// structured scope it holds (409 RETENTION_SCOPE_MISMATCH).</remarks>
-public sealed record DecideRetentionPurgeRequest(Guid OrganizationId, string Decision, string? StepUpEvidence = null, RetentionApprovedScope? ExpectedScope = null);
+public sealed record DecideRetentionPurgeRequest(Guid OrganizationId, string Decision, string? StepUpEvidence = null, RetentionApprovedScope? ExpectedScope = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", Decision = ").Append(Decision)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ExpectedScope = ").Append(ExpectedScope);
+        return true;
+    }
+}
 
 /// <summary>C16-AIR-R04: a purge scope as an approver sees it (scope kind, form, categories and their cut-offs).</summary>
 public sealed record RetentionApprovedScope(string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<string> CategoryNames, IReadOnlyList<RetentionCategoryCutoff> Cutoffs);
@@ -121,9 +132,31 @@ public sealed record DisposeAttachmentVersionResult(Guid FormRecordId, Guid File
 public sealed record DisposedAttachmentVersion(Guid FileAttachmentId, int AttachmentVersionNumber);
 
 /// <summary>C16-AIR-01: place an Authority-held legal hold (Organization Owner or Security Administrator, step-up).</summary>
-public sealed record PlaceRetentionLegalHoldRequest(Guid OrganizationId, Guid RetentionLegalHoldId, string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string? StepUpEvidence = null);
+public sealed record PlaceRetentionLegalHoldRequest(Guid OrganizationId, Guid RetentionLegalHoldId, string HoldScopeName, Guid? FormDefinitionId, Guid? FormRecordId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", RetentionLegalHoldId = ").Append(RetentionLegalHoldId)
+            .Append(", HoldScopeName = ").Append(HoldScopeName)
+            .Append(", FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FormRecordId = ").Append(FormRecordId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
-public sealed record ReleaseRetentionLegalHoldRequest(Guid OrganizationId, string? StepUpEvidence = null);
+public sealed record ReleaseRetentionLegalHoldRequest(Guid OrganizationId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record RetentionLegalHoldState(
     Guid RetentionLegalHoldId,

@@ -5,10 +5,31 @@ namespace AuthorizationAuthority.Contracts.V1;
 // ---- business plane (workload credential + the delegated Organization Owner's assertion) ----
 
 /// <summary>Request offboarding of the caller's organization: enabled Organization Owner, fresh step-up, Idempotency-Key header.</summary>
-public sealed record OffboardingRequestInput(Guid OrganizationId, string? Reason, string? StepUpEvidence);
+public sealed record OffboardingRequestInput(Guid OrganizationId, string? Reason, string? StepUpEvidence)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Withdraw the organization's case before it is frozen (any enabled owner; fresh step-up).</summary>
-public sealed record OffboardingWithdrawInput(Guid OrganizationId, Guid CaseId, string? Reason, string? StepUpEvidence);
+public sealed record OffboardingWithdrawInput(Guid OrganizationId, Guid CaseId, string? Reason, string? StepUpEvidence)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", CaseId = ").Append(CaseId)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record OffboardingStatusQuery(Guid OrganizationId);
 

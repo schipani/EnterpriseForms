@@ -14,7 +14,20 @@ namespace AuthorizationAuthority.Contracts.V1;
 /// BL-DOCSEC-01 DS-1 (§9.2): <c>StepUpEvidence</c> confirms a loosening of a field's document-security settings relative to the
 /// latest registered entry (the same gate as publication registration); it is never journalled.
 /// </remarks>
-public sealed record RegisterPublishedFormVersionPayload(Guid FormDefinitionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null);
+public sealed record RegisterPublishedFormVersionPayload(Guid FormDefinitionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FormVersionNumber = ").Append(FormVersionNumber)
+            .Append(", LayoutDigestHex = ").Append(LayoutDigestHex)
+            .Append(", Fields = ").Append(Fields)
+            .Append(", FormTitle = ").Append(FormTitle)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <remarks>Phase C7 M3: <c>InRepeatingGroup</c> — the field is placed inside a repeating section; such fields are not searchable in V1.</remarks>
 /// <remarks>
@@ -35,7 +48,21 @@ public sealed record PublishedOptionEntry(Guid FieldOptionId, string OptionLabel
 /// BL-DOCSEC-01 DS-1 (§9.2): a loosening of any field's document-security settings relative to the latest registered entry needs
 /// <c>StepUpEvidence</c> here; the confirmation is bound to the staged manifest digest and re-validated by Resolve. Never journalled.
 /// </remarks>
-public sealed record PrepareFormVersionPublicationPayload(Guid FormDefinitionId, Guid FormVersionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null);
+public sealed record PrepareFormVersionPublicationPayload(Guid FormDefinitionId, Guid FormVersionId, int FormVersionNumber, string LayoutDigestHex, IReadOnlyList<PublishedFieldEntry> Fields, string? FormTitle = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FormVersionId = ").Append(FormVersionId)
+            .Append(", FormVersionNumber = ").Append(FormVersionNumber)
+            .Append(", LayoutDigestHex = ").Append(LayoutDigestHex)
+            .Append(", Fields = ").Append(Fields)
+            .Append(", FormTitle = ").Append(FormTitle)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// C-188 BF-1: resolves the form's pending publication, which must be exactly this one (version id, number and layout digest).
@@ -69,7 +96,20 @@ public sealed record PendingFormVersionPublication(Guid FormVersionId, int FormV
 /// <remarks>C-188: <c>ApprovalScope</c> null or <c>CurrentVersion</c> approves a field of the latest registered version (unchanged
 /// behaviour); <c>RetainedField</c> approves searching the latest retained values of a field that is no longer in the form, bound to
 /// the most recent registered version that placed it.</remarks>
-public sealed record ApproveFieldSearchPayload(Guid FormDefinitionId, Guid FieldDefinitionId, IReadOnlyList<string> Operators, string ApprovalReference, string? StepUpEvidence = null, string? ApprovalScope = null);
+public sealed record ApproveFieldSearchPayload(Guid FormDefinitionId, Guid FieldDefinitionId, IReadOnlyList<string> Operators, string ApprovalReference, string? StepUpEvidence = null, string? ApprovalScope = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FieldDefinitionId = ").Append(FieldDefinitionId)
+            .Append(", Operators = ").Append(Operators)
+            .Append(", ApprovalReference = ").Append(ApprovalReference)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ApprovalScope = ").Append(ApprovalScope);
+        return true;
+    }
+}
 
 public sealed record WithdrawFieldSearchPayload(Guid FormDefinitionId, Guid FieldDefinitionId, string WithdrawalReason);
 
@@ -87,7 +127,18 @@ public sealed record RecordExportersRequest(Guid OrganizationId, Guid FormDefini
 /// <summary>Users only (C12 grants no team subjects); read behind the gate at one authorization revision; no revision change.</summary>
 public sealed record RecordExportersResponse(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
 
-public sealed record UpdateRecordExportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);
+public sealed record UpdateRecordExportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", GrantUserIds = ").Append(GrantUserIds)
+            .Append(", RevokeUserIds = ").Append(RevokeUserIds)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record FieldSearchCapabilitiesRequest(Guid OrganizationId, Guid FormDefinitionId);
 
@@ -154,7 +205,18 @@ public sealed record FieldSearchAdministrationResponse(bool PlaintextSearchPermi
 // (permission administer_security); appointed and removed by GrantSystemRole / RevokeSystemRole security commands. ----
 
 /// <summary>Payload of GrantSystemRole / RevokeSystemRole. <c>RoleName</c> must be <c>system_administrator</c>.</summary>
-public sealed record SecurityAdministratorPayload(Guid AuthorityUserId, string RoleName, string Reason, string? StepUpEvidence = null);
+public sealed record SecurityAdministratorPayload(Guid AuthorityUserId, string RoleName, string Reason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("AuthorityUserId = ").Append(AuthorityUserId)
+            .Append(", RoleName = ").Append(RoleName)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>
 /// C8 M4 (AC-8.1, C-110): payload of GrantSystemRole / RevokeSystemRole when <c>RoleName</c> is <c>security_auditor</c>.
@@ -164,7 +226,20 @@ public sealed record SecurityAdministratorPayload(Guid AuthorityUserId, string R
 /// the Authority validates its structure and stores ciphertext only, holding no key. Free-text <c>reason</c> is not accepted
 /// for this role (strict binding rejects it).
 /// </summary>
-public sealed record SecurityAuditorPayload(Guid AuthorityUserId, string RoleName, string ReasonCode, string? ReasonNote = null, string? StepUpEvidence = null, AuditorReasonNoteEnvelope? ReasonNoteEnvelope = null);
+public sealed record SecurityAuditorPayload(Guid AuthorityUserId, string RoleName, string ReasonCode, string? ReasonNote = null, string? StepUpEvidence = null, AuditorReasonNoteEnvelope? ReasonNoteEnvelope = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("AuthorityUserId = ").Append(AuthorityUserId)
+            .Append(", RoleName = ").Append(RoleName)
+            .Append(", ReasonCode = ").Append(ReasonCode)
+            .Append(", ReasonNote = ").Append(ReasonNote)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ReasonNoteEnvelope = ").Append(ReasonNoteEnvelope);
+        return true;
+    }
+}
 
 /// <summary>
 /// C8 M4 M1 (Design A revision 2 §1.4): a Security Auditor reason note sealed with AES-256-GCM by the business API. The

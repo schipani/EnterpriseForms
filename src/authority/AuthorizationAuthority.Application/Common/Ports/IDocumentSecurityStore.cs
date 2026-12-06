@@ -111,10 +111,12 @@ public interface IDocumentSecurityStore
     /// The atomic reservation (§5.4): one <c>INSERT … ON CONFLICT … DO UPDATE … RETURNING</c> that counts one failure in the scope's row and
     /// returns the row after the increment. With a <paramref name="window"/>, a row whose window started at or before <c>now - window</c>
     /// restarts at 1 (window start <paramref name="now"/>); without one the count only grows. The last failure time and the reservation id are
-    /// set. Never read through the change tracker (callers use <see cref="ReadAttemptsAsync"/> snapshots).
+    /// set. Never read through the change tracker (callers use <see cref="ReadAttemptsAsync"/> snapshots). With an
+    /// <paramref name="evaluationBound"/> (AI review M-1, the consecutive scope of a verification) the reservation is also counted as pending
+    /// (in flight); a pending count whose latest reservation is older than the bound is stale (a crashed evaluation) and restarts at 1.
     /// </summary>
     Task<DocumentPinAttempt> IncrementAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DateTimeOffset now, TimeSpan? window, Guid reservationId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, TimeSpan? evaluationBound = null);
 
     /// <summary>One guarded change of one existing counter row (no-op when the row does not exist), in a single UPDATE statement.</summary>
     Task ChangeAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DocumentPinAttemptChange change, DateTimeOffset now, CancellationToken cancellationToken);
@@ -128,7 +130,8 @@ public interface IDocumentSecurityStore
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a: one change of a counter row. <c>FailureCountDelta</c> is added (never below zero) unless <c>ResetFailureCount</c>;
-/// a lockout or block is set (a block keeps its first time) or cleared; an alert time is set.
+/// a lockout or block is set (a block keeps its first time) or cleared; an alert time is set; <c>PendingReservationDelta</c> is added to the
+/// pending (in-flight) reservations (never below zero; AI review M-1).
 /// </summary>
 public sealed record DocumentPinAttemptChange(
     int FailureCountDelta = 0,
@@ -137,4 +140,5 @@ public sealed record DocumentPinAttemptChange(
     bool ClearLockout = false,
     DateTimeOffset? SetBlockedOn = null,
     bool ClearBlock = false,
-    DateTimeOffset? SetAlertRaisedOn = null);
+    DateTimeOffset? SetAlertRaisedOn = null,
+    int PendingReservationDelta = 0);

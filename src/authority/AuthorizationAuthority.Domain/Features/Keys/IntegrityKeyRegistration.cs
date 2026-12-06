@@ -34,6 +34,15 @@ public sealed class IntegrityKeyRegistration
     /// effectively available in the organization only while its <see cref="IntegrityKeyPurposes.DocumentPinVerifierV1"/> key is proven.
     /// </summary>
     public DateTimeOffset? KeyProvenOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a AI review m-3: the MAC of the fixed, domain-separated key probe under <see cref="KeyCheckKeyVersion"/>, recorded when
+    /// the key was proven. A PIN mismatch is counted only after the provider still reproduces it (a lost or recreated key is not a failure).
+    /// </summary>
+    public byte[]? KeyCheckMac { get; set; }
+
+    /// <summary>The key version <see cref="KeyCheckMac"/> was computed under.</summary>
+    public int? KeyCheckKeyVersion { get; set; }
 }
 
 public static class IntegrityKeyPurposes

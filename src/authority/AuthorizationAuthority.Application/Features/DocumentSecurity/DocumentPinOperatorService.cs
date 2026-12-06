@@ -51,12 +51,21 @@ public sealed class DocumentPinOperatorService(IAuthorityStore store, IIntegrity
                 throw new AuthorityException(AuthorityErrorCodes.KeyUnavailable, 503, false, "the PIN-protection key's usage is paused");
             }
 
-            await DocumentPinKeys.ProveAsync(macProvider, organizationId, key.ProviderKeyName, key.CurrentSigningKeyVersion, cancellationToken).ConfigureAwait(false);
-            already = key.KeyProvenOn is not null;
+            var check = await DocumentPinKeys.ProveAsync(macProvider, organizationId, key.ProviderKeyName, key.CurrentSigningKeyVersion, cancellationToken).ConfigureAwait(false);
+            if (key.KeyCheckMac is { } recorded && key.KeyCheckKeyVersion == key.CurrentSigningKeyVersion
+                && !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(recorded, check))
+            {
+                // AI review m-3: the provider's key is not the key that was proven (lost and recreated, or another key under the same name).
+                // Re-proving it would make every existing verifier's correct PIN count as a failure: refused; the original key must be restored.
+                throw new AuthorityException(AuthorityErrorCodes.OrganizationKeyNotProvisioned, 409, false, "the PIN-protection key differs from the key that was proven; restore the original key");
+            }
+
+            already = key.KeyProvenOn is not null && key.KeyCheckMac is not null && key.KeyCheckKeyVersion == key.CurrentSigningKeyVersion;
             eventKind = KeyProvenEvent;
             if (!already)
             {
-                key.KeyProvenOn = now;
+                key.KeyProvenOn ??= now;
+                DocumentPinKeys.RecordKeyCheck(key, key.CurrentSigningKeyVersion, check);
                 key.KeyModifiedOn = now;
             }
         }
@@ -72,6 +81,7 @@ public sealed class DocumentPinOperatorService(IAuthorityStore store, IIntegrity
                 current_signing_key_version = key.CurrentSigningKeyVersion,
                 minimum_verification_key_version = key.MinimumVerificationKeyVersion,
                 provider_key_version_reference = key.ProviderKeyVersionReference,
+                key_check_key_version = key.KeyCheckKeyVersion,
                 key_proven_on = key.KeyProvenOn,
                 operator_workload = operatorName,
                 change_reason = request.ChangeReason,

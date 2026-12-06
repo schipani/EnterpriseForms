@@ -36,7 +36,30 @@ public sealed record ExportScopeRequest(
     string PresentationIanaTimeZoneId,
     string? StepUpEvidence = null,
     Guid? DataGovernanceGrantId = null,
-    bool RecordHistoryIncluded = false);
+    bool RecordHistoryIncluded = false)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", Mode = ").Append(Mode)
+            .Append(", ExportJobId = ").Append(ExportJobId)
+            .Append(", ExportIntent = ").Append(ExportIntent)
+            .Append(", ExportFormat = ").Append(ExportFormat)
+            .Append(", ScopeKind = ").Append(ScopeKind)
+            .Append(", FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FormRecordIds = ").Append(FormRecordIds)
+            .Append(", RelatedRecordsIncluded = ").Append(RelatedRecordsIncluded)
+            .Append(", DocumentsIncluded = ").Append(DocumentsIncluded)
+            .Append(", SelectedFieldDefinitionIds = ").Append(SelectedFieldDefinitionIds)
+            .Append(", PresentationIanaTimeZoneId = ").Append(PresentationIanaTimeZoneId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", DataGovernanceGrantId = ").Append(DataGovernanceGrantId)
+            .Append(", RecordHistoryIncluded = ").Append(RecordHistoryIncluded);
+        return true;
+    }
+}
 
 /// <summary>A resolved record: its Authority-bound form, current committed operation and revision, and (children) its Authority parent.</summary>
 public sealed record ExportResolvedRecord(Guid FormRecordId, Guid FormDefinitionId, Guid CommittedOperationId, long CommittedContentRevision, Guid? ParentFormRecordId);
@@ -106,7 +129,17 @@ public sealed record ExportAuthorizationCheckResult(
 /// <summary>Bind publication: the exact manifest.json bytes, the committed part list and (CSV only) the CSV content digest.</summary>
 public sealed record BindExportPublicationRequest(Guid OrganizationId, string SessionDigestBase64, string ManifestBase64, IReadOnlyList<ExportArtifactPart> Parts, string? ContentSha256Hex = null);
 
-public sealed record IssueExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null);
+public sealed record IssueExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record ExportDownloadAuthorizationIssued(Guid ExportDownloadAuthorizationId, Guid ExportAuthorizationId, DateTimeOffset ExpiresOn, Guid CorrelationId);
 
@@ -148,10 +181,35 @@ public sealed record RequestDataGovernanceGrantRequest(
     Guid? TargetOrganizationId,
     bool RecordHistoryIncluded,
     string GrantRequestReason,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", ExportIntent = ").Append(ExportIntent)
+            .Append(", GrantScopeKind = ").Append(GrantScopeKind)
+            .Append(", FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", TargetOrganizationId = ").Append(TargetOrganizationId)
+            .Append(", RecordHistoryIncluded = ").Append(RecordHistoryIncluded)
+            .Append(", GrantRequestReason = ").Append(GrantRequestReason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Approve, reject, withdraw or revoke: <c>OrganizationId</c> is the caller's organization (the target organization for a target approval).</summary>
-public sealed record DecideDataGovernanceGrantRequest(Guid OrganizationId, string? StepUpEvidence = null, string? ReasonCode = null);
+public sealed record DecideDataGovernanceGrantRequest(Guid OrganizationId, string? StepUpEvidence = null, string? ReasonCode = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ReasonCode = ").Append(ReasonCode);
+        return true;
+    }
+}
 
 /// <summary>One grant as the Authority holds it (no record content; requester and approvers are Authority user ids).</summary>
 public sealed record DataGovernanceGrantState(

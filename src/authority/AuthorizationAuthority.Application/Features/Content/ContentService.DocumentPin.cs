@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.DocumentSecurity;
@@ -26,6 +29,8 @@ public sealed partial class ContentService
     public const string DocumentPinUserBlockedEvent = "DocumentPinUserBlocked";
     public const string DocumentPinGuessingAlertEvent = "DocumentPinGuessingAlert";
     public const string DocumentPinVerifierRecomputedEvent = "DocumentPinVerifierRecomputed";
+    public const string DocumentPinVerifierRecomputeFailedEvent = "DocumentPinVerifierRecomputeFailed";
+    public const string DocumentPinKeyCheckFailedEvent = "DocumentPinKeyCheckFailed";
 
     /// <summary>The throttle table of §5.4.</summary>
     public static class PinLimits
@@ -47,6 +52,12 @@ public sealed partial class ContentService
 
         /// <summary>The longest accepted PIN string; longer input is refused before anything else (the rules allow at most 12 digits).</summary>
         public const int MaximumInputLength = 64;
+
+        /// <summary>
+        /// AI review M-1: how long a reservation may stay in flight (Argon2id and the key provider between the two transactions). Within this
+        /// bound a consecutive count at the block limit with a pending reservation is an evaluation in progress, never a crashed tenth attempt.
+        /// </summary>
+        public static readonly TimeSpan MaximumEvaluationTime = TimeSpan.FromMinutes(2);
     }
 
     private enum PinReservationOutcome
@@ -55,12 +66,13 @@ public sealed partial class ContentService
         Locked,
         Blocked,
         RateLimited,
+        Busy,
     }
 
     private sealed record PinReservation(PinReservationOutcome Outcome, DateTimeOffset? RetryAt = null);
 
     /// <summary>What a PIN operation established about the caller and the document, inside one organization-locked snapshot.</summary>
-    private sealed record DocumentPinTarget(RecordContentHead Head, AuthenticatedSession Session, DocumentSecurityRegistration? Registration, long RecordChallengePolicyVersion);
+    private sealed record DocumentPinTarget(RecordContentHead Head, AuthenticatedSession Session, DocumentSecurityRegistration? Registration, long RecordChallengePolicyVersion, byte[] RecordGateDigest);
 
     private DocumentPinCrypto PinCrypto => documentPinCrypto ?? throw DocumentPinCrypto.Unavailable();
 
@@ -108,6 +120,9 @@ public sealed partial class ContentService
             lineage = stored.PinProtectionLineageId;
             boundCredentialRevision = registration.PinCredentialRevision;
             boundRegistrationRevision = registration.RegistrationRevision;
+            // Deviation 5: a verifier below the key's minimum version can never be evaluated (409 DOCUMENT_PIN_RESET_REQUIRED, non-retryable);
+            // refused before any attempt is reserved.
+            DocumentPinCrypto.RequireEvaluable(stored, key);
             var reservation = await ReservePinVerificationAsync(scope, state, bound.AuthorityUserId, lineage, request.FormRecordId, request.FileAttachmentId, now, reservationId, correlationId, cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             ThrowUnlessReserved(reservation, now);
@@ -119,9 +134,9 @@ public sealed partial class ContentService
         {
             evaluation = await PinCrypto.EvaluateAsync(request.OrganizationId, stored, request.DocumentPin!, key, cancellationToken).ConfigureAwait(false);
         }
-        catch (AuthorityException ex) when (ex.ErrorCode is DocumentPinErrorCodes.PinServiceBusy or DocumentPinErrorCodes.PinServiceUnavailable)
+        catch (AuthorityException)
         {
-            // Load or an unavailable key never locks anyone out: the reserved attempt is released.
+            // Load, an unavailable key or an unevaluable verifier never locks anyone out: the reserved attempt is released.
             await ReleasePinReservationAsync(actor, request.OrganizationId, lineage, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
@@ -141,6 +156,25 @@ public sealed partial class ContentService
                 throw new AuthorityException(DocumentPinErrorCodes.PinChanged, 409, true, "the document's PIN changed; enter the current PIN");
             }
 
+            if (evaluation.KeyCheckFailed)
+            {
+                // AI review m-3: the provider no longer reproduces the key check recorded at proof time (K_pin lost or recreated). A correct
+                // PIN would fail too, so the mismatch is never counted: the reservation is released and the caller is told the service is
+                // unavailable. Journalled (non-sensitive) for the operators.
+                await SettlePinReservationAsync(scope, state, bound.AuthorityUserId, lineage, success: false, now, cancellationToken).ConfigureAwait(false);
+                AuditJournal.Append(scope, state, DocumentPinKeyCheckFailedEvent, new
+                {
+                    form_record_id = request.FormRecordId,
+                    file_attachment_id = request.FileAttachmentId,
+                    pin_protection_lineage_id = lineage,
+                    key_check_key_version = key.KeyCheckKeyVersion,
+                    authorization_revision = state.AuthorizationRevision,
+                    correlation_id = correlationId,
+                }, clock);
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                throw DocumentPinCrypto.Unavailable();
+            }
+
             if (!evaluation.Matched)
             {
                 await SettlePinFailureAsync(scope, state, bound.AuthorityUserId, lineage, request.FormRecordId, request.FileAttachmentId, now, correlationId, cancellationToken).ConfigureAwait(false);
@@ -149,12 +183,29 @@ public sealed partial class ContentService
             }
 
             await SettlePinReservationAsync(scope, state, bound.AuthorityUserId, lineage, success: true, now, cancellationToken).ConfigureAwait(false);
-            if (evaluation.Recomputed is { } recomputed)
+            if (evaluation.RecomputeFailed)
+            {
+                // AI review m-5: the PIN matched but the re-computation under the current key version could not be signed. The attempt is a
+                // success without re-computation; the failure leaves a non-sensitive trace (the next correct PIN tries again).
+                AuditJournal.Append(scope, state, DocumentPinVerifierRecomputeFailedEvent, new
+                {
+                    form_record_id = current.FormRecordId,
+                    file_attachment_id = current.FileAttachmentId,
+                    pin_credential_revision = current.PinCredentialRevision,
+                    registration_revision = current.RegistrationRevision,
+                    pin_protection_key_version = stored.PinProtectionKeyVersion,
+                    authorization_revision = state.AuthorizationRevision,
+                    correlation_id = correlationId,
+                }, clock);
+            }
+
+            if (evaluation.Recomputed is { } recomputed
+                && await RecomputeStillAppliesAsync(scope, state.OrganizationId, current, stored, recomputed, cancellationToken).ConfigureAwait(false))
             {
                 // §5.9.4: lazy re-computation under the current key version; replayable, non-advancing (the unlock bindings are unchanged).
                 DocumentPinMaterial.Apply(current, recomputed);
                 current.RegistrationModifiedOn = now;
-                AuditJournal.Append(scope, state, DocumentPinVerifierRecomputedEvent, new
+                var recomputedEntry = AuditJournal.Append(scope, state, DocumentPinVerifierRecomputedEvent, new
                 {
                     form_record_id = current.FormRecordId,
                     file_attachment_id = current.FileAttachmentId,
@@ -165,6 +216,7 @@ public sealed partial class ContentService
                     authorization_revision = state.AuthorizationRevision,
                     correlation_id = correlationId,
                 }, clock);
+                current.ProtectionChangeSecurityJournalEntryId = recomputedEntry.SecurityJournalEntryId;
             }
 
             // Re-establish the caller's permission and the record gate at this snapshot; the unlock binds this snapshot's revisions.
@@ -181,23 +233,29 @@ public sealed partial class ContentService
                 UnlockPinCredentialRevision = current.PinCredentialRevision,
                 UnlockRegistrationRevision = current.RegistrationRevision,
                 UnlockRecordChallengePolicyVersion = target.RecordChallengePolicyVersion,
+                UnlockRecordGateDigest = target.RecordGateDigest,
                 UnlockCreatedOn = now,
                 UnlockExpiresOn = now.AddMinutes(lifetimeMinutes),
             };
-            scope.DocumentSecurity.AddUnlock(unlock);
-            AuditJournal.Append(scope, state, DocumentUnlockIssuedEvent, new
+            var issued = AuditJournal.Append(scope, state, DocumentUnlockIssuedEvent, new
             {
                 document_access_unlock_id = unlock.DocumentAccessUnlockId,
                 form_record_id = unlock.FormRecordId,
                 file_attachment_id = unlock.FileAttachmentId,
                 authority_user_id = unlock.AuthorityUserId,
+                authenticated_session_id = unlock.AuthenticatedSessionId,
+                pin_protection_lineage_id = lineage,
                 unlock_pin_credential_revision = unlock.UnlockPinCredentialRevision,
                 unlock_registration_revision = unlock.UnlockRegistrationRevision,
                 unlock_record_challenge_policy_version = unlock.UnlockRecordChallengePolicyVersion,
+                unlock_record_gate_digest = Convert.ToHexStringLower(unlock.UnlockRecordGateDigest),
                 unlock_expires_on = unlock.UnlockExpiresOn,
                 authorization_revision = state.AuthorizationRevision,
                 correlation_id = correlationId,
             }, clock);
+            // AI review M-2 (G08): the unlock names the audit entry that issued it; a deferred database trigger refuses an unlock without it.
+            unlock.IssuedBySecurityJournalEntryId = issued.SecurityJournalEntryId;
+            scope.DocumentSecurity.AddUnlock(unlock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return new DocumentUnlockResult(unlock.DocumentAccessUnlockId, unlock.UnlockExpiresOn, state.AuthorizationRevision);
         }
@@ -218,11 +276,11 @@ public sealed partial class ContentService
         var blocked = false;
         if (registration is { PinProtectionLineageId: { } lineage })
         {
-            unlockExpires = (await ValidDocumentUnlocksAsync(scope, state, bound.AuthorityUserId, target.Session, registration, target.RecordChallengePolicyVersion, now, cancellationToken).ConfigureAwait(false))
+            unlockExpires = (await ValidDocumentUnlocksAsync(scope, state, bound.AuthorityUserId, target.Session, registration, target.RecordChallengePolicyVersion, target.RecordGateDigest, now, cancellationToken).ConfigureAwait(false))
                 .Select(u => (DateTimeOffset?)u.UnlockExpiresOn).Max();
             var rows = await scope.DocumentSecurity.ReadAttemptsAsync(state.OrganizationId, bound.AuthorityUserId, lineage, cancellationToken).ConfigureAwait(false);
             var consecutive = rows.FirstOrDefault(r => r.AttemptScopeName == DocumentPinAttemptScopes.UserDocumentConsecutive && r.PinProtectionLineageId == lineage);
-            blocked = consecutive is { UserDocumentBlockedOn: not null } or { AttemptFailureCount: >= PinLimits.ConsecutiveFailuresToBlock };
+            blocked = consecutive is { UserDocumentBlockedOn: not null } || (consecutive is not null && IsInferredPinBlock(consecutive, now));
             lockedUntil = new[]
             {
                 LockedUntil(rows.FirstOrDefault(r => r.AttemptScopeName == DocumentPinAttemptScopes.UserDocumentWindow && r.PinProtectionLineageId == lineage), PinLimits.WindowFailures, PinLimits.WindowLockout, now),
@@ -287,9 +345,10 @@ public sealed partial class ContentService
 
         var registration = (await scope.DocumentSecurity.GetRegistrationsAsync(state.OrganizationId, [fileAttachmentId], cancellationToken).ConfigureAwait(false)).SingleOrDefault();
         var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        var gateDigest = await RecordGateDigestAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
         // The decisive projection marker re-read before the permission decision is used (as every verified decision path).
         await verifier.CompleteAsync(snapshot, "document_pin_target", cancellationToken).ConfigureAwait(false);
-        return new DocumentPinTarget(gate.Head, session, registration, challenge?.ChallengePolicyVersion ?? 0);
+        return new DocumentPinTarget(gate.Head, session, registration, challenge?.ChallengePolicyVersion ?? 0, gateDigest);
     }
 
     private static DocumentSecurityRegistration RequireActiveProtection(DocumentSecurityRegistration? registration)
@@ -310,10 +369,12 @@ public sealed partial class ContentService
     /// <summary>
     /// The validity predicate of §5.10 (with C-254's record challenge policy version), evaluated in the caller's locked snapshot: same
     /// organization, attachment, user and live session; the current authorization revision, credential revision and registration revision; an
-    /// Active Protected registration; the record's current challenge policy version; not expired, not revoked. Business input is never consulted.
+    /// Active Protected registration; the record's current challenge policy version; the record gate binding (AI review m-1, m-2: every
+    /// challenge of the record's ancestor chain and every record security policy revision); not expired, not revoked. Business input is never
+    /// consulted.
     /// </summary>
     internal static bool IsDocumentUnlockValid(DocumentAccessUnlock unlock, OrganizationAuthorizationState state, Guid authorityUserId, AuthenticatedSession session, DocumentSecurityRegistration registration,
-        long recordChallengePolicyVersion, DateTimeOffset now) =>
+        long recordChallengePolicyVersion, byte[] recordGateDigest, DateTimeOffset now) =>
         unlock.OrganizationId == state.OrganizationId
         && unlock.FileAttachmentId == registration.FileAttachmentId
         && unlock.FormRecordId == registration.FormRecordId
@@ -325,15 +386,84 @@ public sealed partial class ContentService
         && registration.DocumentSecurityLevel == DocumentSecurityLevels.Protected
         && registration.PinProtectionStateName == DocumentPinProtectionStateNames.Active
         && unlock.UnlockRecordChallengePolicyVersion == recordChallengePolicyVersion
+        && unlock.UnlockRecordGateDigest is { Length: 32 } boundDigest && CryptographicOperations.FixedTimeEquals(boundDigest, recordGateDigest)
         && now < unlock.UnlockExpiresOn
         // Defence in depth against a hostile row (the database constraint bounds it too): never longer than the longest allowed lifetime.
         && unlock.UnlockExpiresOn <= unlock.UnlockCreatedOn.AddMinutes(DocumentUnlockLifetimes.AllowedMinutes.Max())
         && unlock.UnlockRevokedOn is null;
 
     private static async Task<List<DocumentAccessUnlock>> ValidDocumentUnlocksAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid authorityUserId, AuthenticatedSession session,
-        DocumentSecurityRegistration registration, long recordChallengePolicyVersion, DateTimeOffset now, CancellationToken cancellationToken) =>
+        DocumentSecurityRegistration registration, long recordChallengePolicyVersion, byte[] recordGateDigest, DateTimeOffset now, CancellationToken cancellationToken) =>
         [.. (await scope.DocumentSecurity.GetUnrevokedUnlocksAsync(state.OrganizationId, registration.FileAttachmentId, authorityUserId, session.AuthenticatedSessionId, cancellationToken).ConfigureAwait(false))
-            .Where(u => IsDocumentUnlockValid(u, state, authorityUserId, session, registration, recordChallengePolicyVersion, now))];
+            .Where(u => IsDocumentUnlockValid(u, state, authorityUserId, session, registration, recordChallengePolicyVersion, recordGateDigest, now))];
+
+    private static readonly byte[] RecordGateDomain = "EnterpriseForms/DocumentUnlockGateBinding/v1\n"u8.ToArray();
+
+    /// <summary>
+    /// AI review m-1, m-2: the record gate binding of a document unlock, SHA-256 over a domain label, the record's challenge chain (every
+    /// enabled challenge of the record and its ancestors, nearest first: record id and challenge policy version; and whether the chain is
+    /// indeterminate) and every record security policy of the organization (scope, form, policy revision, in a fixed order). Rotating or
+    /// changing any ancestor's challenge, or changing any record security policy, changes the binding and ends the document's unlocks.
+    /// </summary>
+    internal static async Task<byte[]> RecordGateDigestAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, CancellationToken cancellationToken)
+    {
+        var chain = await RecordChallenges.RecordChallengeGate.ChainOfAsync(scope, organizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        var policies = await scope.RecordChallenges.GetSecurityPoliciesAsync(organizationId, cancellationToken).ConfigureAwait(false);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[16];
+        hash.AppendData(RecordGateDomain);
+        void AppendGuid(Guid value)
+        {
+            value.TryWriteBytes(buffer, bigEndian: true, out _);
+            hash.AppendData(buffer, 0, 16);
+        }
+
+        void AppendLong(long value)
+        {
+            BinaryPrimitives.WriteInt64BigEndian(buffer, value);
+            hash.AppendData(buffer, 0, 8);
+        }
+
+        AppendGuid(formRecordId);
+        AppendLong(chain.IsIndeterminate ? 1 : 0);
+        AppendLong(chain.NearestFirst.Count);
+        foreach (var challenge in chain.NearestFirst)
+        {
+            AppendGuid(challenge.FormRecordId);
+            AppendLong(challenge.ChallengePolicyVersion);
+        }
+
+        var ordered = policies.OrderBy(p => p.PolicyScopeName, StringComparer.Ordinal).ThenBy(p => p.FormDefinitionId ?? Guid.Empty).ToList();
+        AppendLong(ordered.Count);
+        foreach (var policy in ordered)
+        {
+            var scopeName = Encoding.UTF8.GetBytes(policy.PolicyScopeName);
+            AppendLong(scopeName.Length);
+            hash.AppendData(scopeName);
+            AppendGuid(policy.FormDefinitionId ?? Guid.Empty);
+            AppendLong(policy.PolicyRevision);
+        }
+
+        return hash.GetHashAndReset();
+    }
+
+    /// <summary>
+    /// AI review m-4: a lazy re-computation is applied only when the registration still holds exactly the verifier that was evaluated (same
+    /// key version and verifier; the credential and registration revisions were checked by the caller), and the re-computed version is newer
+    /// and still at or above the key's current minimum.
+    /// </summary>
+    private static async Task<bool> RecomputeStillAppliesAsync(IAuthorityScope scope, Guid organizationId, DocumentSecurityRegistration current, DocumentPinVerifierMaterial stored, DocumentPinVerifierMaterial recomputed,
+        CancellationToken cancellationToken)
+    {
+        if (current.PinProtectionKeyVersion != stored.PinProtectionKeyVersion || current.PinSecretVerifier is not { Length: 32 } verifier
+            || !CryptographicOperations.FixedTimeEquals(verifier, stored.PinSecretVerifier) || recomputed.PinProtectionKeyVersion <= stored.PinProtectionKeyVersion)
+        {
+            return false;
+        }
+
+        var key = await DocumentPinKeys.FindProvenAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
+        return key is not null && recomputed.PinProtectionKeyVersion >= key.MinimumVerificationKeyVersion && recomputed.PinProtectionKeyVersion <= key.CurrentSigningKeyVersion;
+    }
 
     /// <summary>Whether the caller holds a valid unlock of this Protected document in the presented live session (replacement and restore intents).</summary>
     private static async Task<bool> HasValidDocumentUnlockAsync(IAuthorityScope scope, OrganizationAuthorizationState state, VerifiedActor actor, BoundActor bound, DocumentSecurityRegistration registration,
@@ -346,7 +476,8 @@ public sealed partial class ContentService
         }
 
         var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, registration.FormRecordId, cancellationToken).ConfigureAwait(false);
-        return (await ValidDocumentUnlocksAsync(scope, state, bound.AuthorityUserId, session, registration, challenge?.ChallengePolicyVersion ?? 0, now, cancellationToken).ConfigureAwait(false)).Count > 0;
+        var gateDigest = await RecordGateDigestAsync(scope, state.OrganizationId, registration.FormRecordId, cancellationToken).ConfigureAwait(false);
+        return (await ValidDocumentUnlocksAsync(scope, state, bound.AuthorityUserId, session, registration, challenge?.ChallengePolicyVersion ?? 0, gateDigest, now, cancellationToken).ConfigureAwait(false)).Count > 0;
     }
 
     /// <summary>The same check by attachment: false when the attachment has no registration (the release decision of a Protected level).</summary>
@@ -543,13 +674,31 @@ public sealed partial class ContentService
         var organizationId = state.OrganizationId;
         var registrations = await scope.DocumentSecurity.GetRecordRegistrationsAsync(organizationId, formRecordId, cancellationToken).ConfigureAwait(false);
         var scrubbed = new List<DocumentSecurityRegistration>();
-        foreach (var registration in registrations.Where(r => r.DocumentSecurityLevel == DocumentSecurityLevels.Protected))
+        var lineageMaximum = new Dictionary<Guid, long>();
+        foreach (var registration in registrations.Where(r => r.DocumentSecurityLevel == DocumentSecurityLevels.Protected).OrderBy(r => r.FileAttachmentId))
         {
+            // AI review m-7: the tombstone's credential revision is above every revision its lineage has used (copies in other records too).
+            long next;
+            if (registration.PinProtectionLineageId is { } scrubLineage)
+            {
+                if (!lineageMaximum.TryGetValue(scrubLineage, out var maximum))
+                {
+                    maximum = (await scope.DocumentSecurity.GetLineageRegistrationsAsync(organizationId, scrubLineage, cancellationToken).ConfigureAwait(false)).Select(r => r.PinCredentialRevision).DefaultIfEmpty(0).Max();
+                }
+
+                next = checked(Math.Max(maximum, registration.PinCredentialRevision) + 1);
+                lineageMaximum[scrubLineage] = next;
+            }
+            else
+            {
+                next = checked(registration.PinCredentialRevision + 1);
+            }
+
             registration.DocumentSecurityLevel = DocumentSecurityLevels.Secured;
             registration.PinProtectionStateName = DocumentPinProtectionStateNames.Removed;
             DocumentPinMaterial.Clear(registration);
             registration.RegistrationRevision = checked(registration.RegistrationRevision + 1);
-            registration.PinCredentialRevision = checked(registration.PinCredentialRevision + 1);
+            registration.PinCredentialRevision = next;
             registration.RegistrationModifiedOn = now;
             scrubbed.Add(registration);
         }
@@ -575,7 +724,7 @@ public sealed partial class ContentService
             return;
         }
 
-        AuditJournal.Append(scope, state, DocumentPinProtectionPurgedEvent, new
+        var purgedEntry = AuditJournal.Append(scope, state, DocumentPinProtectionPurgedEvent, new
         {
             form_record_id = formRecordId,
             // The resulting tombstones (replay sets exactly these values; idempotent by registration revision).
@@ -592,6 +741,11 @@ public sealed partial class ContentService
             authorization_revision = state.AuthorizationRevision,
             correlation_id = correlationId,
         }, clock);
+        foreach (var registration in scrubbed)
+        {
+            // AI review M-2 (G08): each tombstone names the purge entry that authorized it.
+            registration.ProtectionChangeSecurityJournalEntryId = purgedEntry.SecurityJournalEntryId;
+        }
     }
 
     /// <summary>Revokes every unrevoked unlock of the given attachments with a reason (owner commands, protection established, purge).</summary>
@@ -651,6 +805,13 @@ public sealed partial class ContentService
 
         if (consecutive is { AttemptFailureCount: >= PinLimits.ConsecutiveFailuresToBlock })
         {
+            if (!IsInferredPinBlock(consecutive, now))
+            {
+                // AI review M-1: the count reached the limit through a reservation that is still being evaluated (a double submit, or a
+                // request racing one that will be released). Its outcome decides; this request is refused as busy and records nothing.
+                return new PinReservation(PinReservationOutcome.Busy);
+            }
+
             // A tenth failure counted by an attempt that crashed before its block was recorded: record it now (fail closed).
             await RecordPinBlockAsync(scope, state, userId, lineage, formRecordId, fileAttachmentId, now, correlationId, cancellationToken).ConfigureAwait(false);
             return new PinReservation(PinReservationOutcome.Blocked);
@@ -667,9 +828,21 @@ public sealed partial class ContentService
         }
 
         await ds.IncrementAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentWindow, userId, lineage, now, PinLimits.Window, reservationId, cancellationToken).ConfigureAwait(false);
-        await ds.IncrementAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentConsecutive, userId, lineage, now, null, reservationId, cancellationToken).ConfigureAwait(false);
+        await ds.IncrementAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentConsecutive, userId, lineage, now, null, reservationId, cancellationToken, evaluationBound: PinLimits.MaximumEvaluationTime).ConfigureAwait(false);
         await ds.IncrementAttemptAsync(org, DocumentPinAttemptScopes.UserOrganizationWindow, userId, Guid.Empty, now, PinLimits.OrganizationWindow, reservationId, cancellationToken).ConfigureAwait(false);
         return new PinReservation(PinReservationOutcome.Reserved);
+    }
+
+    /// <summary>
+    /// AI review M-1: whether a consecutive row's count at the block limit (with no recorded block) is a crashed tenth failure: no reservation
+    /// of it is in flight (none pending, or the newest is older than <see cref="PinLimits.MaximumEvaluationTime"/>, so it can no longer settle
+    /// in time and is treated as crashed).
+    /// </summary>
+    internal static bool IsInferredPinBlock(DocumentPinAttempt row, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row is { UserDocumentBlockedOn: null, AttemptFailureCount: >= PinLimits.ConsecutiveFailuresToBlock }
+            && !(row.AttemptPendingReservationCount > 0 && row.AttemptLastFailureOn is { } last && last > now - PinLimits.MaximumEvaluationTime);
     }
 
     private static void ThrowUnlessReserved(PinReservation reservation, DateTimeOffset now)
@@ -679,6 +852,8 @@ public sealed partial class ContentService
         {
             case PinReservationOutcome.Reserved:
                 return;
+            case PinReservationOutcome.Busy:
+                throw DocumentPinHashingGate.Busy();
             case PinReservationOutcome.Blocked:
                 throw new AuthorityException(DocumentPinErrorCodes.PinUserBlocked, 403, false, "ask a record owner to restore your access to this document");
             case PinReservationOutcome.Locked:
@@ -695,7 +870,9 @@ public sealed partial class ContentService
         var ds = scope.DocumentSecurity;
         await ds.ChangeAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentWindow, userId, lineage, new DocumentPinAttemptChange(FailureCountDelta: -1), now, cancellationToken).ConfigureAwait(false);
         await ds.ChangeAttemptAsync(org, DocumentPinAttemptScopes.UserOrganizationWindow, userId, Guid.Empty, new DocumentPinAttemptChange(FailureCountDelta: -1), now, cancellationToken).ConfigureAwait(false);
-        await ds.ChangeAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentConsecutive, userId, lineage, success ? new DocumentPinAttemptChange(ResetFailureCount: true) : new DocumentPinAttemptChange(FailureCountDelta: -1), now, cancellationToken).ConfigureAwait(false);
+        // AI review M-1: every settlement ends the reservation's in-flight mark.
+        await ds.ChangeAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentConsecutive, userId, lineage,
+            success ? new DocumentPinAttemptChange(ResetFailureCount: true, PendingReservationDelta: -1) : new DocumentPinAttemptChange(FailureCountDelta: -1, PendingReservationDelta: -1), now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Releases a reservation whose evaluation could not run (limiter busy or key unavailable): nobody is locked out by load.</summary>
@@ -719,6 +896,8 @@ public sealed partial class ContentService
     {
         var org = state.OrganizationId;
         var ds = scope.DocumentSecurity;
+        // AI review M-1: the reservation is settled (its failure stands); it is no longer in flight.
+        await ds.ChangeAttemptAsync(org, DocumentPinAttemptScopes.UserDocumentConsecutive, userId, lineage, new DocumentPinAttemptChange(PendingReservationDelta: -1), now, cancellationToken).ConfigureAwait(false);
         var rows = await ds.ReadAttemptsAsync(org, userId, lineage, cancellationToken).ConfigureAwait(false);
         if (rows.FirstOrDefault(r => r.AttemptScopeName == DocumentPinAttemptScopes.UserDocumentWindow && r.PinProtectionLineageId == lineage) is { AttemptFailureCount: >= PinLimits.WindowFailures })
         {

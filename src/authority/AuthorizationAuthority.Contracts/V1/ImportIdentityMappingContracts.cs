@@ -48,7 +48,21 @@ public sealed record ApproveImportIdentityMappingRequest(
     IReadOnlyList<ImportIdentityMappingTarget> Targets,
     string? StepUpEvidence = null,
     Guid? SourceExportAuthorizationId = null,
-    string? PackageManifestSha256Hex = null);
+    string? PackageManifestSha256Hex = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", MigrationImportJobId = ").Append(MigrationImportJobId)
+            .Append(", MappingDigestHex = ").Append(MappingDigestHex)
+            .Append(", Targets = ").Append(Targets)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", SourceExportAuthorizationId = ").Append(SourceExportAuthorizationId)
+            .Append(", PackageManifestSha256Hex = ").Append(PackageManifestSha256Hex);
+        return true;
+    }
+}
 
 public sealed record ImportIdentityMappingApproval(
     Guid OrganizationId,

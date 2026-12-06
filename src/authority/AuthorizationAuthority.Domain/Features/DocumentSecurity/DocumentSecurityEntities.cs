@@ -226,6 +226,13 @@ public sealed class DocumentSecurityRegistration
     public string? PinProtectionStateName { get; set; }
 
     public DateTimeOffset? RegistrationModifiedOn { get; set; }
+
+    /// <summary>
+    /// DS-2a AI review M-2: the journal entry that authorized the last protection change (level, state, salt, lineage or registration
+    /// revision): the owner command's <c>SecurityCommandCommitted</c> entry or the purge scrub's <c>DocumentPinProtectionPurged</c> entry. The
+    /// database refuses, at commit, a protection change whose referenced entry does not name exactly this change.
+    /// </summary>
+    public Guid? ProtectionChangeSecurityJournalEntryId { get; set; }
 }
 
 /// <summary>
@@ -263,6 +270,18 @@ public sealed class DocumentAccessUnlock
     public DateTimeOffset? UnlockRevokedOn { get; set; }
 
     public string? UnlockRevocationReason { get; set; }
+
+    /// <summary>
+    /// DS-2a AI review m-1/m-2: SHA-256 over the record gate at issue (the enabled challenges of the record's whole ancestor chain with their
+    /// policy versions, and every record security policy revision of the organization). A change to any of them ends the unlock.
+    /// </summary>
+    public byte[]? UnlockRecordGateDigest { get; set; }
+
+    /// <summary>
+    /// DS-2a AI review M-2: the <c>DocumentUnlockIssued</c> audit entry written with the unlock. The database refuses, at commit, an unlock
+    /// without an entry that names it, or whose registration and settled attempt do not match.
+    /// </summary>
+    public Guid? IssuedBySecurityJournalEntryId { get; set; }
 }
 
 /// <summary>
@@ -297,6 +316,12 @@ public sealed class DocumentPinAttempt
 
     /// <summary>The reservation that last incremented the counter (tells a caller whether its own reservation counted).</summary>
     public Guid? AttemptLastReservationId { get; set; }
+
+    /// <summary>
+    /// DS-2a AI review M-1 (UserDocumentConsecutive only): reservations committed and not yet settled. With
+    /// <see cref="AttemptLastFailureOn"/> (the latest reservation) it tells an evaluation in flight from one that crashed.
+    /// </summary>
+    public int AttemptPendingReservationCount { get; set; }
 
     public DateTimeOffset AttemptRowModifiedOn { get; set; }
 }

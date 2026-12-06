@@ -183,6 +183,17 @@ public sealed record OwnerRecoveryNotice(OwnerRecoveryNoticeCase? Case, bool Can
 public sealed record OwnerRecoveryNoticeCase(Guid CaseId, string IncidentReference, string Justification, DateTimeOffset OpenedOn, DateTimeOffset WaitingPeriodEndsOn, int ApprovalsRecorded, int ApprovalsRequired,
     IReadOnlyList<OwnerRecoveryNoticeSubject> Subjects);
 
-public sealed record OwnerRecoveryObjectionRequest(Guid OrganizationId, Guid CaseId, string? Reason, string? StepUpEvidence);
+public sealed record OwnerRecoveryObjectionRequest(Guid OrganizationId, Guid CaseId, string? Reason, string? StepUpEvidence)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", CaseId = ").Append(CaseId)
+            .Append(", Reason = ").Append(Reason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record OwnerRecoveryObjectionResponse(Guid CaseId, string State, DateTimeOffset ObjectedOn, Guid CorrelationId);

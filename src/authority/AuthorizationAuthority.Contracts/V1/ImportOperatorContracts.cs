@@ -11,10 +11,32 @@ namespace AuthorizationAuthority.Contracts.V1;
 /// <c>ImportJobId</c>) or <c>RotateImportDuplicateMacKey</c> (with <c>ExpectedMacKeyVersion</c>, the current version the requester saw).
 /// The reason is 10..500 characters of administrative text (never record content).
 /// </summary>
-public sealed record RequestImportOperatorApprovalRequest(Guid OrganizationId, string OperatorActionName, Guid? ImportJobId, int? ExpectedMacKeyVersion, string ApprovalRequestReason, string? StepUpEvidence = null);
+public sealed record RequestImportOperatorApprovalRequest(Guid OrganizationId, string OperatorActionName, Guid? ImportJobId, int? ExpectedMacKeyVersion, string ApprovalRequestReason, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", OperatorActionName = ").Append(OperatorActionName)
+            .Append(", ImportJobId = ").Append(ImportJobId)
+            .Append(", ExpectedMacKeyVersion = ").Append(ExpectedMacKeyVersion)
+            .Append(", ApprovalRequestReason = ").Append(ApprovalRequestReason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Approve, reject or withdraw (approve and reject: step-up, by a different authorized person; withdraw: the requester).</summary>
-public sealed record DecideImportOperatorApprovalRequest(Guid OrganizationId, string? StepUpEvidence = null);
+public sealed record DecideImportOperatorApprovalRequest(Guid OrganizationId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>The business reports the execution of an approved action (requester or approver); counts only.</summary>
 public sealed record CompleteImportOperatorApprovalRequest(Guid OrganizationId, int? CompletedMacKeyVersion, int? ReleasedLedgerEntryCount);

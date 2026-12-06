@@ -206,22 +206,25 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     public async Task<DocumentPinAttempt> IncrementAttemptAsync(Guid organizationId, string attemptScopeName, Guid authorityUserId, Guid pinProtectionLineageId, DateTimeOffset now, TimeSpan? window, Guid reservationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, TimeSpan? evaluationBound = null)
     {
         await using var command = context.Database.GetDbConnection().CreateCommand();
         command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
         command.CommandText = """
             INSERT INTO authority.document_pin_attempts AS a (document_pin_attempt_id, organization_id, attempt_scope_name, authority_user_id, pin_protection_lineage_id,
-                attempt_window_started_on, attempt_failure_count, attempt_last_failure_on, attempt_last_reservation_id, attempt_row_modified_on)
-            VALUES (@attempt_id, @organization_id, @scope_name, @user_id, @lineage_id, @now, 1, @now, @reservation_id, @now)
+                attempt_window_started_on, attempt_failure_count, attempt_last_failure_on, attempt_last_reservation_id, attempt_row_modified_on, attempt_pending_reservation_count)
+            VALUES (@attempt_id, @organization_id, @scope_name, @user_id, @lineage_id, @now, 1, @now, @reservation_id, @now, CASE WHEN @tracked THEN 1 ELSE 0 END)
             ON CONFLICT (organization_id, attempt_scope_name, authority_user_id, pin_protection_lineage_id) DO UPDATE SET
                 attempt_window_started_on = CASE WHEN @windowed AND a.attempt_window_started_on <= @now - @window THEN @now ELSE a.attempt_window_started_on END,
                 attempt_failure_count = CASE WHEN @windowed AND a.attempt_window_started_on <= @now - @window THEN 1 ELSE a.attempt_failure_count + 1 END,
                 attempt_last_failure_on = @now,
                 attempt_last_reservation_id = @reservation_id,
-                attempt_row_modified_on = @now
+                attempt_row_modified_on = @now,
+                attempt_pending_reservation_count = CASE WHEN NOT @tracked THEN a.attempt_pending_reservation_count
+                    WHEN a.attempt_last_failure_on IS NULL OR a.attempt_last_failure_on <= @now - @bound THEN 1
+                    ELSE a.attempt_pending_reservation_count + 1 END
             RETURNING document_pin_attempt_id, attempt_window_started_on, attempt_failure_count, attempt_last_failure_on, attempt_lockout_until, user_document_blocked_on,
-                alert_last_raised_on, attempt_last_reservation_id, attempt_row_modified_on
+                alert_last_raised_on, attempt_last_reservation_id, attempt_row_modified_on, attempt_pending_reservation_count
             """;
         Add(command, "attempt_id", Guid.CreateVersion7());
         Add(command, "organization_id", organizationId);
@@ -232,6 +235,8 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
         Add(command, "reservation_id", reservationId);
         Add(command, "windowed", window is not null);
         Add(command, "window", window ?? TimeSpan.Zero);
+        Add(command, "tracked", evaluationBound is not null);
+        Add(command, "bound", evaluationBound ?? TimeSpan.Zero);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -254,6 +259,7 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
             AlertLastRaisedOn = Optional(6),
             AttemptLastReservationId = reader.IsDBNull(7) ? null : reader.GetGuid(7),
             AttemptRowModifiedOn = reader.GetFieldValue<DateTimeOffset>(8),
+            AttemptPendingReservationCount = reader.GetInt32(9),
         };
     }
 
@@ -268,6 +274,7 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
                 attempt_lockout_until = CASE WHEN @clear_lockout THEN NULL ELSE COALESCE(@lockout_until::timestamptz, attempt_lockout_until) END,
                 user_document_blocked_on = CASE WHEN @clear_block THEN NULL ELSE COALESCE(user_document_blocked_on, @blocked_on::timestamptz) END,
                 alert_last_raised_on = COALESCE(@alert_raised_on::timestamptz, alert_last_raised_on),
+                attempt_pending_reservation_count = GREATEST(attempt_pending_reservation_count + @pending_delta, 0),
                 attempt_row_modified_on = @now
             WHERE organization_id = @organization_id AND attempt_scope_name = @scope_name AND authority_user_id = @user_id AND pin_protection_lineage_id = @lineage_id
             """;
@@ -278,6 +285,7 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
         Add(command, "clear_block", change.ClearBlock);
         Add(command, "blocked_on", change.SetBlockedOn, System.Data.DbType.DateTimeOffset);
         Add(command, "alert_raised_on", change.SetAlertRaisedOn, System.Data.DbType.DateTimeOffset);
+        Add(command, "pending_delta", change.PendingReservationDelta);
         Add(command, "now", now, System.Data.DbType.DateTimeOffset);
         Add(command, "organization_id", organizationId);
         Add(command, "scope_name", attemptScopeName);

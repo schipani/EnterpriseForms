@@ -1040,6 +1040,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("form_record_id");
 
+                    b.Property<Guid?>("IssuedBySecurityJournalEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by_security_journal_entry_id");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
@@ -1064,6 +1068,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("unlock_record_challenge_policy_version");
 
+                    b.Property<byte[]>("UnlockRecordGateDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("unlock_record_gate_digest");
+
                     b.Property<long>("UnlockRegistrationRevision")
                         .HasColumnType("bigint")
                         .HasColumnName("unlock_registration_revision");
@@ -1082,6 +1090,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("AuthenticatedSessionId")
                         .HasDatabaseName("ix_document_access_unlock_session");
 
+                    b.HasIndex("IssuedBySecurityJournalEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_document_access_unlock_journal_entry")
+                        .HasFilter("issued_by_security_journal_entry_id IS NOT NULL");
+
                     b.HasIndex("OrganizationId", "UnlockRevokedOn")
                         .HasDatabaseName("ix_document_access_unlock_org");
 
@@ -1091,6 +1104,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("document_access_unlocks", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_document_access_unlock_expiry", "unlock_expires_on > unlock_created_on AND unlock_expires_on <= unlock_created_on + interval '30 minutes'");
+
+                            t.HasCheckConstraint("ck_document_access_unlock_gate_digest", "unlock_record_gate_digest IS NULL OR octet_length(unlock_record_gate_digest) = 32");
 
                             t.HasCheckConstraint("ck_document_access_unlock_revisions", "unlock_authorization_revision >= 0 AND unlock_pin_credential_revision >= 1 AND unlock_registration_revision >= 1 AND unlock_record_challenge_policy_version >= 0");
 
@@ -1326,6 +1341,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("attempt_lockout_until");
 
+                    b.Property<int>("AttemptPendingReservationCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_pending_reservation_count");
+
                     b.Property<DateTimeOffset>("AttemptRowModifiedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("attempt_row_modified_on");
@@ -1372,6 +1391,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_document_pin_attempt_block", "user_document_blocked_on IS NULL OR attempt_scope_name = 'UserDocumentConsecutive'");
 
                             t.HasCheckConstraint("ck_document_pin_attempt_count", "attempt_failure_count >= 0");
+
+                            t.HasCheckConstraint("ck_document_pin_attempt_pending", "attempt_pending_reservation_count >= 0");
 
                             t.HasCheckConstraint("ck_document_pin_attempt_scope", "attempt_scope_name IN ('UserDocumentWindow','UserDocumentConsecutive','UserOrganizationWindow','UserOrganizationVerifyRequests','DocumentAllUsersAlert','UserPinCreationWindow','OrganizationPinCreationWindow')");
                         });
@@ -1474,6 +1495,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<byte[]>("PinSecretVerifier")
                         .HasColumnType("bytea")
                         .HasColumnName("pin_secret_verifier");
+
+                    b.Property<Guid?>("ProtectionChangeSecurityJournalEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("protection_change_security_journal_entry_id");
 
                     b.Property<Guid?>("RegisteredByContentChangeOperationId")
                         .HasColumnType("uuid")
@@ -2916,6 +2941,14 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("current_signing_key_version");
 
+                    b.Property<int?>("KeyCheckKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_check_key_version");
+
+                    b.Property<byte[]>("KeyCheckMac")
+                        .HasColumnType("bytea")
+                        .HasColumnName("key_check_mac");
+
                     b.Property<DateTimeOffset>("KeyModifiedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("key_modified_on");
@@ -2969,7 +3002,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_integrity_key_org_purpose");
 
-                    b.ToTable("integrity_key_registrations", "authority");
+                    b.ToTable("integrity_key_registrations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_integrity_key_check", "(key_check_mac IS NULL AND key_check_key_version IS NULL) OR (octet_length(key_check_mac) = 32 AND key_check_key_version >= 1)");
+                        });
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", b =>

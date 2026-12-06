@@ -158,6 +158,8 @@ public sealed class DocumentAccessUnlockConfiguration : IEntityTypeConfiguration
         builder.HasIndex(e => new { e.OrganizationId, e.FileAttachmentId, e.AuthorityUserId, e.AuthenticatedSessionId }).HasDatabaseName("ix_document_access_unlock_lookup");
         builder.HasIndex(e => new { e.OrganizationId, e.UnlockRevokedOn }).HasDatabaseName("ix_document_access_unlock_org");
         builder.HasIndex(e => e.AuthenticatedSessionId).HasDatabaseName("ix_document_access_unlock_session");
+        // DS-2a AI review M-2: one unlock per issuing journal entry (the entry is checked by a deferred constraint trigger).
+        builder.HasIndex(e => e.IssuedBySecurityJournalEntryId).IsUnique().HasFilter("issued_by_security_journal_entry_id IS NOT NULL").HasDatabaseName("uq_document_access_unlock_journal_entry");
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_document_access_unlock_org");
         builder.HasOne<AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession>().WithMany().HasForeignKey(e => e.AuthenticatedSessionId).HasConstraintName("fk_document_access_unlock_session").OnDelete(DeleteBehavior.Restrict);
         builder.ToTable(t =>
@@ -166,6 +168,7 @@ public sealed class DocumentAccessUnlockConfiguration : IEntityTypeConfiguration
                 "unlock_authorization_revision >= 0 AND unlock_pin_credential_revision >= 1 AND unlock_registration_revision >= 1 AND unlock_record_challenge_policy_version >= 0");
             t.HasCheckConstraint("ck_document_access_unlock_expiry", "unlock_expires_on > unlock_created_on AND unlock_expires_on <= unlock_created_on + interval '30 minutes'");
             t.HasCheckConstraint("ck_document_access_unlock_revocation", "(unlock_revoked_on IS NULL AND unlock_revocation_reason IS NULL) OR (unlock_revoked_on IS NOT NULL AND unlock_revocation_reason IS NOT NULL)");
+            t.HasCheckConstraint("ck_document_access_unlock_gate_digest", "unlock_record_gate_digest IS NULL OR octet_length(unlock_record_gate_digest) = 32");
         });
     }
 }
@@ -190,6 +193,7 @@ public sealed class DocumentPinAttemptConfiguration : IEntityTypeConfiguration<D
             t.HasCheckConstraint("ck_document_pin_attempt_count", "attempt_failure_count >= 0");
             t.HasCheckConstraint("ck_document_pin_attempt_block", "user_document_blocked_on IS NULL OR attempt_scope_name = 'UserDocumentConsecutive'");
             t.HasCheckConstraint("ck_document_pin_attempt_alert", "alert_last_raised_on IS NULL OR attempt_scope_name = 'DocumentAllUsersAlert'");
+            t.HasCheckConstraint("ck_document_pin_attempt_pending", "attempt_pending_reservation_count >= 0");
         });
     }
 }
