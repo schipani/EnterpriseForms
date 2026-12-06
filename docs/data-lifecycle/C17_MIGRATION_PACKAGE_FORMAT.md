@@ -70,7 +70,7 @@ manifest.json                                    schema 3 (section 4)
 manifest.signature.json                          C12 signed statement and signature (unchanged)
 records/{formRecordId}.json                      ExportRecordEntryV1, schemaVersion 2 (section 5)
 layouts/{formVersionId}.json                     C12 layout entry (the record's layout version)
-documents/{fileAttachmentId}/{versionNumber}/{sanitizedFileName}   current and retained document versions (plaintext)
+documents/{fileAttachmentId}/{versionNumber}/{sanitizedFileName}   current and every retained version (plaintext; §4.2)
 definitions/forms/{formDefinitionId}.json        form definition (section 6)
 definitions/versions/{formVersionId}.json        one published version: the immutable layout JSON (section 6)
 identities/principals.json                       identity claims (section 7)
@@ -112,8 +112,10 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
 - `definitions` lists every form of the authorization (Organization scope: every active form of the organization, with or without records;
   Form scope: the form and the forms of its exported children) with **every published version** (ascending `versionNumber`); each
   record's `formVersionId` appears in its form's `versions`, and every version number the Authority registered for the form is listed.
-- `histories` (MigrationPackage with history only, otherwise `[]`): per record its earlier accepted revisions, ascending, each strictly below
-  the record's exported `contentRevision`; at most `Exports:MaximumHistoryRevisionsPerRecord` (default 50, newest kept) per record.
+- `histories` (MigrationPackage with history only, otherwise `[]`): per record **exactly** its newest min(N, R − 1) earlier accepted
+  revisions, ascending, where R is the record's exported `contentRevision` and N is `Exports:MaximumHistoryRevisionsPerRecord` (default
+  50): revisions R − min(N, R − 1) … R − 1, each with the committed operation the Authority accepted at that revision. A record with
+  R = 1 (or N = 0) has no entry. Subsets, extras and other revisions are refused (§4.1).
 - `definitions[].versions[].layoutDigest` (review C17-m6): SHA-256, lower-case hex, of the version's canonical layout (the C-188 digest the
   Authority registered for that version number). The importer recomputes it from the version entry and refuses a mismatch.
 - `histories[].revisions[].leafCount` and `items` (review C17-m5): the accepted commit's leaf count and its field value and selection items
@@ -129,9 +131,132 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   (`ExceptionRequiresManualReview`, note `PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT`).
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
-  exported operation); every history revision is an accepted, earlier operation of that record in the Authority's history, with that commit's leaf count and
-  exactly its field value and selection leaves as `items`; every version the Authority registered carries its registered `layoutDigest`; every
-  `definitions[].formDefinitionId` is a form of the record set registered in the organization; every record's version is listed.
+  exported operation); the histories are exactly the revision inventory of §4.1, each revision with that commit's leaf count and
+  exactly its field value and selection leaves as `items`; the documents are exactly the version inventory of §4.2; every version the
+  Authority registered carries its registered `layoutDigest`; every `definitions[].formDefinitionId` is a form of the record set
+  registered in the organization; every record's version is listed.
+
+### 4.1 Exact history (BL-DOCSEC-01 DS-2a WP-D, C-255)
+
+A MigrationPackage with history promises the history up to the configured maximum, so the Authority requires the exact revision
+inventory, not any subset of accepted revisions:
+
+- the records with an entry in `histories` are exactly the exported records with R > 1 (N > 0); each record appears once;
+- per record the revisions are exactly R − min(N, R − 1) … R − 1, ascending, each the operation the Authority accepted at that revision.
+
+Refusals (reason codes of `422 EXPORT_MANIFEST_REJECTED`, which also revokes the authorization): `HISTORY_INCOMPLETE` (a record of the
+inventory is missing, a record lists fewer revisions than expected, or an expected revision is skipped), `HISTORY_MISMATCH` (a record
+lists more revisions than expected, a record outside the export or listed twice, or a revision outside R − min(N, R − 1) … R − 1),
+`HISTORY_REVISION_UNCONFIRMED` (a listed revision whose operation or content is not the one the Authority accepted, or the Authority's
+own history below R is not contiguous). The business generator asks the Authority for the same inventory
+(§4.3) and fails the export as an integrity failure (`HISTORY_INVENTORY_MISMATCH`, security incident
+`EXPORT_HISTORY_INVENTORY_MISMATCH`) when the history it reads differs.
+
+### 4.2 Retained document versions (BL-DOCSEC-01 DS-2a WP-D, C-255)
+
+`documents/{fileAttachmentId}/{versionNumber}/…` carries the **current and every retained version** of each exported attachment. The
+expected set of a record is computed from Authority state only (accepted manifest commits, their attachment leaves and the accepted
+retention dispositions; never BusinessDb rows):
+
+- the current version of each exported attachment (its leaf in the exported commit), plus
+- every version carried by an attachment leaf of an accepted commit of the record at or below the exported revision, minus
+- the versions the Authority recorded as disposed by an approved retention purge (`AttachmentVersionDisposed`).
+
+Only attachments of the exported head (of the selected file fields) are inventoried; versions of an attachment no longer on the head are
+outside the package. For governance intents (FullTenantAuthorized, MigrationPackage) the included versions (`documents[]`) and the
+withheld versions (`withheldDocuments[]`, DS-2a) together must equal that set **exactly**, each version once. Refusals (reason codes of
+`422 EXPORT_MANIFEST_REJECTED`):
+
+| Reason | Meaning |
+|---|---|
+| `DOCUMENTS_INCOMPLETE` | a current version is neither included nor withheld (as in every export) |
+| `RETAINED_VERSION_MISSING` | an expected retained version is neither included nor withheld (also a version left out as if it were disposed when the Authority has no disposal of it) |
+| `DOCUMENT_VERSION_DUPLICATE` | a version is included twice or withheld twice |
+| `RETAINED_VERSION_UNEXPECTED` | a listed version is not an accepted version of the attachment at or below the exported revision (also a version newer than the head) |
+| `RETAINED_VERSION_RENUMBERED` | an attachment lists as many versions as expected but with other numbers |
+| `DOCUMENT_VERSION_INCLUDED_AND_WITHHELD` | the same version is both included and withheld |
+| `RETAINED_VERSION_DISPOSED` | a listed version was disposed before the export was authorized |
+| `RETAINED_VERSION_INVENTORY_STALE` | a listed version was disposed after the export was authorized (a disposal raced the export) |
+| `RETAINED_VERSION_INVENTORY_INVALID` | the Authority's own history is inconsistent (gap, duplicate or foreign commit, a disposal of a current or never-accepted version); the record is not counted |
+| `CONTENT_CHANGED` | the exported revision is no longer the accepted one when the inventory is read (a content commit raced the export) |
+| `RETAINED_VERSION_EVIDENCE_MISSING` | a relevant attachment leaf has no version number (§4.4) |
+| `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` | the record's accepted history is longer than the bound (§4.3) |
+
+A withheld retained version is listed in `withheldDocuments[]` like a withheld current version (Protected at the claimed registration
+revision; the level is per attachment, so every version of a Protected attachment is withheld). Ordinary (C12) exports keep optional
+retained versions: full readers may list any, and each listed one must be in the Authority's inventory (a disposed one is
+`RETAINED_VERSION_DISPOSED` or `RETAINED_VERSION_INVENTORY_STALE`, anything else `DOCUMENT_VERSION_UNCONFIRMED`); a legacy leaf keeps its
+C12 behaviour (`DOCUMENT_VERSION_UNCONFIRMED` for a listed retained version, the current version is unaffected).
+
+**Snapshot.** Publication computes the inventory inside its organization-locked transaction (the lock retention disposals and content
+commits of the organization take), with the record's revision pinned to the exported operation: a content commit accepted after the
+export was resolved is `CONTENT_CHANGED`, a disposal recorded after `authorized_on` is `RETAINED_VERSION_INVENTORY_STALE`. Every refusal
+revokes the authorization; nothing is signed.
+
+**Generation.** The business generator never enumerates retained versions from BusinessDb. For each governance record it asks the
+Authority for the record's inventory (§4.3) and reads each required version from its source operation's verified staged snapshot
+(historic projection complete, same operation). A required version whose staged row is missing or whose stored content cannot be
+verified is an **integrity failure** of the job (`RETAINED_VERSION_STAGED_ROW_MISSING`, `RETAINED_VERSION_INVENTORY_INCONSISTENT`,
+`INTEGRITY_VERIFICATION_FAILED`, with a security incident) — never skipped and never withheld. A version is withheld only on the
+Authority's `DOCUMENT_SECURITY_WITHHELD` release refusal (DS-2a); authorized exclusions (withheld Protected documents, excluded challenged
+records) are reported separately from integrity and availability failures.
+
+### 4.3 Inventory route, complexity and bounds
+
+`POST /internal/v1/export-authorizations/{id}/retained-version-inventory` (Authority, governance exports only, read-only):
+`{ organizationId, sessionDigestBase64, formRecordId, committedOperationId }` →
+`{ formRecordId, committedOperationId, contentRevision, retainedVersions: [{ fileAttachmentId, versionNumber, sourceCommittedOperationId,
+sourceContentRevision }], historyRevisions: [{ contentRevision, committedOperationId }], correlationId }`. It requires everything the
+generation check requires (the caller's own live governance authorization, the generation session binding, the executed grant), the
+record of the resolved set at exactly its resolved operation, and that operation still the accepted head. Refusals:
+`INVALID_COMMAND` (not a governance export, a record or operation outside the resolved set), `CONTENT_REVISION_CONFLICT` (409, the head
+moved: the job is invalidated), `INTEGRITY_QUARANTINE`/`INTEGRITY_VERIFICATION_FAILED` (423, quarantined or inconsistent history: the job
+fails), `RETAINED_VERSION_EVIDENCE_MISSING` and `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` (422: the job fails with that code, not
+retryable). `retainedVersions` is empty unless the export carries documents; `historyRevisions` is empty unless it carries history.
+`sourceCommittedOperationId` is the latest accepted commit at or below the exported revision that carries the version.
+
+Complexity per record with R accepted revisions and L leaves in total: the commits are paged in revision order (500 per page,
+⌈R / 500⌉ reads) and each earlier commit's leaves are read once (R − 1 reads, O(L) work); the history must be contiguous 1 … R with R the
+exported operation. Memory is O(attachments × versions) of one record; records are processed one at a time (publication and generation
+stream per record). The bound `Exports:MaximumRetainedVersionHistoryCommits` (Authority option, default 10 000, accepted 1 … 100 000)
+limits R: a longer history fails closed with `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` (governance and ordinary exports alike for a
+listed retained version), never truncated. The previous fixed 10 000-commit read of the publication check is removed.
+
+### 4.4 Legacy attachment leaves (operational impact)
+
+Attachment leaves accepted before C10 WP8 have no `attachment_version_number`. Their version cannot be proven, so a governance export
+of a record whose exported head or an earlier commit carries such a leaf of an exported attachment fails closed with
+`RETAINED_VERSION_EVIDENCE_MISSING` (Authority 422; the business job ends `Failed` with that code, not retryable). There is no inference
+from version order, no fabricated number, no exemption and no repair. Ordinary C12 exports are unaffected (above).
+
+**Who is affected.** Organizations with records whose document history was accepted before C10 WP8 and that request a FullTenantAuthorized
+or MigrationPackage export (also the export step of organization offboarding) that includes documents. Records created later, and
+attachments whose every leaf carries a version, are not affected.
+
+**Diagnostic (read-only, run by an Authority operator on AuthorityDb):**
+
+```sql
+SELECT c.organization_id, c.form_record_id,
+       count(*) AS legacy_attachment_leaf_count,
+       min(c.committed_content_revision) AS first_legacy_revision,
+       max(c.committed_content_revision) AS last_legacy_revision
+FROM authority.record_manifest_leaves l
+JOIN authority.record_manifest_commits c ON c.record_manifest_commit_id = l.record_manifest_commit_id
+WHERE l.manifest_item_kind_code = 5   -- ManifestItemKind.Attachment
+  AND l.attachment_version_number IS NULL
+GROUP BY c.organization_id, c.form_record_id
+ORDER BY c.organization_id, c.form_record_id;
+```
+
+It returns identifiers and counts only (no content). A record listed here fails a governance export only when the legacy leaf belongs to
+an attachment that is still on its exported head and in the export's selection.
+
+**Future remediation (not implemented; requires its own reviewed decision).** A verified backfill could record version evidence for
+legacy leaves only from independently verifiable facts: for each legacy leaf, the immutable `FileAttachmentVersions` row of the same
+attachment staged by the same committed operation, verified through that operation's accepted Merkle root and leaf signatures, would be
+re-accepted through a new authorized, journaled Authority command (never by updating the leaf, never by re-signing history). Leaves
+without such proof would stay legacy and their records would keep failing governance exports closed, with the owner deciding a reviewed
+alternative (for example a documented partial-history package). Until then the only outcome is the refusal above.
 
 ## 5. `records/{formRecordId}.json` schemaVersion 2
 

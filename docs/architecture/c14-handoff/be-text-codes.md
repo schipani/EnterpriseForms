@@ -182,6 +182,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
 | `RECORD_PURGED` | — | — | This record's content was deleted under the organization's retention policy | L-RET (C16 Retention); Authority pass-through (C16) |
 | `RECORD_REGISTRATION_ABANDONED` | — | — | This record never received accepted content and its creation was abandoned. Create a new record. | Authority pass-through (C16) |
+| `RETAINED_VERSION_EVIDENCE_MISSING` | — | — | A record has a document accepted before document versions were recorded, so the package cannot prove that it includes every earlier version; the export failed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D); Authority pass-through (ExportErrorCodes) |
+| `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` | — | — | A record's accepted history is longer than the earlier-version limit, so the package cannot be completed; the export failed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D); Authority pass-through (ExportErrorCodes) |
 | `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Retention) |
 | `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Retention) |
 | `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Retention) |
@@ -269,6 +271,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `EXPORT_EXPIRED` | — | — | The export has expired | L-BE-TEXT (Exports); Authority pass-through (ExportErrorCodes) |
 | `EXPORT_FIELD_NOT_EXPORTABLE` | — | — | A selected field cannot be exported | L-BE-TEXT (Exports); Authority pass-through (ExportErrorCodes) |
 | `EXPORT_FORMAT_NOT_AVAILABLE` | — | — | This format is not available for this selection | L-BE-TEXT (Exports); Authority pass-through (ExportErrorCodes) |
+| `EXPORT_HISTORY_INVENTORY_MISMATCH` | — | — | Export history inventory mismatch | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D) |
 | `EXPORT_INTENT_NOT_AVAILABLE` | — | — | This kind of export is not available | L-BE-TEXT (Exports); Authority pass-through (ExportErrorCodes) |
 | `EXPORT_INVALIDATED` | — | — | The export is no longer available | L-BE-TEXT (Exports) |
 | `EXPORT_LIMIT_REACHED` | — | — | You already have the maximum number of exports in progress | L-BE-TEXT (Exports) |
@@ -489,6 +492,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_TIME_ZONE` | — | — | The default time zone is not a supported IANA zone | L-BE-TEXT (Organizations, UserPreferences) |
 | `ITEM_IDENTITY_CHANGED` | — | — | Item identity changed | Authority pass-through (AuthorityErrorCodes) |
 | `GROUP_STRUCTURE_INVALID` | — | — | Group entries do not form a valid nesting | Authority pass-through (AuthorityErrorCodes) |
+| `HEAD_CHANGED` | — | — | Head changed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D) |
+| `HISTORY_INVENTORY_MISMATCH` | — | — | History inventory mismatch | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D) |
 | `ITEM_IDENTITY_REUSED` | — | — | Item identity reused | Authority pass-through (AuthorityErrorCodes) |
 | `KEY_UNAVAILABLE` | — | — | Organization integrity key unavailable | Authority pass-through (AuthorityErrorCodes) |
 | `KIND_NOT_RECONCILABLE` | — | — | The command kind is not reconcilable | Authority pass-through (AuthorityErrorCodes) |

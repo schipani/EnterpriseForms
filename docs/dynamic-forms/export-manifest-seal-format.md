@@ -129,8 +129,9 @@ export. The rules:
 current session binding); the record set, Authority-bound forms and committed operations; Merkle roots and leaf counts against the
 accepted heads, for complete projections only; child links equal to the Authority parent edges from in-scope records to resolved
 children; every item in the caller's current readable items of the head's leaf index with its recorded field and group anchor; every
-document version downloadable now, retained versions (full readers only) confirmed by an earlier accepted commit of the same record, a
-leaf without version evidence refused; each field's data type and classification equal to the latest registered published version;
+document version downloadable now, retained versions (full readers only) in the Authority's retained-version inventory (accepted on an
+attachment leaf of an earlier commit of the same record and not disposed; governance exports must list that inventory exactly, see
+"Retained versions" below), a leaf without version evidence refused; each field's data type and classification equal to the latest registered published version;
 the selection, time zone, conventions, documents and entries consistent. Any failure refuses (`422 EXPORT_MANIFEST_REJECTED`, reason code
 only) and revokes the authorization. Bind is once per job: an identical retry returns the stored statement and signature.
 
@@ -143,7 +144,7 @@ only) and revokes the authorization. Bind is once per job: an identical retry re
 - **Documents follow the selection.** A document is exported when documents are requested and its file field is selected (or "all
   readable fields"); its file field is listed in `fields[]` with its classification (`DOCUMENT_FIELD_NOT_LISTED` otherwise). Every
   downloadable current attachment of a selected file field is listed at its current version (`DOCUMENTS_INCOMPLETE` otherwise); full
-  readers may add retained versions. BL-DOCSEC-01 DS-2a: a document listed in `withheldDocuments[]` counts as listed, so the included
+  readers may add retained versions (ordinary exports), and governance exports list every retained version (next point). BL-DOCSEC-01 DS-2a: a document listed in `withheldDocuments[]` counts as listed, so the included
   and withheld documents together are exactly that set, disjoint (an omission that is not listed as withheld is `DOCUMENTS_INCOMPLETE`).
   Each withheld entry is re-verified through the Authority's own level resolver: registered Protected at exactly the claimed registration
   revision, else `WITHHELD_DOCUMENT_UNCONFIRMED` (a hostile business database cannot withhold a releasable document); each included
@@ -152,6 +153,41 @@ only) and revokes the authorization. Bind is once per job: an identical retry re
   re-verified list with the publication (`published_withheld_document_count`, `published_withheld_documents_json`, bound once) and counts
   it in the `ExportPublished` journal entry. Layouts of complete projections are projected to the selected fields (and, with documents, the
   selected file fields); repeating sections are kept for complete projections.
+- **Retained versions (BL-DOCSEC-01 DS-2a WP-D, C-255).** For governance intents (FullTenantAuthorized, MigrationPackage) the
+  included and withheld versions of every exported attachment equal, exactly and each once, the Authority's expected inventory: the
+  current version plus every version on an attachment leaf of an accepted commit at or below the exported revision, minus the versions
+  the Authority recorded as disposed. The inventory is computed from Authority state only, under the organization lock with the revision
+  pinned; a difference refuses with its own reason (`RETAINED_VERSION_MISSING`, `DOCUMENT_VERSION_DUPLICATE`,
+  `RETAINED_VERSION_UNEXPECTED`, `RETAINED_VERSION_RENUMBERED`, `DOCUMENT_VERSION_INCLUDED_AND_WITHHELD`, `RETAINED_VERSION_DISPOSED`,
+  `RETAINED_VERSION_INVENTORY_STALE`, `RETAINED_VERSION_INVENTORY_INVALID`, `CONTENT_CHANGED`, `RETAINED_VERSION_EVIDENCE_MISSING`,
+  `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED`). Ordinary exports keep optional retained versions, each validated against the same
+  inventory. Definitions, the inventory route, complexity, bounds and the legacy-leaf impact: `docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md`
+  §4.2–§4.4.
+- **Published document inventory (WP-D).** Every publication (governance and ordinary) records what the Authority verified about its
+  document versions, bound once with the publication (`ck_export_authorization_document_inventory`, insert-once guard
+  `trg_export_authorization_document_inventory_update`): `published_included_current_document_count`,
+  `published_included_retained_document_count`, `published_withheld_current_document_count`, `published_withheld_retained_document_count`
+  (included counts add up to `published_document_count`, withheld counts to `published_withheld_document_count`) and
+  `published_document_inventory_sha256`, the SHA-256 of the canonical inventory `EnterpriseForms/ExportDocumentInventory/v1`: UTF-8
+  lines joined by LF with no trailing LF; first the domain line, then one line per included or withheld version,
+  `formRecordId:fileAttachmentId:versionNumber:disposition:documentSecurityLevel:registrationRevision` (lower-case hyphenated UUIDs,
+  invariant decimal integers, disposition `Included` or `Withheld`, the level and registration revision the Authority verified), sorted
+  by record id, then attachment id (ordinal on the lower-case text), then version number (numeric). The withheld JSON
+  (`published_withheld_documents_json`) covers withheld retained versions as well. `GetPublishedExportDocumentInventoryAsync` returns
+  this evidence (`PublishedExportDocumentInventory`) to the organization's own consumers (organization offboarding); it is evidence of
+  the verified publication, never an authorization. A publication bound before WP-D has no inventory digest and returns null.
+  Test vector (two records; record A's attachment 1 included at versions 2 and 10, so the numeric sort puts 2 first; record B's
+  attachment 2 withheld at versions 1 and 3):
+
+  ```
+  EnterpriseForms/ExportDocumentInventory/v1
+  01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:2:Included:Secured:0
+  01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:10:Included:Secured:0
+  01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:1:Withheld:Protected:4
+  01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:3:Withheld:Protected:4
+  ```
+
+  SHA-256 `033bd09d621543cda4dc86899d64458c5901c6f04ba5b94beb8735c74170a230`; the empty inventory (domain line only) is `5164a9f97cc0f1d39a88bdd0a43c35ac9a60b4640ee1a766f63ed22beea5f50a`.
 - **Narrowing or widening is a scope change.** At submission and resume the Authority stores `readable_projection_digest`, a SHA-256
   over every resolved record's projection (complete or partial, its readable field items in the selection, its downloadable documents
   when requested). Bind recomputes it before any other claim; any difference refuses `409 EXPORT_SCOPE_CHANGED` and revokes, and the
