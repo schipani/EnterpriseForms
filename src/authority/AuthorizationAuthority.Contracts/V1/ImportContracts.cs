@@ -67,8 +67,9 @@ public sealed record ImportApprovedItem(
 /// <para>
 /// BL-DOCSEC-01 DS-2a (owner decision, review M1): an archive source names its export authorization and manifest digest
 /// (<c>SourceExportAuthorizationId</c>, <c>SourceManifestSha256Hex</c>; the Authority checks the published digest). When that export withheld
-/// document versions (its published withheld count), <c>AcknowledgedPartialSourceManifestSha256Hex</c> must be exactly that digest
-/// (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>); otherwise it must be absent. The authorization keeps the count and the acknowledgement.
+/// document versions (its published withheld count) or left challenged records out (its own excluded challenged record count, owner decision
+/// C-255), <c>AcknowledgedPartialSourceManifestSha256Hex</c> must be exactly that digest (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>);
+/// otherwise it must be absent. The authorization keeps both counts and the acknowledgement.
 /// </para>
 /// </summary>
 public sealed record ApproveImportRequest(
@@ -122,7 +123,8 @@ public sealed record ImportAuthorizationResult(
     IReadOnlyList<ImportAuthorizedItem> Items,
     Guid CorrelationId,
     int SourceWithheldDocumentCount = 0,
-    string? AcknowledgedPartialSourceManifestSha256Hex = null);
+    string? AcknowledgedPartialSourceManifestSha256Hex = null,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>CheckImport: the caller's own live authorization from its bound session; <c>ItemPaths</c> (at most 100) selects the approved items returned.</summary>
 public sealed record CheckImportRequest(Guid OrganizationId, string SessionDigestBase64, IReadOnlyList<string>? ItemPaths = null);
@@ -181,7 +183,8 @@ public sealed record ImportEvidence(
     long AuthorizationRevision,
     long ContentIntegrityRevision,
     Guid CorrelationId,
-    int SourceWithheldDocumentCount = 0);
+    int SourceWithheldDocumentCount = 0,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>
 /// One item of a <c>RegisterImportedRecords</c> batch as the business presents it; every field must equal the approved item (the parent

@@ -67,7 +67,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
                 return await ResultAsync(scope, existing, [], state.AuthorizationRevision, correlationId, cancellationToken).ConfigureAwait(false);
             }
 
-            var sourceWithheld = await RequirePartialSourceAcknowledgementAsync(scope, state.OrganizationId, request, cancellationToken).ConfigureAwait(false);
+            var (sourceWithheld, sourceExcluded) = await RequirePartialSourceAcknowledgementAsync(scope, state.OrganizationId, request, cancellationToken).ConfigureAwait(false);
             var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
             await ImportRules.RequireFormsAsync(scope, state.OrganizationId, graph, bound.AuthorityUserId, normalized.FormVersions, approving: true, cancellationToken).ConfigureAwait(false);
             await ImportRules.RequireOwnerAsync(scope, state.OrganizationId, graph, bound.AuthorityUserId, request.OwnerSubjectKind, request.OwnerTeamId, cancellationToken).ConfigureAwait(false);
@@ -105,7 +105,8 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
                 SourceExportAuthorizationId = request.SourceExportAuthorizationId,
                 SourceManifestSha256 = request.SourceManifestSha256Hex is { } source ? Convert.FromHexString(source) : null,
                 SourceWithheldDocumentCount = sourceWithheld,
-                AcknowledgedPartialSourceManifestSha256 = sourceWithheld > 0 ? Convert.FromHexString(request.AcknowledgedPartialSourceManifestSha256Hex!) : null,
+                SourceExcludedChallengedRecordCount = sourceExcluded,
+                AcknowledgedPartialSourceManifestSha256 = sourceWithheld > 0 || sourceExcluded > 0 ? Convert.FromHexString(request.AcknowledgedPartialSourceManifestSha256Hex!) : null,
             };
             var recordsByPath = normalized.Items.ToDictionary(i => i.ItemPath, i => i.FormRecordId, StringComparer.Ordinal);
             scope.ImportAuthorizations.Add(authorization);
@@ -130,7 +131,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
             AuditJournal.Append(scope, state, ImportJournalKinds.Authorized, new AuthorizedBody(authorization.ImportAuthorizationId, authorization.ImportJobId, bound.AuthorityUserId,
                 normalized.FormVersions.Select(f => f.FormDefinitionId).ToList(), authorization.ApprovedItemCount, normalized.Items.Count(i => i.ParentItemPath is null), authorization.ApprovedDocumentEntryCount,
                 authorization.OwnerSubjectKindName, authorization.OwnerTeamId, request.DryRunDigestHex, request.PartsDigestHex, request.JobSeedDigestHex, normalized.ItemSetDigestHex,
-                authorization.AuthorizationExpiresOn, state.AuthorizationRevision, correlationId, sourceWithheld), clock);
+                authorization.AuthorizationExpiresOn, state.AuthorizationRevision, correlationId, sourceWithheld, sourceExcluded), clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return await ResultAsync(scope, authorization, [], state.AuthorizationRevision, correlationId, cancellationToken).ConfigureAwait(false);
         }
@@ -355,7 +356,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         return new ImportEvidence(authorization.ImportAuthorizationId, authorization.ImportJobId, authorization.RequestedByAuthorityUserId, authorization.AuthorizationExpiresOn, authorization.AuthorizationRevokedOn,
             authorization.AuthorizationRevocationReasonCode, authorization.ApprovedItemCount, await scope.ImportAuthorizations.CountRegisteredItemsAsync(authorization.ImportAuthorizationId, cancellationToken).ConfigureAwait(false),
             await scope.ImportAuthorizations.CountFirstContentItemsAsync(authorization.ImportAuthorizationId, cancellationToken).ConfigureAwait(false), evidence, next, state.AuthorizationRevision, state.ContentIntegrityRevision, correlationId,
-            authorization.SourceWithheldDocumentCount);
+            authorization.SourceWithheldDocumentCount, authorization.SourceExcludedChallengedRecordCount);
     }
 
     /// <summary>
@@ -478,19 +479,21 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         return new ImportAuthorizationResult(a.ImportAuthorizationId, a.ImportJobId, Hex(a.DryRunDigest), Hex(a.PartsDigest), Hex(a.JobSeedDigest), Hex(a.ApprovedItemSetDigest), a.OwnerSubjectKindName,
             a.OwnerTeamId, BoundForms(a), a.ApprovedItemCount, a.ApprovedDocumentEntryCount, a.ApprovedOn, a.AuthorizationExpiresOn, a.SessionRebindCount, authorizationRevision,
             items.OrderBy(i => i.ItemOrdinal).Select(ToAuthorizedItem).ToList(), correlationId, a.SourceWithheldDocumentCount,
-            a.AcknowledgedPartialSourceManifestSha256 is { } acknowledged ? Hex(acknowledged) : null);
+            a.AcknowledgedPartialSourceManifestSha256 is { } acknowledged ? Hex(acknowledged) : null, a.SourceExcludedChallengedRecordCount);
     }
 
     /// <summary>
     /// BL-DOCSEC-01 DS-2a (owner decision, review M1): an archive source must be an export this Authority published for this organization
     /// with exactly the presented manifest digest; when that publication withheld document versions (its published count, never a business
-    /// value), the request must acknowledge exactly that digest. Returns the published withheld count (0 for a CSV or JSON source).
+    /// value), the request must acknowledge exactly that digest. Owner decision C-255: so must a source that left challenged records out (this
+    /// Authority's own <c>excluded_challenged_record_count</c> of the export, which the sealed governance block must equal at publication).
+    /// Returns the withheld document count and the excluded challenged record count (0 and 0 for a CSV or JSON source).
     /// </summary>
-    private static async Task<int> RequirePartialSourceAcknowledgementAsync(IAuthorityScope scope, Guid organizationId, ApproveImportRequest request, CancellationToken cancellationToken)
+    private static async Task<(int Withheld, int Excluded)> RequirePartialSourceAcknowledgementAsync(IAuthorityScope scope, Guid organizationId, ApproveImportRequest request, CancellationToken cancellationToken)
     {
         if (request.SourceExportAuthorizationId is not { } exportAuthorizationId)
         {
-            return 0;
+            return (0, 0);
         }
 
         var export = await scope.Exports.FindAsync(exportAuthorizationId, cancellationToken).ConfigureAwait(false);
@@ -500,12 +503,12 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
             throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "the archive source is not an export this Authority published for this organization with this manifest digest");
         }
 
-        if (export.PublishedWithheldDocumentCount > 0)
+        if (export.PublishedWithheldDocumentCount > 0 || export.ExcludedChallengedRecordCount > 0)
         {
             if (request.AcknowledgedPartialSourceManifestSha256Hex != request.SourceManifestSha256Hex)
             {
                 throw new AuthorityException(ImportErrorCodes.PartialSourceNotAcknowledged, 422, false,
-                    "the source is a partial package (document versions were withheld from it); the approval must acknowledge exactly its manifest digest");
+                    "the source is a partial package (document versions were withheld or challenged records were excluded); the approval must acknowledge exactly its manifest digest");
             }
         }
         else if (request.AcknowledgedPartialSourceManifestSha256Hex is not null)
@@ -513,7 +516,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
             throw new AuthorityException(ImportErrorCodes.ApprovalInvalid, 422, false, "only a partial package is acknowledged");
         }
 
-        return export.PublishedWithheldDocumentCount;
+        return (export.PublishedWithheldDocumentCount, export.ExcludedChallengedRecordCount);
     }
 
     internal static ImportAuthorizedItem ToAuthorizedItem(ImportAuthorizationItem i) =>
@@ -670,7 +673,7 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
     // Journal bodies: identifiers, codes, counts, flags, digests and times only (never item paths, record ids, values or file names).
     private sealed record AuthorizedBody(Guid ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, IReadOnlyList<Guid> FormDefinitionIds, int ItemCount, int RootItemCount, int DocumentEntryCount,
         string OwnerSubjectKind, Guid? OwnerTeamId, string DryRunDigest, string PartsDigest, string JobSeedDigest, string ApprovedItemSetDigest, DateTimeOffset ExpiresOn, long AuthorizationRevision, Guid CorrelationId,
-        int WithheldDocumentCount = 0);
+        int WithheldDocumentCount = 0, int ExcludedChallengedRecordCount = 0);
 
     private sealed record ReboundBody(Guid ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, int SessionRebindCount, bool ExpiryExtended, DateTimeOffset ExpiresOn, long AuthorizationRevision, Guid CorrelationId);
 

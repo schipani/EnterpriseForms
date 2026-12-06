@@ -41,7 +41,7 @@ public sealed partial class ImportSchemaTests
         return File.ReadAllText(Directory.EnumerateFiles(folder, pattern).Single()).Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
-    private static string Guard(string text, string function) => Regex.Match(text, $@"CREATE FUNCTION authority\.{function}\(\).*?\$\$;", RegexOptions.Singleline).Value;
+    private static string Guard(string text, string function) => Regex.Match(text, $@"CREATE (?:OR REPLACE )?FUNCTION authority\.{function}\(\).*?\$\$;", RegexOptions.Singleline).Value;
 
     private static string[] Columns(Type entity) => Model().FindEntityType(entity)!.GetProperties().Select(p => p.GetColumnName()).Order(StringComparer.Ordinal).ToArray();
 
@@ -53,10 +53,11 @@ public sealed partial class ImportSchemaTests
         var immutable = guard[..guard.IndexOf("RAISE EXCEPTION 'C13: the import authorization binding is immutable'", StringComparison.Ordinal)];
         var immutableColumns = DistinctColumn().Matches(immutable).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
-        // BL-DOCSEC-01 DS-2a review M1: the archive source and the partial-package acknowledgement are frozen by their own guard.
-        var source = Guard(MigrationFile("*_AuthorityBlDocSec01PartialImportAcknowledgement.cs"), "guard_import_authorization_source_update");
+        // BL-DOCSEC-01 DS-2a review M1: the archive source and the partial-package acknowledgement are frozen by their own guard
+        // (owner decision C-255 replaced the guard function to add the excluded challenged record count; the latest definition applies).
+        var source = Guard(MigrationFile("*_AuthorityBlDocSec01PartialImportExcludedChallenged.cs"), "guard_import_authorization_source_update");
         var sourceColumns = DistinctColumn().Matches(source).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(["acknowledged_partial_source_manifest_sha256", "source_export_authorization_id", "source_manifest_sha256", "source_withheld_document_count"], sourceColumns.Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["acknowledged_partial_source_manifest_sha256", "source_excluded_challenged_record_count", "source_export_authorization_id", "source_manifest_sha256", "source_withheld_document_count"], sourceColumns.Order(StringComparer.Ordinal).ToArray());
         immutableColumns.UnionWith(sourceColumns);
 
         // The only columns a runtime update may change: the session binding (Rebind), the single expiry extension, and the final revocation.

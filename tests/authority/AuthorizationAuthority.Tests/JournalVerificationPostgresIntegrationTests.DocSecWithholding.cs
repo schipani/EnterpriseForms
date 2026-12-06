@@ -96,26 +96,33 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
     {
         Require();
         var (org, _, _) = await WithholdingPrincipalAsync();
-        string Insert(string sourceColumns) =>
+        string Insert(int withheld, int excluded, string? source) =>
             "INSERT INTO authority.import_authorizations (import_authorization_id, organization_id, import_job_id, requested_by_authority_user_id, requested_by_identity_binding_id, "
             + "bound_authenticated_session_id, bound_session_digest, session_bound_on, session_rebind_count, approval_request_digest, dry_run_digest, parts_digest, job_seed_digest, "
             + "approved_item_set_digest, owner_subject_kind_name, approved_form_versions_json, approved_item_count, approved_document_entry_count, approved_authorization_revision, approved_on, "
-            + "original_expires_on, authorization_expires_on, source_withheld_document_count" + (sourceColumns.Length > 0 ? ", source_export_authorization_id, source_manifest_sha256, acknowledged_partial_source_manifest_sha256" : string.Empty)
+            + "original_expires_on, authorization_expires_on, source_withheld_document_count, source_excluded_challenged_record_count" + (source is not null ? ", source_export_authorization_id, source_manifest_sha256, acknowledged_partial_source_manifest_sha256" : string.Empty)
             + ") VALUES (@row, @org, gen_random_uuid(), gen_random_uuid(), (SELECT identity_binding_id FROM authority.identity_bindings WHERE organization_id = @org), "
             + "(SELECT authenticated_session_id FROM authority.authenticated_sessions WHERE organization_id = @org), decode(repeat('aa', 32), 'hex'), now(), 0, decode(repeat('01', 32), 'hex'), "
             + "decode(repeat('02', 32), 'hex'), decode(repeat('03', 32), 'hex'), decode(repeat('04', 32), 'hex'), decode(repeat('05', 32), 'hex'), 'User', '[]', 1, 0, 1, now(), now() + interval '1 day', "
-            + "now() + interval '1 day', " + (sourceColumns.Length > 0 ? sourceColumns : "0") + ")";
+            + "now() + interval '1 day', " + withheld + ", " + excluded + (source is not null ? ", " + source : string.Empty) + ")";
         const string Sha = "decode(repeat('0a', 32), 'hex')";
         const string Other = "decode(repeat('0b', 32), 'hex')";
 
         // ck_import_authorization_source: a partial count needs a source and the acknowledgement of exactly its digest; no acknowledgement of a complete source.
-        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert("2, gen_random_uuid(), " + Sha + ", NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
-        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert("2, gen_random_uuid(), " + Sha + ", " + Other), org, Guid.CreateVersion7()), StringComparison.Ordinal);
-        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert("0, gen_random_uuid(), " + Sha + ", " + Sha), org, Guid.CreateVersion7()), StringComparison.Ordinal);
-        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert("2, NULL, NULL, NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(2, 0, "gen_random_uuid(), " + Sha + ", NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(2, 0, "gen_random_uuid(), " + Sha + ", " + Other), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(0, 0, "gen_random_uuid(), " + Sha + ", " + Sha), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(2, 0, "NULL, NULL, NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+
+        // Owner decision C-255: excluded challenged records make a source partial in the same way, with or without withheld documents.
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(0, 3, "gen_random_uuid(), " + Sha + ", NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(0, 3, "gen_random_uuid(), " + Sha + ", " + Other), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(0, 3, "NULL, NULL, NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", await WithholdingRefusalAsync(Insert(0, -1, "gen_random_uuid(), " + Sha + ", NULL"), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert(0, 3, "gen_random_uuid(), " + Sha + ", " + Sha), org, Guid.CreateVersion7()));
 
         var partial = Guid.CreateVersion7();
-        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert("2, gen_random_uuid(), " + Sha + ", " + Sha), org, partial));
+        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert(2, 0, "gen_random_uuid(), " + Sha + ", " + Sha), org, partial));
         const string Update = "UPDATE authority.import_authorizations SET ";
         const string ByImport = " WHERE import_authorization_id = @row";
 
@@ -126,6 +133,7 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             "source_export_authorization_id = gen_random_uuid()",
             "source_manifest_sha256 = " + Other + ", acknowledged_partial_source_manifest_sha256 = " + Other,
             "source_withheld_document_count = 3",
+            "source_excluded_challenged_record_count = 1",
         })
         {
             Assert.Contains("immutable", await WithholdingRefusalAsync(Update + change + ByImport, org, partial), StringComparison.Ordinal);
@@ -133,5 +141,31 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
 
         // Other columns of the authorization still change as before (the guard is scoped to the source columns).
         Assert.Equal(1, await WithholdingAdminSqlAsync(Update + "session_rebind_count = 1" + ByImport, org, partial));
+    }
+
+    [Fact]
+    public async Task DocSecMappingApprovalPartialAcknowledgementIsShapedByTheDatabase()
+    {
+        Require();
+        var (org, _, _) = await WithholdingPrincipalAsync();
+        string Insert(int withheld, int excluded, string acknowledged) =>
+            "INSERT INTO authority.import_identity_mapping_approvals (import_identity_mapping_approval_id, organization_id, migration_import_job_id, mapping_digest, source_export_authorization_id, "
+            + "package_manifest_sha256, approved_mapping_json, mapped_target_count, owner_mapping_count, approved_by_authority_user_id, approved_by_identity_binding_id, approved_on, approval_expires_on, "
+            + "source_withheld_document_count, source_excluded_challenged_record_count, acknowledged_partial_package_manifest_sha256) VALUES (@row, @org, gen_random_uuid(), decode(repeat('01', 32), 'hex'), "
+            + "gen_random_uuid(), decode(repeat('0a', 32), 'hex'), '[]', 0, 0, gen_random_uuid(), (SELECT identity_binding_id FROM authority.identity_bindings WHERE organization_id = @org), now(), "
+            + "now() + interval '1 day', " + withheld + ", " + excluded + ", " + acknowledged + ")";
+        const string Same = "decode(repeat('0a', 32), 'hex')";
+        const string Other = "decode(repeat('0b', 32), 'hex')";
+
+        // ck_import_identity_mapping_approval_partial: a package that withheld documents or excluded challenged records carries the acknowledgement of exactly its
+        // manifest digest (owner decisions M1 and C-255); a complete package carries none; counts are never negative.
+        foreach (var (withheld, excluded, acknowledged) in new[] { (0, 4, "NULL"), (0, 4, Other), (2, 0, "NULL"), (2, 4, Other), (0, 0, Same), (0, -1, "NULL") })
+        {
+            Assert.Contains("ck_import_identity_mapping_approval_partial", await WithholdingRefusalAsync(Insert(withheld, excluded, acknowledged), org, Guid.CreateVersion7()), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert(0, 4, Same), org, Guid.CreateVersion7()));
+        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert(2, 0, Same), org, Guid.CreateVersion7()));
+        Assert.Equal(1, await WithholdingAdminSqlAsync(Insert(0, 0, "NULL"), org, Guid.CreateVersion7()));
     }
 }

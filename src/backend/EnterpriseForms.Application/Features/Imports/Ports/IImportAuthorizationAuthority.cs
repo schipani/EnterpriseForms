@@ -109,7 +109,8 @@ public sealed record AuthorityImportAuthorization(
     IReadOnlyList<AuthorityImportAuthorizedItem> Items,
     Guid CorrelationId,
     int SourceWithheldDocumentCount = 0,
-    string? AcknowledgedPartialSourceManifestSha256Hex = null);
+    string? AcknowledgedPartialSourceManifestSha256Hex = null,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>CheckImport from the bound session; <c>ItemPaths</c> (at most 100) selects the approved items returned.</summary>
 public sealed record AuthorityCheckImportRequest(Guid OrganizationId, string SessionDigestBase64, IReadOnlyList<string>? ItemPaths = null);
@@ -155,7 +156,8 @@ public sealed record AuthorityImportEvidence(
     long AuthorizationRevision,
     long ContentIntegrityRevision,
     Guid CorrelationId,
-    int SourceWithheldDocumentCount = 0);
+    int SourceWithheldDocumentCount = 0,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>One item of a RegisterImportedRecords batch (must equal its approved item; a root of a team-owned import names the bound team).</summary>
 public sealed record AuthorityImportedRecordRegistration(

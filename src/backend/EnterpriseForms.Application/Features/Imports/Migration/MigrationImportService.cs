@@ -323,14 +323,18 @@ public sealed class MigrationImportService(
         // BL-DOCSEC-01 DS-2a review M1 (owner decision): a partial package (the verified signed manifest withheld document versions) is approved
         // only with the approver's explicit acknowledgement of exactly its manifest digest. The Authority checks it against its own publication
         // (withheld count and digest) and keeps it with the approval; every step requires it.
+        // Owner decision C-255: a package that left challenged records out (the sealed governance block's count, which the Authority also holds
+        // for the export) is partial in the same way and needs the same acknowledgement.
         var withheld = package.WithheldDocumentCount;
-        if (withheld > 0 && request.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256)
+        var excluded = package.ExcludedChallengedRecordCount;
+        var partial = withheld > 0 || excluded > 0;
+        if (partial && request.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256)
         {
             throw new BusinessException(ImportErrorCodes.PartialSourceNotAcknowledged, 422,
-                "the package is partial: document versions were withheld from it; acknowledge exactly its manifest digest to approve the import");
+                "the package is partial: document versions were withheld or challenged records were excluded; acknowledge exactly its manifest digest to approve the import");
         }
 
-        var acknowledged = withheld > 0 ? package.Statement.ManifestSha256 : null;
+        var acknowledged = partial ? package.Statement.ManifestSha256 : null;
         var approval = await identities.ApproveAsync(context.ToDelegatedUser(), new AuthorityApproveImportIdentityMappingRequest(context.OrganizationId, jobId, job.IdentityMappingDigestHex, targets,
             ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp), package.Statement.ExportAuthorizationId, package.Statement.ManifestSha256, acknowledged), cancellationToken).ConfigureAwait(false);
         if (approval.MappingDigestHex != job.IdentityMappingDigestHex || approval.MigrationImportJobId != jobId)
@@ -338,9 +342,9 @@ public sealed class MigrationImportService(
             throw new BusinessException(MigrationImportErrorCodes.MappingInvalid, 409, "the Authority approved a different mapping; reload and approve again");
         }
 
-        if (approval.SourceWithheldDocumentCount != withheld || approval.AcknowledgedPartialPackageManifestSha256Hex != acknowledged)
+        if (approval.SourceWithheldDocumentCount != withheld || approval.SourceExcludedChallengedRecordCount != excluded || approval.AcknowledgedPartialPackageManifestSha256Hex != acknowledged)
         {
-            throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's mapping approval did not match the package's withheld documents");
+            throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's mapping approval did not match the package's withheld documents and excluded records");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -356,7 +360,7 @@ public sealed class MigrationImportService(
         tracked.AcknowledgedPartialPackageManifestSha256Hex = acknowledged;
         Transition(tracked, MigrationImportJobStates.MappingApproved, null);
         AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.MigrationImportMappingApproved, "migration identity mapping approved by the Authority", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
-            metadata: new { migrationImportJobId = jobId, mappingDigest = approval.MappingDigestHex, mappedTargetCount = approval.MappedTargetCount, ownerMappingCount = approval.OwnerMappingCount, ignoredClaimCount = tracked.IgnoredClaimCount, withheldDocumentCount = approval.SourceWithheldDocumentCount, excludedChallengedRecordCount = package.ExcludedChallengedRecordCount });
+            metadata: new { migrationImportJobId = jobId, mappingDigest = approval.MappingDigestHex, mappedTargetCount = approval.MappedTargetCount, ownerMappingCount = approval.OwnerMappingCount, ignoredClaimCount = tracked.IgnoredClaimCount, withheldDocumentCount = approval.SourceWithheldDocumentCount, excludedChallengedRecordCount = approval.SourceExcludedChallengedRecordCount });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToResponse(tracked);
     }
@@ -389,7 +393,7 @@ public sealed class MigrationImportService(
 
         // BL-DOCSEC-01 DS-2a review M1: every step of a partial package (the verified signed manifest withheld document versions) requires the
         // acknowledgement of exactly its manifest digest recorded with the Authority's approval (retries and re-runs included).
-        if (package.WithheldDocumentCount > 0 ? job.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256 : job.AcknowledgedPartialPackageManifestSha256Hex is not null)
+        if (package.IsPartial ? job.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256 : job.AcknowledgedPartialPackageManifestSha256Hex is not null)
         {
             throw new BusinessException(ImportErrorCodes.PartialSourceNotAcknowledged, 409, "the package is partial and its approval does not acknowledge it; approve the mapping again with the acknowledgement");
         }
@@ -432,7 +436,7 @@ public sealed class MigrationImportService(
         if (done)
         {
             // BL-DOCSEC-01 DS-2a review M1: a partial package (the verified package's withheld count, not a stored value) never completes fully.
-            var state = progress.Failed.Count == 0 && progress.Notes.Count == 0 && progress.SkippedDocumentCount == 0 && progress.SkippedValueCount == 0 && package.WithheldDocumentCount == 0
+            var state = progress.Failed.Count == 0 && progress.Notes.Count == 0 && progress.SkippedDocumentCount == 0 && progress.SkippedValueCount == 0 && !package.IsPartial
                 ? MigrationImportJobStates.Completed : MigrationImportJobStates.PartiallyCompleted;
             Transition(tracked, state, null);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, state == MigrationImportJobStates.Completed ? AuditActions.MigrationImportCompleted : AuditActions.MigrationImportPartiallyCompleted,
@@ -1269,7 +1273,7 @@ public sealed class MigrationImportService(
             job.LastErrorCode, job.CreatedOn, job.TerminalOn,
             progress.Failed.Concat(progress.Notes).Select(f => new MigrationImportIssueResponse(f.Key, f.Value))
                 .Concat(progress.WithheldDocumentsByRecord.Keys.Order().Select(id => new MigrationImportIssueResponse(id, MigrationImportErrorCodes.DocumentsWithheld))).Take(200).ToList(),
-            job.WithheldDocumentCount, job.WithheldDocumentCount > 0, job.PackageManifestSha256);
+            job.WithheldDocumentCount, job.WithheldDocumentCount > 0 || progress.ExcludedChallengedRecordCount > 0, job.PackageManifestSha256);
     }
 
     /// <summary>The operation and time budget of one step, and the provenance rows the step produced.</summary>

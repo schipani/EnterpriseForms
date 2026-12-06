@@ -251,7 +251,7 @@ export const en = {
   "errors.code.IMPORT_OWNER_NOT_AVAILABLE": "The owner team is not a team of which the importer is an active member",
   "errors.code.IMPORT_PARENT_MISSING": "A child record's parent is missing from the source",
   "errors.code.IMPORT_PARENT_NOT_REGISTERED": "A child's parent item is not registered under this import authorization yet",
-  "errors.code.IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED": "The package is partial: confirm that you accept the withheld documents before approving",
+  "errors.code.IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED": "The package is partial: confirm that you accept the withheld documents and the excluded records before approving",
   "errors.code.IMPORT_PARTS_TAMPERED": "Parts of the source were altered",
   "errors.code.IMPORT_PART_MISSING": "A part of the source is missing",
   "errors.code.IMPORT_PERMISSION_REQUIRED": "Permission to import and to create records is required on every form of the import",

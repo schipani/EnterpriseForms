@@ -2247,6 +2247,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("session_rebind_count");
 
+                    b.Property<int>("SourceExcludedChallengedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_excluded_challenged_record_count");
+
                     b.Property<Guid?>("SourceExportAuthorizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_export_authorization_id");
@@ -2284,7 +2288,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_import_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
 
-                            t.HasCheckConstraint("ck_import_authorization_source", "(source_export_authorization_id IS NULL) = (source_manifest_sha256 IS NULL) AND (source_manifest_sha256 IS NULL OR octet_length(source_manifest_sha256) = 32) AND source_withheld_document_count >= 0 AND (source_withheld_document_count = 0 OR source_export_authorization_id IS NOT NULL) AND (source_withheld_document_count > 0) = (acknowledged_partial_source_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_source_manifest_sha256 IS NULL OR acknowledged_partial_source_manifest_sha256 = source_manifest_sha256)");
+                            t.HasCheckConstraint("ck_import_authorization_source", "(source_export_authorization_id IS NULL) = (source_manifest_sha256 IS NULL) AND (source_manifest_sha256 IS NULL OR octet_length(source_manifest_sha256) = 32) AND source_withheld_document_count >= 0 AND source_excluded_challenged_record_count >= 0 AND ((source_withheld_document_count = 0 AND source_excluded_challenged_record_count = 0) OR source_export_authorization_id IS NOT NULL) AND (source_withheld_document_count > 0 OR source_excluded_challenged_record_count > 0) = (acknowledged_partial_source_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_source_manifest_sha256 IS NULL OR acknowledged_partial_source_manifest_sha256 = source_manifest_sha256)");
                         });
                 });
 
@@ -2460,6 +2464,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("package_manifest_sha256");
 
+                    b.Property<int>("SourceExcludedChallengedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_excluded_challenged_record_count");
+
                     b.Property<Guid>("SourceExportAuthorizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_export_authorization_id");
@@ -2490,7 +2498,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
 
-                            t.HasCheckConstraint("ck_import_identity_mapping_approval_partial", "source_withheld_document_count >= 0 AND (source_withheld_document_count > 0) = (acknowledged_partial_package_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_package_manifest_sha256 IS NULL OR acknowledged_partial_package_manifest_sha256 = package_manifest_sha256)");
+                            t.HasCheckConstraint("ck_import_identity_mapping_approval_partial", "source_withheld_document_count >= 0 AND source_excluded_challenged_record_count >= 0 AND (source_withheld_document_count > 0 OR source_excluded_challenged_record_count > 0) = (acknowledged_partial_package_manifest_sha256 IS NOT NULL) AND (acknowledged_partial_package_manifest_sha256 IS NULL OR acknowledged_partial_package_manifest_sha256 = package_manifest_sha256)");
                         });
                 });
 

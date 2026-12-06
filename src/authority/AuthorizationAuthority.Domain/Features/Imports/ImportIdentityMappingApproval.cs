@@ -54,8 +54,16 @@ public sealed class ImportIdentityMappingApproval
     public int SourceWithheldDocumentCount { get; set; }
 
     /// <summary>
+    /// BL-DOCSEC-01 DS-2a (owner decision C-255): the challenged records the package's export left out (the Authority's own
+    /// <c>excluded_challenged_record_count</c> of <see cref="SourceExportAuthorizationId"/>, which the sealed governance block must equal; read at
+    /// approval). Above zero the package is partial, as for withheld documents.
+    /// </summary>
+    public int SourceExcludedChallengedRecordCount { get; set; }
+
+    /// <summary>
     /// The approver's explicit acknowledgement that the package is partial: the manifest digest acknowledged, equal to
-    /// <see cref="PackageManifestSha256"/>. Present exactly when <see cref="SourceWithheldDocumentCount"/> is above zero.
+    /// <see cref="PackageManifestSha256"/>. Present exactly when <see cref="SourceWithheldDocumentCount"/> or
+    /// <see cref="SourceExcludedChallengedRecordCount"/> is above zero.
     /// </summary>
     public byte[]? AcknowledgedPartialPackageManifestSha256 { get; set; }
 }

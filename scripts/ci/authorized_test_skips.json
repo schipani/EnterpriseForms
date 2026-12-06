@@ -358,6 +358,12 @@
     },
     {
       "project": "AuthorizationAuthority.Tests",
+      "test": "AuthorizationAuthority.Tests.JournalVerificationPostgresIntegrationTests.DocSecMappingApprovalPartialAcknowledgementIsShapedByTheDatabase",
+      "reason": "SECBL01_* not set (run scripts/dev/sec-bl-01-wp2-azurite-integration.ps1)",
+      "justification": "BL-DOCSEC-01 DS-2a (C-255) environment-dependent real-store integration test (JournalVerificationPostgresIntegrationTests.DocSecMappingApprovalPartialAcknowledgementIsShapedByTheDatabase); requires the disposable PostgreSQL AuthorityDb with the real Authority migrations and runtime grants plus separate Azurite archive and checkpoint instances, provisioned by scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1, which exports the SECBL01_* variables; never on hosted CI runners. Synthetic data only; Development/Testing evidence. This authorization does not record a pass; the test stays subject to on-demand verification and to the applicable release acceptance requirements (ADR-PB-003, PB-12)."
+    },
+    {
+      "project": "AuthorizationAuthority.Tests",
       "test": "AuthorizationAuthority.Tests.JournalVerificationPostgresIntegrationTests.G08ForgedDeliveryStateByJ1OrJ2NeverReopensTheRealGate",
       "reason": "SECBL01_* not set (run scripts/dev/sec-bl-01-wp2-azurite-integration.ps1)",
       "justification": "SEC-BL-01 G08 (A-7) environment-dependent real-store integration test (JournalVerificationPostgresIntegrationTests.G08ForgedDeliveryStateByJ1OrJ2NeverReopensTheRealGate); requires the disposable PostgreSQL AuthorityDb plus separate Azurite archive and checkpoint instances, provisioned by scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1, which exports the SECBL01_* variables; never on hosted CI runners. Recorded verification: docs/evidence/sec-bl-01-wp7a/pg-run-1/ and docs/evidence/sec-bl-01-wp7a/pg-run-2/ (WP-7A run of record, 203 tests, 0 failed). The test stays subject to on-demand verification and to the applicable release acceptance requirements (ADR-PB-003, PB-12); this authorization does not record a pass, and SEC-BL-01 and PD-15 remain OPEN."

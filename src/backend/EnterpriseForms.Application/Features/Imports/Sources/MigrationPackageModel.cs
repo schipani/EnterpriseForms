@@ -123,6 +123,13 @@ public sealed record MigrationPackage(
     /// </summary>
     public int WithheldDocumentCount => WithheldDocuments?.Count ?? 0;
 
+    /// <summary>
+    /// Owner decision C-255: a package is partial when it withheld document versions or left challenged records out
+    /// (<see cref="ExcludedChallengedRecordCount"/>, the sealed governance block's count). Its approval needs the acknowledgement of its
+    /// manifest digest, and its import is never complete.
+    /// </summary>
+    public bool IsPartial => WithheldDocumentCount > 0 || ExcludedChallengedRecordCount > 0;
+
     public int HistoryRevisionCount => Records.Sum(r => r.History.Count);
 }
 

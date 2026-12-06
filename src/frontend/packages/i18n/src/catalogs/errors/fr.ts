@@ -247,7 +247,7 @@ export const fr = {
   "errors.code.IMPORT_OWNER_NOT_AVAILABLE": "L'équipe propriétaire n'est pas une équipe dont la personne qui importe est un membre actif",
   "errors.code.IMPORT_PARENT_MISSING": "La fiche parente d'une fiche enfant est absente de la source",
   "errors.code.IMPORT_PARENT_NOT_REGISTERED": "L'élément parent d'un enfant n'est pas encore inscrit sous cette autorisation d'importation",
-  "errors.code.IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED": "Le paquet est partiel : confirmez que vous acceptez les documents exclus avant d'approuver",
+  "errors.code.IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED": "Le paquet est partiel : confirmez que vous acceptez les documents exclus et les fiches exclues avant d'approuver",
   "errors.code.IMPORT_PARTS_TAMPERED": "Des parties de la source ont été altérées",
   "errors.code.IMPORT_PART_MISSING": "Une partie de la source est manquante",
   "errors.code.IMPORT_PERMISSION_REQUIRED": "L'autorisation d'importer et de créer des fiches est requise pour chaque formulaire de l'importation",

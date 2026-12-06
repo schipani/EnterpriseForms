@@ -360,7 +360,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             || (job.AuthorityImportAuthorizationId is not null && !(revocationConfirmed && IsCompleteEvidence(job, evidence)))
             // BL-DOCSEC-01 DS-2a review M1 (owner decision): a partial package's import is never complete. The Authority's withheld count
             // decides; the job's dry-run hint can only make the outcome partial, never complete.
-            || (evidence as ImportEvidenceItems)?.SourceWithheldDocumentCount > 0 || job.SourceWithheldDocumentCount > 0;
+            || (evidence as ImportEvidenceItems)?.SourceWithheldDocumentCount > 0 || (evidence as ImportEvidenceItems)?.SourceExcludedChallengedRecordCount > 0 || job.SourceWithheldDocumentCount > 0;
         var to = terminalState == ImportJobStates.Completed && incomplete ? ImportJobStates.PartiallyCompleted : terminalState;
         if (totals.QuarantinedHeadCount > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
         {
@@ -477,6 +477,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             {
                 importJobId, committedItemCount = committed, dataErrorItemCount = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.DataError), rejectedDocumentCount = rejectedDocuments, reasonCode,
                 withheldDocumentCount = Math.Max((evidence as ImportEvidenceItems)?.SourceWithheldDocumentCount ?? 0, tracked.SourceWithheldDocumentCount),
+                excludedChallengedRecordCount = (evidence as ImportEvidenceItems)?.SourceExcludedChallengedRecordCount ?? 0,
             }, to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted or ImportJobStates.Cancelled ? "Success" : "Denied");
             if (to != ImportJobStates.Cancelled)
             {
@@ -562,6 +563,9 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
     /// </summary>
     public int SourceWithheldDocumentCount { get; private set; }
 
+    /// <summary>BL-DOCSEC-01 DS-2a (C-255): the challenged records the source export left out, as the Authority holds them; above zero the outcome is never Completed.</summary>
+    public int SourceExcludedChallengedRecordCount { get; private set; }
+
     internal void ObserveAuthorizationState(AuthorityImportEvidence page)
     {
         ArgumentNullException.ThrowIfNull(page);
@@ -575,6 +579,7 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
 
         authorizationObserved = true;
         SourceWithheldDocumentCount = page.SourceWithheldDocumentCount;
+        SourceExcludedChallengedRecordCount = page.SourceExcludedChallengedRecordCount;
         AuthorizationRevokedOn = page.RevokedOn;
         AuthorizationRevocationReasonCode = page.RevokedOn is null ? null : page.RevocationReasonCode;
         AuthorizationExpiresOn = page.ExpiresOn;

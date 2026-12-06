@@ -29,7 +29,8 @@ public sealed record AuthorityApproveImportIdentityMappingRequest(Guid Organizat
     Guid? SourceExportAuthorizationId = null, string? PackageManifestSha256Hex = null, string? AcknowledgedPartialPackageManifestSha256Hex = null);
 
 public sealed record AuthorityImportIdentityMappingApproval(Guid OrganizationId, Guid MigrationImportJobId, string MappingDigestHex, Guid ApprovedByUserId, DateTimeOffset ApprovedOn,
-    int MappedTargetCount, int OwnerMappingCount, long AuthorizationRevision, Guid CorrelationId, int SourceWithheldDocumentCount = 0, string? AcknowledgedPartialPackageManifestSha256Hex = null);
+    int MappedTargetCount, int OwnerMappingCount, long AuthorizationRevision, Guid CorrelationId, int SourceWithheldDocumentCount = 0, string? AcknowledgedPartialPackageManifestSha256Hex = null,
+    int SourceExcludedChallengedRecordCount = 0);
 
 public interface IImportIdentityMappingAuthority
 {

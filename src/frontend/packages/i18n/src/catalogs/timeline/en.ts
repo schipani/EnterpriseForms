@@ -51,6 +51,7 @@ export const en = {
   "timeline.detailKey.entry_point": "Entry point",
   "timeline.detailKey.evaluated_on": "Evaluated on",
   "timeline.detailKey.evidence_database_time_utc": "Evidence database time UTC",
+  "timeline.detailKey.excluded_challenged_record_count": "Excluded challenged record count",
   "timeline.detailKey.executed_by_platform_operator_id": "Executed by platform operator ID",
   "timeline.detailKey.expected_mac_key_version": "Current MAC key version",
   "timeline.detailKey.expires_on": "Expires on",

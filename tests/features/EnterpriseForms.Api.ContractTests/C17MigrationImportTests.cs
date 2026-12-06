@@ -64,7 +64,7 @@ public sealed class C17MigrationImportTests
         Assert.Equal(MigrationImportJobStates.Completed, done.MigrationJobState);
         Assert.Equal((2, 3, 2, 4), (done.ImportedFormCount, done.PublishedVersionCount, done.ImportedRecordCount, done.ImportedRevisionCount));
         Assert.Equal(2, job.DocumentCount);
-        Assert.Equal(2, job.ExcludedChallengedRecordCount); // passphrase-protected records left out by the exporter: reported, not an error
+        Assert.Equal(0, job.ExcludedChallengedRecordCount); // a complete package: nothing left out by the exporter
         Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
 
         // Forms: new ids, the same stable keys; versions published in order with every source id rewritten.
@@ -294,7 +294,7 @@ public sealed class C17MigrationImportTests
         Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
         Assert.Equal((2, true, package.ManifestSha256Hex), (job.WithheldDocumentCount, job.PartialPackage, job.PackageManifestSha256Hex));
         Assert.Contains(job.Issues, i => i.SourceEntityId == package.Root && i.Code == MigrationImportErrorCodes.DocumentsWithheld);
-        Assert.Equal(2, job.ExcludedChallengedRecordCount);
+        Assert.Equal(0, job.ExcludedChallengedRecordCount);
 
         // Without the acknowledgement, or with the acknowledgement of another digest, the approval is refused before the Authority is asked.
         Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(job, ignoreAll: true))).ErrorCode);
@@ -315,9 +315,10 @@ public sealed class C17MigrationImportTests
     [Fact]
     public async Task BlDocSec01AnAcknowledgedPartialPackageImportsWithoutTheWithheldVersionsAndEndsPartiallyCompleted()
     {
-        using var package = new Package { WithheldVersions = 2 };
+        using var package = new Package { WithheldVersions = 2, ExcludedChallengedRecords = 3 };
         var world = new World(package);
         world.Identity.PublishedWithheldDocumentCount = 2;
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
         var job = await world.VerifiedAsync();
         await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
         Assert.Equal(package.ManifestSha256Hex, world.Identity.Accepted.Single().Request.AcknowledgedPartialPackageManifestSha256Hex);
@@ -325,7 +326,7 @@ public sealed class C17MigrationImportTests
 
         Assert.Equal(MigrationImportJobStates.PartiallyCompleted, done.MigrationJobState);
         Assert.Equal((2, true), (done.WithheldDocumentCount, done.PartialPackage));
-        Assert.Equal(2, done.ExcludedChallengedRecordCount);
+        Assert.Equal(3, done.ExcludedChallengedRecordCount);
         Assert.Equal(2, world.Documents.Sessions.Count); // the two included versions only
         Assert.Equal(0, done.SkippedDocumentCount);
         Assert.Contains(done.Issues, i => i.SourceEntityId == package.Root && i.Code == MigrationImportErrorCodes.DocumentsWithheld);
@@ -333,7 +334,82 @@ public sealed class C17MigrationImportTests
         // The audit evidence keeps both exclusion classifications (withheld Protected documents, excluded challenged records) as counts.
         var ended = world.Audit.Last();
         Assert.Contains("\"withheldDocumentCount\":2", ended.EventMetadataJson, StringComparison.Ordinal);
-        Assert.Contains("\"excludedChallengedRecordCount\":2", ended.EventMetadataJson, StringComparison.Ordinal);
+        Assert.Contains("\"excludedChallengedRecordCount\":3", ended.EventMetadataJson, StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- owner decision C-255: a package that excluded challenged records is partial
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyPartialPackageNeedsTheAcknowledgementOfItsManifestDigest()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 3 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
+        var job = await world.VerifiedAsync();
+        Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
+        Assert.Equal((0, 3, true, package.ManifestSha256Hex), (job.WithheldDocumentCount, job.ExcludedChallengedRecordCount, job.PartialPackage, job.PackageManifestSha256Hex));
+
+        // Without the acknowledgement, or with the acknowledgement of another digest, the approval is refused before the Authority is asked.
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(job, ignoreAll: true))).ErrorCode);
+        var current = await world.Service.GetAsync(Context(), job.MigrationImportJobId, Ct);
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(current, ignoreAll: true, new string('c', 64)))).ErrorCode);
+        Assert.Empty(world.Identity.Approvals);
+
+        // A modified client that skips the business check: the Authority refuses without the acknowledgement, or with another digest, of its own publication.
+        var user = new DelegatedUserContext("https://issuer.test", Importer.ToString("D"), Organization, "assertion");
+        var forged = new AuthorityApproveImportIdentityMappingRequest(Organization, job.MigrationImportJobId, new string('d', 64), [], "step-up", package.ExportAuthorizationId, package.ManifestSha256Hex);
+        Assert.Equal("IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Identity.ApproveAsync(user, forged, Ct))).ErrorCode);
+        Assert.Equal("IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Identity.ApproveAsync(user, forged with { AcknowledgedPartialPackageManifestSha256Hex = new string('c', 64) }, Ct))).ErrorCode);
+
+        // Nothing runs before an acknowledged approval.
+        await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct));
+        Assert.Equal(0, world.WriterCalls);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AnAcknowledgedChallengedOnlyPartialPackageImportsAndEndsPartiallyCompletedNeverComplete()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 3 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+        Assert.Equal(package.ManifestSha256Hex, world.Identity.Accepted.Single().Request.AcknowledgedPartialPackageManifestSha256Hex);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Equal(MigrationImportJobStates.PartiallyCompleted, done.MigrationJobState);
+        Assert.Equal((0, 3, true), (done.WithheldDocumentCount, done.ExcludedChallengedRecordCount, done.PartialPackage));
+        Assert.Equal(0, done.FailedItemCount + done.SkippedDocumentCount + done.SkippedValueCount); // nothing else is incomplete: only the exclusion makes it partial
+
+        // The mapping approval and the end of the import carry the Authority's count and the package's, never a complete outcome.
+        var approved = world.Audit.Single(e => e.EventMetadataJson.Contains("mappingDigest", StringComparison.Ordinal));
+        Assert.Contains("\"excludedChallengedRecordCount\":3", approved.EventMetadataJson, StringComparison.Ordinal);
+        var ended = world.Audit.Last();
+        Assert.Contains("\"withheldDocumentCount\":0", ended.EventMetadataJson, StringComparison.Ordinal);
+        Assert.Contains("\"excludedChallengedRecordCount\":3", ended.EventMetadataJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyStepWithoutTheRecordedAcknowledgementIsRefusedAndTheAuthorityCountMustAgree()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 2 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 2;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+
+        // A retry or resume after the acknowledgement was removed from the job (a BusinessDb write) is refused before anything is written.
+        world.StoredJobs.Single().AcknowledgedPartialPackageManifestSha256Hex = null;
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct))).ErrorCode);
+        Assert.Equal(0, world.WriterCalls);
+
+        // The Authority publishing a different count than the sealed package states is not accepted (the approval is refused, not recorded).
+        using var other = new Package { ExcludedChallengedRecords = 2 };
+        var disagreeing = new World(other);
+        disagreeing.Identity.PublishedExcludedChallengedRecordCount = 5;
+        var verified = await disagreeing.VerifiedAsync();
+        Assert.Equal("AUTHORITY_RESPONSE_INVALID", (await Assert.ThrowsAsync<BusinessException>(() => disagreeing.MapAndApproveAsync(verified, ignoreAll: true, other.ManifestSha256Hex))).ErrorCode);
+        Assert.Null(disagreeing.StoredJobs.Single().AcknowledgedPartialPackageManifestSha256Hex);
     }
 
     [Fact]
@@ -416,6 +492,9 @@ public sealed class C17MigrationImportTests
 
         /// <summary>BL-DOCSEC-01 DS-2a review M1: the number of Protected document versions the signed manifest withholds (a partial package).</summary>
         public int WithheldVersions { get; set; }
+
+        /// <summary>Owner decision C-255: the challenged records the export left out (the sealed governance block's count). Above zero the package is partial.</summary>
+        public int ExcludedChallengedRecords { get; set; }
 
         /// <summary>When set, the root record entry states this withheld count instead of the manifest's.</summary>
         public int? RecordWithheldCountOverride { get; set; }
@@ -593,7 +672,7 @@ public sealed class C17MigrationImportTests
                 },
                 entries = listed,
                 lossy = false,
-                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 2 },
+                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = ExcludedChallengedRecords },
                 definitions = new[]
                 {
                     new { formDefinitionId = CaseForm, entryName = "definitions/forms/" + CaseForm.ToString("D") + ".json", versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, entryName = "definitions/versions/" + CaseV1.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV1Layout) }, new { formVersionId = CaseV2, versionNumber = 2, entryName = "definitions/versions/" + CaseV2.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV2Layout) } } },
@@ -772,6 +851,9 @@ public sealed class C17MigrationImportTests
         /// <summary>BL-DOCSEC-01 DS-2a review M1: the withheld count the Authority holds for the published package (its own publication).</summary>
         public int PublishedWithheldDocumentCount { get; set; }
 
+        /// <summary>Owner decision C-255: the excluded challenged record count the Authority holds for the published package (its own export row).</summary>
+        public int PublishedExcludedChallengedRecordCount { get; set; }
+
         /// <summary>The approvals the fake Authority persisted (review C17-M7), with their approver.</summary>
         public List<(AuthorityApproveImportIdentityMappingRequest Request, Guid Approver)> Accepted { get; } = [];
 
@@ -806,16 +888,17 @@ public sealed class C17MigrationImportTests
 
             // The real ApproveImportIdentityMapping (DS-2a review M1): a partial publication requires the acknowledgement of exactly the published
             // manifest digest (a journaled 422 refusal otherwise); an acknowledgement of a complete publication is invalid.
-            if (PublishedWithheldDocumentCount > 0 ? request.AcknowledgedPartialPackageManifestSha256Hex != request.PackageManifestSha256Hex : request.AcknowledgedPartialPackageManifestSha256Hex is not null)
+            var partial = PublishedWithheldDocumentCount > 0 || PublishedExcludedChallengedRecordCount > 0;
+            if (partial ? request.AcknowledgedPartialPackageManifestSha256Hex != request.PackageManifestSha256Hex : request.AcknowledgedPartialPackageManifestSha256Hex is not null)
             {
-                throw new AuthorityClientException(PublishedWithheldDocumentCount > 0 ? "IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED" : "IMPORT_APPROVAL_INVALID", 422, false);
+                throw new AuthorityClientException(partial ? "IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED" : "IMPORT_APPROVAL_INVALID", 422, false);
             }
 
             Accepted.Add((request, approver));
 
             return Task.FromResult(new AuthorityImportIdentityMappingApproval(request.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, approver, DateTimeOffset.UtcNow,
                 request.Targets.Count, request.Targets.Count(t => t.IsOwnerMapping), 7, Guid.CreateVersion7(), PublishedWithheldDocumentCount,
-                PublishedWithheldDocumentCount > 0 ? request.AcknowledgedPartialPackageManifestSha256Hex : null));
+                partial ? request.AcknowledgedPartialPackageManifestSha256Hex : null, PublishedExcludedChallengedRecordCount));
         }
 
         private bool Active(DelegatedUserContext user, AuthorityImportIdentityMappingTarget target) => user.OrganizationId == Organization && ActivePrincipals.Contains(target.TargetPrincipalId);

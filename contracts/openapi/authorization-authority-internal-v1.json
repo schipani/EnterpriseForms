@@ -11474,6 +11474,15 @@
               "null",
               "string"
             ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -11752,6 +11761,15 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -11879,6 +11897,15 @@
               "null",
               "string"
             ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },

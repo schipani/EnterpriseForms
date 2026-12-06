@@ -121,7 +121,9 @@ export. The rules:
   (organization, published manifest digest, published withheld count) and keeps the count and the acknowledgement with the
   authorization (`IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` otherwise, a journaled refusal). Every execution step re-reads the sealed
   archive and requires the Authority-held acknowledgement; the import ends `PartiallyCompleted` and reports the withheld count, never
-  complete.
+  complete. Owner decision C-255: an export that left challenged records out is partial for the importer too. The Authority checks the same
+  acknowledgement against its own excluded challenged record count of the export and stores that count beside the withheld count; a
+  C13 archive reader refuses a governance package, so a C13 source cannot carry exclusions, and the check is defence in depth there.
 - A withheld document that becomes releasable after generation stays withheld: the delivered package does not change, and an export
   download re-evaluates only the included documents (`EXPORT_DOCUMENT_SECURITY_CHANGED` when one of them changed level or registration).
 

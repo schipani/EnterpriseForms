@@ -373,7 +373,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_OWNER_NOT_AVAILABLE` | — | — | The owner team is not a team of which the importer is an active member | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
 | `IMPORT_PARENT_MISSING` | — | — | Import parent missing | L-BE-TEXT (Imports) |
 | `IMPORT_PARENT_NOT_REGISTERED` | — | — | A child's parent item is not registered under this import authorization yet | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
-| `IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` | — | — | The package is partial: confirm that you accept the withheld documents before approving | L-BE-TEXT (Imports, BL-DOCSEC-01 DS-2a); Authority pass-through (ImportErrorCodes) |
+| `IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` | — | — | The package is partial: confirm that you accept the withheld documents and the excluded records before approving | L-BE-TEXT (Imports, BL-DOCSEC-01 DS-2a); Authority pass-through (ImportErrorCodes) |
 | `IMPORT_PARTS_TAMPERED` | — | — | Import parts tampered | L-BE-TEXT (Imports) |
 | `IMPORT_PART_MISSING` | — | — | Import part missing | L-BE-TEXT (Imports) |
 | `IMPORT_PERMISSION_REQUIRED` | — | — | Import_records and create_record are required on every form of the import | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
@@ -1563,6 +1563,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `entry_point` | timelineDetailKey | Entry point | L-BE-TEXT |
 | `evaluated_on` | timelineDetailKey | Evaluated on | L-BE-TEXT |
 | `evidence_database_time_utc` | timelineDetailKey | Evidence database time utc | L-BE-TEXT |
+| `excluded_challenged_record_count` | timelineDetailKey | Excluded challenged record count | L-BE-TEXT |
 | `executed_by_platform_operator_id` | timelineDetailKey | Executed by platform operator id | L-BE-TEXT |
 | `expected_mac_key_version` | timelineDetailKey | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expires_on` | timelineDetailKey | Expires on | L-BE-TEXT |

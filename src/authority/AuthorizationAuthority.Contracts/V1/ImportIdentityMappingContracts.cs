@@ -41,9 +41,10 @@ public sealed record ImportIdentityMappingResolution(IReadOnlyList<ImportIdentit
 /// the approver to be an Organization Owner (<c>IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED</c>); the approver needs the designer role (a migration
 /// import creates forms).
 /// <para>
-/// BL-DOCSEC-01 DS-2a (owner decision, review M1): when the package withheld document versions (the export's published withheld count),
-/// <c>AcknowledgedPartialPackageManifestSha256Hex</c> must be exactly <c>PackageManifestSha256Hex</c> (422
-/// <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>); otherwise it must be absent. The approval keeps the count and the acknowledgement.
+/// BL-DOCSEC-01 DS-2a (owner decisions, review M1 and C-255): when the package withheld document versions (the export's published withheld
+/// count) or left challenged records out (the export's own excluded challenged record count), <c>AcknowledgedPartialPackageManifestSha256Hex</c>
+/// must be exactly <c>PackageManifestSha256Hex</c> (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>); otherwise it must be absent. The
+/// approval keeps both counts and the acknowledgement.
 /// </para>
 /// </summary>
 public sealed record ApproveImportIdentityMappingRequest(
@@ -69,4 +70,5 @@ public sealed record ImportIdentityMappingApproval(
     Guid? ImportIdentityMappingApprovalId = null,
     DateTimeOffset? ApprovalExpiresOn = null,
     int SourceWithheldDocumentCount = 0,
-    string? AcknowledgedPartialPackageManifestSha256Hex = null);
+    string? AcknowledgedPartialPackageManifestSha256Hex = null,
+    int SourceExcludedChallengedRecordCount = 0);

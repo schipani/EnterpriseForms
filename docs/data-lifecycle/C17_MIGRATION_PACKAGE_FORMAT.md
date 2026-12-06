@@ -236,5 +236,10 @@ imported-provenance marker; original actor and time remain provenance metadata (
    digest and withheld count) and keeps both (`IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` otherwise); every import step requires the
    recorded acknowledgement; affected records are reported with `MIGRATION_IMPORT_DOCUMENTS_WITHHELD`; the import ends
    `PartiallyCompleted`, and its outcome and audit evidence keep the withheld count and the excluded challenged record count.
+   A package whose governance block lists excluded challenged records (`governance.excludedChallengedRecordCount` above zero) is partial
+   in the same way (owner decision C-255), though it withheld no document: it needs the same acknowledgement of exactly its manifest
+   digest, the Authority compares it with its own `excluded_challenged_record_count` of the export (the count the sealed governance block
+   must equal at publication, never a business value) and stores that count beside the withheld count, and the import ends
+   `PartiallyCompleted`, never complete or full fidelity.
 4. Cross-organization: `governance.targetOrganizationId` must equal the importing organization, otherwise the package is for the same
    organization only. A valid signature proves origin and integrity; **it confers no permission** in the importing organization.

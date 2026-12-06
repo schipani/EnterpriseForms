@@ -33,13 +33,13 @@ public sealed class ImportAuthorizationServiceTests
 
     // ---------------------------------------------------------------- BL-DOCSEC-01 DS-2a review M1: partial archive sources
 
-    private (Guid Export, string ManifestHex) PublishedExport(int withheld, Guid? organization = null)
+    private (Guid Export, string ManifestHex) PublishedExport(int withheld, Guid? organization = null, int excluded = 0)
     {
         var manifest = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
         var export = Guid.CreateVersion7();
         world.Store.ExportAuthorizations.Add(new AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization
         {
-            ExportAuthorizationId = export, OrganizationId = organization ?? world.Org, ExportJobId = Guid.CreateVersion7(), PublishedManifestSha256 = manifest, PublishedWithheldDocumentCount = withheld,
+            ExportAuthorizationId = export, OrganizationId = organization ?? world.Org, ExportJobId = Guid.CreateVersion7(), PublishedManifestSha256 = manifest, PublishedWithheldDocumentCount = withheld, ExcludedChallengedRecordCount = excluded,
         });
         return (export, ImportWorld.Hex(manifest));
     }
@@ -72,6 +72,31 @@ public sealed class ImportAuthorizationServiceTests
         Assert.Equal((2, manifest), (check.SourceWithheldDocumentCount, check.AcknowledgedPartialSourceManifestSha256Hex));
         var evidence = await world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Importer), new ImportEvidenceRequest(world.Org, job), Guid.CreateVersion7(), Ct);
         Assert.Equal(2, evidence.SourceWithheldDocumentCount);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyPartialSourceIsApprovedOnlyWithTheAcknowledgementOfItsPublishedManifestDigest()
+    {
+        // Owner decision C-255: no document was withheld, but the export left two challenged records out (the Authority's own count).
+        var (export, manifest) = PublishedExport(withheld: 0, excluded: 2);
+        ApproveImportRequest Request(string? acknowledged, string? source = null, Guid? job = null) =>
+            world.Approval([world.Root(1, "r/1")], job: job) with { SourceExportAuthorizationId = export, SourceManifestSha256Hex = source ?? manifest, AcknowledgedPartialSourceManifestSha256Hex = acknowledged };
+
+        await RefusedAsync(() => world.ApproveAsync(Request(null)), ImportErrorCodes.PartialSourceNotAcknowledged);
+        await RefusedAsync(() => world.ApproveAsync(Request(ImportWorld.RandomHex())), ImportErrorCodes.PartialSourceNotAcknowledged);
+        Assert.Empty(world.Store.ImportAuthorizations);
+
+        var job = Guid.CreateVersion7();
+        var result = await world.ApproveAsync(Request(manifest, job: job));
+        Assert.Equal((0, 2, manifest), (result.SourceWithheldDocumentCount, result.SourceExcludedChallengedRecordCount, result.AcknowledgedPartialSourceManifestSha256Hex));
+        var stored = Assert.Single(world.Store.ImportAuthorizations);
+        Assert.Equal((0, 2, manifest), (stored.SourceWithheldDocumentCount, stored.SourceExcludedChallengedRecordCount, ImportWorld.Hex(stored.AcknowledgedPartialSourceManifestSha256!)));
+
+        // Every later read (the step re-check) returns the Authority-held counts and acknowledgement; none can drop them.
+        var check = await world.Service.CheckAsync(ImportWorld.Actor(world.Importer), result.ImportAuthorizationId, new CheckImportRequest(world.Org, world.Sessions[world.Importer]), Guid.CreateVersion7(), Ct);
+        Assert.Equal((0, 2, manifest), (check.SourceWithheldDocumentCount, check.SourceExcludedChallengedRecordCount, check.AcknowledgedPartialSourceManifestSha256Hex));
+        var evidence = await world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Importer), new ImportEvidenceRequest(world.Org, job), Guid.CreateVersion7(), Ct);
+        Assert.Equal((0, 2), (evidence.SourceWithheldDocumentCount, evidence.SourceExcludedChallengedRecordCount));
     }
 
     [Fact]

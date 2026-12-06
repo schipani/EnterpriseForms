@@ -188,7 +188,7 @@ public sealed class ImportExecutionService(
 
         if (authorization.ImportJobId != job.ImportJobId || authorization.DryRunDigestHex != plan.DryRunDigestHex || authorization.ApprovedItemSetDigestHex != plan.ApprovedItemSetDigestHex
             || authorization.PartsDigestHex != job.PartsDigestHex || authorization.JobSeedDigestHex != job.JobSeedDigestHex
-            || authorization.SourceWithheldDocumentCount != withheld || authorization.AcknowledgedPartialSourceManifestSha256Hex != (withheld > 0 ? archive!.ManifestSha256 : null))
+            || authorization.SourceWithheldDocumentCount != withheld || authorization.SourceExcludedChallengedRecordCount != 0 || authorization.AcknowledgedPartialSourceManifestSha256Hex != (withheld > 0 ? archive!.ManifestSha256 : null))
         {
             throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's import authorization did not match the approval");
         }

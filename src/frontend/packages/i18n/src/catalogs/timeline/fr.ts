@@ -49,6 +49,7 @@ export const fr = {
   "timeline.detailKey.entry_point": "Point d'entrée",
   "timeline.detailKey.evaluated_on": "Évalué le",
   "timeline.detailKey.evidence_database_time_utc": "Heure de la base de données de la preuve (UTC)",
+  "timeline.detailKey.excluded_challenged_record_count": "Nombre de fiches à phrase de passe exclues",
   "timeline.detailKey.executed_by_platform_operator_id": "Identifiant de l'opérateur de plateforme ayant exécuté",
   "timeline.detailKey.expected_mac_key_version": "Version actuelle de la clé MAC",
   "timeline.detailKey.expires_on": "Expire le",
