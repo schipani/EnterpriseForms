@@ -307,7 +307,9 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
                 HttpStatusCode.NotFound => "NOT_FOUND",
                 _ => "AUTHORITY_ERROR",
             });
-            throw new AuthorityClientException(code, status is 401 or 403 or 404 or 409 or 422 or 423 or 429 ? status : 503, error?.Retryable ?? status >= 500, error?.Detail)
+            // Any status not listed stays a fail-closed 503, except a PIN rule refusal: the person's input error keeps its 400.
+            var passesThrough = status is 401 or 403 or 404 or 409 or 422 or 423 or 429 || (status == 400 && DocumentSecurityErrorCodes.PinRuleRefusals.Contains(code));
+            throw new AuthorityClientException(code, passesThrough ? status : 503, error?.Retryable ?? status >= 500, error?.Detail)
             {
                 ConditionNumber = error?.ConditionNumber,
                 LimitKind = error?.LimitKind,

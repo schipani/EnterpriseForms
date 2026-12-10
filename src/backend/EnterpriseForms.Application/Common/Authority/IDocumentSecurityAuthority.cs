@@ -61,6 +61,22 @@ public static class DocumentSecurityErrorCodes
 
     /// <summary>The business code of a document whose content-release decision could not be obtained (fail closed).</summary>
     public const string DecisionUnavailable = "DOCUMENT_SECURITY_DECISION_UNAVAILABLE";
+
+    /// <summary>
+    /// The Authority's PIN rule refusals (400, one rule each; mirrors <c>DocumentPinRuleCodes</c> of the Authority contracts). They are the
+    /// person's input error, not an Authority failure, so they keep their 400 and code end to end (the browser explains the rule and lets
+    /// the person choose another PIN). Before this they became 503 AUTHORITY_UNAVAILABLE, so a weak PIN looked like an outage and the
+    /// upload manager retried it as transient.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PinRuleRefusals = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "DOCUMENT_PIN_FORMAT_INVALID",
+        "DOCUMENT_PIN_ALL_SAME_DIGITS",
+        "DOCUMENT_PIN_SEQUENTIAL",
+        "DOCUMENT_PIN_REPEATED_PATTERN",
+        "DOCUMENT_PIN_DATE_SHAPED",
+        "DOCUMENT_PIN_TOO_COMMON",
+    };
 }
 
 /// <summary>A File field's published document-security settings (§9.4).</summary>
