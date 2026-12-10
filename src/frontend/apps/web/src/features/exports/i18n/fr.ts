@@ -136,7 +136,7 @@ export const fr = {
   "exports.before.notEncryptedOnDevice": "Un fichier téléchargé n'est pas chiffré sur votre appareil. Protégez-le comme les fiches elles-mêmes.",
   "exports.before.withdrawnOnChange": "Si une fiche incluse change avant que vous ne téléchargiez l'exportation, celle-ci est retirée et vous devez en lancer une nouvelle.",
   "exports.before.tabOpen": "L'exportation est préparée tant qu'Enterprise Forms est ouvert dans un onglet de ce navigateur, et se met en pause lorsque tous les onglets sont fermés.",
-  "exports.before.protectedWithheld": "Les documents protégés par un NIP ne font jamais partie d'une exportation. Ils sont indiqués comme exclus dans l'exportation et son manifeste signé; l'ensemble n'est alors pas une copie à fidélité complète.",
+  "exports.before.protectedWithheld": "Les documents protégés par un NIP ne font jamais partie d'une exportation. Ils sont indiqués comme exclus dans l'exportation et son manifeste signé ; l'ensemble n'est alors pas une copie à fidélité complète.",
   "exports.before.includes": { one: "Cette exportation comprend {count} fiche.", other: "Cette exportation comprend {count} fiches." },
   "exports.before.includesWithDocuments": { one: "Cette exportation comprend {count} fiche et {documents} ({size}).", other: "Cette exportation comprend {count} fiches et {documents} ({size})." },
   "exports.create.title": "Créer l'exportation",
