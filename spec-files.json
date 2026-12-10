@@ -144,8 +144,8 @@
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DOCUMENT_SECURITY_LEVELS_PROPOSAL.md",
-      "sha256": "3a90577f61a81459ea90dcd63b941b1e054fa5c52f2873e5a2fd24f7fe9b82a9",
-      "bytes": 221618
+      "sha256": "000c47b90e41cc979f9dda4836d449ae7098aa1ce156ad8682d8486406aff103",
+      "bytes": 222120
     },
     {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
@@ -1244,8 +1244,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "98dff2f9f47c878a26b6a0c283e8df87a81417312499242093d027d40785f20b",
-      "bytes": 262196
+      "sha256": "66f0932e51f1056544fbd520ec422ec6f8897b3aff1a8364fe07ab89e633dd02",
+      "bytes": 262906
     },
     {
       "path": "scripts/ci/canadian-spelling.json",

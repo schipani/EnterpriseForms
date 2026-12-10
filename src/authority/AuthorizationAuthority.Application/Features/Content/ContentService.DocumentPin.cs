@@ -1023,9 +1023,12 @@ public sealed partial class ContentService
         if (organization.AttemptFailureCount > PinLimits.CreationsPerOrganization)
         {
             var refusal = Limited(organization, now);
-            if (organization.AlertLastRaisedOn is null || organization.AlertLastRaisedOn < organization.AttemptWindowStartedOn)
+            // The alert marker of this row is its lockout column (the creation scopes never lock out): the end of the window whose ceiling alert was raised.
+            // (alert_last_raised_on is restricted to the document alert scope by ck_document_pin_attempt_alert; no migration for this.)
+            var windowEnd = organization.AttemptWindowStartedOn + PinLimits.CreationWindow;
+            if (organization.AttemptLockoutUntil is null || organization.AttemptLockoutUntil < windowEnd)
             {
-                await scope.DocumentSecurity.ChangeAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, new DocumentPinAttemptChange(SetAlertRaisedOn: now), now, cancellationToken).ConfigureAwait(false);
+                await scope.DocumentSecurity.ChangeAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, new DocumentPinAttemptChange(SetLockoutUntil: windowEnd), now, cancellationToken).ConfigureAwait(false);
                 refusal.Data[CreationAlertDataKey] = organization.AttemptWindowStartedOn;
             }
 
