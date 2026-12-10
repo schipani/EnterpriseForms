@@ -39,7 +39,32 @@ let rejectionSequence = 0;
  * record-bound calls (upload target, download path, PIN state, removal) and composes the section parts, which other features can reuse
  * with their own adapter. Security is unchanged: the server decides every action; the browser only offers what the projection allows.
  */
-export function DocumentCollection({ formRecordId, fieldDefinitionId, label, labelAttributes, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [], documentSecurity }: { formRecordId: string; fieldDefinitionId: string; label: string; labelAttributes?: LabelAttributes | undefined; documents: readonly DocumentSummaryResponse[]; policy: LayoutUploadPolicy | undefined; canEdit: boolean; contentRevision: number; editLayoutVersionId?: string | null; onChanged: () => void; replaceableIds?: readonly string[]; documentSecurity?: DocumentSecuritySettings | undefined }) {
+export interface DocumentCollectionProps {
+  formRecordId: string;
+  fieldDefinitionId: string;
+  label: string;
+  labelAttributes?: LabelAttributes | undefined;
+  documents: readonly DocumentSummaryResponse[];
+  policy: LayoutUploadPolicy | undefined;
+  canEdit: boolean;
+  contentRevision: number;
+  editLayoutVersionId?: string | null;
+  onChanged: () => void;
+  replaceableIds?: readonly string[];
+  documentSecurity?: DocumentSecuritySettings | undefined;
+}
+
+/**
+ * The Documents section of one record's File field. Its state (search, filter, sort, refused-file cards, a pending security choice, open
+ * dialogues, upload confirmations) belongs to that record and field: the section is keyed by both, so moving to another record of the
+ * same form, where the router keeps the page mounted, always starts from a clean section. Uploads stay in the app-wide upload manager and
+ * are shown only for the record and field they were started for.
+ */
+export function DocumentCollection(props: DocumentCollectionProps) {
+  return <RecordDocumentCollection key={`${props.formRecordId}:${props.fieldDefinitionId}`} {...props} />;
+}
+
+function RecordDocumentCollection({ formRecordId, fieldDefinitionId, label, labelAttributes, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [], documentSecurity }: DocumentCollectionProps) {
   // C10 WP8-B: a share recipient may replace only the documents the authority lists for them (advisory; the server decides).
   const mayReplace = (fileAttachmentId: string) => canEdit || replaceableIds.includes(fileAttachmentId);
   useFormatter();
