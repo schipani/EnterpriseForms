@@ -1,6 +1,6 @@
 # Documents section redesign (PG-020) — proposal for approval
 
-Status: **proposal, not implemented.** The upload defect fix (section 2) is implemented and tested on this branch. The visual redesign (sections 3 to 9) waits for the owner's approval.
+Status: **revised proposal with rendered prototypes, not implemented.** The upload defect fix (section 2) is implemented and tested on this branch. The owner approved the visual direction on 2026-12-10 (section 3); the rendered prototypes (section 4) await the owner's approval before the production section changes.
 
 Branch `feat/documents-ux-redesign`, based on the DS-2b head `feat/bl-docsec-01-ds2b` (4c7337ee, PR #140). Inspected on the running acceptance stack `ds2a-accept` (web :8191) on 2026-12-10, as Casey Clerk, at 1440 px and 390 px.
 
@@ -34,117 +34,81 @@ Not reproduced: the Secured path, the Protected path with an acceptable PIN, fil
 
 **Live verification is pending** a rebuild of the acceptance API image, which is planned together with the redesign so that the shared stack restarts once.
 
-## 3. Design principles
+## 3. Approved visual direction (owner, 2026-12-10)
 
-1. One section, one job: get documents in, see them, open them.
-2. Normal states are quiet; only exceptions get a badge.
-3. Every action on a document lives in one contextual menu; the row's primary action is what the person most likely wants (Download, or Unlock when locked).
-4. Feedback starts the instant a file is chosen and ends with the document in the list, never as a separate leftover row.
-5. No security behaviour changes: the Authority still decides levels, unlocks, replace and download; the browser only presents.
+The owner approved this direction; it supersedes the compact drop zone and the layout first proposed here.
 
-## 4. Layout (desktop, 1024 px and wider)
+**Visual hierarchy:** 1. section heading; 2. upload area; 3. active uploads and exceptions; 4. document toolbar; 5. document list; 6. contextual document actions. Documents is one complete section: not a table, not only an upload control, not a set of unrelated widgets.
 
-```
-┌ Case documents ─────────────────────────────── 2 of 20 ─┐
-│ ┌───────────────────────────────────────────────────────┐ │
-│ │            ⬆  Drag files here or  [Choose files]       │ │
-│ │   PDF, PNG or JPEG · up to 50 MB each · scanned and     │ │
-│ │   encrypted before they become available                │ │
-│ └───────────────────────────────────────────────────────┘ │
-│                                                           │
-│  Uploading 2 files                                        │
-│  📄 report.pdf      ███████████░░░░ 68 %     [Pause] [✕]  │
-│  📄 scan.png        Checking and encrypting…              │
-│  📄 notes.docx      ⚠ Word files are not accepted here.   │
-│                                    [Remove from list]     │
-│                                                           │
-│  📄 sample.pdf                          🔒 Locked [Unlock] ⋯│
-│     PDF · 191 B · Version 1 · Added 2026-12-10, 09:07    │
-│  📄 dropped.pdf                                [Download] ⋯│
-│     PDF · 191 B · Version 3 · Added 2026-12-10, 09:07    │
-└───────────────────────────────────────────────────────────┘
-```
+**Empty section.** Generous whitespace; rounded card and drop zone; dashed neutral drop-zone border; large centred cloud-upload icon; prominent heading "Drag and drop your documents here"; "Upload one or more files"; primary **Browse files** button with a folder icon; file types and size limits from the field's effective configuration; muted empty state "No documents yet / Documents added to this record will appear here."; no badges, extra buttons or technical terms. The whole section accepts drops.
 
-- The card title keeps the field label and the count (`2 of 20`).
-- The documents are a list of rows (two lines each), not a 9-column table. Line 1: type icon, file name, exception badges, primary action, actions menu. Line 2 (muted, smaller): friendly type, size, version, added date.
-- Badges appear only for exceptions: `Protected` (lock icon, with "Locked" or "Unlocked until 09:42"), `Processing`, `Not yet verified` (not in the accepted manifest), `Scan failed` (any verdict other than Clean), `Removed by retention` in history. "Clean" and "Ready" are no longer shown on normal rows; they remain in the version history.
-- Friendly type from the detected content type: PDF, PNG image, JPEG image, Word document, and so on; an unknown type shows its MIME type.
+**Populated section.** A compact drop zone; a search, filter and sort toolbar; file-type icons from the existing icon library (lucide); the file name as the dominant element; secondary metadata in smaller muted text; security status only where meaningful; Download or Unlock as the primary action; one overflow menu per document; subtle separators; no table headers; no horizontal scrolling; no raw MIME types where a friendly name exists; long names wrap without hiding the actions. Very large files in the owner's sketch represent future capability, not part of this redesign.
 
-## 5. Narrow screens (below 640 px) and zoom
+**Active uploads.** Progress shown immediately on selection; each file has its own lifecycle, progress and recovery controls. Speed, time remaining and pause/resume appear only where the upload infrastructure really provides them; progress is never invented. After transfer: "Checking and encrypting…", "Adding to the record…", "Upload complete", "Upload failed". A completed upload turns into its permanent document row without duplication.
 
-```
-┌ Case documents      2 of 20 ┐
-│ ┌──────────────────────────┐ │
-│ │  ⬆ [Choose files]         │ │
-│ │  PDF · up to 50 MB each   │ │
-│ └──────────────────────────┘ │
-│ 📄 sample.pdf             ⋯ │
-│    🔒 Locked                 │
-│    PDF · 191 B · Version 1   │
-│    [Unlock]                  │
-└──────────────────────────────┘
-```
+**Failed uploads.** The error stays with the affected file, in plain language, with a contextual recovery action ("Choose another PIN", "Try again") and "Remove from list". A failure never stops the other uploads.
 
-- No horizontal scrolling at 320 px, 768 px, 1440 px, 200 % and 400 % zoom.
-- On touch screens the zone shows only "Choose files" (drag text hidden where dragging files is not possible).
-- Row content wraps; the primary action moves under the metadata; the menu button stays at top right with a 44 × 44 px target.
+**Responsive.** One design for desktop, tablet and mobile: metadata and actions stack where needed, the overflow menu stays reachable, file names stay readable, touch targets stay accessible, the toolbar adapts, and nothing scrolls horizontally.
 
-## 6. Upload feedback
+**System.** No separate design system; no hard-coded colours, type or spacing; existing tokens (light and dark) and shared components.
 
-| Moment | What the person sees |
-|---|---|
-| Files chosen or dropped | Rows appear at once under "Uploading N files", each with its name and size. A polite screen-reader announcement: "2 files added to the upload queue". |
-| Not accepted (type, size, count) | That file's row shows the reason in red with "Remove from list". The other files continue. No separate warning box. |
-| Field allows Protected | The security choice opens first (section 8). |
-| Transferring | Progress bar with percentage; Pause and Cancel. |
-| Server processing | "Checking and encrypting…" with an indeterminate indicator (replaces "Scanning/encrypting (Received)" and "Finalizing"). |
-| Waiting for the record to be readable (503 `AWAITING_ARCHIVE`) | "Adding to the record…"; the list is refetched with backoff until the document appears. |
-| Done | The upload row disappears as soon as the document is in the list, and the new list row is briefly highlighted. Announcement: "report.pdf added". |
-| Failed | Red row with the reason from the error catalogue (for example "The PIN cannot be a run of consecutive digits. Choose a less predictable PIN") and the right recovery: **Try again**, **Choose another PIN** (Protected), or **Unlock and try again** (replacement of a Protected document). |
-| Several files | A summary line: "3 of 4 uploaded · 1 failed". |
+## 4. Rendered prototypes
 
-Uploads still run in the app-shell upload manager, so leaving the page does not stop them; the Upload Centre keeps the full history.
+Rendered on 2026-12-10 from a development-only gallery page in the real web application (`/app/gallery/documents`, `DocumentsPrototypePage.tsx`; route present only in development builds, PG-069/ADR-PB-014), using the shared `@enterpriseforms/ui` components and the design tokens, with synthetic data. The prototype calls no API, uses no upload manager and changes no production document code or security behaviour. Screenshots: `docs/ui/documents-prototype/`.
 
-## 7. Actions menu (one per document)
+| # | State | Light | Dark |
+|---|---|---|---|
+| 1 | Empty section | [01](documents-prototype/01-empty-light.png) | [13](documents-prototype/13-empty-dark.png) |
+| 2 | Populated section (locked, unlocked, not yet verified, long name) | [02](documents-prototype/02-populated-light.png) | [14](documents-prototype/14-populated-dark.png) |
+| 3 | Drag over the section | [03](documents-prototype/03-dragging-light.png) | |
+| 4 | Several active uploads (transferring, paused, checking, adding) | [04](documents-prototype/04-uploading-light.png) | [15](documents-prototype/15-uploading-dark.png) |
+| 5 | Failed uploads (weak PIN, refused type, interrupted) beside a completed one | [05](documents-prototype/05-failed-light.png) | [16](documents-prototype/16-failed-dark.png) |
+| 6 | Protected upload (security choice and PIN) | [06](documents-prototype/06-protected-upload-light.png) | |
+| 7 | Document actions menu | [07](documents-prototype/07-actions-menu-light.png) | |
+| 8 | Security management | [08](documents-prototype/08-security-light.png) | [17](documents-prototype/17-security-dark.png) |
+| 9 | Version history (current, earlier, removed by retention) | [09](documents-prototype/09-version-history-light.png) | |
+| 10 | Mobile 390 px: populated, uploads, failures | [10](documents-prototype/10-mobile-populated-light.png), [11](documents-prototype/11-mobile-uploading-light.png), [12](documents-prototype/12-mobile-failed-light.png) | [18](documents-prototype/18-mobile-populated-dark.png) |
+| 11 | Tablet 768 px; mobile 320 px | [19](documents-prototype/19-tablet-populated-light.png), [20](documents-prototype/20-mobile320-failed-light.png) | |
 
-Order, showing only what the person is permitted to do (advisory; the server decides):
+**Checks on the prototypes (synthetic data, development build):** axe (WCAG 2.0/2.1/2.2 A and AA tags) reported no violations for empty, populated, uploading, failed, Protected upload, security and version history, in light and dark, at 1280 px and 320 px (28 combinations). No horizontal scrolling at 320, 390, 768 or 1280 px. The screenshots were inspected visually. Not yet done: zoom at 200 %/400 %, keyboard walk-through, screen readers (NVDA, VoiceOver); these belong to the implementation's evidence.
 
-1. **Download** — or **Unlock** when the document is Protected and locked (also the row's primary button).
-2. **Replace with a new version** — the same file picker; a Protected document asks for its PIN first (existing unlock flow).
-3. **Version history**
-4. **Security and PIN** (Protected) or **Security** (Secured).
-5. separator
-6. **Remove** (danger colour; asks for a reason, as today).
+## 5. Where the prototypes differ from the owner's sketch, and why
 
-Uses the shared `RowActions`/`OverflowMenu`; no new menu component.
+| Sketch | Prototype | Reason |
+|---|---|---|
+| Blue **Browse files** button | Black primary button (white in dark) | The approved default primary is `#111111` with white labels (ADR-PB-014); colours come only from the tokens. An organization's validated brand colour, when set, applies here as everywhere. |
+| Larger section heading | The shared `Card` heading | Card headings are one size across the product (UI rule 4Z.2–4Z.5). A larger heading would be a change to the shared Card for every section; not proposed. |
+| 1.8 GB and 32.4 GB files | Synthetic sizes within today's 50 MB policy | The sketch's large files are a future capability (owner's note). |
+| Speed and time remaining | Bytes done, total, percentage, pause, resume, cancel | The upload manager reports transferred bytes and supports pause/resume/cancel today; it does not report speed. See OD-DUX-6. |
+| Search, Filter, Sort | Present | They act on the documents already loaded for the record (at most the field's file limit, 20 here); no new API. Filters: Protected, Needs attention, by type. Sorts: newest, oldest, name, largest. |
+| Actions beside the name on narrow screens | Download/Unlock above the menu, in a narrow column | Gives the file name the width; visual order equals tab order. |
 
-## 8. Security, PIN, unlock
+At 320 px a very long single word in a file name breaks inside the word (for example "correspondence.p / df") so the actions stay visible; at 390 px and wider it breaks at spaces.
 
-- **Security choice on upload** keeps the existing dialogue but is clearer: two option cards (Secured, Protected) with one-line explanations; the PIN fields appear only under Protected; the rule hint stays visible ("6 to 12 digits. Avoid dates, one repeated digit and runs such as 123456."); the button reads "Upload 1 file" / "Upload 3 files".
-- **Unlock** dialogue unchanged in behaviour; the title gains the lock icon and the chosen duration is remembered for the session.
-- **Security panel** is restructured: a status sentence at the top ("Protected — locked for you. Enter the PIN to open it."), the primary action (Unlock, or Download when unlocked), then secondary actions as a list (Change PIN, Readmit a person), and finally a separate "Danger zone" with **Remove PIN protection** and its consequence.
-- **Version history** becomes a simple list: "Version 3 · Current", name, size, date, scan result, Download (or "Removed by retention"). Protected versions keep the unlock-first behaviour.
+## 6. Components and implementation plan (after approval)
 
-## 9. Accessibility, language, components
+- **Shared UI (`packages/ui`)**, because these are generic controls (UI rule 4Z.4): a `FileDropZone` (large and compact variants, one tab stop, drag-depth counter, the whole host section accepts drops, `prefers-reduced-motion` honoured); an icon and alignment option on `EmptyState`; file-type icons and the new action icons (folder, unlock, replace, pause, resume) added to the shared icon sets instead of being chosen at call sites. Gallery entries for each.
+- **Documents feature**: the section, toolbar, document row, upload row and summary, actions menu, security panel and version history rebuilt from the prototype onto the real data: the record projection, the PIN state queries, the app-shell upload manager and the existing PIN, unlock, replace, download and remove flows. The upload row is hidden as soon as the document is in the list (no duplicates); a 503 `AWAITING_ARCHIVE` after commit shows "Adding to the record…" and the list is re-read with backoff.
+- **Unchanged:** the upload manager protocol, the PIN API, permissions, the Authority's decisions, the download route, the record page tabs. No security behaviour changes.
+- **Language:** every string in the `en` and `fr` documents catalogues, identical keys and parameters, Canadian spelling, OQLF/TERMIUM terms (téléverser, NIP, « Glissez-déposez vos documents ici »).
+- **Removal:** the prototype page and its route and lint exemption are deleted once the production section replaces them.
 
-- WCAG 2.2 AA: one tab stop for the zone button (the hidden input gets `tabIndex=-1` and `aria-hidden`); the whole card accepts drops (`preventDefault` on the card, a drag-depth counter to stop flicker); live region for upload milestones; every icon has a text equivalent; focus returns to the row's menu button after a dialogue closes; contrast from the design tokens only.
-- English and French text for every new string, identical keys and parameters, Canadian spelling and OQLF terminology (« téléverser », « NIP », « Glissez des fichiers ici ou »).
-- Shared components only: `Card`, `Button`, `ProgressBar`, `Badge`, `RowActions`/`OverflowMenu`, `Dialog`, `RadioGroup`, `TextInput`, `EmptyState`, `StatusMessage`. One new shared component, `FileDropZone`, goes into `packages/ui` (no business dependency) and gets a gallery entry, because a drop zone is a generic control (UI rule 4Z.4).
-- Unchanged: the upload manager protocol, the PIN API, permissions, the Authority's decisions, the download route, the record page tabs.
-
-## 10. Decisions for the owner
+## 7. Decisions for the owner
 
 | ID | Question | Recommendation |
 |---|---|---|
-| OD-DUX-1 | Row list instead of the table on desktop too? | Yes: one layout for all widths. |
-| OD-DUX-2 | Remove completed upload rows automatically once the document is in the list? | Yes; the Upload Centre keeps the history. |
-| OD-DUX-3 | Check the PIN rules in the browser before upload (a mirror of the Authority rules, for faster feedback)? | No for now: the server message now arrives within one request, and a mirror can drift from the Authority. |
-| OD-DUX-4 | Hide "Clean" and "Ready" on normal rows? | Yes; show them in the version history. |
-| OD-DUX-5 | Add `FileDropZone` to the shared UI package and gallery? | Yes. |
+| OD-DUX-1 | List rows instead of a table at every width? | Settled by the approved direction: yes. |
+| OD-DUX-2 | Remove a completed upload row once its document is in the list? | Settled: yes; the Upload Centre keeps the history. |
+| OD-DUX-3 | Check PIN rules in the browser before uploading (a mirror of the Authority's rules)? | No: the server's explanation now arrives within one request, and a mirror can drift from the Authority. |
+| OD-DUX-4 | Hide "Clean" and "Ready" on normal rows? | Settled: yes; they remain in version history. |
+| OD-DUX-5 | Add `FileDropZone` and the `EmptyState` icon option to the shared UI package? | Yes. |
+| OD-DUX-6 | Show transfer speed and time remaining as a browser estimate measured from the real bytes sent (labelled "about")? | Not in this redesign: it is an estimate, not reported by the upload infrastructure. Can be added later as a measured estimate if wanted. |
+| OD-DUX-7 | Primary Browse files button: the approved black token, not the sketch's blue? | Yes (ADR-PB-014). |
 
-## 11. Tests and evidence planned
+## 8. Tests and evidence planned for the implementation
 
-- Unit (Vitest): row model (badges only for exceptions, friendly types), drop-zone drag depth, upload-row lifecycle including auto-removal, EN/FR key parity.
+- Unit (Vitest): row model (badges only for exceptions, friendly type names, icon choice), search/filter/sort, drop-zone drag depth, upload-row lifecycle including removal once listed, EN/FR key and parameter parity.
 - Existing documents tests updated, not deleted.
-- Browser (Playwright, isolated stack only): file picker and drop, rejected file, Protected upload with a weak then a valid PIN, unlock and download, replace a Protected document, version history, remove; axe at 320/768/1440 px and 200 %/400 % zoom; screenshots for visual review.
+- Browser (Playwright, isolated stack only, never the developer Vite port): file picker and drop, refused file, several uploads with one failure, Protected upload with a weak then an acceptable PIN (live check of the section 2 fix), unlock and download, replace a Protected document, version history, remove; axe at 320/768/1440 px and 200 %/400 % zoom in light and dark; screenshots for the owner's visual review.
+- One rebuild of the shared acceptance stack's web and API images, coordinated with the other DS-2b lanes.
 - Visual inspection of the running page before calling it done (UI rule 4Z.6).
