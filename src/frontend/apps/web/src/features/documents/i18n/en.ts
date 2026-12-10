@@ -129,6 +129,7 @@ export const en = {
   "documents.drop.compactDragging": "Release to upload",
   "documents.drop.browse": "Browse files",
   "documents.drop.browseFor": "Browse files for {label}",
+  "documents.upload.chooseFor": "Choose files for {label}",
   "documents.drop.limits": "Up to {maxSize} each · up to {maxFiles} files. Files are scanned and encrypted before they become available.",
   "documents.drop.limitsWithTypes": "{types} · up to {maxSize} each · up to {maxFiles} files. Files are scanned and encrypted before they become available.",
   "documents.drop.full": "This field holds its maximum of {maxFiles} documents. Remove one to add another.",

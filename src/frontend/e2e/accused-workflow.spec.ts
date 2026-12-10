@@ -179,8 +179,9 @@ test.describe.serial("Stage B Accused workflow", () => {
 
     // The published collection is visible in the Documents section with the designer's limits.
     await page.getByRole("tab", { name: "Documents" }).click();
-    await expect(page.getByRole("heading", { name: /Case documents \(0 of 10\)/ })).toBeVisible();
-    await expect(page.getByText(/Up to 10 files, 20\.0 MB each; types: application\/pdf, text\/plain/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Case documents" })).toBeVisible();
+    await expect(page.getByText("0 of 10 documents")).toBeVisible();
+    await expect(page.getByText(/up to 20\.0 MB each · up to 10 files/)).toBeVisible();
     // Upload two documents concurrently, navigate away mid-flight, come back: the shell-owned manager finished them.
     const input = page.getByLabel(/Choose files for Case documents/);
     await input.setInputFiles([
@@ -194,13 +195,14 @@ test.describe.serial("Stage B Accused workflow", () => {
     await page.getByRole("link", { name: "warrant.txt" }).click();
     await expect(page).toHaveURL(`${recordUrl}?tab=documents`);
     await expect(page.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("rowheader", { name: "warrant.txt" })).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByRole("rowheader", { name: "statement.txt" })).toBeVisible({ timeout: 120_000 });
-    const warrantRow = page.getByRole("row", { name: /warrant\.txt/ });
-    await expect(warrantRow.getByText("Clean")).toBeVisible();
-    await expect(warrantRow.getByText("Ready")).toBeVisible();
+    // The redesigned section (docs/ui/DOCUMENTS_SECTION_REDESIGN.md) lists documents as list items; Clean and Ready are not shown on
+    // normal rows (OD-DUX-4): a row offers Download only when the document is Ready and its scan is clean.
+    const documents = page.getByRole("list", { name: "Case documents" });
+    const warrantRow = documents.getByRole("listitem").filter({ hasText: "warrant.txt" });
+    await expect(warrantRow).toBeVisible({ timeout: 120_000 });
+    await expect(documents.getByRole("listitem").filter({ hasText: "statement.txt" })).toBeVisible({ timeout: 120_000 });
     const download = page.waitForEvent("download");
-    await warrantRow.getByRole("link", { name: "Download" }).click();
+    await warrantRow.getByRole("button", { name: "Download warrant.txt" }).click();
     const file = await download;
     expect(await file.failure()).toBeNull();
     expect(file.suggestedFilename()).toBe("warrant.txt");
@@ -209,7 +211,7 @@ test.describe.serial("Stage B Accused workflow", () => {
     await input.setInputFiles([{ name: "eicar.txt", mimeType: "text/plain", buffer: Buffer.from("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*") }]);
     // C14 (OD-C14-12 B): the failure is shown as its catalogue sentence, never as the raw code.
     await expect(page.getByText("The malware scanner rejected the file. It was not added to the record.").first()).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByRole("rowheader", { name: "eicar.txt" })).toHaveCount(0);
+    await expect(documents.getByRole("listitem").filter({ hasText: "eicar.txt" })).toHaveCount(0);
 
     // Activity tab lists the audit projection.
     await page.getByRole("tab", { name: "Activity" }).click();
@@ -260,7 +262,7 @@ test.describe.serial("Stage B Accused workflow", () => {
     await expect(page.getByText("Date of birth")).toHaveCount(0);
     await expect(page.getByText("Family name")).toHaveCount(0);
     await expect(page.getByRole("rowheader", { name: /12 King Street W/ })).toHaveCount(0);
-    await expect(page.getByRole("rowheader", { name: "warrant.txt" })).toHaveCount(0);
+    await expect(page.getByText("warrant.txt")).toHaveCount(0);
     await page.getByRole("tab", { name: "Access" }).click();
     await expect(page.getByText("Shared fields only (1)")).toBeVisible();
     await expect(page.getByRole("button", { name: "Share fields" })).toHaveCount(0);

@@ -129,6 +129,7 @@ export const fr = {
   "documents.drop.compactDragging": "Relâchez pour téléverser",
   "documents.drop.browse": "Parcourir les fichiers",
   "documents.drop.browseFor": "Parcourir les fichiers pour {label}",
+  "documents.upload.chooseFor": "Choisir des fichiers pour {label}",
   "documents.drop.limits": "Jusqu'à {maxSize} chacun · jusqu'à {maxFiles} fichiers. Les fichiers sont analysés et chiffrés avant de devenir disponibles.",
   "documents.drop.limitsWithTypes": "{types} · jusqu'à {maxSize} chacun · jusqu'à {maxFiles} fichiers. Les fichiers sont analysés et chiffrés avant de devenir disponibles.",
   "documents.drop.full": "Ce champ contient son maximum de {maxFiles} documents. Retirez-en un pour en ajouter un autre.",
