@@ -46,6 +46,8 @@ public sealed partial class ContentService
         public const int AlertDistinctUsers = 3;
         public static readonly TimeSpan AlertWindow = TimeSpan.FromHours(24);
         public const int CreationsPerUser = 20;
+
+        /// <summary>Re-review N2: at least ten times <see cref="CreationsPerUser"/>, so a single user's cap always binds first.</summary>
         public const int CreationsPerOrganization = 200;
         public static readonly TimeSpan CreationWindow = TimeSpan.FromHours(1);
         public static readonly TimeSpan VerifyRequestWindow = TimeSpan.FromMinutes(1);
@@ -968,17 +970,30 @@ public sealed partial class ContentService
 
     /// <summary>
     /// The creation quotas (§5.4 "Hashing-cost abuse"): 20 verifier creations per user and 200 per organization per hour, counted in the
-    /// caller's transaction (a rolled-back creation is not counted). Refusal: 429 <c>DOCUMENT_PIN_CREATION_LIMIT</c>.
+    /// caller's transaction (a rolled-back creation is not counted; a rejected owner command and a refused replay commit their counts).
+    /// Re-review N2: the user's cap is checked first and only a creation within it counts against the organization ceiling, so one user's
+    /// refused requests never consume the organization's budget and one user can use at most a tenth of it (the ceiling is at least ten
+    /// times the user cap). The ceiling remains the organization-wide bound on hashing cost. Refusal: 429 <c>DOCUMENT_PIN_CREATION_LIMIT</c>.
     /// </summary>
     internal static async Task RequirePinCreationQuotaAsync(IAuthorityScope scope, Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        static AuthorityException Limited(DocumentPinAttempt counter, DateTimeOffset now) =>
+            new(DocumentPinErrorCodes.PinCreationLimit, 429, true, "too many PINs set in the last hour; try again later")
+            {
+                RetryAfterSeconds = Math.Max(1, (int)Math.Ceiling((counter.AttemptWindowStartedOn + PinLimits.CreationWindow - now).TotalSeconds)),
+            };
+
         var reservation = Guid.CreateVersion7();
         var user = await scope.DocumentSecurity.IncrementAttemptAsync(organizationId, DocumentPinAttemptScopes.UserPinCreationWindow, userId, Guid.Empty, now, PinLimits.CreationWindow, reservation, cancellationToken).ConfigureAwait(false);
-        var organization = await scope.DocumentSecurity.IncrementAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, now, PinLimits.CreationWindow, reservation, cancellationToken).ConfigureAwait(false);
-        if (user.AttemptFailureCount > PinLimits.CreationsPerUser || organization.AttemptFailureCount > PinLimits.CreationsPerOrganization)
+        if (user.AttemptFailureCount > PinLimits.CreationsPerUser)
         {
-            var retry = Math.Max(1, (int)Math.Ceiling(((user.AttemptFailureCount > PinLimits.CreationsPerUser ? user : organization).AttemptWindowStartedOn + PinLimits.CreationWindow - now).TotalSeconds));
-            throw new AuthorityException(DocumentPinErrorCodes.PinCreationLimit, 429, true, "too many PINs set in the last hour; try again later") { RetryAfterSeconds = retry };
+            throw Limited(user, now);
+        }
+
+        var organization = await scope.DocumentSecurity.IncrementAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, now, PinLimits.CreationWindow, reservation, cancellationToken).ConfigureAwait(false);
+        if (organization.AttemptFailureCount > PinLimits.CreationsPerOrganization)
+        {
+            throw Limited(organization, now);
         }
     }
 

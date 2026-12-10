@@ -260,6 +260,8 @@ class AllowlistFile(unittest.TestCase):
         # BL-DOCSEC-01 DS-2a M-2 acceptance gate: four DocSecM2* attack tests (one fact, a two-case theory, one fact), same helper and
         # reason (218 -> 222 store skips, 240 -> 244 in total). They assert the safe outcome and fail when executed until an M-2
         # correction is authorized: evidence of the open vulnerability, never a recorded pass.
+        # BL-DOCSEC-01 DS-2a re-review N2: one more DocSecPin store test (the PIN-creation quota counts the organization only within
+        # each user's cap), same helper and reason (222 -> 223 store skips, 244 -> 245 in total).
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)
@@ -291,8 +293,8 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 18, "secbl01_stores": 222, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
-        self.assertEqual(244, len(allowed))
+        self.assertEqual({"vault": 18, "secbl01_stores": 223, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(245, len(allowed))
 
 
 if __name__ == "__main__":

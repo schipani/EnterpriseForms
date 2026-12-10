@@ -144,8 +144,8 @@
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DOCUMENT_SECURITY_LEVELS_PROPOSAL.md",
-      "sha256": "4ae83313c0a62842f9a94cacbc1b99a9defe5265572e4e64a95d5e3eb688ac99",
-      "bytes": 221226
+      "sha256": "3a90577f61a81459ea90dcd63b941b1e054fa5c52f2873e5a2fd24f7fe9b82a9",
+      "bytes": 221618
     },
     {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
@@ -1244,8 +1244,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "663afcc244c1fffb5d152264d8c7a7bc3b635d5f0e625e8748caf1c90c761963",
-      "bytes": 255855
+      "sha256": "98dff2f9f47c878a26b6a0c283e8df87a81417312499242093d027d40785f20b",
+      "bytes": 262196
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
@@ -1289,8 +1289,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "2453d334be752ff73573c3e580cc54e34f1e572d458f5ce212836ba1c87244d0",
-      "bytes": 17351
+      "sha256": "9fa652c5bb0586ff0daf9b12526f2e7032b0f73036e3dab540bd423129810ae2",
+      "bytes": 17941
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",

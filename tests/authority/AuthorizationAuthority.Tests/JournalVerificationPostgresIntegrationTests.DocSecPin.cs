@@ -514,4 +514,73 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         await SettleAsync(now);
         Assert.Equal(0, (await ReadAsync()).AttemptPendingReservationCount);
     }
+
+    /// <summary>
+    /// Re-review N2 on the real server: the user's PIN-creation cap is checked first and only creations within it count against the
+    /// organization ceiling, in committed transactions (as a rejected owner command or a refused replay commits). One user's refused requests
+    /// never consume the organization budget, and under many concurrent users exactly the ceiling is admitted, never more than the cap per user.
+    /// </summary>
+    [Fact]
+    public async Task DocSecPinCreationQuotaCountsTheOrganizationOnlyWithinEachUsersCap()
+    {
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var store = RuntimeStore();
+        var perUser = AuthorizationAuthority.Application.Features.Content.ContentService.PinLimits.CreationsPerUser;
+        var ceiling = AuthorizationAuthority.Application.Features.Content.ContentService.PinLimits.CreationsPerOrganization;
+
+        async Task<bool> CreateOnceAsync(Guid user)
+        {
+            await using var scope = await store.BeginScopeAsync(Ct);
+            var admitted = true;
+            try
+            {
+                await AuthorizationAuthority.Application.Features.Content.ContentService.RequirePinCreationQuotaAsync(scope, org, user, DateTimeOffset.UtcNow, Ct);
+            }
+            catch (AuthorizationAuthority.Application.Common.AuthorityException ex) when (ex.ErrorCode == AuthorizationAuthority.Contracts.V1.DocumentPinErrorCodes.PinCreationLimit)
+            {
+                admitted = false;
+            }
+
+            await scope.CommitAsync(Ct);
+            return admitted;
+        }
+
+        async Task<int> OrganizationCountAsync()
+        {
+            await using var scope = await store.BeginScopeAsync(Ct);
+            return (await scope.DocumentSecurity.ReadAttemptsAsync(org, Guid.Empty, Guid.Empty, Ct)).Single(a => a.AttemptScopeName == DocumentPinAttemptScopes.OrganizationPinCreationWindow).AttemptFailureCount;
+        }
+
+        // One user, far beyond their cap: only the admitted creations count for the organization.
+        var attacker = Guid.CreateVersion7();
+        var attackerAdmitted = 0;
+        for (var i = 0; i < perUser + 15; i++)
+        {
+            attackerAdmitted += await CreateOnceAsync(attacker) ? 1 : 0;
+        }
+
+        Assert.Equal(perUser, attackerAdmitted);
+        Assert.Equal(perUser, await OrganizationCountAsync());
+
+        // Eleven more users, 25 attempts each, in parallel (at most 16 transactions at once, within the disposable server's connection
+        // slots): the ceiling admits exactly its remainder and no user exceeds the cap.
+        var users = Enumerable.Range(0, 11).Select(_ => Guid.CreateVersion7()).ToList();
+        using var slots = new SemaphoreSlim(16);
+        var results = await Task.WhenAll(users.SelectMany(u => Enumerable.Repeat(u, 25)).OrderBy(_ => Random.Shared.Next()).Select(u => Task.Run(async () =>
+        {
+            await slots.WaitAsync(Ct);
+            try
+            {
+                return (User: u, Admitted: await CreateOnceAsync(u));
+            }
+            finally
+            {
+                slots.Release();
+            }
+        })));
+        Assert.Equal(ceiling - perUser, results.Count(r => r.Admitted));
+        Assert.All(users, u => Assert.InRange(results.Count(r => r.User == u && r.Admitted), 0, perUser));
+        Assert.False(await CreateOnceAsync(Guid.CreateVersion7()));
+    }
 }

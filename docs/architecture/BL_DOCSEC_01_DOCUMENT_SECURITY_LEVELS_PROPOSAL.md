@@ -385,7 +385,10 @@ notifies the user. Re-admission never reveals the PIN or the number of failures.
 recovery cutover can reset them, giving a user at most 9 extra guesses per recovery event. This is recorded as a limitation.
 
 **Hashing-cost abuse.** Begin-with-PIN and owner PIN commands each cost one Argon2id plus one key-provider call. Limits: 20 verifier
-creations per user per hour and 200 per organization per hour. The existing Argon2id concurrency limiter, with its bounded wait
+creations per user per hour and 200 per organization per hour. The user's limit is checked first, and only a creation within it counts
+towards the organization's limit (DS-2a re-review N2): refused requests, which rejected owner commands and refused replays commit, never
+consume the organization's budget, so one user can use at most a tenth of it and cannot deny other users. The organization limit stays
+as the organization-wide bound on hashing cost. The existing Argon2id concurrency limiter, with its bounded wait
 (`HashingWaitMilliseconds`), applies to creations and verifications. A request refused by the limiter returns 503
 `DOCUMENT_PIN_SERVICE_BUSY` and its reserved attempt is released, so load cannot lock a user out.
 - **Verification requests are rate-limited whether they succeed or fail**, reusing the C15 per-user and per-organization
