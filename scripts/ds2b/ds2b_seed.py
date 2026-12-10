@@ -186,7 +186,7 @@ def migration_package(base: str) -> dict:
     entries = [{"principalKind": c["principalKind"], "sourcePrincipalId": c["sourcePrincipalId"], "targetPrincipalId": users["Alex"] if c["principalKind"] == "User" else None} for c in mapping["claims"]]
     owner1.raw("PUT", f"/api/v1/migration-imports/{mid}/identity-mapping", json.dumps({"entries": entries}).encode(), "application/json", {"If-Match": mapping["eTag"] if "eTag" in mapping else mapping["ETag"]})
     final = owner1.get(f"/api/v1/migration-imports/{mid}")
-    return {"E2E_DS2B_MIGRATION_JOB_ID": mid, "persona": "acc-owner-1 (organization 01a26013..)", "export_state": ready["exportJobState"], "state": final.get("migrationImportJobState") or final.get("jobState"), "keys": sorted(final.keys())[:30]}
+    return {"E2E_DS2B_MIGRATION_JOB_ID": mid, "persona": "acc-owner-1 (organization 01a26013..)", "export_state": ready["exportJobState"], "state": final.get("migrationJobState"), "withheld": final.get("withheldDocumentCount"), "partial": final.get("partialPackage"), "keys": sorted(final.keys())[:30]}
 
 
 def main() -> None:
