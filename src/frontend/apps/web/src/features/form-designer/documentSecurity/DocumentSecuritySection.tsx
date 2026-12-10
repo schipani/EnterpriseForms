@@ -4,7 +4,7 @@ import { DOCUMENT_SECURITY_LEVELS, type DocumentSecurityLevel, type DocumentSecu
 import { useQuery } from "@tanstack/react-query";
 import { useText } from "./i18n";
 
-const DEFAULT_SETTINGS: DocumentSecuritySettings = { permittedDocumentSecurityLevels: ["Secured", "Protected"], minimumDocumentSecurityLevel: "Secured", defaultDocumentSecurityLevel: "Secured" };
+const DEFAULT_SETTINGS: DocumentSecuritySettings = { permittedDocumentSecurityLevels: ["Secured"], minimumDocumentSecurityLevel: "Secured", defaultDocumentSecurityLevel: "Secured" };
 const rank = (level: DocumentSecurityLevel) => DOCUMENT_SECURITY_LEVELS.indexOf(level);
 
 /** Keeps the three settings consistent the way the server validates them: every permitted level is at or above the minimum, and the default is permitted. */
