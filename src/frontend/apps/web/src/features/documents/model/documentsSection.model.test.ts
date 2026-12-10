@@ -2,8 +2,8 @@ import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
 import type { UploadItem } from "@enterpriseforms/upload-manager";
 import { describe, expect, it } from "vitest";
 import { needsAttention, visibleDocuments } from "./documentList";
-import { confirmationBackoffMs, confirmedInRecord } from "./uploadConfirmation";
-import { MINIMUM_EVIDENCE_MS, STALL_MS, estimateOf, observeTransfer, type TransferTracker } from "./transferEstimate";
+import { confirmationBackoffMs, confirmedInRecord, settledInRecord } from "./uploadConfirmation";
+import { FIRST_ACK_STALL_MS, MINIMUM_EVIDENCE_MS, STALL_MS, estimateOf, observeTransfer, type TransferTracker } from "./transferEstimate";
 
 const doc = (over: Partial<DocumentSummaryResponse>): DocumentSummaryResponse => ({
   fileAttachmentId: "a",
@@ -78,6 +78,13 @@ describe("upload confirmation", () => {
     expect(confirmedInRecord(ready, [doc({ currentVersionNumber: "3" as unknown as number })])).toBe(true);
     expect(confirmedInRecord(item({ phase: "Committing", fileAttachmentId: "a", versionNumber: 1 }), [doc({})])).toBe(false);
   });
+  it("settles a Ready upload whose document was removed since, so its row never waits forever", () => {
+    const ready = item({ phase: "Ready", fileAttachmentId: "a", versionNumber: 1 });
+    expect(settledInRecord(ready, [doc({ attachmentLifecycleState: "Removed" })])).toBe(true);
+    expect(settledInRecord(ready, [doc({})])).toBe(true);
+    expect(settledInRecord(ready, [])).toBe(false);
+    expect(settledInRecord(item({ phase: "Committing", fileAttachmentId: "a" }), [doc({ attachmentLifecycleState: "Removed" })])).toBe(false);
+  });
   it("backs off 1, 2, 4, 8 then 15 seconds", () => {
     expect([0, 1, 2, 3, 4, 9].map(confirmationBackoffMs)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
   });
@@ -117,8 +124,29 @@ describe("transfer estimate", () => {
     expect(restarted!.samples).toBe(0);
   });
   it("reports a stall instead of a stale estimate and never estimates server processing", () => {
+    // 1 MB/s with 1 MB chunks: three chunk times (3 s) are shorter than STALL_MS, so STALL_MS applies.
     const tracker = run([[0, { transferredBytes: 0 }], [1000, { transferredBytes: 1_000_000 }], [2000, { transferredBytes: 2_000_000 }], [3000, { transferredBytes: 3_000_000 }]]);
-    expect(estimateOf(tracker, item({ transferredBytes: 3_000_000 }), 3000 + STALL_MS + 1)).toEqual({ kind: "stalled" });
+    const chunked = item({ transferredBytes: 3_000_000, sizeBytes: 100_000_000, chunkCount: 100 });
+    expect(estimateOf(tracker, chunked, 3000 + STALL_MS - 1).kind).toBe("estimate");
+    expect(estimateOf(tracker, chunked, 3000 + STALL_MS + 1)).toEqual({ kind: "stalled" });
     expect(estimateOf(tracker, item({ phase: "Processing", transferredBytes: 100_000_000 }), 3000)).toEqual({ kind: "none" });
+  });
+  it("does not call a slow link with large chunks stalled", () => {
+    // 100 KB/s with 4 MB chunks: a chunk takes about 40 s, so no acknowledgement for 60 s is still within three chunk times.
+    const tracker = run([[0, { transferredBytes: 0 }], [40_000, { transferredBytes: 4_000_000 }], [80_000, { transferredBytes: 8_000_000 }]]);
+    const slow = item({ transferredBytes: 8_000_000, sizeBytes: 400_000_000, chunkCount: 100 });
+    expect(estimateOf(tracker, slow, 140_000).kind).toBe("estimate");
+    expect(estimateOf(tracker, slow, 80_000 + 121_000)).toEqual({ kind: "stalled" });
+  });
+  it("reports a stall before the first acknowledgement only after FIRST_ACK_STALL_MS", () => {
+    const started = run([[0, { transferredBytes: 0 }]]);
+    expect(estimateOf(started, item({ transferredBytes: 0 }), FIRST_ACK_STALL_MS - 1)).toEqual({ kind: "none" });
+    expect(estimateOf(started, item({ transferredBytes: 0 }), FIRST_ACK_STALL_MS + 1)).toEqual({ kind: "stalled" });
+  });
+  it("merges acknowledgements closer than MINIMUM_SAMPLE_MS, so a burst cannot show an absurd speed", () => {
+    const burst = run([[0, { transferredBytes: 0 }], [5, { transferredBytes: 4_000_000 }]]);
+    expect(burst!.samples).toBe(0);
+    const later = observeTransfer(burst, item({ transferredBytes: 8_000_000 }), 4000);
+    expect(later.bytesPerSecond).toBe(2_000_000);
   });
 });

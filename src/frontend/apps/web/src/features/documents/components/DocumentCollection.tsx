@@ -14,7 +14,7 @@ import { useText } from "../i18n";
 import { visibleDocuments, type DocumentFilter, type DocumentSort } from "../model/documentList";
 import { isOpenable, securityOf } from "../model/documentSecurity";
 import { formatBytes, typesText } from "../model/format";
-import { CONFIRMATION_PATIENT_ATTEMPTS, confirmationBackoffMs, confirmedInRecord } from "../model/uploadConfirmation";
+import { CONFIRMATION_PATIENT_ATTEMPTS, confirmationBackoffMs, settledInRecord } from "../model/uploadConfirmation";
 import { DocumentRow } from "./DocumentRow";
 import { DocumentSecurityDialog } from "./DocumentSecurityDialog";
 import { DocumentsToolbar } from "./DocumentsToolbar";
@@ -52,6 +52,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   const items = useUploadItems().filter((item) => item.formRecordId === formRecordId && item.fieldDefinitionId === fieldDefinitionId);
   const replaceInput = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const dropZone = useRef<HTMLDivElement>(null);
   // The remove dialogue stays mounted; remember whose row opened it, since the target is cleared before focus is restored.
   const lastRemoveTarget = useRef<string | null>(null);
   // A dialogue opened from a row's menu returns focus to that row (WCAG 2.4.3): the menu item that opened it no longer exists, so the
@@ -96,7 +97,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   // upload is remembered, so a document removed later does not bring its upload row back.
   const confirmed = useRef(new Set<string>());
   for (const item of items) {
-    if (confirmedInRecord(item, documents)) {
+    if (settledInRecord(item, documents)) {
       confirmed.current.add(item.clientUploadId);
     }
   }
@@ -106,6 +107,8 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
     .map((item) => item.clientUploadId)
     .join(",");
   const [attempts, setAttempts] = useState(0);
+  // Each newly waiting upload starts the back-off from the beginning, so it is not held to an earlier upload's long wait.
+  const seenWaiting = useRef(new Set<string>());
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
   // While a finished upload is not listed yet (the projection can lag, for example while the record waits for its archive receipt), re-read
@@ -114,6 +117,14 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
     if (waitingKey === "") {
       setAttempts(0);
       return undefined;
+    }
+    const newcomers = waitingKey.split(",").filter((id) => !seenWaiting.current.has(id));
+    if (newcomers.length > 0) {
+      newcomers.forEach((id) => seenWaiting.current.add(id));
+      if (attempts !== 0) {
+        setAttempts(0);
+        return undefined;
+      }
     }
     const timer = setTimeout(
       () => {
@@ -156,6 +167,10 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   const unfinished = items.filter((item) => item.phase !== "Ready" && item.phase !== "Rejected" && item.phase !== "Failed" && item.phase !== "Cancelled" && !item.replacesFileAttachmentId).length;
   const room = Math.max(0, maxFiles - activeDocuments.length - unfinished);
   const accept = (files: File[]) => {
+    if (pendingFiles !== null) {
+      // The security choice for an earlier batch is open: a drop on its overlay must not replace that batch or exceed the field's limit.
+      return;
+    }
     const refused: ClientRejection[] = [];
     const accepted: File[] = [];
     for (const file of files) {
@@ -228,6 +243,16 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
       }
     } else if (recovery === "retry") {
       uploads.retry(item.clientUploadId);
+    } else if (recovery === "chooseAgain") {
+      // The tab no longer holds the bytes, or the server session ended: the file is picked again and uploaded as a new upload.
+      uploads.dismiss(item.clientUploadId);
+      const target = item.replacesFileAttachmentId ? documents.find((d) => d.fileAttachmentId === item.replacesFileAttachmentId) : undefined;
+      if (target) {
+        setReplaceTarget(target);
+        replaceInput.current?.click();
+      } else {
+        dropZone.current?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+      }
     }
   };
 
@@ -246,18 +271,20 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   return (
     <Card title={labelNode} actions={<span className="text-sm text-muted">{policy ? t("documents.section.countOfMax", { count: activeDocuments.length, max: maxFiles }) : t("documents.section.count", { count: activeDocuments.length })}</span>} {...drop.handlers}>
       {canEdit && room > 0 ? (
-        <FileDropZone
-          size={large ? "large" : "compact"}
-          dragging={drop.dragging}
-          title={large ? t("documents.drop.title") : t("documents.drop.compactTitle")}
-          draggingTitle={large ? t("documents.drop.dragging") : t("documents.drop.compactDragging")}
-          subtitle={t("documents.drop.subtitle")}
-          browseLabel={t("documents.drop.browse")}
-          browseAccessibleLabel={t("documents.drop.browseFor", { label })}
-          limits={limits}
-          accept={allowed.join(",")}
-          onFiles={accept}
-        />
+        <div ref={dropZone} className="contents">
+          <FileDropZone
+            size={large ? "large" : "compact"}
+            dragging={drop.dragging}
+            title={large ? t("documents.drop.title") : t("documents.drop.compactTitle")}
+            draggingTitle={large ? t("documents.drop.dragging") : t("documents.drop.compactDragging")}
+            subtitle={t("documents.drop.subtitle")}
+            browseLabel={t("documents.drop.browse")}
+            browseAccessibleLabel={t("documents.drop.browseFor", { label })}
+            limits={limits}
+            accept={allowed.join(",")}
+            onFiles={accept}
+          />
+        </div>
       ) : null}
       {canEdit && room === 0 ? <p className="text-sm text-muted">{t("documents.drop.full", { maxFiles })}</p> : null}
       <UploadList
@@ -300,7 +327,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
               </Button>
             </div>
           ) : null}
-          <ul ref={listRef} aria-label={label} className="flex flex-col divide-y divide-[var(--ui-border)]">
+          <ul ref={listRef} aria-label={label} className="flex flex-col divide-y divide-line">
             {shown.map((row) => {
               const security = securityOf(row, stateOf(row.fileAttachmentId));
               const ready = row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest;

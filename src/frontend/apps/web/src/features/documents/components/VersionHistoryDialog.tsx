@@ -45,7 +45,7 @@ export function VersionHistoryDialog({ formRecordId, document, security, onClose
       {detail.isPending ? <LoadingBlock label={t("documents.history.loading")} /> : null}
       {detail.isError ? <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} /> : null}
       {detail.data ? (
-        <ol aria-label={t("documents.history.caption")} className="flex flex-col divide-y divide-[var(--ui-border)]">
+        <ol aria-label={t("documents.history.caption")} className="flex flex-col divide-y divide-line">
           {versions.map((version) => {
             const block = versionBlock(version);
             const number = Number(version.versionNumber);

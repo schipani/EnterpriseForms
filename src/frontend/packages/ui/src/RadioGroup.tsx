@@ -111,11 +111,18 @@ function OptionCards({ groupName, id, value, onValueChange, options, required }:
               htmlFor={optionId}
               className={`relative flex min-w-0 cursor-pointer items-start gap-3 rounded-control border-2 p-4 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 ${checked ? "border-primary bg-page" : "border-input bg-surface hover:bg-page"}`}
             >
-              <input type="radio" id={optionId} name={groupName} value={option.value} checked={checked} disabled={option.disabled} required={required} onChange={() => onValueChange(option.value)} className="sr-only" />
+              {/* The card's title names the radio and its description describes it, so the name stays short (screen readers read both). */}
+              <input type="radio" id={optionId} name={groupName} value={option.value} checked={checked} disabled={option.disabled} required={required} aria-labelledby={`${optionId}-title`} aria-describedby={option.description ? `${optionId}-description` : undefined} onChange={() => onValueChange(option.value)} className="sr-only" />
               {Glyph ? <Glyph aria-hidden="true" focusable="false" strokeWidth={1.75} className="mt-0.5 h-5 w-5 shrink-0" /> : null}
               <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-label font-semibold text-body">{option.label}</span>
-                {option.description ? <span className="text-sm text-muted">{option.description}</span> : null}
+                <span id={`${optionId}-title`} className="text-label font-semibold text-body">
+                  {option.label}
+                </span>
+                {option.description ? (
+                  <span id={`${optionId}-description`} className="text-sm text-muted">
+                    {option.description}
+                  </span>
+                ) : null}
               </span>
               <Mark aria-hidden="true" focusable="false" strokeWidth={checked ? 2.25 : 1.5} className={`h-5 w-5 shrink-0 ${checked ? "text-body" : "text-muted"}`} />
             </label>

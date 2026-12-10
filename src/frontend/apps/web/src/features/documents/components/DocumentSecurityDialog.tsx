@@ -78,7 +78,7 @@ export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileNam
               <h3 id={`${headingId}-manage`} className="text-sm font-semibold">
                 {t("documents.security.manageHeading")}
               </h3>
-              <ul className="flex flex-col divide-y divide-[var(--ui-border)]">
+              <ul className="flex flex-col divide-y divide-line">
                 {isProtected ? (
                   <>
                     {row(
