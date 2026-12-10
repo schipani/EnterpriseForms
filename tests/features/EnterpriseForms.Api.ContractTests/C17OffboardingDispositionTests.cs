@@ -133,6 +133,79 @@ public sealed class C17OffboardingDispositionTests
     }
 
     [Fact]
+    public async Task DS2aAnInvalidatedCaseStopsTheBusinessOnlyClassesBeforeTheNextClass()
+    {
+        // BL-DOCSEC-01 DS-2a (C-255, review M1): the holds are re-read before every offboarding class. A hold re-evaluation or an export
+        // revocation after the first class makes the Authority refuse (the case no longer awaits its disposition, or its evidence no longer
+        // holds): the pass stops, and nothing of the later business-only classes is deleted.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var form = Guid.CreateVersion7();
+        var purged = w.AddArchivedRecord(ageDays: 1, form: form);
+        w.Store.Forms.Add((form, org));
+        var staged = "staging/" + Guid.CreateVersion7().ToString("N");
+        w.Storage.Objects.Add(staged);
+        w.Store.MigrationJobs.Add(new MemoryRetentionStore.MigrationJobRow(Guid.CreateVersion7(), org, [staged]) { ProvenanceRecordIds = [purged.FormRecordId] });
+        var user = Guid.CreateVersion7();
+        w.Store.Users.Add((user, org));
+        w.Store.SettingsTenants.Add(org);
+        Approve(w);
+        w.Authority.RefuseHoldReads = () => w.Store.Items.Any(i => i.RetentionCategoryName == RetentionCategories.OffboardingClasses[0]);
+
+        var refused = await Assert.ThrowsAsync<AuthorityClientException>(() =>
+            w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
+        Assert.Equal((409, "RETENTION_PURGE_AUTHORIZATION_CONFLICT"), (refused.HttpStatusCode, refused.ErrorCode));
+        Assert.Contains(w.Store.Items, i => i.RetentionCategoryName == RetentionCategories.ImportedRecordProvenance);
+        Assert.DoesNotContain(w.Store.Items, i => i.RetentionCategoryName != RetentionCategories.ImportedRecordProvenance && RetentionCategories.OffboardingClasses.Contains(i.RetentionCategoryName));
+        Assert.Contains(w.Store.Forms, f => f.FormDefinitionId == form);
+        Assert.Contains(org, w.Store.SettingsTenants);
+        Assert.Empty(w.Store.ErasedUsers);
+        Assert.Contains(staged, w.Storage.Objects); // the migration import jobs class (the second) did not run
+    }
+
+    [Fact]
+    public async Task DS2aN4TheBusinessOnlyClassesReReadTheHoldsBeforeEveryBatchOfAHundred()
+    {
+        // BL-DOCSEC-01 DS-2a re-review N4: within one class the holds (and with them the Authority's revalidation of the case) are re-read
+        // before every batch of at most 100 candidates, not once per class: a refusal after the first batch stops the class there.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        for (var i = 0; i < 150; i++)
+        {
+            w.Store.Users.Add((Guid.CreateVersion7(), org));
+        }
+
+        Approve(w);
+        w.Authority.RefuseHoldReads = () => w.Store.ErasedUsers.Count >= 100;
+
+        var refused = await Assert.ThrowsAsync<AuthorityClientException>(() =>
+            w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
+        Assert.Equal((409, "RETENTION_PURGE_AUTHORIZATION_CONFLICT"), (refused.HttpStatusCode, refused.ErrorCode));
+        Assert.Equal(100, w.Store.ErasedUsers.Count); // the second batch never started
+    }
+
+    [Fact]
+    public async Task DS2aN6AnOffboardingRunReadsTheHoldsOncePerBatchOfMetadataItems()
+    {
+        // BL-DOCSEC-01 DS-2a re-review N6: under an offboarding case every hold read makes the Authority revalidate the whole disposition
+        // evidence, so the metadata categories read the holds once per batch (at most 100 items), not once per item.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var record = w.AddArchivedRecord(ageDays: 1);
+        for (var i = 0; i < 150; i++)
+        {
+            w.Store.AccessRequests.Add(new MemoryRetentionStore.AccessRequestRow(Guid.CreateVersion7(), record.FormRecordId, org, DateTimeOffset.UtcNow.AddDays(-1)));
+        }
+
+        Approve(w);
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.Equal(150, Class(result, RetentionCategories.ResolvedAccessRequests).DeletedCount);
+        Assert.InRange(w.Authority.HoldReadCount, 2, 20); // two batches of access requests plus one per batch of each business-only class; never 150
+    }
+
+    [Fact]
     public async Task C17R8ARelatedFormTreeIsDisposedChildrenFirstInsteadOfLeavingTheParentForReview()
     {
         var w = new C16RetentionWorld();

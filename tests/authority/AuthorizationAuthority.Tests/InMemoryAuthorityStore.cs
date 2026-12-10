@@ -700,7 +700,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         }
 
         public Task<List<OrganizationOffboardingCase>> GetCasesAwaitingDispositionAsync(int limit, CancellationToken cancellationToken) =>
-            Task.FromResult(owner.OffboardingCases.Where(c => c.OffboardingStateName == OffboardingStates.Revoked && c.DispositionAuthorizedOn != null && c.DispositionReportJson == null).Take(limit).ToList());
+            Task.FromResult(owner.OffboardingCases.Where(c => c.OffboardingStateName == OffboardingStates.Revoked && c.DispositionAuthorizedOn != null && c.DispositionReportJson == null
+                && (c.DispositionEvidenceInvalidatedGeneration == null || c.DispositionEvidenceInvalidatedGeneration != c.DispositionEvidenceGeneration)).Take(limit).ToList());
 
         public void AddCase(OrganizationOffboardingCase offboardingCase)
         {
@@ -722,7 +723,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         {
             if (approval.ApprovalStateName is OnboardingApprovalStates.Valid or OnboardingApprovalStates.Consumed && owner.OffboardingApprovals.Any(a => a.OrganizationOffboardingCaseId == approval.OrganizationOffboardingCaseId
                     && a.OffboardingStageName == approval.OffboardingStageName && a.PlatformOperatorId == approval.PlatformOperatorId
-                    && (a.ApprovalStateName == OnboardingApprovalStates.Valid || (a.ApprovalStateName == OnboardingApprovalStates.Consumed && a.OffboardingStageName != OffboardingStages.ReevaluateHolds))))
+                    && (a.ApprovalStateName == OnboardingApprovalStates.Valid || (a.ApprovalStateName == OnboardingApprovalStates.Consumed && a.OffboardingStageName is not (OffboardingStages.ReevaluateHolds or OffboardingStages.AuthorizeDisposition)))))
             {
                 throw new InvalidOperationException("duplicate key value violates unique constraint uq_offboarding_approval_operator_stage");
             }

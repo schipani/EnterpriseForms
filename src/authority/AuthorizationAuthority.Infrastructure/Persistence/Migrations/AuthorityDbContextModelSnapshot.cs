@@ -3944,6 +3944,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_offboarding_approval_id");
 
+                    b.Property<byte[]>("AcknowledgedExclusionInventorySha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("acknowledged_exclusion_inventory_sha256");
+
                     b.Property<DateTimeOffset?>("ApprovalClosedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approval_closed_on");
@@ -3986,10 +3990,22 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("approval_state_name");
 
+                    b.Property<int>("ApprovalStatementSchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("approval_statement_schema_version");
+
                     b.Property<byte[]>("ApprovalStatementSha256")
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("approval_statement_sha256");
+
+                    b.Property<byte[]>("BoundDispositionEvidenceSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("bound_disposition_evidence_sha256");
+
+                    b.Property<bool>("DestructionAcknowledged")
+                        .HasColumnType("boolean")
+                        .HasColumnName("destruction_acknowledged");
 
                     b.Property<string>("OffboardingStageName")
                         .IsRequired()
@@ -4020,13 +4036,17 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationOffboardingCaseId", "OffboardingStageName", "PlatformOperatorId")
                         .IsUnique()
                         .HasDatabaseName("uq_offboarding_approval_operator_stage")
-                        .HasFilter("approval_state_name = 'Valid' OR (approval_state_name = 'Consumed' AND offboarding_stage_name <> 'ReevaluateHolds')");
+                        .HasFilter("approval_state_name = 'Valid' OR (approval_state_name = 'Consumed' AND offboarding_stage_name NOT IN ('ReevaluateHolds','AuthorizeDisposition'))");
 
                     b.ToTable("organization_offboarding_approvals", "authority", t =>
                         {
+                            t.HasCheckConstraint("ck_offboarding_approval_acknowledgement", "destruction_acknowledged = (acknowledged_exclusion_inventory_sha256 IS NOT NULL) AND (acknowledged_exclusion_inventory_sha256 IS NULL OR octet_length(acknowledged_exclusion_inventory_sha256) = 32) AND (bound_disposition_evidence_sha256 IS NULL OR octet_length(bound_disposition_evidence_sha256) = 32) AND ((NOT destruction_acknowledged AND bound_disposition_evidence_sha256 IS NULL) OR (offboarding_stage_name = 'AuthorizeDisposition' AND approval_statement_schema_version = 2)) AND (destruction_acknowledged IS FALSE OR bound_disposition_evidence_sha256 IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_offboarding_approval_closed", "(approval_state_name IN ('Withdrawn','Invalidated')) = (approval_closed_on IS NOT NULL AND approval_closure_reason_name IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_offboarding_approval_digests", "octet_length(approval_statement_sha256) = 32 AND octet_length(approval_evidence_sha256) = 32");
+
+                            t.HasCheckConstraint("ck_offboarding_approval_schema", "approval_statement_schema_version IN (1, 2)");
 
                             t.HasCheckConstraint("ck_offboarding_approval_stage", "offboarding_stage_name IN ('Verify','Approve','Freeze','Export','EvaluateHolds','Revoke','AuthorizeDisposition','Complete','Cancel','ReevaluateHolds')");
 
@@ -4071,9 +4091,38 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("closure_justification_text");
 
+                    b.Property<bool?>("DestructionAcknowledgementRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("destruction_acknowledgement_required");
+
                     b.Property<DateTimeOffset?>("DispositionAuthorizedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("disposition_authorized_on");
+
+                    b.Property<DateTimeOffset?>("DispositionEvidenceBoundOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposition_evidence_bound_on");
+
+                    b.Property<int>("DispositionEvidenceGeneration")
+                        .HasColumnType("integer")
+                        .HasColumnName("disposition_evidence_generation");
+
+                    b.Property<int?>("DispositionEvidenceInvalidatedGeneration")
+                        .HasColumnType("integer")
+                        .HasColumnName("disposition_evidence_invalidated_generation");
+
+                    b.Property<DateTimeOffset?>("DispositionEvidenceInvalidatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposition_evidence_invalidated_on");
+
+                    b.Property<string>("DispositionEvidenceInvalidationCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("disposition_evidence_invalidation_code");
+
+                    b.Property<byte[]>("DispositionEvidenceSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("disposition_evidence_sha256");
 
                     b.Property<string>("DispositionReportJson")
                         .HasColumnType("text")
@@ -4086,6 +4135,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<string>("DispositionVerificationJson")
                         .HasColumnType("text")
                         .HasColumnName("disposition_verification_json");
+
+                    b.Property<DateTimeOffset?>("ExclusionInventoryBoundOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("exclusion_inventory_bound_on");
+
+                    b.Property<string>("ExclusionInventoryJson")
+                        .HasColumnType("text")
+                        .HasColumnName("exclusion_inventory_json");
+
+                    b.Property<byte[]>("ExclusionInventorySha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("exclusion_inventory_sha256");
 
                     b.Property<DateTimeOffset?>("ExportArtifactExpiresOn")
                         .HasColumnType("timestamp with time zone")
@@ -4252,6 +4313,18 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("revoked_unlock_count");
 
+                    b.Property<DateTimeOffset?>("VerificationInventoryComputedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verification_inventory_computed_on");
+
+                    b.Property<string>("VerificationInventoryJson")
+                        .HasColumnType("text")
+                        .HasColumnName("verification_inventory_json");
+
+                    b.Property<byte[]>("VerificationInventorySha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("verification_inventory_sha256");
+
                     b.Property<int>("WithdrawnPurgeProposalCount")
                         .HasColumnType("integer")
                         .HasColumnName("withdrawn_purge_proposal_count");
@@ -4282,6 +4355,12 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_offboarding_digests", "octet_length(request_digest_sha256) = 32 AND (export_manifest_sha256 IS NULL OR octet_length(export_manifest_sha256) = 32) AND (receipt_sha256 IS NULL OR octet_length(receipt_sha256) = 32)");
 
+                            t.HasCheckConstraint("ck_offboarding_disposition_evidence", "disposition_evidence_generation >= 0 AND (disposition_evidence_sha256 IS NULL) = (disposition_evidence_generation = 0) AND (disposition_evidence_sha256 IS NULL) = (disposition_evidence_bound_on IS NULL) AND (disposition_evidence_sha256 IS NULL OR (octet_length(disposition_evidence_sha256) = 32 AND exclusion_inventory_sha256 IS NOT NULL AND disposition_authorized_on IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_offboarding_disposition_invalidation", "(disposition_evidence_invalidated_generation IS NULL) = (disposition_evidence_invalidated_on IS NULL) AND (disposition_evidence_invalidated_generation IS NULL) = (disposition_evidence_invalidation_code IS NULL) AND (disposition_evidence_invalidated_generation IS NULL OR disposition_evidence_invalidated_generation BETWEEN 0 AND disposition_evidence_generation) AND (disposition_evidence_invalidation_code IS NULL OR disposition_evidence_invalidation_code IN ('LEGAL_HOLDS_REEVALUATED','DISPOSITION_EVIDENCE_MISSING','DISPOSITION_EVIDENCE_MISMATCH'))");
+
+                            t.HasCheckConstraint("ck_offboarding_exclusion_inventory", "(exclusion_inventory_json IS NULL) = (exclusion_inventory_sha256 IS NULL) AND (exclusion_inventory_json IS NULL) = (destruction_acknowledgement_required IS NULL) AND (exclusion_inventory_json IS NULL) = (exclusion_inventory_bound_on IS NULL) AND (exclusion_inventory_sha256 IS NULL OR octet_length(exclusion_inventory_sha256) = 32)");
+
                             t.HasCheckConstraint("ck_offboarding_hold_snapshot", "(legal_hold_snapshot_digest_hex IS NULL OR legal_hold_snapshot_digest_hex ~ '^[0-9a-f]{64}$') AND (legal_hold_snapshot_count IS NULL OR legal_hold_snapshot_count >= 0)");
 
                             t.HasCheckConstraint("ck_offboarding_interrupted", "(offboarding_state_name IN ('Paused','Failed')) = (interrupted_state_name IS NOT NULL)");
@@ -4293,6 +4372,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_offboarding_revision", "case_row_revision > 0");
 
                             t.HasCheckConstraint("ck_offboarding_state", "offboarding_state_name IN ('Requested','Verified','Approved','Frozen','Exported','HoldsEvaluated','Revoked','Disposed','Retained','Completed','Paused','Failed','Withdrawn','Cancelled')");
+
+                            t.HasCheckConstraint("ck_offboarding_verification_inventory", "(verification_inventory_json IS NULL) = (verification_inventory_sha256 IS NULL) AND (verification_inventory_json IS NULL) = (verification_inventory_computed_on IS NULL) AND (verification_inventory_sha256 IS NULL OR octet_length(verification_inventory_sha256) = 32)");
 
                             t.HasCheckConstraint("ck_offboarding_withdrawn_unfrozen", "offboarding_state_name <> 'Withdrawn' OR offboarding_frozen_on IS NULL");
                         });

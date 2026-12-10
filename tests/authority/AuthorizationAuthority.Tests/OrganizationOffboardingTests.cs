@@ -34,7 +34,7 @@ namespace AuthorizationAuthority.Tests;
 /// restore and platform-journal replay), PB13-25 no key deletion and other organizations unaffected, PB13-26 receipt access recorded.
 /// The Docker/PostgreSQL path (guard triggers, real transaction rollback) is deferred to C19.
 /// </summary>
-public sealed class OrganizationOffboardingTests : IDisposable
+public sealed partial class OrganizationOffboardingTests : IDisposable
 {
     private const string OwnerIssuer = "https://idp.test.invalid";
     private const string OperatorIssuer = "https://platform-operators.test.invalid/";
@@ -104,7 +104,31 @@ public sealed class OrganizationOffboardingTests : IDisposable
     private OrganizationOffboardingOptions Options { get; } = new() { ProviderBackupRetentionDays = 35 };
 
     /// <summary>A fresh service instance per call, as after a process restart: nothing is held in memory between calls.</summary>
-    private OrganizationOffboardingService Service => new(store, Platform, new PlatformOperatorEvidenceVerifier(Platform), Journal, StepUp, alerts, Options, clock);
+    private OrganizationOffboardingService Service => new(store, Platform, new PlatformOperatorEvidenceVerifier(Platform), Journal, StepUp, alerts, Options, clock, ExportEvidence);
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (review B1): whether the retained-version hook returns Authority-verified evidence. The tests stand in for WP-D's
+    /// <c>GetPublishedExportDocumentInventoryAsync</c> with counts consistent with the publication (no retained versions); false is the
+    /// unwired default (no evidence), under which nothing can be bound or destroyed.
+    /// </summary>
+    private bool retainedVersionsVerified = true;
+
+    /// <summary>The retained (non-current) versions among the published (included) and withheld versions the hook reports.</summary>
+    private (int Included, int Withheld) retainedVersions;
+
+    private IOffboardingExportEvidence ExportEvidence => new AuthorityOffboardingExportEvidence(new TestRetainedVersions(() => retainedVersionsVerified, retainedVersions.Included, retainedVersions.Withheld));
+
+    /// <summary>The retention engine with the same export evidence port as the offboarding service.</summary>
+    private RetentionPurgeService Retention => new(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock, ExportEvidence);
+
+    internal sealed class TestRetainedVersions(Func<bool> verified, int includedRetained = 0, int withheldRetained = 0) : IOffboardingRetainedVersionEvidence
+    {
+        public Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken) =>
+            Task.FromResult(verified()
+                ? new OffboardingRetainedVersionEvidence(exportAuthorization.PublishedDocumentCount - includedRetained, includedRetained, exportAuthorization.PublishedWithheldDocumentCount - withheldRetained,
+                    withheldRetained, new string('e', 64))
+                : null);
+    }
 
     private static async Task<string> RefusedAsync(Func<Task> action) => (await Assert.ThrowsAsync<AuthorityException>(action)).ErrorCode;
 
@@ -168,42 +192,48 @@ public sealed class OrganizationOffboardingTests : IDisposable
 
     private (string Scope, Guid? Form, Guid? Record)? placeHold;
 
-    private OffboardingDecisionRequest Input(string decision, string? stage, string? sha = null, string? evidence = null, bool dryRun = false, Guid? job = null, string? manifestSha = null, string? hold = null)
+    /// <summary>BL-DOCSEC-01 DS-2a (C-255): the acknowledgement an AuthorizeDisposition carries (null: none).</summary>
+    private sealed record Ack(bool? Acknowledge, string? InventorySha256);
+
+    private OffboardingDecisionRequest Input(string decision, string? stage, string? sha = null, string? evidence = null, bool dryRun = false, Guid? job = null, string? manifestSha = null, string? hold = null, Ack? ack = null)
     {
         var evaluating = stage is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds;
         var place = stage == OffboardingStages.ReevaluateHolds ? placeHold : null;
         return new(decision, stage, sha, Justification, dryRun ? null : Synthetic, evidence, dryRun, job ?? (stage == OffboardingStages.Export ? exportJob : null),
             manifestSha ?? (stage == OffboardingStages.Export ? Convert.ToHexStringLower(manifest) : null),
-            hold ?? (evaluating ? LegalHoldDeterminations.NoHoldsKnown : null), evaluating ? "LEGAL-2026-17" : null, place?.Scope, place?.Form, place?.Record);
+            hold ?? (evaluating ? LegalHoldDeterminations.NoHoldsKnown : null), evaluating ? "LEGAL-2026-17" : null, place?.Scope, place?.Form, place?.Record, ack?.Acknowledge, ack?.InventorySha256);
     }
 
     /// <summary>The console's flow: dry run for the statement, sign it, submit.</summary>
-    private async Task<OffboardingDecisionResponse> DecideAsync(Op op, Guid caseId, string decision, string? stage = null, Guid? job = null, string? manifestSha = null, string? hold = null)
+    private async Task<OffboardingDecisionResponse> DecideAsync(Op op, Guid caseId, string decision, string? stage = null, Guid? job = null, string? manifestSha = null, string? hold = null, Ack? ack = null)
     {
-        var preview = await Service.DecideAsync(op.Actor, caseId, Input(decision, stage, dryRun: true, job: job, manifestSha: manifestSha, hold: hold), Guid.CreateVersion7(), Ct);
+        var preview = await Service.DecideAsync(op.Actor, caseId, Input(decision, stage, dryRun: true, job: job, manifestSha: manifestSha, hold: hold, ack: ack), Guid.CreateVersion7(), Ct);
         if (!preview.Eligible)
         {
             throw new AuthorityException(preview.RefusalCode!, 409, false, preview.RefusalDetail);
         }
 
         var evidence = Evidence(op, decision, caseId, org, preview.StatementSha256);
-        return await Service.DecideAsync(op.Actor, caseId, Input(decision, stage, preview.StatementSha256, evidence, job: job, manifestSha: manifestSha, hold: hold), Guid.CreateVersion7(), Ct);
+        return await Service.DecideAsync(op.Actor, caseId, Input(decision, stage, preview.StatementSha256, evidence, job: job, manifestSha: manifestSha, hold: hold, ack: ack), Guid.CreateVersion7(), Ct);
     }
 
-    private async Task StageAsync(Guid caseId, string stage, string? hold = null)
+    private async Task StageAsync(Guid caseId, string stage, string? hold = null, Ack? ack = null)
     {
-        await DecideAsync(alice, caseId, OffboardingDecisions.Approve, stage, hold: hold);
+        await DecideAsync(alice, caseId, OffboardingDecisions.Approve, stage, hold: hold, ack: ack);
         if (OffboardingStages.RequiredApprovals(stage) == 2)
         {
-            Assert.Equal("StageCompleted", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, stage, hold: hold)).Outcome);
+            Assert.Equal("StageCompleted", (await DecideAsync(blake, caseId, OffboardingDecisions.Approve, stage, hold: hold, ack: ack)).Outcome);
         }
     }
+
+    /// <summary>The acknowledgement of the case's current binding exclusion inventory.</summary>
+    private Ack Acknowledge(Guid caseId) => new(true, Convert.ToHexStringLower(Case(caseId).ExclusionInventorySha256!));
 
     private void PublishExport(DateTimeOffset authorizedOn, string intent = ExportIntents.FullTenantAuthorized) => store.ExportAuthorizations.Add(new ExportAuthorization
     {
         ExportAuthorizationId = Guid.CreateVersion7(), OrganizationId = org, ExportJobId = exportJob, RequestedByAuthorityUserId = owner, ExportIntentName = intent, ExportFormatName = "JsonArchive",
         ExportScopeKindName = ExportScopeKinds.Organization, AuthorizedOn = authorizedOn, GenerationDeadlineOn = authorizedOn.AddHours(1), PublishedOn = authorizedOn.AddMinutes(5), PublishedManifestSha256 = manifest,
-        ArtifactExpiresOn = authorizedOn.AddDays(7),
+        ArtifactExpiresOn = authorizedOn.AddDays(7), DocumentsIncluded = true, RelatedRecordsIncluded = true,
     });
 
     private OrganizationOffboardingCase Case(Guid caseId) => store.OffboardingCases.Single(c => c.OrganizationOffboardingCaseId == caseId);
@@ -213,7 +243,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
     private List<AuthorityRelationshipEdge> ActiveEdges(Guid organizationId) => store.Edges.Where(e => e.OrganizationId == organizationId && e.RemovedBySecurityCommandId is null).ToList();
 
     /// <summary>Request → … → the given state (with an export published after the freeze).</summary>
-    private async Task<Guid> AdvanceToAsync(string target, string hold = LegalHoldDeterminations.NoHoldsKnown)
+    private async Task<Guid> AdvanceToAsync(string target, string hold = LegalHoldDeterminations.NoHoldsKnown, Action<ExportAuthorization>? shapeExport = null)
     {
         var caseId = (await RequestAsync(owner)).Case!.CaseId;
         foreach (var (stage, state) in new[]
@@ -231,6 +261,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
             {
                 clock.Advance(TimeSpan.FromMinutes(1));
                 PublishExport(clock.GetUtcNow());
+                shapeExport?.Invoke(store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob));
             }
 
             await StageAsync(caseId, stage, hold);
@@ -625,7 +656,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
         // C17 integration: the offboarding case id is the engine's disposition operation; the Authority accepts it as the Approved
         // OrganizationOffboarding authorization only in the disposition-authorized stage of the same organization.
         // (The accepted purge itself, which verifies the record's content, is in OffboardingRetentionReconciliationTests.)
-        var retention = new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock);
+        var retention = Retention;
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
         store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = record, ResourceRegisteredOn = clock.GetUtcNow() });
         store.Heads.Add(new Domain.Features.Content.RecordContentHead { RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = record, CommittedContentRevision = 3, CommittedOperationId = Guid.CreateVersion7(), CommittedManifestRoot = new byte[32], ContentHeadModifiedOn = clock.GetUtcNow() });
@@ -634,11 +665,12 @@ public sealed class OrganizationOffboardingTests : IDisposable
         State(otherOrg).ProjectionZedToken = "zed-other";
         Task Purge(Guid id) => retention.PurgeRecordContentAsync(id, new PurgeRecordContentRequest(org, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct);
 
-        // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed.
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed (review M1: a case id that
+        // does not await its disposition is refused, never answered from a stored row).
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
         await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition);
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
         Assert.Empty(store.RetentionAuthorizations);
 
@@ -674,9 +706,12 @@ public sealed class OrganizationOffboardingTests : IDisposable
     [Fact]
     public async Task C17ChallengedRecordsTheGovernanceExportExcludedAreListedForManualReview()
     {
-        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
-        store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob).ExcludedChallengedRecordCount = 2;
-        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        // Two records with accepted content that the governance export excluded (challenge-locked when it was authorized).
+        Challenged(RegisterRecordWithContent());
+        Challenged(RegisterRecordWithContent());
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked, shapeExport: e => e.ExcludedChallengedRecordCount = 2);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition, ack: Acknowledge(caseId));
+        store.Resources.RemoveAll(r => r.ResourceTypeName == ResourceTypeNames.FormRecord); // purged under the case
         await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
         await StageAsync(caseId, OffboardingStages.Complete);
 
@@ -689,16 +724,16 @@ public sealed class OrganizationOffboardingTests : IDisposable
     public async Task DS2aProtectedDocumentsTheGovernanceExportWithheldAreListedAndTheReceiptIsNeverFullFidelity()
     {
         // BL-DOCSEC-01 DS-2a (OD-DS-11c): the export the Authority published withheld two Protected document versions.
-        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        var first = RegisterRecordWithContent();
+        var second = RegisterRecordWithContent();
         var withheld = new List<EnterpriseForms.Integrity.Exports.ExportManifestWithheldDocumentV1>
         {
-            new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Protected", 2, "DOCUMENT_PIN_REQUIRED"),
-            new(Guid.CreateVersion7(), Guid.CreateVersion7(), 3, "Protected", 1, "DOCUMENT_PIN_REQUIRED"),
+            new(first, Guid.CreateVersion7(), 1, "Protected", 2, "DOCUMENT_PIN_REQUIRED"),
+            new(second, Guid.CreateVersion7(), 3, "Protected", 1, "DOCUMENT_PIN_REQUIRED"),
         };
-        var authorization = store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob);
-        authorization.PublishedWithheldDocumentCount = withheld.Count;
-        authorization.PublishedWithheldDocumentsJson = CanonicalJson.Serialize(withheld);
-        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked, shapeExport: e => ShapePartial(e, withheld, first, second));
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition, ack: Acknowledge(caseId));
+        store.Resources.RemoveAll(r => r.ResourceTypeName == ResourceTypeNames.FormRecord); // purged under the case
         await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
         await StageAsync(caseId, OffboardingStages.Complete);
 
@@ -710,14 +745,21 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal("PartialDocumentsWithheld", export.GetProperty("document_fidelity").GetString());
         Assert.Equal(2, export.GetProperty("withheld_document_count").GetInt32());
         var documents = export.GetProperty("withheld_documents").EnumerateArray().ToList();
-        Assert.Equal(withheld.Select(w => w.FileAttachmentId), documents.Select(d => d.GetProperty("file_attachment_id").GetGuid()));
+        // Review minor 2: listed from the stored inventory (sorted by record, attachment and version).
+        Assert.Equal(withheld.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).Select(w => w.FileAttachmentId), documents.Select(d => d.GetProperty("file_attachment_id").GetGuid()));
         Assert.All(documents, d => Assert.Equal("Protected", d.GetProperty("document_security_level").GetString()));
         Assert.DoesNotContain("FullFidelity", receipt.ReceiptJson, StringComparison.Ordinal);
+        // C-255: the receipt names the partial fidelity, the bound inventory digest and how the destruction was acknowledged.
+        Assert.Equal("Partial", export.GetProperty("export_fidelity").GetString());
+        Assert.False(export.GetProperty("full_fidelity_preservation").GetBoolean());
+        Assert.Equal(Convert.ToHexStringLower(Case(caseId).ExclusionInventorySha256!), export.GetProperty("exclusion_inventory_sha256").GetString());
+        Assert.Equal("AcknowledgedByTwoOperators", export.GetProperty("destruction_acknowledgement").GetString());
     }
 
     [Fact]
-    public async Task DS2aAReceiptWithoutWithheldDocumentsKeepsItsExportBlockUnchanged()
+    public async Task DS2aAFullFidelityReceiptNamesItsVerifiedFidelityAndNoAcknowledgement()
     {
+        // Review minors 2/3: the receipt's export block is derived from the stored binding inventory and the bound approvals (not the export row).
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
         await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
         await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
@@ -725,7 +767,11 @@ public sealed class OrganizationOffboardingTests : IDisposable
 
         var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
         using var json = System.Text.Json.JsonDocument.Parse(receipt.ReceiptJson);
-        Assert.Equal(["export_job_id", "manifest_sha256", "exported_on"], json.RootElement.GetProperty("export").EnumerateObject().Select(p => p.Name));
+        var export = json.RootElement.GetProperty("export");
+        Assert.Equal(("Full", true, OffboardingExclusionInventory.RetainedVersionsAuthorityVerified, 0, "NotRequired"),
+            (export.GetProperty("export_fidelity").GetString(), export.GetProperty("full_fidelity_preservation").GetBoolean(), export.GetProperty("retained_version_evidence").GetString(),
+             export.GetProperty("destroyed_without_transfer_count").GetInt32(), export.GetProperty("destruction_acknowledgement").GetString()));
+        Assert.Equal(Convert.ToHexStringLower(Case(caseId).ExclusionInventorySha256!), export.GetProperty("exclusion_inventory_sha256").GetString());
         Assert.DoesNotContain(receipt.Classes, c => c.ClassName == "GovernanceExportWithheldProtectedDocuments");
     }
 
@@ -799,7 +845,7 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal(AuthorityErrorCodes.OffboardingLegalHoldsMismatch, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.AuthorizeDisposition)));
         State(org).ProjectionAppliedRevision = State(org).AuthorizationRevision;
         State(org).ProjectionZedToken = "zed-offboarding";
-        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => new RetentionPurgeService(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock)
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Retention
             .PurgeRecordContentAsync(caseId, new PurgeRecordContentRequest(org, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct)));
         store.RetentionLegalHolds.Remove(later);
         await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
@@ -949,6 +995,10 @@ public sealed class OrganizationOffboardingTests : IDisposable
         placeHold = (RetentionLegalHoldScopes.Form, form, null);
         await StageAsync(caseId, OffboardingStages.ReevaluateHolds, LegalHoldDeterminations.HoldsPresent);
         placeHold = null;
+        // C-255: the re-evaluation invalidated the disposition evidence (it bound the previous holds); two operators authorize again.
+        Assert.Equal(OffboardingEvidenceInvalidationCodes.LegalHoldsReevaluated, Case(caseId).DispositionEvidenceInvalidationCode);
+        Assert.Equal(AuthorityErrorCodes.OffboardingStageNotAvailable, await RefusedAsync(() => Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(recordsDeleted: 1)), Guid.CreateVersion7(), Ct)));
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
 
         var report = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report(recordsDeleted: 1)), Guid.CreateVersion7(), Ct);
         Assert.NotEqual(OffboardingStates.Failed, report.State);

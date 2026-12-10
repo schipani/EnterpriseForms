@@ -46,8 +46,12 @@ namespace AuthorizationAuthority.Application.Features.Retention;
 /// purge is proposed or decided and no hold is released.</item>
 /// Manifests, leaves and the journal are never touched (immutable evidence is never purged).
 /// </summary>
-public sealed partial class RetentionPurgeService(IAuthorityStore store, PermissionCheckService permissions, HumanCommandStepUpGate stepUp, ContentRevisionCoordinator revisions, ContentService content, TimeProvider clock)
+public sealed partial class RetentionPurgeService(IAuthorityStore store, PermissionCheckService permissions, HumanCommandStepUpGate stepUp, ContentRevisionCoordinator revisions, ContentService content, TimeProvider clock,
+    OrganizationOffboarding.IOffboardingExportEvidence exportEvidence)
 {
+    /// <summary>BL-DOCSEC-01 DS-2a (review minor 1, re-review N8): the injected export evidence port (the one the offboarding service uses); required, no static fallback.</summary>
+    private readonly OrganizationOffboarding.IOffboardingExportEvidence offboardingEvidence = exportEvidence ?? throw new ArgumentNullException(nameof(exportEvidence));
+
     public static readonly TimeSpan AuthorizationLifetime = TimeSpan.FromDays(30);
 
     public const string RecordContentPurgedKind = "RecordContentPurged";
@@ -245,10 +249,32 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     public async Task<RetentionPurgeAuthorizationState> GetAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var authorization = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                            ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        return ToState(authorization);
+        return ToState(await ReadableAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255, review M1): the authorization the business worker reads (<see cref="GetAsync"/>, <see cref="GetActiveLegalHoldsAsync"/>).
+    /// An offboarding case id resolves only while the case awaits its disposition and its disposition evidence still holds (the same
+    /// revalidation as every disposition), and always to the case's own authorization, never to a persisted row stored under that id; any
+    /// other id resolves to an ordinary authorization.
+    /// </summary>
+    private async Task<RetentionPurgeAuthorization> ReadableAuthorizationAsync(IAuthorityScope scope, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+    {
+        var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        if (offboardingCase is not null && offboardingCase.OrganizationId == organizationId)
+        {
+            if (!AwaitsDisposition(offboardingCase, organizationId)
+                || await OrganizationOffboarding.OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, offboardingEvidence, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw Conflict("the offboarding case does not await its disposition, or its disposition evidence does not hold");
+            }
+
+            return await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+                   ?? throw Conflict("the purge authorization is not approved");
+        }
+
+        return await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+               ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
     }
 
     // ---- legal holds ----
@@ -349,9 +375,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     public async Task<IReadOnlyList<RetentionLegalHoldState>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        _ = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
+        _ = await ReadableAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
         return (await scope.Retention.GetLegalHoldsAsync(organizationId, activeOnly: true, cancellationToken).ConfigureAwait(false)).Select(ToState).ToList();
     }
 
@@ -729,7 +753,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     private async Task<(RetentionPurgeAuthorization Authorization, AuthorityResource Resource, RecordContentHead Head)> RequireDisposableAsync(IAuthorityScope scope, OrganizationAuthorizationState state,
         Guid retentionPurgeAuthorizationId, Guid formRecordId, string category, CancellationToken cancellationToken)
     {
-        var authorization = await RequireAuthorizationForDispositionAsync(scope, state, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var authorization = await RequireAuthorizationForDispositionAsync(scope, state, retentionPurgeAuthorizationId, offboardingEvidence, cancellationToken).ConfigureAwait(false);
         // Two different people (an ordinary authorization), or the operators' ceremony recorded by its completing operator (a case's; m10).
         var decided = authorization.DecidedByAuthorityUserId is { } decider ? decider != authorization.ProposedByAuthorityUserId
             : authorization.DispositionBasisName == RetentionDispositionBasisNames.OrganizationOffboarding && authorization.DecidedByPlatformOperatorId is not null;
@@ -787,10 +811,12 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     /// authorization, valid while the case awaits its disposition, holds this organization's fence and its hold snapshot still matches; any
     /// other id resolves to an ordinary authorization, which a frozen organization never uses.
     /// </summary>
-    public static async Task<RetentionPurgeAuthorization> RequireAuthorizationForDispositionAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+    public static async Task<RetentionPurgeAuthorization> RequireAuthorizationForDispositionAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid retentionPurgeAuthorizationId,
+        OrganizationOffboarding.IOffboardingExportEvidence exportEvidence, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(exportEvidence);
         var authorization = await scope.Retention.FindAuthorizationAsync(state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
         var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
         if (offboardingCase is not null && offboardingCase.OrganizationId == state.OrganizationId)
@@ -808,18 +834,29 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
                 throw Conflict("the organization's legal holds changed since the offboarding case evaluated them");
             }
 
+            // BL-DOCSEC-01 DS-2a (C-255): before every case-backed disposition the Authority revalidates the disposition evidence two operators
+            // bound (export, exclusion inventory, acknowledgements, revocation, holds) against its own state; an authorization from before C-255
+            // or any difference refuses (the case's evidence is then invalidated and two operators authorize again).
+            if (await OrganizationOffboarding.OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, exportEvidence, cancellationToken).ConfigureAwait(false) is { } mismatch)
+            {
+                throw Conflict("the offboarding case's disposition evidence does not hold (" + mismatch + "); two operators authorize the disposition again");
+            }
+
+            // BL-DOCSEC-01 DS-2a (re-review N7): the case's authorization is always the one computed from the case now (its current bound
+            // approvals and completing operator), never the row materialized at an earlier first use (two operators may since have authorized
+            // again). The row exists only so disposition rows can reference the id; a row of another basis under the case id refuses.
+            var computed = await OffboardingAuthorizationAsync(scope, state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+                           ?? throw Conflict("the purge authorization is not approved");
             if (authorization is null)
             {
-                authorization = await OffboardingAuthorizationAsync(scope, state.OrganizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                                ?? throw Conflict("the purge authorization is not approved");
-                scope.Retention.AddAuthorization(authorization);
+                scope.Retention.AddAuthorization(computed);
             }
             else if (authorization.DispositionBasisName != RetentionDispositionBasisNames.OrganizationOffboarding)
             {
                 throw Conflict("the purge authorization is not approved");
             }
 
-            return authorization;
+            return computed;
         }
 
         OrganizationOffboarding.OrganizationWriteFence.Require(state); // only the offboarding case disposes content of a frozen organization
@@ -849,7 +886,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     }
 
     private static bool AwaitsDisposition(OrganizationOffboardingCase offboardingCase, Guid organizationId) =>
-        offboardingCase.OrganizationId == organizationId && offboardingCase.OffboardingStateName == OffboardingStates.Revoked && offboardingCase.DispositionAuthorizedOn is not null
+        offboardingCase.OrganizationId == organizationId && offboardingCase.OffboardingStateName == OffboardingStates.Revoked && OffboardingStages.DispositionAuthorized(offboardingCase)
         && offboardingCase.DispositionReportJson is null && offboardingCase.CaseClosedOn is null;
 
     /// <summary>
@@ -865,9 +902,8 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
             return null;
         }
 
-        var approvals = (await scope.OrganizationOffboarding.GetApprovalsAsync(caseId, cancellationToken).ConfigureAwait(false))
-            .Where(a => a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && a.ApprovalStateName == OnboardingApprovalStates.Consumed)
-            .OrderBy(a => a.ApprovalRecordedOn).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255): only the consumed approvals bound to the case's current disposition evidence count (a pre-C-255 approval never does).
+        var approvals = await OrganizationOffboarding.OffboardingDispositionEvidence.BoundApprovalsAsync(scope, offboardingCase, cancellationToken).ConfigureAwait(false);
         if (approvals.Select(a => a.PlatformOperatorId).Distinct().Count() < 2)
         {
             return null; // the two-operator ceremony is the two-person rule

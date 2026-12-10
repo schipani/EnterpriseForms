@@ -66,10 +66,10 @@ public static class OrganizationOffboardingEndpoints
             .WithName("SearchOrganizationOffboardingCases")
             .WithSummary("C17: offboarding cases, newest first (15 per page by default, at most 50), optionally of one state.");
 
-        platform.MapGet("/offboarding/{caseId:guid}", static async Task<Ok<OffboardingCaseDetail>> (Guid caseId, HttpContext context, PlatformOperatorAssertionValidator assertions, OrganizationOffboardingService service, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await service.GetDetailAsync(InternalAuthentication.RequireOperator(context, assertions), caseId, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+        platform.MapGet("/offboarding/{caseId:guid}", static async Task<Ok<OffboardingCaseDetail>> (Guid caseId, Guid? exportJobId, HttpContext context, PlatformOperatorAssertionValidator assertions, OrganizationOffboardingService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.GetDetailAsync(InternalAuthentication.RequireOperator(context, assertions), caseId, InternalAuthentication.Correlation(context), cancellationToken, exportJobId).ConfigureAwait(false)))
             .WithName("GetOrganizationOffboardingCase")
-            .WithSummary("C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned.");
+            .WithSummary("C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned. BL-DOCSEC-01 DS-2a (C-255): while Verify or Freeze is open, the current exclusion preview; while Export is open and exportJobId names the export, the binding inventory it would bind.");
 
         platform.MapPost("/offboarding/{caseId:guid}/decisions", static async Task<Ok<OffboardingDecisionResponse>> (Guid caseId, OffboardingDecisionRequest request, HttpContext context, PlatformOperatorAssertionValidator assertions, OrganizationOffboardingService service, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.DecideAsync(InternalAuthentication.RequireOperator(context, assertions), caseId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))

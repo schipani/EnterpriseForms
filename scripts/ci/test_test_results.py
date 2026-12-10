@@ -272,6 +272,7 @@ class AllowlistFile(unittest.TestCase):
         # 235 -> 236 in total.
         # BL-DOCSEC-01 DS-2a WP-D round-2 minor 1 (C-255): the accepted-history gap test on PostgreSQL, 216 -> 217 store skips, 236 -> 237
         # in total.
+        # BL-DOCSEC-01 DS-2a WP-C (C-255): the offboarding destruction-authorization database test, 214 -> 215 store skips, 234 -> 235 in total.
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)

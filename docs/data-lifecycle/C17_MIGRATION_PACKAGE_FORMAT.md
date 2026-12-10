@@ -136,6 +136,13 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   importer treats such a package as not complete: where an earlier version of a document is absent it reports the later versions
   (`MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING`) instead of starting the document at the first present one (it never infers completeness from
   the documents listed), and the generator always writes `true`. The marker is part of the signed manifest, so a recipient cannot add or remove it.
+- BL-DOCSEC-01 DS-2a (C-255, proposal §10.5): a governance export that withholds Protected document versions or excludes challenged records
+  is partial, and its content is destroyed without transfer when the organization is disposed. The Authority binds an exclusion inventory
+  (counts, classifications and identifiers only) from the export's publication evidence at the Export stage; both AuthorizeDisposition
+  operators must acknowledge its digest, and the disposition evidence they bind (export, inventory, hold snapshot, revocation,
+  generation) is revalidated before every disposition; any change fails the case closed. C17-D-05 is never an authorization to destroy.
+  The receipt's `export` block then says `export_fidelity: "Partial"`, `full_fidelity_preservation: false` and how the destruction was
+  acknowledged. Design, codes and operator recovery: `docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md`.
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
   exported operation); the histories are exactly the revision inventory of §4.1, each revision with that commit's leaf count and

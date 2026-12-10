@@ -251,6 +251,19 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain("SECURITY DEFINER", journalRevision, StringComparison.Ordinal);
         Assert.Equal(1, CountOf(journalRevision, "journal_stream_revision > 0"));
         ids = ids.Take(ids.Count - 1).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255, owner-approved write-once guard): the bound export job, authorization and manifest digest of an
+        // offboarding case are write-once through one separate guard (search_path pinned, not a definer function, not executable by PUBLIC);
+        // its only SQL is that guard; no content acceptance floor.
+        Assert.Equal("20261206070000_AuthorityBlDocSec01OffboardingExportBindingWriteOnce", ids[^1]);
+        var exportBinding = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206070000_AuthorityBlDocSec01OffboardingExportBindingWriteOnce.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("UPDATE authority.", exportBinding, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", exportBinding, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_case_export_binding_update() FROM PUBLIC;", exportBinding, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-2a WP-D (C-255): a published export records its document inventory (four counts and a digest, one check
         // constraint) and a separate guard binds them once with the publication (search_path pinned, not a definer function, not
         // executable by PUBLIC); no content acceptance floor.
@@ -263,6 +276,23 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_document_inventory_update() FROM PUBLIC;", documentInventory, StringComparison.Ordinal);
         Assert.Contains("ck_export_authorization_document_inventory", documentInventory, StringComparison.Ordinal);
         Assert.Contains("\"published_document_inventory_sha256\"", documentInventory, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255): an offboarding case records its verification preview, binding exclusion inventory and disposition
+        // evidence generations, an approval its statement schema and destruction acknowledgement (columns, check constraints, the relaxed
+        // operator-stage index), and two separate guards bind them (search_path pinned, not definer functions, not executable by PUBLIC);
+        // existing rows are not rewritten; no content acceptance floor.
+        Assert.Equal("20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement", ids[^1]);
+        var destruction = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("UPDATE authority.", destruction, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_case_disposition_evidence_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_approval_acknowledgement_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_exclusion_inventory", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_disposition_evidence", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_approval_acknowledgement", destruction, StringComparison.Ordinal);
         ids = ids.Take(ids.Count - 1).ToList();
         // BL-DOCSEC-01 DS-2a (owner decision C-255): the excluded challenged record count joins the import source binding (two columns, the two
         // check constraints re-created, the source guard replaced; search_path pinned, not a definer function); no content acceptance floor.

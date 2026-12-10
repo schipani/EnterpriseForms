@@ -107,7 +107,60 @@ public sealed record OffboardingListItem(Guid CaseId, Guid OrganizationId, strin
 
 public sealed record OffboardingPage(IReadOnlyList<OffboardingListItem> Items, string? NextCursor, int Limit, string Status, string ApprovalAssurance, Guid CorrelationId);
 
-public sealed record OffboardingApprovalView(Guid ApprovalId, string Stage, Guid PlatformOperatorId, string OperatorDisplayName, bool IsMine, string Justification, DateTimeOffset RecordedOn, string State, string? ClosureReason);
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a (C-255): <c>StatementSchemaVersion</c> 1 is an approval given before C-255 (it never authorizes a disposition);
+/// <c>DestructionAcknowledged</c> and <c>AcknowledgedExclusionInventorySha256</c> are the operator's explicit acknowledgement, at
+/// AuthorizeDisposition, of destroying the content the exclusion inventory lists as not transferred.
+/// </remarks>
+public sealed record OffboardingApprovalView(Guid ApprovalId, string Stage, Guid PlatformOperatorId, string OperatorDisplayName, bool IsMine, string Justification, DateTimeOffset RecordedOn, string State, string? ClosureReason,
+    int StatementSchemaVersion = 2, bool DestructionAcknowledged = false, string? AcknowledgedExclusionInventorySha256 = null);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (C-255): an Authority-computed exclusion inventory (counts, classifications and identifiers only; never content, file
+/// names, PINs or restricted values). <c>InventoryKind</c> <c>VerificationPreview</c> is the preview computed at Verify and Freeze: the
+/// approvers of those stages see it (case detail and dry run) and its digest and counts are bound in their statements, labelled as a preview
+/// (the export does not exist yet, so it is not the binding inventory). <c>Binding</c> is derived from the bound export's Authority publication
+/// evidence at Export (shown to the Export approvers before they approve), and its <c>InventorySha256</c> is the exclusion inventory digest both
+/// AuthorizeDisposition approvers acknowledge. <c>ExportFidelity</c> is <c>Partial</c> whenever anything is withheld or excluded,
+/// <c>Unverified</c> while the retained-version evidence is not Authority-verified, and <c>Full</c> only when nothing is withheld or excluded
+/// and that evidence is verified. <c>RetainedVersionEvidence</c> is <c>AuthorityVerified</c>, <c>NotVerified</c> (a disposition is refused
+/// with <c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>) or <c>NotEvaluatedInPreview</c>. <c>Stored</c> false means the Authority
+/// computed it for display only. <c>RecordValueHistory*</c> count the superseded content revisions destroyed without transfer (an export
+/// carries no record history). <c>InventoryJson</c> is the canonical JSON the digest covers. <c>FullFidelityPreservation</c> (re-review N2) is
+/// true only when <c>ExportFidelity</c> is <c>Full</c>, <c>RetainedVersionEvidence</c> is <c>AuthorityVerified</c>, the stored inventory
+/// has every member (round-2 re-review m1: an inventory stored by an earlier build that lacks one, such as the destroyed-without-transfer
+/// count, is shown with zero counts but never as a full-fidelity preservation) and <c>DestroyedWithoutTransferCount</c> is zero: a
+/// <c>Full</c> export whose disposition destroys value history or deleted-record content without transfer is not a full-fidelity preservation.
+/// </summary>
+public sealed record OffboardingExclusionInventoryView(
+    string InventoryKind,
+    string InventorySha256,
+    bool Stored,
+    string ExportFidelity,
+    int IncludedRecordCount,
+    int IncludedDocumentVersionCount,
+    int WithheldProtectedDocumentCount,
+    int WithheldProtectedDocumentVersionCount,
+    int ExcludedChallengedRecordCount,
+    int QuarantinedRecordCount,
+    int UnexportableDocumentVersionCount,
+    int OrganizationDeletedRecordCount,
+    int DestroyedWithoutTransferCount,
+    bool DestructionAcknowledgementRequired,
+    string RetainedVersionEvidence,
+    string InventoryJson,
+    int? IncludedRetainedVersionCount = null,
+    int? WithheldRetainedVersionCount = null,
+    int RecordValueHistoryRecordCount = 0,
+    int RecordValueHistoryRevisionCount = 0,
+    bool FullFidelityPreservation = false);
+
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a (C-255, review B2): <c>OpenStageInventory</c> is the inventory the approvers of the open stage review before approving:
+/// the Authority's current preview while Verify or Freeze is open, or (while Export is open and the request names <c>exportJobId</c>) the
+/// binding inventory that export would bind. <c>OpenStageInventoryUnavailableCode</c> names why it could not be computed (never shown as zero).
+/// The case detail, including these record identifiers, is returned only to an active platform operator.
+/// </remarks>
 
 public sealed record OffboardingCaseDetail(
     OffboardingCaseStatus Case,
@@ -124,7 +177,15 @@ public sealed record OffboardingCaseDetail(
     string? ReceiptSha256,
     string? LastFailureCode,
     bool OrganizationWriteFenceEnabled,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    OffboardingExclusionInventoryView? VerificationPreview = null,
+    OffboardingExclusionInventoryView? ExclusionInventory = null,
+    string? ExclusionInventoryUnavailableCode = null,
+    string DispositionEvidenceState = "NotBound",
+    int DispositionEvidenceGeneration = 0,
+    string? DispositionEvidenceInvalidationCode = null,
+    OffboardingExclusionInventoryView? OpenStageInventory = null,
+    string? OpenStageInventoryUnavailableCode = null);
 
 /// <summary>
 /// One operator decision on one case. <c>Decision</c>: <c>approve</c> (the stage named by <c>Stage</c>, which must be the one the case
@@ -132,7 +193,10 @@ public sealed record OffboardingCaseDetail(
 /// <c>cancel</c>. Export needs <c>ExportJobId</c> and <c>ExportManifestSha256</c>; EvaluateHolds needs <c>LegalHoldDetermination</c> and
 /// <c>LegalHoldReference</c>; ReevaluateHolds (C17 re-review R-4, two operators) needs the same and may place one hold
 /// (<c>PlaceHoldScope</c> Organization, Form with <c>PlaceHoldFormDefinitionId</c>, or Record with <c>PlaceHoldFormRecordId</c>). The statement
-/// (and its SHA-256 every evidence signs) binds those inputs.
+/// (and its SHA-256 every evidence signs) binds those inputs. BL-DOCSEC-01 DS-2a (C-255): when the case's exclusion inventory destroys content
+/// without transfer, AuthorizeDisposition needs <c>AcknowledgeDestructionWithoutTransfer</c> true and
+/// <c>AcknowledgedExclusionInventorySha256</c> equal to the inventory digest (both operators acknowledge the same digest); otherwise both
+/// stay empty.
 /// </summary>
 public sealed record OffboardingDecisionRequest(
     string? Decision,
@@ -148,8 +212,15 @@ public sealed record OffboardingDecisionRequest(
     string? LegalHoldReference = null,
     string? PlaceHoldScope = null,
     Guid? PlaceHoldFormDefinitionId = null,
-    Guid? PlaceHoldFormRecordId = null);
+    Guid? PlaceHoldFormRecordId = null,
+    bool? AcknowledgeDestructionWithoutTransfer = null,
+    string? AcknowledgedExclusionInventorySha256 = null);
 
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a re-review N1: <c>InvalidatedApprovalIds</c> lists the open approvals this decision invalidated because the statement they
+/// signed no longer holds (for Verify and Freeze, another verification preview: the organization changed between two approvals). Their
+/// operators can approve the current statement. Empty or absent when none.
+/// </remarks>
 public sealed record OffboardingDecisionResponse(
     bool DryRun,
     bool Eligible,
@@ -164,7 +235,9 @@ public sealed record OffboardingDecisionResponse(
     string Outcome,
     OffboardingCaseDetail? Case,
     string? ArchiveState,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    OffboardingExclusionInventoryView? StageInventory = null,
+    IReadOnlyList<Guid>? InvalidatedApprovalIds = null);
 
 public static class OffboardingDecisions
 {

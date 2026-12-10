@@ -6888,13 +6888,21 @@
         "tags": [
           "Platform"
         ],
-        "summary": "C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned.",
+        "summary": "C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned. BL-DOCSEC-01 DS-2a (C-255): while Verify or Freeze is open, the current exclusion preview; while Export is open and exportJobId names the export, the binding inventory it would bind.",
         "operationId": "GetOrganizationOffboardingCase",
         "parameters": [
           {
             "name": "caseId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exportJobId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -14095,6 +14103,25 @@
               "null",
               "string"
             ]
+          },
+          "statement_schema_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 2
+          },
+          "destruction_acknowledged": {
+            "type": "boolean",
+            "default": false
+          },
+          "acknowledged_exclusion_inventory_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14213,6 +14240,67 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "verification_preview": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "exclusion_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "exclusion_inventory_unavailable_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disposition_evidence_state": {
+            "type": "string",
+            "default": "NotBound"
+          },
+          "disposition_evidence_generation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "disposition_evidence_invalidation_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "open_stage_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "open_stage_inventory_unavailable_code": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14479,6 +14567,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "acknowledge_destruction_without_transfer": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "acknowledged_exclusion_inventory_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14564,6 +14664,26 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "stage_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "invalidated_approval_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -14727,6 +14847,162 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OffboardingExclusionInventoryView": {
+        "required": [
+          "inventory_kind",
+          "inventory_sha256",
+          "stored",
+          "export_fidelity",
+          "included_record_count",
+          "included_document_version_count",
+          "withheld_protected_document_count",
+          "withheld_protected_document_version_count",
+          "excluded_challenged_record_count",
+          "quarantined_record_count",
+          "unexportable_document_version_count",
+          "organization_deleted_record_count",
+          "destroyed_without_transfer_count",
+          "destruction_acknowledgement_required",
+          "retained_version_evidence",
+          "inventory_json"
+        ],
+        "type": "object",
+        "properties": {
+          "inventory_kind": {
+            "type": "string"
+          },
+          "inventory_sha256": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "boolean"
+          },
+          "export_fidelity": {
+            "type": "string"
+          },
+          "included_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "included_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_protected_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_protected_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "quarantined_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unexportable_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "organization_deleted_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "destroyed_without_transfer_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "destruction_acknowledgement_required": {
+            "type": "boolean"
+          },
+          "retained_version_evidence": {
+            "type": "string"
+          },
+          "inventory_json": {
+            "type": "string"
+          },
+          "included_retained_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_retained_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "record_value_history_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "record_value_history_revision_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "full_fidelity_preservation": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

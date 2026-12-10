@@ -46,7 +46,9 @@ internal sealed class OrganizationOffboardingStore(AuthorityDbContext context) :
 
     public Task<List<OrganizationOffboardingCase>> GetCasesAwaitingDispositionAsync(int limit, CancellationToken cancellationToken) =>
         context.OrganizationOffboardingCases.AsNoTracking()
-            .Where(c => c.OffboardingStateName == OffboardingStates.Revoked && c.DispositionAuthorizedOn != null && c.DispositionReportJson == null)
+            .Where(c => c.OffboardingStateName == OffboardingStates.Revoked && c.DispositionAuthorizedOn != null && c.DispositionReportJson == null
+                        // BL-DOCSEC-01 DS-2a (C-255): a case whose disposition evidence was invalidated awaits a fresh AuthorizeDisposition.
+                        && (c.DispositionEvidenceInvalidatedGeneration == null || c.DispositionEvidenceInvalidatedGeneration != c.DispositionEvidenceGeneration))
             .OrderBy(c => c.DispositionAuthorizedOn).Take(limit).ToListAsync(cancellationToken);
 
     public void AddCase(OrganizationOffboardingCase offboardingCase) => context.OrganizationOffboardingCases.Add(offboardingCase);
