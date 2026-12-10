@@ -48,6 +48,15 @@ const detail = (over: Record<string, unknown> = {}): OffboardingCaseDetail => ({
   organizationWriteFenceEnabled: false, dispositionEvidenceState: "NotBound", dispositionEvidenceGeneration: 0, correlationId: "x",
 }) as OffboardingCaseDetail;
 
+
+const DIGEST = "a".repeat(64);
+const inventory = (over: Record<string, unknown> = {}) => ({
+  inventoryKind: "Binding", inventorySha256: DIGEST, stored: true, exportFidelity: "Partial", includedRecordCount: 10, includedDocumentVersionCount: 20, withheldProtectedDocumentCount: 2,
+  withheldProtectedDocumentVersionCount: 3, excludedChallengedRecordCount: 1, quarantinedRecordCount: 0, unexportableDocumentVersionCount: 0, organizationDeletedRecordCount: 4,
+  destroyedWithoutTransferCount: 9, destructionAcknowledgementRequired: true, retainedVersionEvidence: "AuthorityVerified", inventoryJson: "{}", includedRetainedVersionCount: 5,
+  withheldRetainedVersionCount: 1, recordValueHistoryRecordCount: 2, recordValueHistoryRevisionCount: 6, fullFidelityPreservation: false, ...over,
+});
+
 const decision = (over: Partial<OffboardingDecisionResponse> = {}): OffboardingDecisionResponse => ({
   dryRun: true, eligible: true, refusalCode: null, refusalDetail: null, caseId: CASE, organizationId: ORG, decision: "approve", stage: "Freeze", statementJson: '{"stage":"Freeze"}', statementSha256: SHA,
   outcome: "Eligible", case: null, archiveState: null, correlationId: "x", ...over,
@@ -121,5 +130,40 @@ describe("Organization offboarding (Platform Console)", () => {
     render(<App />);
     expect(await screen.findByText(/the case can no longer be cancelled/, {}, { timeout: 15_000 })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel the case" })).toBeNull());
+  });
+
+  it("shows the exclusion inventory and requires each operator's own acknowledgement before AuthorizeDisposition, sending the digest it was given for (DS-2b)", async () => {
+    window.history.replaceState(null, "", `/platform/offboarding/${CASE}`);
+    const body = { ...detail({ state: "Revoked", nextStage: "AuthorizeDisposition", revokedOn: "2026-12-04T11:00:00Z" }), exclusionInventory: inventory(), dispositionEvidenceState: "NotBound" };
+    const calls = installFetch((call) => {
+      if (call.path === `/offboarding/${CASE}`) return { status: 200, body };
+      if (call.path === `/offboarding/${CASE}/preview`) return { status: 200, body: decision({ stage: "AuthorizeDisposition", stageInventory: inventory() as never }) };
+      if (call.path === `/offboarding/${CASE}/approve`) return { status: 200, body: decision({ dryRun: false, outcome: "ApprovalRecorded", invalidatedApprovalIds: ["x"] }) };
+      return undefined;
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("Export fidelity: Partial", {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(screen.getByText("Not a full-fidelity preservation")).toBeInTheDocument();
+    await user.type(await screen.findByRole("textbox", { name: /Your justification/ }), "Reviewed the inventory with legal");
+    const approve = screen.getByRole("button", { name: "Approve stage: Authorize disposition" });
+    expect(approve).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "I acknowledge that 9 items will be destroyed without transfer" }));
+    await user.click(approve);
+    await screen.findAllByText(/needs two different operators/, {}, { timeout: 15_000 });
+    expect(calls.find((c) => c.path === `/offboarding/${CASE}/preview`)!.body).toMatchObject({ acknowledgeDestructionWithoutTransfer: true, acknowledgedExclusionInventorySha256: DIGEST });
+    await user.click(screen.getAllByRole("checkbox").at(-1)!);
+    await user.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    expect(await screen.findByText(/1 earlier approvals no longer match/, {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(calls.find((c) => c.path === `/offboarding/${CASE}/approve`)!.body).toMatchObject({ acknowledgeDestructionWithoutTransfer: true, acknowledgedExclusionInventorySha256: DIGEST });
+  });
+
+  it("blocks Revoke while the retained document versions are unverified and says why (DS-2b)", async () => {
+    window.history.replaceState(null, "", `/platform/offboarding/${CASE}`);
+    installFetch((call) => (call.path === `/offboarding/${CASE}` ? { status: 200, body: { ...detail({ state: "HoldsEvaluated", nextStage: "Revoke" }), exclusionInventory: inventory({ exportFidelity: "Unverified", retainedVersionEvidence: "NotVerified", includedRetainedVersionCount: null, withheldRetainedVersionCount: null, destructionAcknowledgementRequired: false }) } } : undefined));
+    render(<App />);
+    expect(await screen.findByText(/has not verified the export's retained document versions/, {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve stage: Revoke all access" })).toBeDisabled();
+    expect(screen.getByText("Export fidelity: Unverified")).toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import { Button, Card, Checkbox, DataTable, RadioGroup, StatusMessage, useFormat
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useText } from "../i18n";
+import { PartialSourceNotice } from "./PartialSourceNotice";
 import { importCollisionText, importErrorMessage, importIssueText, importOutcomeLabel, importPauseStatement } from "../model/importText";
 
 /** An approval lasts 24 hours (WP-0 §3.9). */
@@ -106,6 +107,10 @@ export function ImportReviewStep({
   const t = useText();
   const [choices, setChoices] = useState<Record<string, string>>(() => Object.fromEntries(job.collisionGroups.filter((group) => group.choice).map((group) => [String(group.collisionGroup), group.choice!])));
   const [stepUp, setStepUp] = useState(false);
+  const [partialAcknowledged, setPartialAcknowledged] = useState(false);
+  const withheld = Number(job.sourceWithheldDocumentCount ?? 0);
+  // A partial source is approved only with its manifest digest acknowledged (422 IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED otherwise).
+  const partialRequired = (job.partialSource || withheld > 0) && Boolean(job.sourceManifestSha256Hex);
   const errorRef = useRef<HTMLDivElement>(null);
   const resolve = useMutation({
     mutationFn: () => api.imports.resolveDuplicates(job.importJobId, { choices: job.collisionGroups.map((group) => ({ collisionGroup: group.collisionGroup, choice: choices[String(group.collisionGroup)]! })) }).then((r) => r.result),
@@ -113,7 +118,7 @@ export function ImportReviewStep({
     onError: () => onError?.(),
   });
   const approve = useMutation({
-    mutationFn: () => api.imports.approve(job.importJobId, { useDevelopmentStepUp: stepUp }, job.importJobRevision).then((r) => r.result),
+    mutationFn: () => api.imports.approve(job.importJobId, { useDevelopmentStepUp: stepUp, ...(partialRequired ? { acknowledgedPartialSourceManifestSha256Hex: job.sourceManifestSha256Hex } : {}) }, job.importJobRevision).then((r) => r.result),
     onSuccess: (next) => {
       setStepUp(false);
       onApproved(next);
@@ -129,7 +134,7 @@ export function ImportReviewStep({
   const allChosen = job.collisionGroups.every((group) => choices[String(group.collisionGroup)]);
   const reviewRequired = job.importJobState === "ReviewRequired";
   const valid = Number(job.validItemCount);
-  const canApprove = job.importJobState === "Validated" && valid > 0 && stepUp;
+  const canApprove = job.importJobState === "Validated" && valid > 0 && stepUp && (!partialRequired || partialAcknowledged);
   const issueTotal = Number(job.errorItemCount) + Number(job.excludedItemCount);
 
   return (
@@ -173,6 +178,7 @@ export function ImportReviewStep({
             <li>{t("imports.approve.lasts", { count: APPROVAL_HOURS })}</li>
             <li>{importPauseStatement()}</li>
           </ul>
+          <PartialSourceNotice subject="archive" withheldCount={withheld} manifestDigest={job.sourceManifestSha256Hex} acknowledged={partialAcknowledged} onAcknowledgedChange={partialRequired ? setPartialAcknowledged : undefined} />
           <Checkbox
             label={t("imports.approve.stepUp")}
             checked={stepUp}

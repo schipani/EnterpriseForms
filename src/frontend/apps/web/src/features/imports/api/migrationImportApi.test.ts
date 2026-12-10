@@ -14,12 +14,14 @@ describe("migration import api", () => {
     await api.chunk("j1", 2, new ArrayBuffer(4));
     await api.updateMapping("j1", [{ principalKind: "User", sourcePrincipalId: "s1", targetPrincipalId: null }], '"j1:3"');
     await api.approve("j1", '"j1:4"', true);
+    await api.approve("j1", '"j1:5"', true, "ab".repeat(32));
     await api.advance("j1");
     for (const operation of recorded) expect(Object.keys(ENDPOINTS)).toContain(operation["endpointKey"]);
     expect(recorded[0]).toMatchObject({ method: "POST", idempotencyKey: "key-1" });
     expect(recorded[1]).toMatchObject({ lane: "file-transfer", pathParams: { migrationImportJobId: "j1", chunkNumber: "2" }, idempotencyKey: "j1:2" });
     expect(recorded[2]).toMatchObject({ method: "PUT", expectedRevision: "j1:3", payload: { entries: [{ principalKind: "User", sourcePrincipalId: "s1", targetPrincipalId: null }] } });
     expect(recorded[3]).toMatchObject({ lane: "security", expectedRevision: "j1:4", payload: { useDevelopmentStepUp: true } });
-    expect(recorded[4]).toMatchObject({ lane: "file-transfer", endpointKey: "migrationImports.advance" });
+    expect(recorded[4]).toMatchObject({ lane: "security", payload: { useDevelopmentStepUp: true, acknowledgedPartialPackageManifestSha256Hex: "ab".repeat(32) } });
+    expect(recorded[5]).toMatchObject({ lane: "file-transfer", endpointKey: "migrationImports.advance" });
   });
 });

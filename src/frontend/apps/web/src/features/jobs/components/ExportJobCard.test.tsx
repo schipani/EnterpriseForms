@@ -106,6 +106,31 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("PG-026 export card", () => {
+  it("shows the withheld documents, their reason and the partial-copy warning, and the truncation note (DS-2b)", async () => {
+    const withheld = job("Ready", 5, {
+      withheldDocumentCount: 3,
+      fullFidelity: false,
+      withheldDocumentsTruncated: true,
+      withheldDocuments: [
+        { formRecordId: "rec-1", fileAttachmentId: "doc-1", versionNumber: 2, withheldReasonCode: "DOCUMENT_PIN_REQUIRED" },
+        { formRecordId: "rec-1", fileAttachmentId: "doc-2", versionNumber: 1, withheldReasonCode: "DOCUMENT_PIN_REQUIRED" },
+      ],
+    });
+    api.exports.get.mockResolvedValue({ result: withheld });
+    renderCard(withheld);
+    expect(screen.getByText("3 documents were withheld")).toBeInTheDocument();
+    expect(screen.getByText(/not a full-fidelity copy/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Show the 3 withheld documents"));
+    expect(screen.getByRole("list", { name: "Withheld documents" })).toBeInTheDocument();
+    expect(screen.getByText("Record rec-1, document doc-1, version 2: protected with a PIN")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 of 3 withheld documents; the manifest lists all of them.")).toBeInTheDocument();
+  });
+
+  it("shows no withheld notice when nothing was withheld", () => {
+    renderCard(job("Ready", 5, { fullFidelity: true }));
+    expect(screen.queryByText(/withheld/)).toBeNull();
+  });
+
   it("shows the paused notice when nothing in this browser advances an open export", async () => {
     renderCard(job("Generating", 1));
     expect(screen.getByText("Generating")).toBeInTheDocument();

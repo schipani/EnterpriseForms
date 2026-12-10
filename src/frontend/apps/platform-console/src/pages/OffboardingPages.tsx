@@ -18,6 +18,7 @@ import { useConsoleSession } from "../app/session";
 import { lookup, useText } from "../i18n";
 import { PAGE_SIZE } from "./ApprovalsPage";
 import { ErrorStatus, StatementCard, SuccessBanner, SyntheticDecisionNotice, useJustification } from "./DecisionParts";
+import { DestructionAcknowledgement, ExclusionInventoryCard, fidelityTone, inventoryOf, retainedEvidenceUnverified } from "./OffboardingInventory";
 
 type TextFn = ReturnType<typeof useText>;
 
@@ -111,6 +112,12 @@ export function OffboardingQueuePage() {
 }
 
 function successText(t: TextFn, response: OffboardingDecisionResponse): string {
+  const invalidated = response.invalidatedApprovalIds?.length ?? 0;
+  const base = successBase(t, response);
+  return invalidated > 0 ? `${base} ${t("console.offboarding.success.invalidated", { count: invalidated })}` : base;
+}
+
+function successBase(t: TextFn, response: OffboardingDecisionResponse): string {
   switch (response.outcome) {
     case "ApprovalRecorded":
     case "CancelApprovalRecorded":
@@ -135,6 +142,8 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [success, setSuccess] = useState<OffboardingDecisionResponse | null>(null);
+  // The inventory digest the operator acknowledged; it counts only while it equals the digest now shown, so a changed inventory clears it.
+  const [ackDigest, setAckDigest] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { trimmed, error: justificationError, ok: justificationOk, help } = useJustification(justification);
   useEffect(() => headingRef.current?.focus(), []);
@@ -147,11 +156,14 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
 
   const data = detail.data;
   const stage = data?.case.nextStage ?? null;
+  const shown = data ? inventoryOf(data).inventory : null;
+  const ackRequired = stage === "AuthorizeDisposition" && shown !== null && shown.destructionAcknowledgementRequired;
+  const acknowledged = ackRequired && shown !== null && ackDigest === shown.inventorySha256;
   const stageInputs = (kind: OffboardingDecisionKind, reevaluate = false): OffboardingStageInputs =>
     kind === "approve"
       ? reevaluate
         ? { ...inputs, stage: REEVALUATE_HOLDS_STAGE }
-        : { ...inputs, stage, placeHoldScope: null, placeHoldFormDefinitionId: null, placeHoldFormRecordId: null }
+        : { ...inputs, stage, placeHoldScope: null, placeHoldFormDefinitionId: null, placeHoldFormRecordId: null, ...(acknowledged && shown ? { acknowledgeDestructionWithoutTransfer: true, acknowledgedExclusionInventorySha256: shown.inventorySha256 } : {}) }
       : kind === "withdraw"
         ? { stage: data?.approvals.find((a) => a.isMine && a.state === "Valid")?.stage ?? null }
         : {};
@@ -185,6 +197,7 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
       setDialog(null);
       setJustification("");
       setInputs({});
+      setAckDigest(null);
       setSuccess(response);
       await detail.refetch();
     } catch (error) {
@@ -198,6 +211,8 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
     }
   };
 
+  // A review of the open stage answered with another inventory than the one the operator acknowledged: nothing may be signed on it.
+  const ackStale = dialog !== null && dialog.kind === "approve" && ackRequired && dialog.preview.stageInventory != null && dialog.preview.stageInventory.inventorySha256 !== ackDigest;
   const decisionLabel = (kind: OffboardingDecisionKind): string => lookup(`console.offboarding.decision.${kind}`) ?? kind;
   return (
     <div className="flex flex-col gap-4">
@@ -228,6 +243,9 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
           onReevaluate={() => void open("approve", true)}
           onReload={() => void detail.refetch()}
           reloading={detail.isFetching}
+          ackRequired={ackRequired}
+          acknowledged={acknowledged}
+          onAcknowledge={(value) => setAckDigest(value && shown ? shown.inventorySha256 : null)}
         />
       ) : null}
       {data && dialog ? (
@@ -242,7 +260,7 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
               <Button variant="secondary" onClick={() => setDialog(null)} disabled={busy}>
                 {t("console.common.goBack")}
               </Button>
-              <Button variant={dialog.kind === "cancel" || dialog.kind === "fail" ? "danger" : "primary"} busy={busy} disabled={!reviewed} onClick={() => void submit()}>
+              <Button variant={dialog.kind === "cancel" || dialog.kind === "fail" ? "danger" : "primary"} busy={busy} disabled={!reviewed || ackStale} onClick={() => void submit()}>
                 {decisionLabel(dialog.kind)}
               </Button>
             </>
@@ -256,6 +274,20 @@ export function OffboardingDetailPage({ caseId }: { caseId: string }) {
             ]}
           />
           {dialog.preview.stage && TWO_PERSON_STAGES.has(dialog.preview.stage) ? <p className="text-sm">{t("console.offboarding.twoPersonNotice")}</p> : null}
+          {dialog.preview.stageInventory ? (
+            <div className="flex flex-col gap-1 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Badge tone={fidelityTone(dialog.preview.stageInventory.exportFidelity)}>
+                  {t("console.offboarding.inventory.fidelityLabel", { fidelity: lookup(`console.offboarding.inventory.fidelity.${dialog.preview.stageInventory.exportFidelity}`) ?? dialog.preview.stageInventory.exportFidelity })}
+                </Badge>
+                <Badge tone="neutral">{dialog.preview.stageInventory.inventoryKind === "VerificationPreview" ? t("console.offboarding.inventory.kind.VerificationPreview") : t("console.offboarding.inventory.kind.Binding")}</Badge>
+              </div>
+              <p className="m-0">{t("console.offboarding.inventory.dialogSummary", { destroyed: formatNumber(dialog.preview.stageInventory.destroyedWithoutTransferCount), withheld: formatNumber(dialog.preview.stageInventory.withheldProtectedDocumentCount), challenged: formatNumber(dialog.preview.stageInventory.excludedChallengedRecordCount) })}</p>
+              <p className="m-0 break-all">{t("console.offboarding.inventory.digest")}: <code>{dialog.preview.stageInventory.inventorySha256}</code></p>
+              {ackStale ? <p className="m-0 font-semibold" role="alert">{t("console.offboarding.ack.stale")}</p> : null}
+            </div>
+          ) : null}
+          {dialog.kind === "approve" && ackRequired && acknowledged ? <p className="m-0 text-sm">{t("console.offboarding.ack.statement", { count: formatNumber(shown?.destroyedWithoutTransferCount ?? 0) })}</p> : null}
           <StatementCard statementSha256={dialog.preview.statementSha256} statementJson={dialog.preview.statementJson} />
           <SyntheticDecisionNotice />
           <Checkbox label={t("console.decision.reviewedCase")} checked={reviewed} onCheckedChange={setReviewed} />
@@ -279,6 +311,9 @@ function CaseBody({
   onReevaluate,
   onReload,
   reloading,
+  ackRequired,
+  acknowledged,
+  onAcknowledge,
 }: {
   data: OffboardingCaseDetail;
   stage: string | null;
@@ -293,6 +328,9 @@ function CaseBody({
   onReevaluate: () => void;
   onReload: () => void;
   reloading: boolean;
+  ackRequired: boolean;
+  acknowledged: boolean;
+  onAcknowledge: (value: boolean) => void;
 }) {
   const t = useText();
   const c = data.case;
@@ -302,6 +340,8 @@ function CaseBody({
   // C17 re-review R-4: two operators may re-evaluate the holds (and place one) until the disposition is reported.
   const canReevaluate = (c.state === "HoldsEvaluated" || c.state === "Revoked") && c.dispositionReportedOn === null;
   const holdScopes = ["None", "Organization", "Form", "Record"];
+  const shown = inventoryOf(data).inventory;
+  const evidenceBlocked = (stage === "Export" || stage === "Revoke" || stage === "AuthorizeDisposition") && retainedEvidenceUnverified(inventoryOf(data).inventory);
   const myPending = data.approvals.some((a) => a.isMine && a.state === "Valid");
   const times: Array<[string, string | null]> = [
     ["requestedOn", c.requestedOn],
@@ -355,6 +395,7 @@ function CaseBody({
           ]}
         />
       </Card>
+      <ExclusionInventoryCard data={data} />
       <Card title={t("console.offboarding.approvalsTitle")}>
         {data.approvals.length === 0 ? (
           <p className="text-sm text-muted">{t("console.offboarding.noApprovals")}</p>
@@ -363,6 +404,7 @@ function CaseBody({
             {data.approvals.map((a) => (
               <li key={a.approvalId} className="text-sm">
                 {t("console.offboarding.approvalLine", { stage: offboardingStageText(a.stage), operator: a.operatorDisplayName, state: lookup(`console.offboarding.approvalState.${a.state}`) ?? a.state, when: formatDateTime(a.recordedOn) })}
+                {a.destructionAcknowledged ? ` ${t("console.offboarding.approvalAcknowledged", { digest: a.acknowledgedExclusionInventorySha256 ? a.acknowledgedExclusionInventorySha256.slice(0, 12) : "—" })}` : ""}
               </li>
             ))}
           </ul>
@@ -389,10 +431,12 @@ function CaseBody({
               <TextInput label={t("console.offboarding.holdReference")} value={inputs.legalHoldReference ?? ""} onChange={(e) => onInputs({ ...inputs, legalHoldReference: e.target.value || null })} />
             </div>
           ) : null}
+          {ackRequired && shown ? <DestructionAcknowledgement inventory={shown} acknowledged={acknowledged} onChange={onAcknowledge} /> : null}
+          {evidenceBlocked ? <p className="m-0 text-sm font-semibold">{t("console.offboarding.inventory.stageRefused")}</p> : null}
           <TextArea label={t("console.common.yourJustification")} value={justification} onChange={(e) => onJustification(e.target.value)} error={justificationError} helpText={justificationHelp} required />
           <div className="flex flex-wrap gap-2">
             {stage && !interrupted ? (
-              <Button variant="primary" disabled={!canDecide} onClick={() => onDecide("approve")}>
+              <Button variant="primary" disabled={!canDecide || evidenceBlocked || (ackRequired && !acknowledged)} onClick={() => onDecide("approve")}>
                 {t("console.offboarding.approveStage", { stage: offboardingStageText(stage) })}
               </Button>
             ) : null}

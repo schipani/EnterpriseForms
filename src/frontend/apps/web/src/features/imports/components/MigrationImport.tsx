@@ -9,6 +9,7 @@ import { migrationOf, toRunnerJob } from "../api/migrationRunnerAdapter";
 import { lookup, useText } from "../i18n";
 import { importErrorMessage } from "../model/importText";
 import { formatBytesShort } from "../model/units";
+import { PartialSourceNotice } from "./PartialSourceNotice";
 import { useMigrationRunner, useMigrationRunnerEntry } from "./MigrationRunnerContext";
 import type { ImportRunnerEntry } from "../model/importRunner";
 
@@ -169,6 +170,9 @@ export function MigrationImportView({ migrationImportJobId }: { migrationImportJ
         <IdentityMappingStep job={current} onJob={(value) => { setJob(value); if (value.migrationJobState === "MappingApproved") runner?.track(toRunnerJob(value, organizationId)); }} />
       ) : null}
       {current.migrationJobState === "MappingApproved" || current.migrationJobState === "Running" ? <MigrationRunStep job={current} entry={entry} /> : null}
+      {current.migrationJobState === "MappingApproved" || current.migrationJobState === "Running" || isTerminalMigration(current.migrationJobState) ? (
+        <PartialSourceNotice subject="package" withheldCount={Number(current.withheldDocumentCount)} manifestDigest={current.packageManifestSha256Hex} />
+      ) : null}
       {isTerminalMigration(current.migrationJobState) && current.migrationJobState !== "Failed" ? <MigrationResults job={current} /> : null}
     </div>
   );
@@ -185,6 +189,8 @@ function IdentityMappingStep({ job, onJob }: { job: MigrationImportJob; onJob: (
   const teams = useQuery({ queryKey: ["imports", organizationId, "migration", "teams"], queryFn: ({ signal }) => directory.teams.names(signal).then((r) => r.result) });
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [stepUp, setStepUp] = useState(false);
+  const [partialAcknowledged, setPartialAcknowledged] = useState(false);
+  const partialRequired = (job.partialPackage || Number(job.withheldDocumentCount) > 0) && Boolean(job.packageManifestSha256Hex);
   const claims = useMemo(() => mapping.data?.claims ?? [], [mapping.data]);
   const keyOf = (claim: MigrationIdentityClaim) => `${claim.principalKind}:${claim.sourcePrincipalId}`;
   const choiceOf = (claim: MigrationIdentityClaim) => choices[keyOf(claim)] ?? claim.targetPrincipalId ?? IGNORE;
@@ -200,7 +206,7 @@ function IdentityMappingStep({ job, onJob }: { job: MigrationImportJob; onJob: (
       onJob(value);
     },
   });
-  const approve = useMutation({ mutationFn: () => api.approve(job.migrationImportJobId, job.eTag, stepUp), onSuccess: (value) => { setStepUp(false); onJob(value); } });
+  const approve = useMutation({ mutationFn: () => api.approve(job.migrationImportJobId, job.eTag, stepUp, partialRequired ? job.packageManifestSha256Hex : null), onSuccess: (value) => { setStepUp(false); onJob(value); } });
   const ownerMapped = claims.some((claim) => claim.usages.includes("Owner") && choiceOf(claim) !== IGNORE);
   const dirty = Object.keys(choices).length > 0 || !job.mappingSaved;
   const failure = save.error ?? approve.error;
@@ -260,9 +266,10 @@ function IdentityMappingStep({ job, onJob }: { job: MigrationImportJob; onJob: (
         ) : null}
         {job.migrationJobState === "Verified" ? (
           <>
+            <PartialSourceNotice subject="package" withheldCount={Number(job.withheldDocumentCount)} manifestDigest={job.packageManifestSha256Hex} acknowledged={partialAcknowledged} onAcknowledgedChange={partialRequired ? setPartialAcknowledged : undefined} />
             <Checkbox label={t("imports.approve.stepUp")} checked={stepUp} onCheckedChange={setStepUp} helpText={t("imports.migration.stepUpHelp")} />
             <div>
-              <Button busy={approve.isPending} disabled={dirty || !stepUp || approve.isPending} onClick={() => approve.mutate()}>
+              <Button busy={approve.isPending} disabled={dirty || !stepUp || (partialRequired && !partialAcknowledged) || approve.isPending} onClick={() => approve.mutate()}>
                 {t("imports.migration.approve")}
               </Button>
             </div>
