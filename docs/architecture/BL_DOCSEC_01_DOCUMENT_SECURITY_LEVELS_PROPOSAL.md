@@ -387,11 +387,14 @@ recovery cutover can reset them, giving a user at most 9 extra guesses per recov
 **Hashing-cost abuse.** Begin-with-PIN and owner PIN commands each cost one Argon2id plus one key-provider call. Limits: 20 verifier
 creations per user per hour and 200 per organization per hour. The user's limit is checked first, and only a creation within it counts
 towards the organization's limit (DS-2a re-review N2): refused requests, which rejected owner commands and refused replays commit, never
-consume the organization's budget, so one user can use at most a tenth of it and cannot deny other users. The organization limit stays
-as the organization-wide bound on hashing cost. The existing Argon2id concurrency limiter, with its bounded wait
+consume the organization's budget. A user's creation window follows the organization's window (the user's window start moves to the
+organization's; the count is kept). The organization is admitted at most 200 times and a user at most 20 times per user window; a
+user whose own earlier window expired inside an organization window is counted afresh, so one user can use at most twice their
+cap, a fifth of the ceiling, in any organization window (a tenth in steady state), and cannot deny other users. The organization limit stays as the organization-wide bound on hashing
+cost; the first refusal at it in a window journals a non-sensitive alert (the organization and the window). The existing Argon2id concurrency limiter, with its bounded wait
 (`HashingWaitMilliseconds`), applies to creations and verifications. A request refused by the limiter returns 503
 `DOCUMENT_PIN_SERVICE_BUSY` and its reserved attempt is released, so load cannot lock a user out.
-- **Verification requests are rate-limited whether they succeed or fail**, reusing the C15 per-user and per-organization
+- **Verification requests are rate-limited whether they succeed or fail**, reusing the C15 per-user (within the organization)
   verify-request limiter (`RecordChallengeLimits.VerifyRequestsPerMinute`).
 - The Argon2id limiter is process-wide and shared with C15 and across organizations, so DS-2a adds a **per-organization share** of it.
   One organization's load can then make only its own verifications wait, not another organization's.
