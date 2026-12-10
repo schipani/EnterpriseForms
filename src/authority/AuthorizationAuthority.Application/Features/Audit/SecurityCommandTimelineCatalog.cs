@@ -165,6 +165,16 @@ public static partial class SecurityCommandTimelineCatalog
         ["FieldSearchExecuted"] = Rule(Id("search_catalogue_snapshot_id"), Id("search_result_snapshot_id"), Id("form_definition_id"), Id("authority_user_id"), Ids("field_definition_ids"), Codes("operators"), Count("condition_count"), Code("outcome"), Count("authorization_revision"), Id("correlation_id")),
         [Content.CapabilityRefusalEvidence.EventKind] = new KindRule([Code("refusal_code"), Code("workload_name"), Code("entry_point"), Count("client_capability_level"), Time("evidence_database_time_utc")], ReportedByBusinessRuntime: true),
         ["SecurityAlertRaised"] = Rule(Code("alert_kind"), Code("severity"), Id("operation_id"), Id("security_command_id"), Id("correlation_id")),
+        // BL-DOCSEC-01 DS-2a: document PIN security-STATE changes only (the PIN-protection key lifecycle, a user's block, the unlock
+        // revocation runbook and the purge of a record's protections). Authentication attempts (DocumentUnlockIssued,
+        // DocumentPinVerificationFailed) and the guessing/ceiling/key-check/recompute alerts are deliberately not classified here: they
+        // are never shown, and are reported for an owner decision. Provider key names, PIN material, session identifiers and the
+        // free-text change reason are not shown.
+        ["DocumentPinKeyProvisioned"] = Rule(Id("organization_id"), Code("key_purpose_name"), Count("current_signing_key_version"), Count("minimum_verification_key_version"), Count("key_check_key_version"), Id("correlation_id")),
+        ["DocumentPinKeyProven"] = Rule(Id("organization_id"), Code("key_purpose_name"), Count("current_signing_key_version"), Count("minimum_verification_key_version"), Count("key_check_key_version"), Id("correlation_id")),
+        ["DocumentPinUserBlocked"] = Rule(Id("form_record_id"), Id("file_attachment_id"), Id("pin_protection_lineage_id"), Id("authority_user_id"), Time("user_document_blocked_on"), Count("authorization_revision"), Id("correlation_id")),
+        ["DocumentUnlocksRevokedByRunbook"] = Rule(Id("organization_id"), Count("revoked_unlock_count"), Code("unlock_revocation_reason"), Code("operator_workload"), Id("correlation_id")),
+        ["DocumentPinProtectionPurged"] = Rule(Id("form_record_id"), Count("authorization_revision"), Id("correlation_id")),
         ["ProtectionReconciliationAttested"] = Rule(Id("protection_reconciliation_attestation_id"), Id("security_command_id"), Id("form_definition_id"), Id("field_definition_id"), Code("protection_direction"), Flag("attestation_complete"), Code("attestation_incomplete_reason"), Count("authorization_revision"), Count("content_integrity_revision"), Time("attested_on"), Code("workload_name"), Id("correlation_id")),
         ["SecurityAdministratorFirstAppointed"] = Rule(Id("security_command_id"), Id("operation_id"), Id("target_authority_user_id"), Code("role_name"), Code("operator_workload"), Code("approval_assurance"), Count("authorization_revision"), Flag("alert_raised"), Id("correlation_id")),
         ["SecurityAdministratorRecovered"] = Rule(Id("security_command_id"), Id("operation_id"), Id("target_authority_user_id"), Code("role_name"), Code("operator_workload"), Code("approval_assurance"), Count("authorization_revision"), Flag("alert_raised"), Id("correlation_id")),

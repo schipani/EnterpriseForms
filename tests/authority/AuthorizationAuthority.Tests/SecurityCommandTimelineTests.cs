@@ -75,6 +75,32 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
         }
     }
 
+    [Fact]
+    public void DocumentPinStateChangesAreShownWithSafeFieldsAndAuthenticationAttemptsAreNot()
+    {
+        foreach (var kind in new[] { "DocumentPinKeyProvisioned", "DocumentPinKeyProven", "DocumentPinUserBlocked", "DocumentUnlocksRevokedByRunbook", "DocumentPinProtectionPurged" })
+        {
+            Assert.True(SecurityCommandTimelineCatalog.AuditKinds.ContainsKey(kind), kind);
+        }
+
+        // Authentication attempts and alerts are not classified (never shown) pending an owner decision.
+        foreach (var kind in new[] { "DocumentUnlockIssued", "DocumentPinVerificationFailed", "DocumentPinGuessingAlert", "DocumentPinCreationCeilingAlert", "DocumentPinKeyCheckFailed", "DocumentPinVerifierRecomputed", "DocumentPinVerifierRecomputeFailed" })
+        {
+            Assert.False(SecurityCommandTimelineCatalog.AuditKinds.ContainsKey(kind), kind);
+        }
+
+        var shown = SecurityCommandTimelineCatalog.AuditKinds.Where(k => k.Key.StartsWith("DocumentPin", StringComparison.Ordinal) || k.Key.StartsWith("DocumentUnlocks", StringComparison.Ordinal))
+            .SelectMany(k => k.Value.Fields).Select(f => f.Source).ToList();
+        foreach (var forbidden in new[] { "pin_material", "authenticated_session_id", "change_reason", "provider_key_name", "provider_key_version_reference", "removed_protections" })
+        {
+            Assert.DoesNotContain(forbidden, shown);
+        }
+
+        var body = "{\"organization_id\":\"" + Guid.NewGuid() + "\",\"revoked_unlock_count\":3,\"unlock_revocation_reason\":\"RecoveryRunbook\",\"operator_workload\":\"op\",\"change_reason\":\"free text\"}";
+        var envelope = SecurityCommandTimelineCatalog.BuildAuditEnvelope("DocumentUnlocksRevokedByRunbook", body);
+        Assert.DoesNotContain(envelope.Details, d => d.Key == "change_reason");
+    }
+
     [GeneratedRegex(@"CommandKindName = ""([A-Za-z]+)""|const string \w*CommandKind = ""([A-Za-z]+)""|\? ""([A-Za-z]+)"" : ""([A-Za-z]+)""", RegexOptions.CultureInvariant)]
     private static partial Regex CommandKindLiteral();
 
