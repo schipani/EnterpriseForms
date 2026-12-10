@@ -74,10 +74,15 @@ public sealed class StageBFixture : IAsyncLifetime
     }
 
     /// <summary>GET raw bytes (document download) and the response headers that matter for the download contract.</summary>
-    public async Task<(System.Net.HttpStatusCode Status, byte[] Body, string? ContentDisposition, string? CacheControl, string? ContentType, string? NoSniff)> DownloadAsync(string path, string token)
+    public async Task<(System.Net.HttpStatusCode Status, byte[] Body, string? ContentDisposition, string? CacheControl, string? ContentType, string? NoSniff)> DownloadAsync(string path, string token, string? sessionDigest = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (sessionDigest is not null)
+        {
+            request.Headers.Add("X-Testing-Session-Digest", sessionDigest);
+        }
+
         using var response = await raw.SendAsync(request).ConfigureAwait(false);
         var body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         return (response.StatusCode, body, response.Content.Headers.ContentDisposition?.ToString(), response.Headers.CacheControl?.ToString(), response.Content.Headers.ContentType?.ToString(), response.Headers.TryGetValues("X-Content-Type-Options", out var values) ? string.Join(",", values) : null);
@@ -87,10 +92,15 @@ public sealed class StageBFixture : IAsyncLifetime
     /// CONS-23 (C-201): opens a download and reads only its first <paramref name="initialBytes"/>, then stops reading, so the server's
     /// writes block once the transport buffers are full; <see cref="PausedDownload.ReadRestAsync"/> resumes it.
     /// </summary>
-    public async Task<PausedDownload> StartPausedDownloadAsync(string path, string token, int initialBytes)
+    public async Task<PausedDownload> StartPausedDownloadAsync(string path, string token, int initialBytes, string? sessionDigest = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (sessionDigest is not null)
+        {
+            request.Headers.Add("X-Testing-Session-Digest", sessionDigest);
+        }
+
         var response = await raw.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
         var download = new PausedDownload(request, response, await response.Content.ReadAsStreamAsync().ConfigureAwait(false));
         await download.ReadAsync(initialBytes, bytesPerSecond: null).ConfigureAwait(false);

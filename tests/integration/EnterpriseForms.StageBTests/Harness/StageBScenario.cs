@@ -301,6 +301,15 @@ public sealed class StageBScenario(StageBFixture fixture, string name)
             Assert.True(receipt.IsSuccess, $"chunk {index} failed: " + receipt.Body);
         }
 
+        // BL-DOCSEC-01 DS-1 (section 5.2 step 4): the begin response carries the one-time intent token; the digest of the exact bytes sent is bound
+        // to the session's Authority intent after the last chunk and before complete, as the browser upload manager does. An unbound session is
+        // never committed (DOCUMENT_INTENT_CONTENT_UNBOUND).
+        if (begun.Root.TryGetProperty("documentIntentToken", out var intentToken) && intentToken.ValueKind == JsonValueKind.String)
+        {
+            var bound = await Fixture.Api.PostAsync($"/api/v1/upload-sessions/{sessionId:D}/content-binding", Token(user), new { documentIntentToken = intentToken.GetString(), contentSha256Hex = Sha256Hex(bytes) }).ConfigureAwait(false);
+            Assert.True(bound.IsSuccess, "content binding failed: " + bound.Body);
+        }
+
         var completed = await Fixture.Api.PostAsync($"/api/v1/upload-sessions/{sessionId:D}/complete", Token(user), new { }).ConfigureAwait(false);
         Assert.True(completed.IsSuccess, "complete failed: " + completed.Body);
         return await WaitSessionAsync(user, sessionId, state => state is "Processed" or "Rejected" or "Failed", timeout).ConfigureAwait(false);

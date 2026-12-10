@@ -28,6 +28,16 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
 
     private sealed record Workspace(StageBScenario S, Guid Record, Guid Attachment, byte[] Bytes);
 
+    // BL-DOCSEC-01 DS-1 (section 5.5): an interactive download and its stream re-checks need a live browser session (X-Delegated-Session-Digest);
+    // the Testing environment honours X-Testing-Session-Digest for a session registered with the Authority.
+    private static async Task<string> SessionDigestAsync(Workspace w, TestUser user)
+    {
+        using var exports = new C12ExportHarness(w.S);
+        return await exports.SessionAsync(user);
+    }
+
+    private static async Task<IReadOnlyList<string>> SessionHeaderAsync(Workspace w, TestUser user) => [$"X-Testing-Session-Digest: {await SessionDigestAsync(w, user)}"];
+
     private static string DownloadPath(Guid record, Guid attachment) => $"/api/v1/form-records/{record:D}/documents/{attachment:D}/download";
 
     private async Task<Workspace> WorkspaceAsync(string name, int seed)
@@ -64,7 +74,7 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
     /// <summary>Opens the download in the network, reads 1 MiB, then stops reading long enough for the server's writes to block.</summary>
     private async Task<InNetworkDownload> PausedAsync(Workspace w, TestUser user)
     {
-        var download = InNetworkDownload.Start(fixture.Stack, DownloadPath(w.Record, w.Attachment), w.S.Token(user), pauseAfterBytes: 1024 * 1024, secondsPer64KiB: null);
+        var download = InNetworkDownload.Start(fixture.Stack, DownloadPath(w.Record, w.Attachment), w.S.Token(user), pauseAfterBytes: 1024 * 1024, secondsPer64KiB: null, extraHeaders: await SessionHeaderAsync(w, user));
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (download.Received() < 1024 * 1024)
         {
@@ -109,10 +119,10 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
         var w = await WorkspaceAsync("cons23-uninterrupted", 231);
         await ShareDocumentAsync(w);
         var started = Stopwatch.StartNew();
-        using var download = await fixture.StartPausedDownloadAsync(DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Reader), 1024 * 1024);
+        using var download = await fixture.StartPausedDownloadAsync(DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Reader), 1024 * 1024, await SessionDigestAsync(w, w.S.Reader));
         await download.ReadRestAsync(bytesPerSecond: 3 * 1024 * 1024 / 2); // about 12 s: two or more re-checks at the 5 s interval
 
-        Assert.True(download.Completed, $"received {download.Received} of {DocumentBytes}, failure '{download.Failure}'");
+        Assert.True(download.Completed, $"received {download.Received} of {DocumentBytes}, failure '{download.Failure}', status {download.Status}");
         Assert.True(started.Elapsed > TimeSpan.FromSeconds(10), "the download was not slow enough to cross a re-check");
         Assert.Equal(SHA256.HashData(w.Bytes), download.Sha256);
         Assert.Equal("no", download.Header("X-Accel-Buffering")); // a buffering proxy must not read ahead of the re-checks
@@ -145,7 +155,7 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
         // 20261127-194606-f9ba23a7 measured 9.53 MiB, almost all of it the socket buffers (the provisional 8 MiB bound was a guess).
         var w = await WorkspaceAsync("cons23-revocation-active", 236);
         var share = await ShareDocumentAsync(w);
-        var download = InNetworkDownload.Start(fixture.Stack, DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Reader), pauseAfterBytes: null, secondsPer64KiB: 0.125);
+        var download = InNetworkDownload.Start(fixture.Stack, DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Reader), pauseAfterBytes: null, secondsPer64KiB: 0.125, extraHeaders: await SessionHeaderAsync(w, w.S.Reader));
         await Task.Delay(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
 
         var revoked = await fixture.Api.PostAsync($"/api/v1/form-records/{w.Record:D}/shares/{share:D}/revoke?useDevelopmentStepUp=true", w.S.Token(w.S.Clerk), new { });
@@ -195,6 +205,6 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
             await w.S.WaitGateReadyAsync(TimeSpan.FromSeconds(120));
         }
 
-        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync(DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Clerk))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync(DownloadPath(w.Record, w.Attachment), w.S.Token(w.S.Clerk), await SessionDigestAsync(w, w.S.Clerk))).Status);
     }
 }

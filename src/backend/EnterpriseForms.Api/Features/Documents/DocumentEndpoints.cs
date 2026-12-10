@@ -89,7 +89,7 @@ public static class DocumentEndpoints
 
         documents.MapGet("/{fileAttachmentId:guid}/download", static async Task (Guid formRecordId, Guid fileAttachmentId, int? versionNumber, HttpContext http, DocumentHandlers handlers, CancellationToken cancellationToken) =>
             {
-                var content = await handlers.DownloadAsync(BusinessAuthentication.RequireContext(http), formRecordId, fileAttachmentId, versionNumber, cancellationToken).ConfigureAwait(false);
+                var content = await handlers.DownloadAsync(Search.SearchTestingSession.Context(http), formRecordId, fileAttachmentId, versionNumber, cancellationToken).ConfigureAwait(false);
                 http.Response.StatusCode = StatusCodes.Status200OK;
                 http.Response.ContentType = content.ContentType;
                 http.Response.ContentLength = content.Length;
