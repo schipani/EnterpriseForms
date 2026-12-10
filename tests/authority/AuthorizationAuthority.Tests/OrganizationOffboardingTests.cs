@@ -121,12 +121,12 @@ public sealed partial class OrganizationOffboardingTests : IDisposable
     /// <summary>The retention engine with the same export evidence port as the offboarding service.</summary>
     private RetentionPurgeService Retention => new(store, null!, null!, ContentRevisionCoordinator.WithoutIndex, null!, clock, ExportEvidence);
 
-    internal sealed class TestRetainedVersions(Func<bool> verified, int includedRetained = 0, int withheldRetained = 0) : IOffboardingRetainedVersionEvidence
+    internal sealed class TestRetainedVersions(Func<bool> verified, int includedRetained = 0, int withheldRetained = 0, int includedRemoved = 0, int withheldRemoved = 0) : IOffboardingRetainedVersionEvidence
     {
         public Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken) =>
             Task.FromResult(verified()
-                ? new OffboardingRetainedVersionEvidence(exportAuthorization.PublishedDocumentCount - includedRetained, includedRetained, exportAuthorization.PublishedWithheldDocumentCount - withheldRetained,
-                    withheldRetained, new string('e', 64))
+                ? new OffboardingRetainedVersionEvidence(exportAuthorization.PublishedDocumentCount - includedRetained - includedRemoved, includedRetained, exportAuthorization.PublishedWithheldDocumentCount - withheldRetained - withheldRemoved,
+                    withheldRetained, new string('e', 64), includedRemoved, withheldRemoved)
                 : null);
     }
 

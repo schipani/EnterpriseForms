@@ -13,9 +13,10 @@ namespace AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-255, review B1): the Authority-verified retained-version evidence of a published export (WP-D): how many current and
-/// retained document versions the package includes and withholds, and the SHA-256 of the Authority's published document inventory. The
-/// withheld counts cover the same versions as the publication's withheld list (current + retained = the list's length); the included counts
-/// cover the package's document versions (current + retained = the published document count). <see cref="AuthorityOffboardingExportEvidence"/>
+/// retained or removed-from-head document versions the package includes and withholds (six counts), and the SHA-256 of the Authority's
+/// published document inventory (lower-case hex of <c>DocumentInventorySha256</c>). The withheld counts cover the same versions as the
+/// publication's withheld list (current + retained + removed = the list's length, and the entries marked <c>RemovedFromHead</c> equal the
+/// removed count); the included counts cover the package's document versions (current + retained + removed = the published document count). <see cref="AuthorityOffboardingExportEvidence"/>
 /// checks both and fails closed on a difference. Absent (null), the export's fidelity is <c>Unverified</c> and nothing can be bound or destroyed.
 /// </summary>
 public sealed record OffboardingRetainedVersionEvidence(
@@ -23,13 +24,14 @@ public sealed record OffboardingRetainedVersionEvidence(
     int IncludedRetainedVersionCount,
     int WithheldCurrentVersionCount,
     int WithheldRetainedVersionCount,
-    string PublishedDocumentInventorySha256);
+    string PublishedDocumentInventorySha256,
+    int IncludedRemovedFromHeadVersionCount,
+    int WithheldRemovedFromHeadVersionCount);
 
 /// <summary>
-/// BL-DOCSEC-01 DS-2a (C-255, review B1): the hook through which the Authority's verified retained-version evidence of a publication reaches the
-/// offboarding inventory. WP-D provides it as <c>IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync</c> (record
-/// <c>PublishedExportDocumentInventory</c>); the integration implements this interface over it (a publication without that evidence, from
-/// before WP-D, returns null). Until then <see cref="RetainedVersionEvidenceNotWired"/> returns null: never zero, never verified.
+/// BL-DOCSEC-01 DS-2a (C-255, review B1): the port through which the Authority's verified retained-version evidence of a publication reaches the
+/// offboarding inventory. <see cref="StoreOffboardingRetainedVersionEvidence"/> implements it over <c>IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync</c>
+/// (a publication without that evidence, from before WP-D, yields null: never zero, never verified).
 /// </summary>
 public interface IOffboardingRetainedVersionEvidence
 {
@@ -37,13 +39,23 @@ public interface IOffboardingRetainedVersionEvidence
     Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken);
 }
 
-/// <summary>BL-DOCSEC-01 DS-2a: the retained-version hook before WP-D's store method is wired in: no evidence (fail closed).</summary>
-public sealed class RetainedVersionEvidenceNotWired : IOffboardingRetainedVersionEvidence
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (C-255, review B1): <see cref="IOffboardingRetainedVersionEvidence"/> over the Authority's own published document inventory
+/// (<c>PublishedExportDocumentInventory</c>, read-only). A null inventory (export unknown, of another organization, unpublished or published
+/// before WP-D) is null evidence: the export's fidelity stays Unverified and the case stops at the Export stage.
+/// </summary>
+public sealed class StoreOffboardingRetainedVersionEvidence : IOffboardingRetainedVersionEvidence
 {
-    public static readonly RetainedVersionEvidenceNotWired Instance = new();
-
-    public Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken) =>
-        Task.FromResult<OffboardingRetainedVersionEvidence?>(null);
+    public async Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(exportAuthorization);
+        var inventory = await scope.Exports.GetPublishedExportDocumentInventoryAsync(exportAuthorization.OrganizationId, exportAuthorization.ExportAuthorizationId, cancellationToken).ConfigureAwait(false);
+        return inventory is null
+            ? null
+            : new OffboardingRetainedVersionEvidence(inventory.IncludedCurrentDocumentCount, inventory.IncludedRetainedDocumentCount, inventory.WithheldCurrentDocumentCount,
+                inventory.WithheldRetainedDocumentCount, Convert.ToHexStringLower(inventory.DocumentInventorySha256), inventory.IncludedRemovedDocumentCount, inventory.WithheldRemovedDocumentCount);
+    }
 }
 
 /// <summary>
@@ -84,6 +96,8 @@ public sealed record OffboardingExportEvidence(
             included_retained_version_count = RetainedVersions.IncludedRetainedVersionCount,
             withheld_current_version_count = RetainedVersions.WithheldCurrentVersionCount,
             withheld_retained_version_count = RetainedVersions.WithheldRetainedVersionCount,
+            included_removed_from_head_version_count = RetainedVersions.IncludedRemovedFromHeadVersionCount,
+            withheld_removed_from_head_version_count = RetainedVersions.WithheldRemovedFromHeadVersionCount,
             published_document_inventory_sha256 = RetainedVersions.PublishedDocumentInventorySha256,
         },
     });
@@ -94,7 +108,7 @@ public sealed record OffboardingExportEvidence(
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-255): the feature port to the Authority publication evidence of an export. The default implementation
 /// (<see cref="AuthorityOffboardingExportEvidence"/>) reads the export authorization row and asks its <see cref="IOffboardingRetainedVersionEvidence"/>
-/// hook for <see cref="OffboardingExportEvidence.RetainedVersions"/> (WP-D's <c>GetPublishedExportDocumentInventoryAsync</c> at integration).
+/// hook for <see cref="OffboardingExportEvidence.RetainedVersions"/> (<see cref="StoreOffboardingRetainedVersionEvidence"/>, over WP-D's <c>GetPublishedExportDocumentInventoryAsync</c>).
 /// Missing or inconsistent evidence throws (<c>OFFBOARDING_EXPORT_NOT_VERIFIED</c> or <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c>); it is
 /// never returned as zero. Missing retained-version evidence is returned as null and the inventory says so (it is never verified by default).
 /// Registered in the Authority's dependency injection and injected into <c>OrganizationOffboardingService</c> and <c>RetentionPurgeService</c>.
@@ -105,12 +119,9 @@ public interface IOffboardingExportEvidence
 }
 
 /// <summary>BL-DOCSEC-01 DS-2a: <see cref="IOffboardingExportEvidence"/> over the Authority's export authorization row and the retained-version hook.</summary>
-public sealed class AuthorityOffboardingExportEvidence(IOffboardingRetainedVersionEvidence? retainedVersions = null) : IOffboardingExportEvidence
+public sealed class AuthorityOffboardingExportEvidence(IOffboardingRetainedVersionEvidence retainedVersions) : IOffboardingExportEvidence
 {
-    /// <summary>The default (retained-version evidence not wired: every export's fidelity is Unverified and nothing can be bound or destroyed).</summary>
-    public static readonly AuthorityOffboardingExportEvidence Instance = new();
-
-    private readonly IOffboardingRetainedVersionEvidence retained = retainedVersions ?? RetainedVersionEvidenceNotWired.Instance;
+    private readonly IOffboardingRetainedVersionEvidence retained = retainedVersions ?? throw new ArgumentNullException(nameof(retainedVersions));
 
     public async Task<OffboardingExportEvidence> GetAsync(IAuthorityScope scope, Guid organizationId, Guid exportJobId, CancellationToken cancellationToken)
     {
@@ -160,10 +171,10 @@ public sealed class AuthorityOffboardingExportEvidence(IOffboardingRetainedVersi
             throw Unavailable("a withheld document belongs to a record outside the exported set");
         }
 
-        // WP-D integration point (review B1): the retained-version counts and published_document_inventory_sha256 come from the hook
-        // (GetPublishedExportDocumentInventoryAsync once wired). Null is never zero: the inventory then says NotVerified and binds nothing.
+        // Review B1: the retained-version counts and published_document_inventory_sha256 come from the Authority's published document inventory
+        // (GetPublishedExportDocumentInventoryAsync). Null is never zero: the inventory then says NotVerified and binds nothing.
         var retainedVersions = await retained.GetAsync(scope, export, cancellationToken).ConfigureAwait(false);
-        if (retainedVersions is not null && !Consistent(retainedVersions, export.PublishedDocumentCount, withheld.Count))
+        if (retainedVersions is not null && !Consistent(retainedVersions, export.PublishedDocumentCount, withheld))
         {
             throw Unavailable("the export's retained-version evidence does not match its published document and withheld counts");
         }
@@ -172,12 +183,17 @@ public sealed class AuthorityOffboardingExportEvidence(IOffboardingRetainedVersi
             export.PublishedRecordCount, export.PublishedDocumentCount, export.ExcludedChallengedRecordCount, OffboardingExclusionInventory.Sorted(withheld), retainedVersions);
     }
 
-    /// <summary>The retained-version evidence agrees with the publication: non-negative counts, a SHA-256 digest, included and withheld totals equal.</summary>
-    private static bool Consistent(OffboardingRetainedVersionEvidence r, int publishedDocumentCount, int withheldCount) =>
+    /// <summary>
+    /// The retained-version evidence agrees with the publication: non-negative counts, a lower-case hex SHA-256 digest, included and withheld
+    /// totals equal (current + retained + removed from head), and the withheld list's <c>RemovedFromHead</c> entries equal the removed count.
+    /// </summary>
+    private static bool Consistent(OffboardingRetainedVersionEvidence r, int publishedDocumentCount, List<ExportManifestWithheldDocumentV1> withheld) =>
         r.IncludedCurrentVersionCount >= 0 && r.IncludedRetainedVersionCount >= 0 && r.WithheldCurrentVersionCount >= 0 && r.WithheldRetainedVersionCount >= 0
+        && r.IncludedRemovedFromHeadVersionCount >= 0 && r.WithheldRemovedFromHeadVersionCount >= 0
         && r.PublishedDocumentInventorySha256 is { Length: 64 } digest && digest.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f')
-        && r.IncludedCurrentVersionCount + r.IncludedRetainedVersionCount == publishedDocumentCount
-        && r.WithheldCurrentVersionCount + r.WithheldRetainedVersionCount == withheldCount;
+        && r.IncludedCurrentVersionCount + r.IncludedRetainedVersionCount + r.IncludedRemovedFromHeadVersionCount == publishedDocumentCount
+        && r.WithheldCurrentVersionCount + r.WithheldRetainedVersionCount + r.WithheldRemovedFromHeadVersionCount == withheld.Count
+        && withheld.Count(w => w.HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead) == r.WithheldRemovedFromHeadVersionCount;
 
     internal static AuthorityException Unavailable(string detail) => new(AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable, 409, false, detail);
 }

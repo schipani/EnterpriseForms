@@ -143,10 +143,10 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationDirectoryService>();
         // C17: organization offboarding (Authority-held state machine; deletion deadlines from the API host's configuration, none assumed here).
         services.TryAddSingleton(new AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions());
-        // BL-DOCSEC-01 DS-2a (C-255, review B1): the export evidence port the offboarding service and the retention purge engine share. Its
-        // retained-version hook is unwired until WP-D's published document inventory is integrated, so a disposition is refused
-        // (OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED) rather than reported as full fidelity.
-        services.TryAddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingExportEvidence>(AuthorizationAuthority.Application.Features.OrganizationOffboarding.AuthorityOffboardingExportEvidence.Instance);
+        // BL-DOCSEC-01 DS-2a (C-255, review B1): the export evidence port the offboarding service and the retention purge engine share, over the
+        // Authority's published document inventory (WP-D). Both ports are required: no unwired fallback.
+        services.TryAddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingRetainedVersionEvidence, AuthorizationAuthority.Application.Features.OrganizationOffboarding.StoreOffboardingRetainedVersionEvidence>();
+        services.TryAddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingExportEvidence>(sp => new AuthorizationAuthority.Application.Features.OrganizationOffboarding.AuthorityOffboardingExportEvidence(sp.GetRequiredService<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingRetainedVersionEvidence>()));
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingService>();
         return services;
     }
