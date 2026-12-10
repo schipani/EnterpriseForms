@@ -21,6 +21,7 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared harness sources (Docker CLI driver, raw HTTP clients, synthetic test identity) linked from the Stage A project. -->
