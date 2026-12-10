@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DS2A_M2_OBSERVED_FINDING.md",
-      "sha256": "e6c2f1385bda3d44b3c5882c61fbfdb6c5dae82bf41e772fb8ba0f293233406f",
-      "bytes": 9037
+      "sha256": "f1c6beb19525674fdbc10ee138185c7b5a28df29ffdf72e963af67781c90ef19",
+      "bytes": 9600
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md",
@@ -1259,8 +1259,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "2f94da41e6179026a7a1b3bc9223a3c1badadd9c60aab179f8e35012d02f099d",
-      "bytes": 272231
+      "sha256": "c32d89904cf5b4c740dabe0b5ad9c46136eb0d59356fe581aac2a4bc21be9998",
+      "bytes": 272211
     },
     {
       "path": "scripts/ci/canadian-spelling.json",

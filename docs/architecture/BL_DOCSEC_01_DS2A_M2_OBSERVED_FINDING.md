@@ -74,3 +74,7 @@ Sources: `C:/t/ds2a` at `9934e9cb`; main; `ds2a/m2ev/`. No tests re-run. "Contra
 2. Correct the revision-≤0 gap now. It falls under an approved J1 guarantee.
 3. Owner decision: R6-class keyed journal authentication with verified-edge decisions, or a recorded J1 disposition under RE-2. If (b) is wanted as an interim step, scope it as defence in depth that also authenticates the freshness inputs and the C15 unlocks. Do not describe it as closing J1.
 4. M-2 stays open, and G-P3 stays blocked until then.
+
+## Migration runbook note: revision-0 constraint
+
+Migration `AuthorityBlDocSec01Ds2aJournalRevisionPositive` adds `ck_journal_revision_positive` and is validated against existing rows. Before applying it, run `SELECT count(*) FROM authority.security_journal_entries WHERE journal_stream_revision <= 0;`. A non-zero count means a forged row exists (the Authority never writes one): the migration fails. Preserve the row as evidence, run the journal verification sweeps and escalate under the security incident process before any repair. Do not delete or edit it.

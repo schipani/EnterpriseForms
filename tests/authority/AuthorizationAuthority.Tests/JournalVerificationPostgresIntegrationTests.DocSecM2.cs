@@ -447,7 +447,7 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
     /// covered by JournalVerifierTests.AJournalEntryAtRevisionZeroIsReportedAsOutOfRange.
     /// </summary>
     [Fact]
-    public async Task DocSecM2AForgedEntryBelowTheHeadLeavesTheGateOpenAndIsReportedOnlyBySweeps()
+    public async Task DocSecM2AForgedRevisionZeroEntryIsRefusedByTheDatabaseConstraint()
     {
         Require();
         RequireEnforced(JournalStreamNames.Authorization);
