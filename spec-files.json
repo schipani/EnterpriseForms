@@ -449,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "8bcc10b0fec07a63bf62347e98d78e989bec79520e9f01f9a04131cc9701d0a7",
-      "bytes": 220870
+      "sha256": "b9b6d1af934d507f3cbb2bf39477fd7bd71c207f57c3bfebd1a8edc0b65ad3ce",
+      "bytes": 220903
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -509,8 +509,8 @@
     },
     {
       "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
-      "sha256": "26a8f3eb9279b2ad3b119dde9339b34ac2d576461a9607bd88f73f066022ebc2",
-      "bytes": 37307
+      "sha256": "77af7ac98035f7bbb57ac03caf5c02dd4b2a00685d67018728b06c90f938c770",
+      "bytes": 43724
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -649,8 +649,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "976af7973df02ae998f49baba87ebc14bf97249bf4714e4332b6568bcf893c6f",
-      "bytes": 25327
+      "sha256": "df854def8d364265c8d97143b209dccb44847eb858d039c26191cce3739a3a7e",
+      "bytes": 26070
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",
@@ -1244,8 +1244,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "d483f61c722d51157ed4c9b2c8a9db1f62485c8426156b4a5492239a6383bc02",
-      "bytes": 252807
+      "sha256": "3a02fe10855884d2ee38c90087864204524c7c323331387134fadc64310e13fe",
+      "bytes": 254928
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
@@ -1289,8 +1289,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "25fff28f5f577a88ea845ad4578a2448cb4af0e99e310967aa96a8d4cad825b6",
-      "bytes": 17254
+      "sha256": "165546c630c83d33b718bdd19d1c1a39f90a8dc3008c19cf85fb9e20b5d47842",
+      "bytes": 17558
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",

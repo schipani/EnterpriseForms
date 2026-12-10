@@ -93,7 +93,8 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
     "targetOrganizationId": "uuid | null",
     "targetApprovedByUserId": "uuid | null",
     "recordHistoryIncluded": true,
-    "excludedChallengedRecordCount": 0
+    "excludedChallengedRecordCount": 0,
+    "retainedVersionsComplete": true
   },
   "definitions": [
     { "formDefinitionId": "uuid", "entryName": "definitions/forms/{id}.json",
@@ -129,6 +130,12 @@ Schema 3 = schema 2 plus the following members (all three present only in schema
   organization offboarding receipt then lists the withheld documents in its `export` block (`document_fidelity`,
   `withheld_document_count`, `withheld_documents`) and adds the class `GovernanceExportWithheldProtectedDocuments`
   (`ExceptionRequiresManualReview`, note `PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT`).
+- `governance.retainedVersionsComplete` (WP-D round-2 N3) is `true` in every governance manifest the Authority publishes after WP-D: it
+  asserts that the Authority verified the retained-version inventory of §4.2 (exact equality, legacy leaves refused) before signing. A
+  governance manifest without it (a package published before WP-D) was never verified for retained-version completeness; the migration
+  importer treats such a package as not complete: where an earlier version of a document is absent it reports the later versions
+  (`MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING`) instead of starting the document at the first present one (it never infers completeness from
+  the documents listed), and the generator always writes `true`. The marker is part of the signed manifest, so a recipient cannot add or remove it.
 - The Authority checks before signing: the grant is the executed grant of this authorization and still `Executed` (not revoked); the
   governance block equals the grant; `records` equal the bound record set (complete projections, the accepted root/leaf count at the
   exported operation); the histories are exactly the revision inventory of §4.1, each revision with that commit's leaf count and
@@ -207,12 +214,29 @@ of an attachment no longer on the head is `DOCUMENT_NOT_AUTHORIZED`) (a disposed
 `RETAINED_VERSION_DISPOSED` or `RETAINED_VERSION_INVENTORY_STALE`, anything else `DOCUMENT_VERSION_UNCONFIRMED`); a legacy leaf keeps its
 C12 behaviour (`DOCUMENT_VERSION_UNCONFIRMED` for a listed retained version, the current version is unaffected).
 
-**Snapshot.** Publication computes the inventory inside its transaction after taking the organization lock, with the record's revision
-pinned to the exported operation. Retention disposals take the same organization lock, so none is recorded while the inventory is read; a
-disposal recorded after `authorized_on` (before the lock was taken) is `RETAINED_VERSION_INVENTORY_STALE`. Content commits do not take
-the organization lock; they move the record's head, so a content commit accepted after the export was resolved is detected instead: the
-head no longer names the exported operation (`CONTENT_CHANGED`, before the inventory is read) or the inventory's query returns a leaf at
-the exported revision of another operation (`CONTENT_CHANGED`). Every refusal revokes the authorization; nothing is signed.
+**Snapshot (owner decision C-255, item 3: inventory outside the organization lock).** Publication computes the inventories of every
+governance record that carries documents **before** it takes the organization lock, in a scope of its own (a separate transaction, never the
+snapshot used for the re-check). Per record the pre-lock step reads, in this order: the record's count of accepted
+`AttachmentVersionDisposed` dispositions (one grouped query for all records), the head, the head's attachment leaves, and then the inventory
+(§4.3) for exactly the head operation and revision named by the manifest. A record whose head is not the exported one is simply not
+precomputed (the locked step reports the real failure). Under the lock the publication then **re-validates authoritatively** and signs
+nothing if anything moved:
+
+1. every exported record's head is still the exported operation and revision and not quarantined (pass 1 of the manifest validation:
+   `CONTENT_CHANGED` or `RECORD_QUARANTINED`);
+2. the per-record count of accepted attachment-version dispositions equals the count read before the inventory (dispositions are
+   insert-only and every retention disposal takes the organization lock, so an equal count means none was accepted since):
+   `RETAINED_VERSION_INVENTORY_STALE` otherwise;
+3. the levels and registrations of every listed document are read under the lock, as for every export;
+4. the precomputed inventory is used only for the exact head operation, revision and attachment set it was computed for (otherwise the
+   locked step computes that record's inventory itself, slower but identical);
+5. immediately before signing the heads are read again (WP-D round-2 N7): a head that moved since validation began (another operation or
+   revision, a quarantine, a missing head) is `CONTENT_CHANGED`.
+
+Commit rows and manifest leaves at or below the exported revision are append-only and immutable (the runtime role has no UPDATE or DELETE
+on them), so they need no re-read. A content commit accepted after the N7 re-check and before the publication commits is not detected; it
+cannot alter what is certified. Content commits do not take the organization lock. Every refusal revokes the authorization; nothing is
+signed. A disposal recorded after `authorized_on` but before the inventory was computed is `RETAINED_VERSION_INVENTORY_STALE` as well.
 
 **Generation.** The business generator never enumerates retained versions from BusinessDb. For each governance record it asks the
 Authority for the record's inventory (§4.3) and reads each required version from its source operation's verified staged snapshot
@@ -255,32 +279,36 @@ verified head). Two bounds, both fail closed and never truncate:
   (default 1 000 000, accepted 1 … 10 000 000; the sum of the inventoried records' R) and
   `Exports:MaximumRetainedVersionLeavesPerPublication` (default 250 000, accepted 1 … 2 000 000; attachment leaves read). Beyond either,
   publication is refused `422 RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED` and revoked; the job fails with that code (raise the budget
-  within its range or export fewer records). The inventory route applies the same budget to its one record.
+  within its range or export fewer records). The inventory route applies the same budget to its one record. **The aggregate budget is
+  checked at publication, not during generation:** the generator's per-record route calls start from a fresh budget, so a package that is
+  within the per-record bounds can still be refused when every record is inventoried together at publication, after the archive was built.
 
-The Authority no longer checks that the commits 1 … R are contiguous during the inventory (it reads no commit rows); a missing commit is
-caught by the record history check (§4.1) when history is exported and is otherwise not detected by the inventory (a residual: a
-commit row deleted from AuthorityDb also removes its leaves from the inventory; AuthorityDb is the trusted store, outside the
-hostile-BusinessDb threat model). The previous
-fixed 10 000-commit read of the publication check is removed.
+Contiguity (round-2 minor 1). Before an inventory is computed, one index-only aggregate over the unique
+`(organization_id, form_record_id, committed_content_revision)` index proves the accepted commits 1 … R contiguous (count R, lowest 1,
+highest R); a gap fails the inventory with `RETAINED_VERSION_INVENTORY_INVALID` (a missing commit would silently remove its leaves from the
+inventory). The record history check (§4.1) is therefore **not** the only detector of a missing commit: **governance export, with or without
+history, refuses a record whose accepted history has a gap**, history export additionally compares the exact revisions. The previous fixed
+10 000-commit read of the publication check is removed.
 
-Measured lock hold time (review M3; disposable PostgreSQL 18 gate, test
-`JournalVerificationPostgresIntegrationTests.DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset`, local Docker on a
-developer workstation, 2026-12-09; Development/Testing evidence, not a staging or production measurement). The test times the
-organization lock plus the inventory of every record, as publication runs it (strict, default budget); it does not time the rest of
-publication.
+Measured lock hold time (review M3 and owner decision C-255 item 3; disposable PostgreSQL 18 gate, test
+`JournalVerificationPostgresIntegrationTests.DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset`, local Docker on a developer
+workstation, 2026-12-10; Development/Testing evidence, not a staging or production measurement). Scenario A is the governance maximum:
+2 000 records × 25 revisions × (2 attachments + 8 fields): 50 000 commits, 500 000 leaves; 100 000 attachment leaves read, 72 000 retained
+versions; 3 runs.
 
-| Scenario | Data | Lock hold, 3 runs (ms) | Per record p50 / p95 / max (ms) |
-|---|---|---|---|
-| A: the governance maximum (2 000 records) | 2 000 records × 25 revisions × (2 attachments + 8 fields): 50 000 commits, 500 000 leaves; 100 000 attachment leaves read, 72 000 retained versions | 27 210 / 19 132 / 29 760 | 6.2–8.2 / 17.8–23.7 / 66–870 |
-| B: one long history | 1 record × 10 000 revisions (the per-record bound) × (3 attachments + 5 fields): 80 000 leaves; 30 000 attachment leaves read, 18 331 retained versions | 4 116 / 1 790 / 573 | (one record) |
+| Scenario A | Lock hold, 3 runs (ms) | Per record p50 / p95 (ms) |
+|---|---|---|
+| Before item 3: inventory of every record under the lock | 12 860 / 12 180 / 12 059 | 5.9–6.1 / 7.5–8.4 |
+| After item 3: the lock plus the grouped disposition re-count | 7.1 / 6.3 / 6.5 | n/a |
+| After item 3: the inventories, now before the lock | 12 028 / 11 825 / 12 006 (no lock held) | |
 
-The query plan for one scenario A record uses `uq_manifest_record_revision` and `ix_manifest_leaf_attachment` (0.5 ms, 153 buffer
-hits); in scenario B it reads the 30 000 attachment leaves in 140 ms. Most of the lock hold is per-record overhead outside the query
-(about 10–15 ms per record on average). **Residual (open):** a publication at the 2 000-record maximum with documents holds the
-organization lock for about 20–30 s on this workstation, longer than the 10 s business API timeout recorded for other organization-lock
-holders (IX-4 R-33); other Authority commands of that organization wait during that time. Staging measurement and, if confirmed,
-a reduction (for example a lower governance record maximum for document exports, or inventory outside the lock with a revision
-re-check) are open and need an owner decision.
+Scenario B (one record at the per-record history bound, 10 000 revisions × (3 attachments + 5 fields), 30 000 attachment leaves read,
+18 331 retained versions) holds the lock for 92–111 ms in the in-lock form and the same time outside it after item 3. The query plan for
+one scenario A record uses `uq_manifest_record_revision` and `ix_manifest_leaf_attachment` (0.2 ms, 153 buffer hits). The "after" lock
+hold covers the lock and the grouped count of dispositions; the exported heads are read by the publication's existing bulk head checks
+(pass 1 and the N7 re-check), which this synthetic dataset has no head rows for. The remaining cost under the lock of a 2 000-record
+publication is therefore those bulk reads, the per-record level reads and the verification of the manifest claims, not the history read;
+a staging measurement is still open. Earlier measurements of the in-lock form (2026-12-09: 19–30 s) were taken on a busier workstation.
 
 ### 4.4 Legacy attachment leaves (operational impact)
 
@@ -308,8 +336,11 @@ GROUP BY c.organization_id, c.form_record_id
 ORDER BY c.organization_id, c.form_record_id;
 ```
 
-It returns identifiers and counts only (no content). A record listed here fails a governance export only when the legacy leaf belongs to
-an attachment that is still on its exported head and in the export's selection.
+It returns identifiers and counts only (no content). **Strict mode fails on any legacy attachment leaf at or below the exported revision R,
+whichever attachment it belongs to: an attachment that is still on the head, an attachment no longer on the head (soft-deleted or unlinked,
+review M1), and an earlier commit's leaf, regardless of the export's field selection.** A removed attachment's legacy leaf is not exempt
+because the attachment is gone from the head: its versions must still be carried and cannot be numbered. Only an attachment whose every
+leaf at or below R carries a version number is inventoried; an ordinary (C12) export is unaffected.
 
 **Future remediation (not implemented; requires its own reviewed decision).** A verified backfill could record version evidence for
 legacy leaves only from independently verifiable facts: for each legacy leaf, the immutable `FileAttachmentVersions` row of the same
@@ -317,6 +348,33 @@ attachment staged by the same committed operation, verified through that operati
 re-accepted through a new authorized, journaled Authority command (never by updating the leaf, never by re-signing history). Leaves
 without such proof would stay legacy and their records would keep failing governance exports closed, with the owner deciding a reviewed
 alternative (for example a documented partial-history package). Until then the only outcome is the refusal above.
+
+### 4.5 Integration mapping for organization offboarding (WP-C)
+
+Organization offboarding (`FullTenantAuthorized` export step) consumes the Authority's verified publication evidence through
+`IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync(organizationId, exportAuthorizationId)` →
+`PublishedExportDocumentInventory` (null for an unpublished export, another organization's export or a publication bound before WP-D).
+It is evidence of the verified publication, never an authorization. Offboarding must map exactly this (nothing is recomputed from
+BusinessDb, the archive or the manifest the business holds):
+
+| `PublishedExportDocumentInventory` member | Meaning | Use in the destruction decision and the receipt |
+|---|---|---|
+| `IncludedCurrentDocumentCount` | included versions that are the attachment's version on the exported head | documents exported and verifiable |
+| `IncludedRetainedDocumentCount` | included earlier versions of head attachments | retained versions exported |
+| `IncludedRemovedDocumentCount` | included versions of attachments no longer on the head | exported versions of removed attachments (must be destroyed only after export is confirmed) |
+| `WithheldCurrentDocumentCount` | withheld (Protected) versions that are the head version | **not exported**: reported, never counted as exported |
+| `WithheldRetainedDocumentCount` | withheld earlier versions of head attachments | not exported |
+| `WithheldRemovedDocumentCount` | withheld versions of removed attachments | not exported |
+| `DocumentInventorySha256` | SHA-256 of the canonical sorted version list (`export-manifest-seal-format.md`, "Published document inventory") | the one digest the offboarding receipt and the destruction authorization bind; any difference between the receipt and the evidence blocks destruction |
+| `WithheldDocumentsJson` | canonical JSON of every withheld version (identifier, level, registration revision, reason only) | the receipt's `withheld_documents` list |
+| `ExportJobId`, `ExportAuthorizationId`, `PublishedManifestSha256`, `PublishedOn`, `DataGovernanceGrantId`, `ExportIntentName` | which publication this is | bind the receipt to the export job and grant; the intent must be `FullTenantAuthorized` |
+
+Rules: the three included counts add up to the manifest's `documents` count (`published_document_count`) and the three withheld counts to
+`published_withheld_document_count`; the sum of all six is the number of versions the Authority verified. Destruction of a version is
+permitted only if it is included (a version withheld, or absent because the Authority recorded its disposal, is not an exported copy;
+withheld Protected documents keep the `GovernanceExportWithheldProtectedDocuments` manual-review class of the receipt). Because the digest
+covers every version once, offboarding never has to enumerate versions itself; a null result (no inventory) fails the destruction
+authorization closed. Offboarding does not receive the inventory's per-version lines; it needs the digest and counts only.
 
 ## 5. `records/{formRecordId}.json` schemaVersion 2
 

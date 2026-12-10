@@ -160,7 +160,12 @@ only) and revokes the authorization. Bind is once per job: an identical retry re
   current version plus every version on an attachment leaf of an accepted commit at or below the exported revision, minus the versions
   the Authority recorded as disposed; and (review M1) every attachment with a non-disposed accepted version at or below the exported
   revision that is no longer on the head, each such version classified `RemovedFromHead`. The inventory is computed from Authority
-  state only, under the organization lock with the revision pinned; a difference refuses with its own reason (`RETAINED_VERSION_MISSING`,
+  state only, with the revision pinned: built before the organization lock in a scope of its own, then re-validated under it (the heads are
+  still the exported operations, the per-record count of accepted attachment-version dispositions is unchanged, levels and registrations are
+  read under the lock) and the heads are read once more immediately before signing (N7), so a commit or a disposal between the computation
+  and the signature refuses with `CONTENT_CHANGED` or `RETAINED_VERSION_INVENTORY_STALE` and signs nothing. Every governance manifest
+  (schema 3) the Authority publishes carries `governance.retainedVersionsComplete: true` (N3, signed with the manifest): the Authority
+  verified the inventory; a package without it was published before WP-D and is never treated as complete by an importer. A difference refuses with its own reason (`RETAINED_VERSION_MISSING`,
   `DOCUMENT_VERSION_DUPLICATE`, `RETAINED_VERSION_UNEXPECTED`, `RETAINED_VERSION_RENUMBERED`, `DOCUMENT_VERSION_INCLUDED_AND_WITHHELD`,
   `RETAINED_VERSION_DISPOSED`, `RETAINED_VERSION_INVENTORY_STALE`, `RETAINED_VERSION_INVENTORY_INVALID`, `CONTENT_CHANGED`,
   `RETAINED_VERSION_EVIDENCE_MISSING`, `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED`, `DOCUMENT_HEAD_DISPOSITION_MISMATCH`); a publication
