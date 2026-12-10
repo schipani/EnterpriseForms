@@ -110,6 +110,7 @@ public static class DocumentEndpoints
             .WithName("RemoveRecordDocument")
             .WithSummary("Removes the document from the accepted content by committing a new revision without its leaf; bytes and history are retained.");
 
+        endpoints.MapDocumentPinEndpoints(); // BL-DOCSEC-01 DS-2b
         return endpoints;
     }
 }
