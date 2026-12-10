@@ -258,7 +258,7 @@ The 24 screenshots in `docs/ui/documents-implementation/` were compared with the
 
 This branch is based on the DS-2b head 4c7337ee. DS-2b has since moved to 94c94678 (10 commits: seeding, Stage B fixtures, a browser acceptance spec and small Documents API and designer changes).
 
-**Trial merge (local only, not pushed)**: `origin/feat/bl-docsec-01-ds2b` (94c94678) merges into this branch without conflicts; the full frontend check results on the merged tree are in the final acceptance report.
+**Trial merge (local only, not pushed)**: `origin/feat/bl-docsec-01-ds2b` (94c94678) merges into this branch without conflicts. The full frontend check on the merged tree (lint, typecheck, Vitest, both builds) passed: **232 test files, 1,695 tests**, exit 0. The extra test comes from DS-2b. No browser spec or Stage B run was made on the merged tree.
 
 **Browser specs.** The redesign changes names that browser specs relied on:
 - On this branch, `accused-workflow.spec.ts` and `form-management.spec.ts` now use the list rows, the named Download buttons and the separate "n of m documents" count (`42165192`). The hidden file input is named "Choose files for {label}" again, so the upload steps are unchanged. The new names were checked against the live page; the specs themselves were not run, because the isolated test stack currently running belongs to the DS-2b lane.
