@@ -80,7 +80,9 @@ export function backoffSeconds(n: number): number {
 export function newerJob(a: ExportJobResponse | null | undefined, b: ExportJobResponse | null | undefined): ExportJobResponse | null {
   if (!a) return b ?? null;
   if (!b) return a;
-  return Number(b.jobRevision) > Number(a.jobRevision) ? b : a;
+  if (Number(b.jobRevision) !== Number(a.jobRevision)) return Number(b.jobRevision) > Number(a.jobRevision) ? b : a;
+  // Same revision: the single-export read (b) also carries the withheld-document list a list item never has (DS-2b), so keep that detail.
+  return a.withheldDocuments == null && b.withheldDocuments != null ? b : a;
 }
 
 /** Coordinator codes that mean the session or the tenant context ended: stop quietly (the shell resets the runner). */

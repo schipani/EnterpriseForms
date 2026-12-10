@@ -46,6 +46,7 @@ test.describe("DS-2b export: withheld document inventory", () => {
     await expect(card.getByText(/documents? (was|were) withheld/)).toBeVisible();
     await expect(card.getByText(/not a full-fidelity copy/)).toBeVisible();
     // The list comes with the single-export read (the card's own refresh), never as a file name or label: identifiers and a reason only.
+    await card.getByRole("button", { name: /^Refresh JSON archive export/ }).click();
     await card.getByText(/Show the (\d+ )?withheld documents?/).click();
     const list = card.getByRole("list", { name: "Withheld documents" });
     await expect(list.getByRole("listitem").first()).toContainText("protected with a PIN");
