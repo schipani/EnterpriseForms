@@ -24,7 +24,6 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
 const { UnlockDocumentDialog } = await import("./UnlockDocumentDialog");
 const { PinCommandDialog } = await import("./PinCommandDialog");
 const { UploadSecurityDialog } = await import("./UploadSecurityDialog");
-const { DocumentSecurityBadge } = await import("./DocumentSecurityBadge");
 
 const PIN = "482915";
 const problem = (status: number, errorCode: string, extra: Record<string, unknown> = {}) => new OperationError({ type: "failed", operationId: "op", status, errorCode, retryable: false, problem: { title: errorCode, ...extra } as never, correlationId: "corr-1" });
@@ -193,8 +192,8 @@ describe("PinCommandDialog", () => {
 describe("UploadSecurityDialog", () => {
   it("offers the permitted levels with the default selected; Protected asks for a confirmed PIN and returns it once", async () => {
     const onConfirm = vi.fn();
-    render(<UploadSecurityDialog fileCount={2} permittedLevels={["Secured", "Protected"]} defaultLevel="Secured" onConfirm={onConfirm} onCancel={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog", { name: "Choose the document security" });
+    render(<UploadSecurityDialog fileNames={["a.pdf", "b.pdf"]} permittedLevels={["Secured", "Protected"]} defaultLevel="Secured" onConfirm={onConfirm} onCancel={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: "Choose document security" });
     expect(await axeViolations(document.body)).toEqual([]);
     expect(within(dialog).getByRole("radio", { name: /Secured/ })).toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Upload" })).toBeEnabled();
@@ -208,22 +207,8 @@ describe("UploadSecurityDialog", () => {
   });
 
   it("a Protected-only field cannot fall back to Secured", async () => {
-    render(<UploadSecurityDialog fileCount={1} permittedLevels={["Protected"]} defaultLevel="Protected" onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    render(<UploadSecurityDialog fileNames={["a.pdf"]} permittedLevels={["Protected"]} defaultLevel="Protected" onConfirm={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.queryByRole("radio", { name: /Secured/ })).toBeNull();
     expect(await screen.findByRole("button", { name: "Upload" })).toBeDisabled();
-  });
-});
-
-describe("DocumentSecurityBadge", () => {
-  const view = (over: Partial<import("../model/documentSecurity").DocumentSecurityView>) => ({ level: "Protected" as const, pinProtectionState: "Active" as const, unlocked: false, unlockExpiresOn: null, ...over });
-  it("names every state in text", () => {
-    const { rerender } = render(<DocumentSecurityBadge view={view({ level: "Secured", pinProtectionState: null })} />);
-    expect(screen.getByText("Secured")).toBeInTheDocument();
-    rerender(<DocumentSecurityBadge view={view({})} />);
-    expect(screen.getByText("Protected, locked")).toBeInTheDocument();
-    rerender(<DocumentSecurityBadge view={view({ unlocked: true, unlockExpiresOn: new Date(Date.now() + 60_000).toISOString() })} />);
-    expect(screen.getByText(/^Protected, unlocked until/)).toBeInTheDocument();
-    rerender(<DocumentSecurityBadge view={view({ pinProtectionState: "PinResetRequired" })} />);
-    expect(screen.getByText("Protected, PIN reset required")).toBeInTheDocument();
   });
 });

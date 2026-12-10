@@ -1,4 +1,5 @@
 import * as RadixDropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "./Button";
 
@@ -17,6 +18,13 @@ export interface OverflowMenuItem {
   key: string;
   /** Rendered as the menu item's content; pass a Button/Link so existing onClick/href behavior is preserved. */
   content: ReactNode;
+  /**
+   * Set on every item of a choice menu (filter, sort): the item becomes a checkable menu item (`menuitemcheckbox`, `aria-checked`) and the
+   * chosen one shows a check mark, so the current choice is announced and visible without relying on colour.
+   */
+  checked?: boolean | undefined;
+  /** For a checkable item: what choosing it does (its `content` is then plain text). */
+  onSelect?: (() => void) | undefined;
 }
 
 /**
@@ -38,11 +46,18 @@ export function OverflowMenu({ label, items, trigger }: { label: string; items: 
       </RadixDropdownMenu.Trigger>
       <RadixDropdownMenu.Portal>
         <RadixDropdownMenu.Content align="end" sideOffset={6} className={menuContentClass}>
-          {items.map((item) => (
-            <RadixDropdownMenu.Item key={item.key} asChild className={itemClass}>
-              {item.content}
-            </RadixDropdownMenu.Item>
-          ))}
+          {items.map((item) =>
+            item.checked === undefined ? (
+              <RadixDropdownMenu.Item key={item.key} asChild className={itemClass}>
+                {item.content}
+              </RadixDropdownMenu.Item>
+            ) : (
+              <RadixDropdownMenu.CheckboxItem key={item.key} checked={item.checked} onSelect={() => item.onSelect?.()} className={`${itemClass} gap-2`}>
+                <Check aria-hidden="true" focusable="false" strokeWidth={2.25} className={`h-4 w-4 shrink-0 ${item.checked ? "" : "invisible"}`} />
+                {item.content}
+              </RadixDropdownMenu.CheckboxItem>
+            ),
+          )}
         </RadixDropdownMenu.Content>
       </RadixDropdownMenu.Portal>
     </RadixDropdownMenu.Root>
