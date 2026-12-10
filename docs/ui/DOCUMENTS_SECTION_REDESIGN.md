@@ -153,6 +153,7 @@ The section is composed, not monolithic. Generic parts live in `packages/ui` (dr
 
 ### 9.5 Evidence
 
+- **Full frontend check** (`npm run check`: lint, typecheck, Vitest, both builds) at `42165192`: **232 test files, 1,694 tests passed**, exit 0. The documents feature alone: 7 files, 50 tests, including record isolation (9.9).
 - **Vitest**: documents feature and i18n catalogues 115 tests passing after the review fixes; before them, the documents feature had 42 (8 model, 7 upload-section, 10 collection security including the new focus-return test, existing PIN, retention and French tests updated). The focus-return test fails without the fix. `npm run typecheck` and ESLint clean; Canadian spelling check clean.
 - **Live run** (Vite against the branch API, 2026-12-10, as Casey Clerk): four files at once under a 1.5 MB/s throttle with speed and time left, pause and resume, a refused `.docx` as a failed card, rows held on "Adding to the record…" through `503 AWAITING_ARCHIVE` until listed, no horizontal scrolling at 320, 390 and 1280 px in light and dark.
 - **Isolated API for item 12**: a second container from image `enterpriseforms/api:docs-ux` on the acceptance networks with the same configuration, on 127.0.0.1:5391 and without the shared `api` alias, so the shared stack and the other DS-2b lanes were untouched. Removed after the check.
@@ -172,16 +173,21 @@ The option-card focus ring renders (3 px solid, focus colour) and the radio's na
 - The search, filter and sort toolbar appears only when there are at least two documents, or while a search or filter is active.
 - Version history shows the document's security level for all versions: there is no per-version security level in the data model.
 - The retry PIN dialogue asks for the PIN once, as in DS-2b; the first choice is confirmed twice.
+- The section's heading is the field's own label (for example "Evidence"), not "Documents"; the prototypes used synthetic data.
+- The drop zone shows the accepted types, size and count under the Browse button on every width (the prototype showed them only on mobile), because the policy is the field designer's and differs per field.
+- The upload summary reads "Uploads · 1 failed" instead of "1 of 4 uploaded · 3 failed"; completed uploads leave the list once their document is confirmed (refinement 10), so a running "of" total would count rows the person no longer sees.
+- Failed cards are neutral with a red icon and status (refinement 1), not the prototype's red surface.
+- The PIN rule sentences end without a full stop ("… Choose a less predictable PIN"). They are DS-2b's shared error catalogue (`errors.code.DOCUMENT_PIN_*`), used elsewhere too; left unchanged here to avoid a conflict with PR #140, and noted for that catalogue.
 
 ### 9.7 Open items
 
-- OD-DUX-7 wording awaits the owner's approval.
-- Manual NVDA/VoiceOver review.
-- Hundreds of documents and files over 30 GB: future work (9.3).
-- **Upload manager, pre-existing (DS-2b), not changed here:** a retry of an upload whose server session ended re-reads that ended session instead of starting a new one. The section now offers "Choose the file again" for those cases, so the user is never sent round the loop, but the manager itself should start a new session; that belongs to the upload-manager owner.
-- Estimate limits accepted as minor: the first sample after a resume includes the time to re-read already-sent chunks (speed under-reported, never inflated); a pause and resume inside one render can leave one low sample.
-- Records are keyed by field only (`RecordPage.tsx`, `key={fieldDefinitionId}`); if the route ever reused the page between records, search, filter and refused-file cards could carry over. Not observed; not changed (outside this section).
-- Outside this scope, observed only: in the 400 % zoom capture the application header's last control is cut off at the right edge (`51-zoom-400-security.png`). The app shell is not part of this change and was not investigated.
+- **Manual NVDA or VoiceOver session**: outstanding; checklist in 9.12.
+- **Upload manager, pre-existing (DS-2b), not changed here**: [#142](https://github.com/schipani/EnterpriseForms/issues/142). A retry of an upload whose server session ended re-reads that ended session; Pause does not stop the chunk already in flight, so a paused upload can advance by one chunk (4 MB). The section offers "Choose the file again" for ended sessions, so nobody is sent round the loop.
+- **Application header at 400 % zoom, app shell, not changed here**: [#144](https://github.com/schipani/EnterpriseForms/issues/144). Once the page is scrolled, the compact header places Sign out outside a 320 CSS px viewport (WCAG 1.4.10). The section itself has no horizontal scrolling at 400 %.
+- **Future capabilities, not in this change**: [#143](https://github.com/schipani/EnterpriseForms/issues/143) (hundreds of documents, uploads over 30 GB, organization-level upload restrictions, message attachments up to 2 GB, document viewing, playback and transcripts), with [#47](https://github.com/schipani/EnterpriseForms/issues/47) (large uploads) and [#138](https://github.com/schipani/EnterpriseForms/issues/138) (Thoughts AI integration). Section 9.3 explains why each needs work outside this section.
+- **Estimate limits accepted as minor**: the first sample after a resume includes the time to re-read already-sent chunks (speed under-reported, never inflated); a pause and resume inside one render can leave one low sample.
+- **DS-2b browser acceptance spec**: written against the old section; it must be adapted after integration (9.14).
+- **PIN rule sentences** lack a final full stop in DS-2b's shared catalogue (9.6).
 
 ### 9.8 Independent reviews (2026-12-10)
 
@@ -190,3 +196,83 @@ Three reviewers, each working from the code and the owner's requirements rather 
 - **Security regression: no blocker.** Every action is gated as before 4c7337ee or more strictly. Version download now also needs a clean scan, and a PIN-reset document no longer offers Download. Protected downloads still re-check the unlock. No PIN or unlock reaches storage, a URL, a query key or a message. Search and filter run only over documents already delivered. The backend change turns only the six PIN-rule 400 codes into 400s; every other Authority failure still fails closed as 503. On the reviewer's questions: the Authority does revoke a document's unlocks on a PIN change (`CommandPlanner.DocumentPin.cs`), so "Current unlocks end" is accurate; "Every document is encrypted" matches the product floor (ADR-PB-004). The Unlock button now reappears once a lockout time has passed instead of staying hidden. The server still enforces the lockout, so this was kept.
 - **Upload reliability: no blocker. Four important findings, all fixed in `ff6454a0`:** a row stuck forever for a removed document, a shared back-off counter, a retry offered for ended sessions, and a drop replacing a pending batch. The minor findings on the estimate were also fixed (burst merging, chunk-proportional stall, stall before the first acknowledgement, tracker pruning). The rest are recorded in 9.7.
 - **UI/accessibility: no blocker. Two important findings, both fixed:** the name toggle's target size and its duplicate names, and failures not announced. Minor findings fixed: option-card names, and the divider token. The reviewer's note on the Filter trigger was checked and needed no change: a custom trigger keeps its visible text as its name. The compact drop zone stays an unnamed container, since its only keyboard control is the named Browse button.
+
+### 9.9 Record isolation (final acceptance, 2026-12-10)
+
+The router keeps the record page mounted when only the record changes, and the section was keyed by field only, so state could carry from one record to the next. The section is now keyed by record and field in both places: `RecordPage.tsx` and inside `DocumentCollection` itself, so another caller cannot reintroduce the defect (`bf70c82c`).
+
+`DocumentCollection.isolation.test.tsx` (2 tests) moves between two records of the same form and field, once with the page's key and once with a field-only key. Before it moves, it dirties record A with a search, the Protected filter, a refused file card and an open security choice for pending files. It then checks that record B starts clean, that each record's uploads stay with it, and that no file is queued for the wrong record. The field-only case fails without the fix.
+
+Live: moving to record B during an upload on record A showed none of A's uploads on B; back on A, the search was clear and the upload had finished and was listed.
+
+### 9.10 Several files at once: one security choice per batch
+
+When several files are chosen or dropped together, the security dialogue asks **once** for all of them ("This applies to 3 files"). The chosen level, and the PIN for Protected, apply to every file of that batch (`UploadSecurityDialog` returns one choice; `confirmSecurity` queues every pending file with it).
+
+- **To give files different levels**, upload them in separate batches. There is no per-file choice inside one batch. That keeps the dialogue short and avoids a PIN being applied to the wrong file by mistake.
+- **One PIN for a Protected batch** means every file in it opens with the same PIN. Each file is still a separate document with its own unlocks; changing the PIN of one later does not change the others.
+- **A refused PIN** fails every file of the batch that carried it. Each failed card offers "Choose another PIN" for its own file only.
+- **A replacement** keeps the document's existing level and asks for no level; a locked Protected document asks for the unlock first.
+- A drop while a security choice is still open is ignored, so a second batch never replaces the first one's pending files.
+
+### 9.11 Upload lifecycle verified live (2026-12-10)
+
+Run as Casey Clerk on the acceptance API through a separate Vite server of this branch (:5208). The shared acceptance web and API were not rebuilt or restarted.
+
+| Case | Result |
+|---|---|
+| Several uploads at once | 3 files: 2 transferring, 1 waiting, each with its own progress, then listed. |
+| Pause and resume | Works. While paused, progress advanced by one chunk (4 MB to 8 MB) because the chunk already in flight was acknowledged ([#142](https://github.com/schipani/EnterpriseForms/issues/142)); resume continued from there with nothing lost or duplicated. |
+| Cancel | "Upload cancelled", removable from the list; no document was created. |
+| Interrupted connection | 10 s offline during a transfer; the upload resumed by itself and the document was listed. |
+| Delayed projection | Rows stayed on "Adding to the record…" until the document was listed; no row left before its document was listed; one projection 503 was absorbed. |
+| Protected upload | Listed as "Protected · Locked". |
+| Replacement, Secured | Version 2; the row takes the new file's name. |
+| Replacement, Protected | Asked for the unlock first, kept the Protected level, created version 2; version history showed both versions, with downloads offered while unlocked. |
+| Moving to another record | See 9.9. |
+| Weak PIN, then an acceptable PIN | See section 2 and refinement 12. |
+
+### 9.12 Manual screen-reader checklist (outstanding)
+
+To be run with NVDA (Windows, Firefox or Chrome) or VoiceOver (macOS, Safari) at 1440 px and at 320 px, in English and French. For each step, record what is announced and pass or fail.
+
+1. Tab into the section: the Browse button is announced as "Browse files for Evidence, button"; there is no second stop for the drop area.
+2. Browse to the documents list: it is announced as a list named after the field, with its number of items.
+3. On a row: the name is read in full with its extension, even when it is clamped on screen; then the size, version and added date; a Protected row says "Protected · Locked" or "Protected · Unlocked until …".
+4. The row's primary button is announced as "Download {name}" or "Unlock {name}"; the menu button as "More actions for {name}". The menu opens with Enter, items are read with their names, Escape returns to the button.
+5. At 320 px, on a clamped name: "Show the full name: {name}, button" expands; then "Show less of the name: {name}".
+6. Choose three files: the security dialogue is announced with its title and "This applies to 3 files"; the Secured and Protected cards are read as radio buttons with their descriptions; arrow keys move between them.
+7. Protected with mismatched PINs: "The two PINs do not match" is announced; Upload is disabled.
+8. During the uploads: the summary is announced politely, at most once per change, not on every progress tick; progress bars have names.
+9. A refused PIN: the failure is announced once, with the file name; "Choose another PIN" is reachable and its dialogue names the file.
+10. Search, filter and sort: "{count} documents shown" is announced after each change; "No documents match the search or filter" when empty.
+11. Version history, Security and PIN, Unlock and Remove dialogues: each title is read; focus is trapped; on closing, focus returns to the row's menu button (or the Unlock or Download button after unlocking).
+12. Unlock with a wrong PIN: the generic message is announced, without a number of attempts.
+13. Repeat steps 1, 3 and 6 in French: names and descriptions are read in French, with no English left over.
+
+### 9.13 Final screenshots against the approved design
+
+The 24 screenshots in `docs/ui/documents-implementation/` were compared with the approved prototypes in `docs/ui/documents-prototype/` (populated, failed, security, mobile and dark). Layout, hierarchy, icons, row actions, option cards and the security dialogue match. The deviations are listed in 9.6. One defect was found and fixed: at 390 px and 320 px the added date broke across lines in the middle of the date ("2026-" / "12-10"). It now wraps as a whole (`b8ed8b04`), checked live at both widths with no horizontal scrolling.
+
+### 9.14 Integration with DS-2b (PR #140)
+
+This branch is based on the DS-2b head 4c7337ee. DS-2b has since moved to 94c94678 (10 commits: seeding, Stage B fixtures, a browser acceptance spec and small Documents API and designer changes).
+
+**Trial merge (local only, not pushed)**: `origin/feat/bl-docsec-01-ds2b` (94c94678) merges into this branch without conflicts; the full frontend check results on the merged tree are in the final acceptance report.
+
+**Browser specs.** The redesign changes names that browser specs relied on:
+- On this branch, `accused-workflow.spec.ts` and `form-management.spec.ts` now use the list rows, the named Download buttons and the separate "n of m documents" count (`42165192`). The hidden file input is named "Choose files for {label}" again, so the upload steps are unchanged. The new names were checked against the live page; the specs themselves were not run, because the isolated test stack currently running belongs to the DS-2b lane.
+- DS-2b's `ds2b-document-security.spec.ts` (9/9 on ds2a-accept against the old section) must be adapted after integration:
+
+| Old (DS-2b spec) | Redesigned section |
+|---|---|
+| dialogue "Choose the document security" | dialogue "Choose document security" |
+| button "Retry with PIN" after a refused PIN, dialogue "Enter the PIN again" | button "Choose another PIN" on the failed card, dialogue "Choose another PIN" (a refused rule); "Enter the PIN again" when the PIN was not kept |
+| `rowheader` / `row` named after the file | list item in the list named after the field, filtered by file name |
+| text "Protected, locked" / "Protected, unlocked until" | "Protected · Locked" / "Protected · Unlocked until …" |
+| row button "Unlock" / "Download" | "Unlock {name}" / "Download {name}"; in the menu "Unlock" / "Download" |
+| menu "Document security" | "Security and PIN" (Protected) or "Security" (Secured) |
+| menu "Versions", dialogue "Versions of {name}" | "Version history", dialogue "Version history" |
+| menu "Replace" | "Replace with a new version" |
+
+**Sequence**: see the final acceptance report and the PR description.
