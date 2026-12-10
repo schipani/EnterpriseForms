@@ -36,6 +36,15 @@ def guard(url: str) -> None:
 
 
 class Client(ds.Api):
+    def request(self, method, path, body=None, *args, **kwargs):  # retry while the Authority is gated (AWAITING_ARCHIVE etc.)
+        for attempt in range(60):
+            try:
+                return super().request(method, path, body, *args, **kwargs)
+            except ds.ApiError as error:
+                if "AUTHORITY_NOT_READY" not in str(error) or attempt == 59:
+                    raise
+                time.sleep(5)
+
     def raw(self, method: str, path: str, data: bytes | None, content_type: str, extra: dict | None = None) -> bytes:
         import urllib.request
 
@@ -98,8 +107,8 @@ def upload_protected(clerk: Client, record_id: str, field_id: str, file_name: st
     if token:
         clerk.post(f"/api/v1/upload-sessions/{sid}/content-binding", {"documentIntentToken": token, "contentSha256Hex": hashlib.sha256(MINIMAL_PDF).hexdigest()})
     clerk.post(f"/api/v1/upload-sessions/{sid}/complete", {})
-    ready = wait(lambda: (lambda s: s if s["sessionState"] in ("Ready", "Failed") else None)(clerk.get(f"/api/v1/upload-sessions/{sid}")), 180, "upload Ready")
-    if ready["sessionState"] != "Ready":
+    ready = wait(lambda: (lambda s: s if s["sessionState"] in ("Ready", "Processed", "Failed") else None)(clerk.get(f"/api/v1/upload-sessions/{sid}")), 180, "upload Ready")
+    if ready["sessionState"] == "Failed":
         raise SystemExit(f"upload failed: {ready.get('failureReasonCode')}")
     committed = clerk.post(f"/api/v1/upload-sessions/{sid}/commit", {})
     return committed["fileAttachmentId"]
@@ -125,14 +134,38 @@ def export_import(base: str) -> dict:
     return {"form_id": form_id, "record_id": record, "attachment_id": attachment, "E2E_DS2B_EXPORT_JOB_ID": job_id, "export_state": ready["exportJobState"], "withheld": ready.get("withheldDocumentCount"), "fullFidelity": ready.get("fullFidelity")}
 
 
+def import_partial(base: str, form_id: str, export_job_id: str) -> dict:
+    """Downloads the (partial) export archive and drives a JSON-archive import of it to Validated (mapping saved, dry run done)."""
+    security, clerk = login(base, "security"), login(base, "clerk")
+    users = {u["displayName"].split(" ")[0]: u["userId"] for u in clerk.get("/api/v1/users")}
+    security.put(f"/api/v1/form-definitions/{form_id}/record-importers", {"grantUserIds": [users["Casey"]], "revokeUserIds": [], "useDevelopmentStepUp": True})
+    auth = clerk.post(f"/api/v1/exports/{export_job_id}/download-authorizations", {"useDevelopmentStepUp": True})
+    archive = clerk.raw("GET", f"/api/v1/exports/{export_job_id}/content?downloadAuthorizationId={auth['exportDownloadAuthorizationId'] if 'exportDownloadAuthorizationId' in auth else auth['downloadAuthorizationId']}", None, "application/json")
+    job = clerk.post("/api/v1/imports", {"targetFormDefinitionId": form_id})
+    job_id = job["importJobId"]
+    clerk.raw("PUT", f"/api/v1/imports/{job_id}/source/chunks/1", archive, "application/octet-stream")
+    job = clerk.post(f"/api/v1/imports/{job_id}/source/complete", {"chunkCount": 1, "sourceBytes": len(archive)})
+    etag = {"If-Match": f'"{job_id}:{job["importJobRevision"]}"'}
+    body = {"columns": [], "excludedSourceKeys": None, "excludeFieldsNotInTargetVersion": False, "presets": {"dateFormat": "yyyy-MM-dd", "numberFormat": "Invariant", "timeZone": "America/Toronto"},
+            "ownerSubjectKind": "User", "ownerTeamId": None, "duplicateDetection": False}
+    clerk.raw("PUT", f"/api/v1/imports/{job_id}/mapping", json.dumps(body).encode(), "application/json", etag)
+    wait(lambda: clerk.post(f"/api/v1/imports/{job_id}/dry-run", {}), 120, "dry run")
+    final = clerk.get(f"/api/v1/imports/{job_id}")
+    return {"E2E_DS2B_IMPORT_JOB_ID": job_id, "E2E_DS2B_IMPORT_PERSONA": "clerk", "state": final.get("importJobState"), "withheld": final.get("sourceWithheldDocumentCount")}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["export-import"])
+    parser.add_argument("stage", choices=["export-import", "import"])
+    parser.add_argument("--form")
+    parser.add_argument("--export")
     parser.add_argument("--api", default="http://127.0.0.1:5381")
     args = parser.parse_args()
     guard(args.api)
     if args.stage == "export-import":
         print(json.dumps(export_import(args.api), indent=2))
+    elif args.stage == "import":
+        print(json.dumps(import_partial(args.api, args.form, args.export), indent=2))
 
 
 if __name__ == "__main__":
