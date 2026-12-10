@@ -22,7 +22,7 @@ export function versionBlock(version: DocumentVersionResponse): "disposed" | "pr
  * document's security applies to every version: a Protected document's versions need the person's current unlock, so while it is locked
  * the dialogue offers Unlock instead of per-version downloads.
  */
-export function VersionHistoryDialog({ formRecordId, document, security, onClose, onDownloadVersion, onUnlock }: { formRecordId: string; document: DocumentSummaryResponse; security: DocumentSecurityView; onClose: () => void; onDownloadVersion: (document: DocumentSummaryResponse, versionNumber: number) => void; onUnlock?: (() => void) | undefined }) {
+export function VersionHistoryDialog({ formRecordId, document, security, onClose, onDownloadVersion, onUnlock, returnFocusTo }: { formRecordId: string; document: DocumentSummaryResponse; security: DocumentSecurityView; onClose: () => void; onDownloadVersion: (document: DocumentSummaryResponse, versionNumber: number) => void; onUnlock?: (() => void) | undefined; returnFocusTo?: (() => HTMLElement | null) | undefined }) {
   useFormatter();
   const t = useText();
   const api = useApi();
@@ -32,7 +32,7 @@ export function VersionHistoryDialog({ formRecordId, document, security, onClose
   const scanText = (verdict: string) => (verdict === "Clean" ? t("documents.history.scanClean") : verdict === "Pending" ? t("documents.history.scanPending") : verdict === "Infected" ? t("documents.history.scanInfected") : t("documents.history.scanError"));
   const versions = [...(detail.data?.versions ?? [])].sort((a, b) => Number(b.versionNumber) - Number(a.versionNumber));
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} title={t("documents.history.dialogTitle")} description={document.originalFileName} footer={<Button variant="secondary" onClick={onClose}>{t("documents.history.close")}</Button>}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} returnFocusTo={returnFocusTo} title={t("documents.history.dialogTitle")} description={document.originalFileName} footer={<Button variant="secondary" onClick={onClose}>{t("documents.history.close")}</Button>}>
       <div className="flex items-start gap-2 rounded-control border border-line bg-page p-3 text-sm">
         {isProtected ? <LockKeyhole aria-hidden="true" focusable="false" strokeWidth={1.75} className="mt-0.5 h-4 w-4 shrink-0" /> : null}
         <p className="min-w-0 flex-1">{isProtected ? (locked ? t("documents.history.protectedLockedNote") : t("documents.history.protectedNote")) : t("documents.history.securedNote")}</p>

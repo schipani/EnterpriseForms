@@ -77,6 +77,21 @@ describe("DocumentCollection document security", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("returns focus to the row's menu button when a dialogue opened from that menu closes", async () => {
+    pinApi.state.mockResolvedValue({ documentSecurityLevel: "Secured", pinProtectionState: "NotProtected", registrationRevision: 0, canManagePin: false, callerBlocked: false, callerUnlockExpiresOn: null, callerLockedOutUntil: null });
+    detail.mockResolvedValue({ result: { versions: [] } });
+    renderCollection([document("a1", "first.pdf", "Secured"), document("a2", "second.pdf", "Secured")], true);
+    const trigger = within(await rowOf("second.pdf")).getByRole("button", { name: "More actions for second.pdf" });
+    for (const item of [/Version history/, /^Remove/]) {
+      await userEvent.click(trigger);
+      await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+      await screen.findByRole("dialog");
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(trigger).toHaveFocus();
+    }
+  });
+
   it("the drop zone has one keyboard stop: the file inputs are not focusable", async () => {
     renderCollection([], true);
     await screen.findByRole("button", { name: "Browse files for Evidence" });
