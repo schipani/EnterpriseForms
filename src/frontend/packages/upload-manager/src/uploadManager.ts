@@ -38,6 +38,19 @@ export interface UploadItem {
   updatedAt: number;
   /** True when the File handle is held in memory (resumable in this tab); false for server sessions needing re-selection. */
   hasBytes: boolean;
+  /**
+   * BL-DOCSEC-01 DS-2b: the document security level the person chose for this upload (null: the field's default; never a secret).
+   * The PIN of a Protected upload is never part of an item: it is held in the manager's private memory (see `pins`).
+   */
+  requestedDocumentSecurityLevel: string | null;
+  /** True while the manager holds the PIN this Protected upload still needs to begin (the PIN itself is never exposed). */
+  awaitsPin: boolean;
+}
+
+/** BL-DOCSEC-01 DS-2b: the document security choice of an upload; the PIN is only in memory, only until the begin call returns. */
+export interface UploadDocumentSecurity {
+  level: string;
+  documentPin?: string | undefined;
 }
 
 export interface UploadManagerOptions {
@@ -91,6 +104,12 @@ export class UploadManager {
    * this tab's memory only: never in an item (items are emitted to listeners), browser storage, a URL or a log.
    */
   private readonly intentTokens = new Map<string, string>();
+  /**
+   * BL-DOCSEC-01 DS-2b (contract section 1): the PIN of each Protected upload, from enqueue (or `retry` with a PIN) until the begin
+   * request returns, whatever its outcome. Held in this tab's memory only: never in an item (items are emitted to listeners), browser
+   * storage, a URL, a log or a query cache. A failed Protected upload never silently becomes Secured: without a PIN the begin fails.
+   */
+  private readonly pins = new Map<string, string>();
   /** Server sessions whose content digest this tab has bound (a later retry goes straight to complete). */
   private readonly boundSessions = new Set<string>();
   private readonly listeners = new Set<Listener>();
@@ -122,6 +141,7 @@ export class UploadManager {
     this.items.clear();
     this.files.clear();
     this.intentTokens.clear();
+    this.pins.clear();
     this.boundSessions.clear();
     if (api) {
       this.api = api;
@@ -143,11 +163,14 @@ export class UploadManager {
     return this.snapshot().filter((item) => item.formRecordId === formRecordId);
   }
 
-  enqueue(files: readonly File[], target: { formRecordId: string; fieldDefinitionId: string; replacesFileAttachmentId?: string | null; expectedLayoutVersionId?: string | null }): string[] {
+  enqueue(files: readonly File[], target: { formRecordId: string; fieldDefinitionId: string; replacesFileAttachmentId?: string | null; expectedLayoutVersionId?: string | null }, documentSecurity?: UploadDocumentSecurity): string[] {
     const ids: string[] = [];
     for (const file of files) {
       const clientUploadId = crypto.randomUUID();
       this.files.set(clientUploadId, file);
+      if (documentSecurity?.level === "Protected" && documentSecurity.documentPin) {
+        this.pins.set(clientUploadId, documentSecurity.documentPin);
+      }
       this.items.set(clientUploadId, {
         clientUploadId,
         uploadSessionId: null,
@@ -171,6 +194,8 @@ export class UploadManager {
         startedAt: this.now(),
         updatedAt: this.now(),
         hasBytes: true,
+        requestedDocumentSecurityLevel: documentSecurity?.level ?? null,
+        awaitsPin: false,
       });
       ids.push(clientUploadId);
     }
@@ -212,6 +237,7 @@ export class UploadManager {
     this.patch(clientUploadId, { phase: "Cancelled" });
     this.files.delete(clientUploadId);
     this.intentTokens.delete(clientUploadId);
+    this.pins.delete(clientUploadId);
     if (item.uploadSessionId && item.phase !== "Ready") {
       void this.api.uploads.cancel(item.uploadSessionId).catch(() => undefined);
     }
@@ -219,12 +245,16 @@ export class UploadManager {
   }
 
   /** Re-queue a Failed or Paused upload; the run re-reads the server session so received chunks are never resent. */
-  retry(clientUploadId: string): void {
+  retry(clientUploadId: string, documentPin?: string): void {
     const item = this.items.get(clientUploadId);
     if (!item || !this.files.has(clientUploadId) || !(item.phase === "Failed" || item.phase === "Paused")) {
       return;
     }
-    this.patch(clientUploadId, { phase: "Queued", errorCode: null, errorDetail: null });
+    // BL-DOCSEC-01 DS-2b: a Protected upload needs its PIN again for every new begin (the first one was cleared when its begin returned).
+    if (item.requestedDocumentSecurityLevel === "Protected" && documentPin) {
+      this.pins.set(clientUploadId, documentPin);
+    }
+    this.patch(clientUploadId, { phase: "Queued", errorCode: null, errorDetail: null, awaitsPin: false });
     void this.pump();
   }
 
@@ -234,6 +264,7 @@ export class UploadManager {
       this.items.delete(clientUploadId);
       this.files.delete(clientUploadId);
       this.intentTokens.delete(clientUploadId);
+      this.pins.delete(clientUploadId);
       this.emit();
     }
   }
@@ -394,7 +425,27 @@ export class UploadManager {
   /** Opens a server session; its intent token (present only in this response) is kept in memory until the content is bound. */
   private async begin(clientUploadId: string, item: UploadItem, file: File): Promise<UploadSessionResponse> {
     this.intentTokens.delete(clientUploadId);
-    const session = (await this.api.uploads.begin({ formRecordId: item.formRecordId, fieldDefinitionId: item.fieldDefinitionId, originalFileName: file.name, contentType: item.contentType, sizeBytes: file.size, replacesFileAttachmentId: item.replacesFileAttachmentId, expectedLayoutVersionId: item.expectedLayoutVersionId })).result;
+    const protectedUpload = item.requestedDocumentSecurityLevel === "Protected";
+    const documentPin = this.pins.get(clientUploadId);
+    // The PIN leaves the manager's memory now, whatever the outcome (a failure needs it typed again).
+    this.pins.delete(clientUploadId);
+    if (protectedUpload && !documentPin) {
+      this.patch(clientUploadId, { awaitsPin: true });
+      throw new OperationError({ type: "failed", operationId: clientUploadId, status: 400, errorCode: "DOCUMENT_PIN_MISSING", retryable: false });
+    }
+    const session = (
+      await this.api.uploads.begin({
+        formRecordId: item.formRecordId,
+        fieldDefinitionId: item.fieldDefinitionId,
+        originalFileName: file.name,
+        contentType: item.contentType,
+        sizeBytes: file.size,
+        replacesFileAttachmentId: item.replacesFileAttachmentId,
+        expectedLayoutVersionId: item.expectedLayoutVersionId,
+        ...(item.requestedDocumentSecurityLevel ? { requestedDocumentSecurityLevel: item.requestedDocumentSecurityLevel } : {}),
+        ...(protectedUpload && documentPin ? { documentPin } : {}),
+      } as Parameters<ApiClient["uploads"]["begin"]>[0])
+    ).result;
     if (session.documentIntentToken) {
       this.intentTokens.set(clientUploadId, session.documentIntentToken);
     }
@@ -490,6 +541,8 @@ export class UploadManager {
       startedAt: this.now(),
       updatedAt: this.now(),
       hasBytes,
+      requestedDocumentSecurityLevel: session.documentSecurityLevel ?? null,
+      awaitsPin: false,
     };
   }
 

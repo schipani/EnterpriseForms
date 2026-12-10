@@ -1,6 +1,7 @@
 import { useSession } from "@enterpriseforms/app-runtime";
 import { OrganizationRecordSecurityPolicyCard } from "../../sharing";
 import { OrganizationLayout } from "../components/OrganizationLayout";
+import { DocumentSecurityPolicyCard } from "../components/DocumentSecurityPolicyCard";
 import { SecurityPolicyCard } from "../components/SecurityPolicyCard";
 import { useText } from "../i18n";
 
@@ -13,6 +14,7 @@ export function DataProtectionPage() {
       {/* The two policy cards are stacked with the standard section gap (the page had no spacing between them). */}
       <div className="flex min-w-0 flex-col gap-4">
         <SecurityPolicyCard />
+        <DocumentSecurityPolicyCard />
         {/* C15: the record passphrase policy is an organization-owner setting (the server decides who may read or change it). */}
         {session.hasCapability("organization.manage") ? <OrganizationRecordSecurityPolicyCard /> : null}
       </div>
