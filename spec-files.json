@@ -1464,8 +1464,13 @@
     },
     {
       "path": "scripts/devstack/devstack.py",
-      "sha256": "4889e114a89495ac1a49729f33a3f3713e1669171affc25f3b00923f964ea3b5",
-      "bytes": 130020
+      "sha256": "fa7d0169c592aa5b44f3a618f44755a3f32cf6946427615cc533406202a5f32e",
+      "bytes": 130712
+    },
+    {
+      "path": "scripts/ds2b/ds2b_seed.py",
+      "sha256": "139730a106a79ab5552c234881b39c5b145954515b96de1c92e47e9eac14793f",
+      "bytes": 15259
     },
     {
       "path": "scripts/generate-spec-manifest.py",
