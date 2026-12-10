@@ -210,6 +210,12 @@ Options for the owner:
 
 Until then the operator procedure is §6 step 4: record the exception for manual review and escalate; do not dispose.
 
+**Write-once export binding and option 2.** The bound export job, its authorization and its manifest digest are write-once in the database
+(`trg_offboarding_case_export_binding_update`, like `offboarding_exported_on`): once set they are neither changed nor cleared, and the first
+binding at the Export stage, Cancel and Withdraw (which never touch them) are unaffected. This guard is compatible with a future authorized
+re-bind (option 2): such a re-bind would need its own insert-only binding-history generation (the earlier binding kept, a new generation
+appended) and a new controlled transition, and would not update these columns in place. No re-bind is authorized or implemented now.
+
 **No new stranded cases (round-2 re-review M1).** Revoke now refuses a case whose binding inventory could not authorize the disposition,
 so new cases do not reach this position. Before revoking, the Authority takes the binding inventory (the stored one, verified against its
 digest, its completeness and the bound export's current publication evidence; or, for a case exported before C-255, the one computed now

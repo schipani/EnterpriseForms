@@ -135,14 +135,59 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             await connection.OpenAsync(Ct);
             await using var functions = new NpgsqlCommand(
                 "SELECT count(*) FILTER (WHERE has_function_privilege('public', p.oid, 'EXECUTE') OR p.prosecdef), count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-                + "WHERE n.nspname = 'authority' AND p.proname IN ('guard_offboarding_case_disposition_evidence_update', 'guard_offboarding_approval_acknowledgement_update')", connection);
+                + "WHERE n.nspname = 'authority' AND p.proname IN ('guard_offboarding_case_disposition_evidence_update', 'guard_offboarding_approval_acknowledgement_update', 'guard_offboarding_case_export_binding_update')", connection);
             await using var reader = await functions.ExecuteReaderAsync(Ct);
             Assert.True(await reader.ReadAsync(Ct));
-            Assert.Equal((0L, 2L), (reader.GetInt64(0), reader.GetInt64(1)));
+            Assert.Equal((0L, 3L), (reader.GetInt64(0), reader.GetInt64(1)));
         }
 
         // The runtime role still cannot delete either row.
         Assert.StartsWith("42501", await OffboardingRefusalAsync("DELETE FROM authority.organization_offboarding_approvals WHERE organization_offboarding_approval_id = @row", org, approval), StringComparison.Ordinal);
         Assert.StartsWith("42501", await OffboardingRefusalAsync("DELETE FROM authority.organization_offboarding_cases" + ByCase, org, caseId), StringComparison.Ordinal);
+    }
+    [Fact]
+    public async Task DS2aOffboardingExportBindingIsWriteOnceFromTheRuntimeRole()
+    {
+        Require();
+        const string Update = "UPDATE authority.organization_offboarding_cases SET case_row_revision = case_row_revision + 1, ";
+        const string ByCase = " WHERE organization_offboarding_case_id = @row";
+        var (org, caseId, _) = await OffboardingCaseAsync(); // bound at Export: all three columns set
+        foreach (var change in new[]
+        {
+            "export_job_id = '" + Guid.CreateVersion7().ToString("D") + "'",
+            "export_authorization_id = '" + Guid.CreateVersion7().ToString("D") + "'",
+            "export_manifest_sha256 = decode(repeat('0a', 32), 'hex')",
+            "export_job_id = NULL", "export_authorization_id = NULL", "export_manifest_sha256 = NULL",
+        })
+            Assert.Contains("write-once", await OffboardingRefusalAsync(Update + change + ByCase, org, caseId), StringComparison.Ordinal);
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(Update + "export_job_id = export_job_id" + ByCase, org, caseId)); // an unchanged value is not a change
+
+        // The normal Export binding (NULL -> value, with the exported-on stamp) still works, and so does Cancel of an unexported case.
+        var org2 = await DocSecOrganizationAsync();
+        var bindable = Guid.CreateVersion7();
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        await using (var context = AdminContext())
+        {
+            var binding = new IdentityBinding
+            {
+                IdentityBindingId = Guid.CreateVersion7(), OrganizationId = org2, AuthorityUserId = owner, IdentityIssuerUri = "https://issuer.test", IdentitySubjectIdentifier = owner.ToString("D"),
+                IdentityBindingEnabled = true, IdentityCreatedOn = now,
+            };
+            context.Add(binding);
+            context.Add(new OrganizationOffboardingCase
+            {
+                OrganizationOffboardingCaseId = bindable, OrganizationId = org2, OffboardingStateName = OffboardingStates.Frozen, RequestedByAuthorityUserId = owner, RequestedByIdentityBindingId = binding.IdentityBindingId,
+                OffboardingReasonText = "The organization is closing its account", RequestIdempotencyKey = "ds2a-" + bindable.ToString("N"), RequestDigestSha256 = new byte[32],
+                ReceiptRecipientUserIdsJson = $"[\"{owner:D}\"]", OffboardingRequestedOn = now.AddHours(-5), OffboardingVerifiedOn = now.AddHours(-5), OffboardingApprovedOn = now.AddHours(-5), OffboardingFrozenOn = now.AddHours(-4),
+            });
+            await context.SaveChangesAsync(Ct);
+        }
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(Update + "offboarding_state_name = 'Exported', offboarding_exported_on = now(), export_job_id = '" + Guid.CreateVersion7().ToString("D") + "', export_authorization_id = '" + Guid.CreateVersion7().ToString("D")
+            + "', export_manifest_sha256 = decode(repeat('0b', 32), 'hex')" + ByCase, org2, bindable));
+        Assert.Contains("write-once", await OffboardingRefusalAsync(Update + "export_manifest_sha256 = NULL" + ByCase, org2, bindable));
+
+        // Cancel of the exported case leaves its binding untouched and is allowed.
+        Assert.Equal(1, await DocSecRuntimeSqlAsync(Update + "offboarding_state_name = 'Cancelled', case_closed_on = now(), case_closure_reason_name = 'CancelledByOperator'" + ByCase, org2, bindable));
     }
 }
