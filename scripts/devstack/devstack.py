@@ -1189,10 +1189,10 @@ def cmd_seed_acceptance(args) -> None:
     if not existing:
         raise DevStackError("could not read the pinned Authority policy; nothing changed")
 
-    def write_policy(keys: list[str], creatable: str | None) -> None:
+    def write_policy(keys: list[str], creatable: set[str] | None) -> None:
         lines = []
         for key in keys:
-            caps = '["read", "create", "update"]' if key == creatable else '["read"]'
+            caps = '["read", "create", "update"]' if creatable and key in creatable else '["read"]'
             lines += [f'path "transit/keys/{key}" {{ capabilities = {caps} }}',
                       f'path "transit/hmac/{key}/sha2-256" {{ capabilities = ["update"] }}',
                       f'path "transit/verify/{key}/sha2-256" {{ capabilities = ["update"] }}']
@@ -1201,8 +1201,10 @@ def cmd_seed_acceptance(args) -> None:
             lines = AUTHORITY_ONBOARDING_POLICY_HCL.splitlines()  # C8 onboarding: read/hmac/verify by prefix; never create
         stack.vault("vault policy write authority-transit - <<'POLICY'\n" + "\n".join(lines) + "\nPOLICY\n", token=root)
 
-    keys = sorted(set(existing) | {new_key})
-    write_policy(keys, new_key)
+    # DS-2b: the new organization's Protected-document PIN verifier key (document-pin-verifier-v1) is provisioned at its bootstrap too.
+    new_pin_key = new_key.removesuffix("-" + KEY_PURPOSE) + "-document-pin-verifier-v1"
+    keys = sorted(set(existing) | {new_key, new_pin_key})
+    write_policy(keys, {new_key, new_pin_key})
     try:
         result = run("seed-acceptance")
         print((result.stdout + result.stderr).strip())
