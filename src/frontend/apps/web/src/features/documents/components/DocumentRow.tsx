@@ -124,7 +124,7 @@ export function DocumentRow({ document, security, actions, onUnlockExpired }: { 
       <div className="min-w-0 flex-1">
         <FileName name={name} />
         <p className="mt-0.5 text-sm text-muted">
-          <span className="whitespace-nowrap">{kindText(document.detectedContentType, name)}</span> · <span className="whitespace-nowrap">{formatBytes(document.plaintextSizeBytes)}</span> · <span className="whitespace-nowrap">{t("documents.row.version", { version: String(document.currentVersionNumber) })}</span> · <span>{t("documents.row.added", { time: getActiveFormatter().instant(document.uploadedOn) })}</span>
+          <span className="whitespace-nowrap">{kindText(document.detectedContentType, name)}</span> · <span className="whitespace-nowrap">{formatBytes(document.plaintextSizeBytes)}</span> · <span className="whitespace-nowrap">{t("documents.row.version", { version: String(document.currentVersionNumber) })}</span> · <span className="whitespace-nowrap">{t("documents.row.added", { time: getActiveFormatter().instant(document.uploadedOn) })}</span>
         </p>
         {isProtected ? (
           <p className="mt-1 flex items-center gap-1.5 text-sm">
