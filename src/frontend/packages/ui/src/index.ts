@@ -26,3 +26,5 @@ export { FormattingPreview } from "./FormattingPreview";
 export { NavigationIcons, type NavigationIconComponent } from "./navigationIcons";
 export { CatalogOptionPicker, UnavailableValue, availabilityStatusText, isUnavailableStatus, useAvailabilityInstruction, type AvailabilityStatus, type CatalogHistoricalValue, type CatalogOptionPickerProps, type CatalogPickerOption } from "./CatalogOptionPicker";
 export { t as catalogueUiText } from "./i18n";
+export { FileDropZone, useFileDrop, type FileDropZoneProps } from "./FileDropZone";
+export { FileTypeIcons, fileExtension, fileKindOf, type FileKind } from "./fileTypeIcons";
