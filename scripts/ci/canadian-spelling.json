@@ -176,6 +176,9 @@
         0,
         4
       ]
+    },
+    {
+      "path": "docs/ui/DOCUMENTS_SECTION_REDESIGN.md"
     }
   ],
   "excludedDirectories": [
