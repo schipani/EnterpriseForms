@@ -70,11 +70,18 @@ public sealed partial class OrganizationOffboardingTests
         retainedVersionsVerified = false;
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct)));
         }
 
         Assert.Empty((await Service.GetPendingDispositionsAsync(new OffboardingDispositionPendingQuery(null), Guid.CreateVersion7(), Ct)).Items);
-        Assert.Equal((OffboardingStates.Failed, OffboardingEvidenceInvalidationCodes.EvidenceMismatch), (Case(caseId).OffboardingStateName, Case(caseId).LastFailureCode));
+        // Re-review: the case's failure code and the journal carry the distinct reason; the invalidation column keeps its admitted mismatch code.
+        Assert.Equal((OffboardingStates.Failed, OffboardingEvidenceInvalidationCodes.RetainedVersionEvidenceUnverified, OffboardingEvidenceInvalidationCodes.EvidenceMismatch),
+            (Case(caseId).OffboardingStateName, Case(caseId).LastFailureCode, Case(caseId).DispositionEvidenceInvalidationCode));
+        Assert.Equal(AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified, OffboardingEvidenceInvalidationCodes.RetainedVersionEvidenceUnverified);
+        var invalidated = store.PlatformJournal.Single(j => j.JournalEventKind == "OffboardingDispositionEvidenceInvalidated");
+        using var body = JsonDocument.Parse(invalidated.JournalEventBodyJson);
+        Assert.Equal((OffboardingEvidenceInvalidationCodes.EvidenceMismatch, OffboardingEvidenceInvalidationCodes.RetainedVersionEvidenceUnverified),
+            (body.RootElement.GetProperty("detail").GetProperty("invalidation_code").GetString(), body.RootElement.GetProperty("detail").GetProperty("failure_code").GetString()));
     }
 
     [Fact]
@@ -178,7 +185,7 @@ public sealed partial class OrganizationOffboardingTests
         // The first disposition materializes the case's authorization row under the case id.
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            await RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence);
+            await RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct);
             await scope.CommitAsync(Ct);
         }
 
@@ -338,7 +345,7 @@ public sealed partial class OrganizationOffboardingTests
         }
 
         await using var scope = await store.BeginScopeAsync(Ct);
-        var accepted = await RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence);
+        var accepted = await RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct);
         Assert.Equal(RetentionDispositionBasisNames.OrganizationOffboarding, accepted.DispositionBasisName); // OPEN GAP: forged rows accepted
     }
 

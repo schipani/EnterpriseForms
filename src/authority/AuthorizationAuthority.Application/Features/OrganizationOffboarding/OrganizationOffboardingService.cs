@@ -63,7 +63,7 @@ public sealed partial class OrganizationOffboardingService(
     ISecurityAlertSink alerts,
     OrganizationOffboardingOptions options,
     TimeProvider clock,
-    IOffboardingExportEvidence? exportEvidence = null)
+    IOffboardingExportEvidence exportEvidence)
 {
     /// <summary>
     /// BL-DOCSEC-01 DS-2a (C-255): v2 statements bind the exclusion inventory (Verify, Freeze, Export, Complete) and, for AuthorizeDisposition, the
@@ -71,7 +71,7 @@ public sealed partial class OrganizationOffboardingService(
     /// combines with a new one (and open v1 approvals are invalidated when a decision is recorded).
     /// </summary>
     public const string StatementFormat = "DynamicForms/OrganizationOffboardingStatement/v2";
-    private readonly IOffboardingExportEvidence evidencePort = exportEvidence ?? AuthorityOffboardingExportEvidence.Instance;
+    private readonly IOffboardingExportEvidence evidencePort = exportEvidence ?? throw new ArgumentNullException(nameof(exportEvidence)); // re-review N8: required, no static fallback
     public const string ReceiptFormat = "DynamicForms/OrganizationOffboardingReceipt/v1";
     public const string RevokeCommandKind = "OffboardOrganizationRevokeAccess";
     public const string FreezeCommandKind = "OffboardOrganizationFreeze";
@@ -367,7 +367,8 @@ public sealed partial class OrganizationOffboardingService(
             {
                 organization_offboarding_case_id = caseId,
                 organization_id = organizationId,
-                invalidation_code = code,
+                invalidation_code = offboardingCase.DispositionEvidenceInvalidationCode,
+                failure_code = code,
                 disposition_evidence_generation = offboardingCase.DispositionEvidenceGeneration,
                 invalidated_approvals = closing.Select(a => a.OrganizationOffboardingApprovalId),
                 correlation_id = correlationId,
@@ -375,7 +376,8 @@ public sealed partial class OrganizationOffboardingService(
             AuditJournal.Append(scope, state, "OffboardingDispositionEvidenceInvalidated", new
             {
                 organization_offboarding_case_id = caseId,
-                invalidation_code = code,
+                invalidation_code = offboardingCase.DispositionEvidenceInvalidationCode,
+                failure_code = code,
                 disposition_evidence_generation = offboardingCase.DispositionEvidenceGeneration,
                 correlation_id = correlationId,
             }, clock);
@@ -388,11 +390,11 @@ public sealed partial class OrganizationOffboardingService(
     }
 
     /// <summary>BL-DOCSEC-01 DS-2a: marks the case's current disposition evidence generation invalidated (a generation-0 legacy authorization included).</summary>
-    private static void InvalidateDispositionEvidence(OrganizationOffboardingCase c, string code, DateTimeOffset now)
+    private static void InvalidateDispositionEvidence(OrganizationOffboardingCase c, string reason, DateTimeOffset now)
     {
         c.DispositionEvidenceInvalidatedGeneration = c.DispositionEvidenceGeneration;
         c.DispositionEvidenceInvalidatedOn = now;
-        c.DispositionEvidenceInvalidationCode = code;
+        c.DispositionEvidenceInvalidationCode = OffboardingEvidenceInvalidationCodes.InvalidationCodeOf(reason); // the column's admitted codes
     }
 
     /// <summary>

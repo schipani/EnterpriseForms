@@ -34,6 +34,13 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (re-review N4, N6): under the OrganizationOffboarding basis the Authority-held holds (and with them the Authority's
+    /// revalidation of the case's disposition evidence) are re-read before every batch of at most this many business-only deletions, not once
+    /// per class and not for every item.
+    /// </summary>
+    internal const int OffboardingHoldBatchSize = 100;
+
     private static readonly string[] Order =
     [
         RetentionCategories.PreEncryptionPlaintextHistory, RetentionCategories.SoftDeletedAttachmentVersions, RetentionCategories.ResolvedAccessRequests,
@@ -178,12 +185,10 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
 
         foreach (var category in RetentionCategories.OffboardingClasses)
         {
-            // BL-DOCSEC-01 DS-2a (C-255, review M1): re-read before every class. For an offboarding case the Authority answers only while the
-            // case still awaits its disposition and its disposition evidence (export, inventory, acknowledgements, revocation, hold snapshot)
-            // still holds; otherwise it refuses and this pass stops before any further business-only deletion.
-            var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
             var deferred = new HashSet<Guid>();
             var blocked = new Dictionary<Guid, (RetentionOffboardingCandidate Candidate, string Reason)>();
+            IReadOnlyList<AuthorityRetentionLegalHold> holds = [];
+            var sinceHoldRead = OffboardingHoldBatchSize; // forces the first read
             while (true)
             {
                 var progress = 0;
@@ -198,6 +203,17 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                         return false;
                     }
 
+                    // BL-DOCSEC-01 DS-2a (C-255, review M1, re-review N4): the holds are re-read before every batch of at most
+                    // OffboardingHoldBatchSize candidates. For an offboarding case the Authority answers only while the case still awaits its
+                    // disposition and its disposition evidence (export, inventory, acknowledgements, revocation, hold snapshot) still holds;
+                    // otherwise it refuses and this pass stops before any further business-only deletion.
+                    if (sinceHoldRead >= OffboardingHoldBatchSize)
+                    {
+                        holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+                        sinceHoldRead = 0;
+                    }
+
+                    sinceHoldRead++;
                     budget--;
                     var outcome = await DisposeOffboardingEntityAsync(run, category, candidate, holds, cancellationToken).ConfigureAwait(false);
                     switch (outcome.Kind)
@@ -336,6 +352,8 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         var fetchLimit = limit + skipped.Count;
         var progress = 0;
         var fetched = 0;
+        // Re-review N6: an offboarding run reads the holds once per batch (limit <= OffboardingHoldBatchSize); an ordinary run per item.
+        var holdSnapshot = run.DispositionBasisName == RetentionDispositionBases.OrganizationOffboarding ? new HoldSnapshot() : null;
         switch (category)
         {
             case RetentionCategories.ArchivedRecords:
@@ -370,7 +388,7 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                 {
                     fetched++;
                     var entity = category == RetentionCategories.ImportJobMetadata ? "ImportJob" : "ExportJob";
-                    if (await HeldAsync(run, job.FormDefinitionId, null, cancellationToken).ConfigureAwait(false))
+                    if (await HeldAsync(run, job.FormDefinitionId, null, holdSnapshot, cancellationToken).ConfigureAwait(false))
                     {
                         await store.RecordItemAsync(Item(run, category, entity, job.JobId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
                     }
@@ -393,7 +411,7 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
                 foreach (var request in (await store.GetAccessRequestCandidatesAsync(filter, run.RetentionPurgeRunId, fetchLimit, cancellationToken).ConfigureAwait(false)).Where(r => !skipped.Contains(r.RecordAccessRequestId)).Take(limit))
                 {
                     fetched++;
-                    if (await HeldAsync(run, request.FormDefinitionId, request.FormRecordId, cancellationToken).ConfigureAwait(false))
+                    if (await HeldAsync(run, request.FormDefinitionId, request.FormRecordId, holdSnapshot, cancellationToken).ConfigureAwait(false))
                     {
                         await store.RecordItemAsync(Item(run, category, "RecordAccessRequest", request.RecordAccessRequestId, RetentionDispositionOutcomes.RetainedByLegalHold, null), cancellationToken).ConfigureAwait(false);
                     }
@@ -630,13 +648,32 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
         }
     }
 
-    /// <summary>Re-read for every item from the Authority (Authority-held holds): a hold placed at any time before the item is disposed blocks it.</summary>
-    private async Task<bool> HeldAsync(RetentionPurgeRun run, Guid? formDefinitionId, Guid? formRecordId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The Authority-held holds covering a metadata item. An ordinary run re-reads them for every item: a hold placed at any time before the
+    /// item is disposed blocks it. Re-review N6: an offboarding run reads them once per batch (<paramref name="snapshot"/>), because for a case
+    /// id every read makes the Authority revalidate the whole disposition evidence (including the bound exclusion inventory, which it
+    /// recomputes from its registry). This is bounded: the organization is frozen and its relationships are revoked, so no organization user
+    /// holds the permission to place a hold, and any Active hold that does appear (for example through the operators' ReevaluateHolds) no
+    /// longer matches the case's hold snapshot, so the next batch's read (and every Authority-decided content disposition at once) is
+    /// refused; at most one batch of metadata deletions can follow such a hold.
+    /// </summary>
+    private async Task<bool> HeldAsync(RetentionPurgeRun run, Guid? formDefinitionId, Guid? formRecordId, HoldSnapshot? snapshot, CancellationToken cancellationToken)
     {
-        var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+        var holds = snapshot?.Holds ?? await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
+        if (snapshot is not null)
+        {
+            snapshot.Holds ??= holds;
+        }
+
         return holds.Any(h => h.HoldStatusName == LegalHoldStates.Active && (h.HoldScopeName == LegalHoldScopes.Organization
             || (h.HoldScopeName == LegalHoldScopes.Form && formDefinitionId is not null && h.FormDefinitionId == formDefinitionId)
             || (h.HoldScopeName == LegalHoldScopes.Record && formRecordId is not null && h.FormRecordId == formRecordId)));
+    }
+
+    /// <summary>The holds read once for one batch of an offboarding run (re-review N6).</summary>
+    private sealed class HoldSnapshot
+    {
+        public IReadOnlyList<AuthorityRetentionLegalHold>? Holds { get; set; }
     }
 
     private async Task<RetentionPurgeRun> CreateOffboardingRunAsync(RetentionDispositionRequest request, CancellationToken cancellationToken)

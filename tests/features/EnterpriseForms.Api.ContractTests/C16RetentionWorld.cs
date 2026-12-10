@@ -249,10 +249,16 @@ internal sealed class C16RetentionWorld
         /// </summary>
         public Func<bool>? RefuseHoldReads { get; set; }
 
-        public Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
-            RefuseHoldReads?.Invoke() == true
+        /// <summary>Re-review N4/N6: how many times the worker read the Active holds (each read revalidates an offboarding case).</summary>
+        public int HoldReadCount { get; private set; }
+
+        public Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+        {
+            HoldReadCount++;
+            return RefuseHoldReads?.Invoke() == true
                 ? throw new AuthorityClientException("RETENTION_PURGE_AUTHORIZATION_CONFLICT", 409, false)
                 : Task.FromResult<IReadOnlyList<AuthorityRetentionLegalHold>>(Holds.Where(h => h.OrganizationId == organizationId && h.HoldStatusName == "Active").ToList());
+        }
 
         public Task<AuthorityPurgeRecordResult> PurgeRecordContentAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, string categoryName, Guid expectedCommittedOperationId,
             IReadOnlyList<StagedContentItem> observedItems, IReadOnlyList<string> attachmentVersionRowsBase64, CancellationToken cancellationToken)

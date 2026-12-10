@@ -266,7 +266,8 @@ public static class OffboardingExclusionInventory
         var registry = await RegistryAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         var resolved = evidence.ResolvedRecordIds.ToHashSet();
         var candidateIds = registry.Candidates.Select(c => c.ResourceEntityId).ToList();
-        if (resolved.Any(id => !candidateIds.Contains(id)))
+        var candidateSet = candidateIds.ToHashSet(); // re-review N6: membership in a set, not a list scan per resolved record
+        if (resolved.Any(id => !candidateSet.Contains(id)))
         {
             throw AuthorityOffboardingExportEvidence.Unavailable("the export resolved a record that is not an exportable record of the organization");
         }
@@ -457,17 +458,32 @@ public static class OffboardingExclusionInventory
         return new Computed(json, CanonicalJson.Digest(json), summary);
     }
 
-    /// <summary>The summary of a stored inventory (counts and classifications only), for statements, receipts and views.</summary>
+    /// <summary>
+    /// The summary of a stored inventory (counts and classifications only), for statements, receipts and views. Re-review N9: every member is
+    /// read tolerantly, because an inventory stored by an earlier build may lack members added since (value history, retained-version
+    /// destruction counts, treatments); a missing count reads as zero, a missing optional count as null, and a missing classification as the
+    /// conservative one (fidelity <c>Unverified</c>, retained versions <c>NotVerified</c>), so a stored inventory never yields a server error
+    /// and never claims more than it recorded. The stored JSON is still bound by its digest; this only reads it.
+    /// </summary>
     public static OffboardingInventorySummary Summarize(string json)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        int Count(string member, string property) => root.GetProperty(member).GetProperty(property).GetInt32();
+        static JsonElement? Member(JsonElement element, string property) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+        static int? Number(JsonElement element, string property) => Member(element, property) is { ValueKind: JsonValueKind.Number } n && n.TryGetInt32(out var v) ? v : null;
+        static string? Text(JsonElement element, string property) => Member(element, property) is { ValueKind: JsonValueKind.String } t ? t.GetString() : null;
+        int Count(string member, string property) => Member(root, member) is { } m ? Number(m, property) ?? 0 : 0;
         JsonElement? OtherOf(string exclusionClass)
         {
-            foreach (var o in root.GetProperty("other_exclusions").EnumerateArray())
+            if (Member(root, "other_exclusions") is not { ValueKind: JsonValueKind.Array } others)
             {
-                if (o.GetProperty("exclusion_class").GetString() == exclusionClass)
+                return null;
+            }
+
+            foreach (var o in others.EnumerateArray())
+            {
+                if (Text(o, "exclusion_class") == exclusionClass)
                 {
                     return o.Clone();
                 }
@@ -476,28 +492,28 @@ public static class OffboardingExclusionInventory
             return null;
         }
 
-        int Other(string exclusionClass, string property) => OtherOf(exclusionClass) is { } o ? o.GetProperty(property).GetInt32() : 0;
-        int? Optional(JsonElement element, string property) => element.GetProperty(property).ValueKind == JsonValueKind.Null ? null : element.GetProperty(property).GetInt32();
-        var retained = root.GetProperty("retained_versions");
+        int Other(string exclusionClass, string property) => OtherOf(exclusionClass) is { } o ? Number(o, property) ?? 0 : 0;
+        var retained = Member(root, "retained_versions") ?? default;
+        var destroyed = Count("destroyed_without_transfer", "total_item_count");
         return new OffboardingInventorySummary(
-            root.GetProperty("inventory_kind").GetString()!,
-            root.GetProperty("export_fidelity").GetString()!,
+            Text(root, "inventory_kind") ?? string.Empty,
+            Text(root, "export_fidelity") ?? OffboardingExclusionInventory.UnverifiedFidelity,
             Count("included", "record_count"),
             Count("included", "document_version_count"),
             Count("withheld_protected_documents", "document_count"),
             Count("withheld_protected_documents", "document_version_count"),
             Count("excluded_challenged_records", "record_count"),
-            Other(QuarantinedRecords, "record_count"),
-            Other(UnexportableDocuments, "document_version_count"),
-            Other(OrganizationDeletedRecords, "record_count"),
-            Count("destroyed_without_transfer", "total_item_count"),
-            root.GetProperty("destruction_acknowledgement_required").GetBoolean(),
-            retained.GetProperty("evidence_state").GetString()!,
-            root.GetProperty("export").ValueKind == JsonValueKind.Null ? null : root.GetProperty("export").GetProperty("export_evidence_sha256").GetString(),
-            Optional(retained, "included_retained_version_count"),
-            Optional(retained, "withheld_retained_version_count"),
-            Other(RecordValueHistory, "record_count"),
-            Other(RecordValueHistory, "superseded_revision_count"));
+            Other(OffboardingExclusionInventory.QuarantinedRecords, "record_count"),
+            Other(OffboardingExclusionInventory.UnexportableDocuments, "document_version_count"),
+            Other(OffboardingExclusionInventory.OrganizationDeletedRecords, "record_count"),
+            destroyed,
+            Member(root, "destruction_acknowledgement_required") is { ValueKind: JsonValueKind.True or JsonValueKind.False } required ? required.GetBoolean() : destroyed > 0,
+            Text(retained, "evidence_state") ?? OffboardingExclusionInventory.RetainedVersionsNotVerified,
+            Member(root, "export") is { } export ? Text(export, "export_evidence_sha256") : null,
+            Number(retained, "included_retained_version_count"),
+            Number(retained, "withheld_retained_version_count"),
+            Other(OffboardingExclusionInventory.RecordValueHistory, "record_count"),
+            Other(OffboardingExclusionInventory.RecordValueHistory, "superseded_revision_count"));
     }
 }
 

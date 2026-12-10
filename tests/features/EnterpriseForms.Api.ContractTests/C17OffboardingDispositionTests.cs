@@ -164,6 +164,48 @@ public sealed class C17OffboardingDispositionTests
     }
 
     [Fact]
+    public async Task DS2aN4TheBusinessOnlyClassesReReadTheHoldsBeforeEveryBatchOfAHundred()
+    {
+        // BL-DOCSEC-01 DS-2a re-review N4: within one class the holds (and with them the Authority's revalidation of the case) are re-read
+        // before every batch of at most 100 candidates, not once per class: a refusal after the first batch stops the class there.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        for (var i = 0; i < 150; i++)
+        {
+            w.Store.Users.Add((Guid.CreateVersion7(), org));
+        }
+
+        Approve(w);
+        w.Authority.RefuseHoldReads = () => w.Store.ErasedUsers.Count >= 100;
+
+        var refused = await Assert.ThrowsAsync<AuthorityClientException>(() =>
+            w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
+        Assert.Equal((409, "RETENTION_PURGE_AUTHORIZATION_CONFLICT"), (refused.HttpStatusCode, refused.ErrorCode));
+        Assert.Equal(100, w.Store.ErasedUsers.Count); // the second batch never started
+    }
+
+    [Fact]
+    public async Task DS2aN6AnOffboardingRunReadsTheHoldsOncePerBatchOfMetadataItems()
+    {
+        // BL-DOCSEC-01 DS-2a re-review N6: under an offboarding case every hold read makes the Authority revalidate the whole disposition
+        // evidence, so the metadata categories read the holds once per batch (at most 100 items), not once per item.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var record = w.AddArchivedRecord(ageDays: 1);
+        for (var i = 0; i < 150; i++)
+        {
+            w.Store.AccessRequests.Add(new MemoryRetentionStore.AccessRequestRow(Guid.CreateVersion7(), record.FormRecordId, org, DateTimeOffset.UtcNow.AddDays(-1)));
+        }
+
+        Approve(w);
+        var result = await w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct);
+
+        Assert.True(result.IsComplete);
+        Assert.Equal(150, Class(result, RetentionCategories.ResolvedAccessRequests).DeletedCount);
+        Assert.InRange(w.Authority.HoldReadCount, 2, 20); // two batches of access requests plus one per batch of each business-only class; never 150
+    }
+
+    [Fact]
     public async Task C17R8ARelatedFormTreeIsDisposedChildrenFirstInsteadOfLeavingTheParentForReview()
     {
         var w = new C16RetentionWorld();

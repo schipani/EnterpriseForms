@@ -254,6 +254,16 @@ public static class OffboardingEvidenceInvalidationCodes
     public const string EvidenceMismatch = "DISPOSITION_EVIDENCE_MISMATCH";
 
     public static readonly IReadOnlyList<string> All = [LegalHoldsReevaluated, LegacyAuthorization, EvidenceMismatch];
+
+    /// <summary>
+    /// Re-review (execution mismatch code): the bound inventory's retained-version evidence is not Authority-verified. A failure reason, not an
+    /// invalidation code: the case's failure code, the journal and the alert carry it, and the invalidation column records it as
+    /// <see cref="EvidenceMismatch"/> (<see cref="InvalidationCodeOf"/>; the column's check constraint admits only <see cref="All"/>).
+    /// </summary>
+    public const string RetainedVersionEvidenceUnverified = "OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED";
+
+    /// <summary>The invalidation code recorded for a revalidation failure reason (one of <see cref="All"/>).</summary>
+    public static string InvalidationCodeOf(string reason) => reason == RetainedVersionEvidenceUnverified ? EvidenceMismatch : reason;
 }
 
 public static class OffboardingStates

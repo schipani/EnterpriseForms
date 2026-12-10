@@ -193,7 +193,7 @@ public sealed partial class OrganizationOffboardingTests
         // Every case-backed disposition is refused by the Authority (revalidation at execution, not only at approval).
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct)));
         }
 
         // The worker's next poll fails the case for review and invalidates the evidence; nothing is reported or disposed.
@@ -221,7 +221,7 @@ public sealed partial class OrganizationOffboardingTests
         // The hold prevails over the acknowledgement: no disposition runs, the report cannot be accepted, the case fails for review.
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct)));
         }
 
         var report = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
@@ -282,7 +282,7 @@ public sealed partial class OrganizationOffboardingTests
         Assert.True(detail.ExclusionInventory.DestructionAcknowledgementRequired);
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, ExportEvidence, Ct)));
         }
 
         // The worker's poll detects it: Failed for review, the pre-change authorization invalidated (generation 0).

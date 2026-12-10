@@ -127,18 +127,27 @@ deleted-record count. The Complete statement binds the same summarized fidelity 
   disposition report and when the business worker asks for pending cases, the Authority recomputes the evidence from its own state
   (stored inventory against its digest and the bound export's current publication evidence, evidence digest, active hold snapshot,
   consumed approvals bound to this evidence with matching acknowledgements). Any mismatch refuses the disposition, marks the case
-  `Failed` (interrupted at `Revoked`, failure code `DISPOSITION_EVIDENCE_MISMATCH` or `DISPOSITION_EVIDENCE_MISSING`), invalidates the
-  evidence and raises a Critical alert (`OffboardingDispositionEvidenceInvalidated`). A legal hold added after authorization is refused
-  here.
+  `Failed` (interrupted at `Revoked`, failure code `DISPOSITION_EVIDENCE_MISMATCH`, `DISPOSITION_EVIDENCE_MISSING` or, when the
+  Authority no longer verifies the retained document versions it verified at binding, `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`),
+  invalidates the evidence and raises a Critical alert (`OffboardingDispositionEvidenceInvalidated`). The invalidation column admits only
+  the three invalidation codes, so it records the retained-version reason as `DISPOSITION_EVIDENCE_MISMATCH`; the case's failure code, the
+  journal and audit bodies (`failure_code`) and the alert carry the distinct reason. A legal hold added after authorization is refused
+  here. Every case-backed disposition uses the authorization **computed from the case at that moment** (its current bound approvals and
+  completing operator), never the `retention_purge_authorizations` row materialized under the case id at its first use (re-review N7); that
+  row exists only so disposition rows can reference the id, and a row of another basis under the case id refuses. The export evidence port
+  is a required dependency of both services (re-review N8); there is no static fallback.
 - **Worker reads (review M1).** The two reads the business worker makes under a case id
   (`RetentionPurgeService.GetAsync` and `GetActiveLegalHoldsAsync`) run the same revalidation. For an offboarding case id of the
   organization they answer only while the case awaits its disposition and its disposition evidence holds, and they answer with the case's
   own authorization, never with a persisted `retention_purge_authorizations` row stored under that id (a forged row is ignored). Otherwise
   they refuse with `RETENTION_PURGE_AUTHORIZATION_CONFLICT` (409; before C-255 a case id that did not await its disposition was
-  `NOT_FOUND`). The reads write nothing; the next disposition attempt or pending poll fails the case as above. The business worker
-  re-reads the active holds under the case **before each offboarding class** (`RetentionDispositionService.DisposeOffboardingClassesAsync`),
-  so a hold re-evaluation or invalidation in the middle of a pass stops the pass before the next class; within a class every item is
-  still revalidated by the disposition call itself.
+  `NOT_FOUND`). The reads write nothing; the next disposition attempt or pending poll fails the case as above. In the business-only
+  offboarding classes (`RetentionDispositionService.DisposeOffboardingClassesAsync`), which the Authority does not decide item by item,
+  the worker re-reads the active holds under the case **before every batch of at most 100 candidates** (re-review N4), so a hold
+  re-evaluation or invalidation in the middle of a pass stops it before the next batch: at most one batch of business-only deletions can
+  follow such a change. In the retention categories the content dispositions (records, attachment versions, history) are revalidated
+  by the Authority for every item; the metadata categories (import and export job metadata, resolved access requests) read the holds
+  once per batch of at most 100 items under an offboarding case (re-review N6) and for every item in an ordinary run.
 - **Database.** `trg_offboarding_case_disposition_evidence_update` keeps the preview unchanged after the freeze, the binding inventory
   write-once, generations advancing one at a time only from no evidence or an invalidated generation, invalidations naming the current
   generation, and nothing after the report; `trg_offboarding_approval_acknowledgement_update` makes an approval's schema, acknowledgement
@@ -158,7 +167,45 @@ Until that decision, this design resists a compromised **business** database (th
 Authority runtime role. Test `DS2aOpenGapForgedSchema2ApprovalRowsAreAcceptedByTheRevalidation` pins the current behaviour and must change
 when the gap is closed.
 
-### 4.2 Visibility of the case detail (review minor 6)
+### 4.2 Costs of the revalidation (re-review N6)
+
+- **Binding inventory.** `OffboardingExclusionInventory.BindingAsync` checks the resolved records against a set of the registry's
+  candidates (constant time per record).
+- **Worker hold reads.** Under a case id every hold read runs the full revalidation, including recomputing the binding inventory from the
+  registry (bounded by `MaximumPreviewRecords`, 10,000 records). The worker therefore reads once per batch of at most 100 items, not once
+  per item (§4). Caching across batches is not done: it would widen the window in which a re-evaluated hold or a revoked export is not
+  seen. Each content disposition is still revalidated by the Authority individually; that is the per-item check the design relies on.
+- **Detail view preview.** While Verify or Freeze is open, the case detail recomputes the verification preview on every view, because the
+  organization is still live before the freeze and the operators must review the current state. It is not cached: the Authority has no
+  organization-wide generation that advances with every registration, content commit, record challenge and quarantine change, so a
+  cached preview could not be proven current. The cost is bounded by `MaximumPreviewRecords` (beyond it the preview refuses with
+  `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED` rather than truncate), views are operator-only and journalled, and decisions never use a view's
+  preview (each decision computes its own statement).
+
+### 4.3 Open item: a revoked case whose export predates WP-D (re-review N5)
+
+**Status: OPEN (owner decision needed).** A case that reached `Revoked` before WP-D is wired into the retained-version hook has a bound
+export whose retained document versions the Authority has not verified. AuthorizeDisposition refuses it
+(`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`), and a case past revocation cannot be cancelled: `ck_offboarding_never_reopened` and the
+state machine (`OFFBOARDING_IRREVERSIBLE`) forbid it, because cancellation would release the fence of an organization whose access is
+already revoked. Such a case therefore stays `Revoked` with the fence held, nothing disposed, until a decision is made. No bypass exists
+and none is added here; cancellation after revocation is **not** an already-modelled transition and is not recommended as a quick fix.
+Options for the owner:
+
+1. **Verify retrospectively (preferred).** When WP-D is wired, the hook verifies the retained versions of exports published before it
+   (from the published document inventory those exports already carry, if it is sufficient); the case then authorizes normally. Needs
+   WP-D to confirm the published inventory of an earlier export is complete enough to verify.
+2. **Re-bind a fresh export at `Revoked`.** A new two-operator transition binds a new post-WP-D governance export, produced by the platform
+   because no organization user holds access after revocation. Not modelled today (platform-initiated export, new statement, binding
+   rules).
+3. **Close without disposition.** A new two-operator terminal state (for example "Retained for manual review") that keeps the fence and
+   the revocation, disposes nothing and issues a receipt saying so. Needs a new state, receipt class and constraint change.
+4. **Cancellation after revocation.** Reopening the organization is excluded by the irreversibility rule; allowing it needs a constraint
+   and state-machine change and a security review. Not recommended.
+
+Until then the operator procedure is §6 step 4: record the exception for manual review and escalate; do not dispose.
+
+### 4.4 Visibility of the case detail (review minor 6)
 
 The case detail, its inventory (preview, binding or open-stage) and every identifier in it (record, attachment and version ids, export job
 and authorization ids, digests) are returned only to an active platform operator through the operator assertion (Platform Console BFF →
@@ -175,7 +222,10 @@ the export row (review minor 2): `export_fidelity` (`Full`, `Partial` or `Unveri
 acknowledged the stored digest, `NotRequired` when nothing was destroyed without transfer. Before Complete the Authority verifies the stored
 inventory against its digest; an acknowledgement the bound approvals do not support refuses the stage
 (`OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`). Only a case without a stored inventory (disposed before C-255) keeps the earlier shape:
-`NotRecordedBeforeC255`, partial from the export row, unchanged block when nothing was withheld or excluded. No governance setting
+`NotRecordedBeforeC255`, partial from the export row, unchanged block when nothing was withheld or excluded. An inventory stored by an
+earlier build that lacks members added since (value-history counts, destroyed item counts, retained-version destruction counts) is
+summarized tolerantly (re-review N9): a missing count reads as zero and a missing classification as the conservative one (`Unverified`,
+`NotVerified`), so the receipt and the views never fail on it and never claim more than it recorded. No governance setting
 currently declares a full-fidelity preservation requirement; if one is introduced it must refuse a non-`Full` export at Export.
 
 ## 6. Existing cases and operator recovery
@@ -192,7 +242,7 @@ cases read as follows:
 | Disposition in flight at upgrade (the business worker mid-pass under a pre-C-255 authorization) | Refused at the worker's next class (its hold read is refused) or next item (its disposition call is refused); the disposition call or the next pending poll fails the case closed (`DISPOSITION_EVIDENCE_MISSING`, Critical alert) and nothing more is disposed. What the worker disposed before the upgrade stays disposed and appears in the retention journal; recover as below. |
 | Disposed or Retained before C-255 | Completes normally; the receipt says `NotRecordedBeforeC255`. |
 
-**Recovery for a case failed by `DISPOSITION_EVIDENCE_MISSING` or `DISPOSITION_EVIDENCE_MISMATCH`:**
+**Recovery for a case failed by `DISPOSITION_EVIDENCE_MISSING`, `DISPOSITION_EVIDENCE_MISMATCH` or `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`:**
 
 1. Open the case detail. Read the disposition evidence state and invalidation code and the exclusion inventory (stored, or computed for
    display when the case has none). Confirm that no disposition ran (the receipt classes and the retention journal show none).
@@ -202,7 +252,8 @@ cases read as follows:
 3. Two operators Resume the case (it returns to `Revoked`, awaiting AuthorizeDisposition).
 4. If a new legal hold applies, re-evaluate holds (two operators). If the bound export is no longer published or was revoked, the case
    cannot be re-authorized (AuthorizeDisposition is refused with `OFFBOARDING_EXPORT_NOT_VERIFIED`, and a case past revocation cannot be
-   cancelled): record the exception for manual review and escalate; do not dispose.
+   cancelled): record the exception for manual review and escalate; do not dispose. The same applies when the bound export predates
+   WP-D and its retained versions can never be verified (open item, §4.3).
 5. Each of two distinct operators reviews the binding inventory, then approves AuthorizeDisposition with step-up, acknowledging the
    displayed inventory digest when acknowledgement is required. The case then carries evidence generation `n + 1` and the business worker
    resumes the disposition.
@@ -214,7 +265,8 @@ Never edit inventory, evidence or approval columns by SQL; the guards refuse it,
 Error codes (en-CA and fr-CA catalogue entries, `be-text-codes.md`): `OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED`,
 `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`, `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE`, `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`,
 `OFFBOARDING_ACKNOWLEDGED_INVENTORY_MISMATCH`, `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED`. Invalidation codes: `LEGAL_HOLDS_REEVALUATED`,
-`DISPOSITION_EVIDENCE_MISSING`, `DISPOSITION_EVIDENCE_MISMATCH`. Evidence states: `NotBound`, `Current`, `Invalidated`,
+`DISPOSITION_EVIDENCE_MISSING`, `DISPOSITION_EVIDENCE_MISMATCH`; the execution-time failure code may also be
+`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED` (recorded in the invalidation column as `DISPOSITION_EVIDENCE_MISMATCH`, §4). Evidence states: `NotBound`, `Current`, `Invalidated`,
 `RequiresReauthorization`. Fidelity: `Full`, `Partial`, `Unverified`. Preservation (from the boolean `fullFidelityPreservation`):
 `FullFidelity`, `NotFullFidelity`. Retained-version evidence: `AuthorityVerified`, `NotVerified`,
 `NotEvaluatedInPreview`. Receipt acknowledgement: `AcknowledgedByTwoOperators`, `NotRequired`, `NotRecordedBeforeC255`.

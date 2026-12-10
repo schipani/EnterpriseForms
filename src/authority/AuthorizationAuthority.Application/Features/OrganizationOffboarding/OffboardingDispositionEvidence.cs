@@ -60,7 +60,8 @@ public static class OffboardingDispositionEvidence
 
     /// <summary>
     /// The case's stored binding inventory, verified against its own digest and against the bound export's current Authority publication
-    /// evidence. Throws <c>OFFBOARDING_EXCLUSION_INVENTORY_CHANGED</c> on any difference, <c>OFFBOARDING_EXPORT_NOT_VERIFIED</c> when the bound
+    /// evidence. Throws <c>OFFBOARDING_EXCLUSION_INVENTORY_CHANGED</c> on any difference (<c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>
+    /// when the difference is that the Authority no longer verifies the retained versions it verified at binding), <c>OFFBOARDING_EXPORT_NOT_VERIFIED</c> when the bound
     /// export was revoked or is no longer published, and <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c> when evidence is missing.
     /// </summary>
     public static async Task<OffboardingInventorySummary> RequireBoundInventoryCurrentAsync(IAuthorityScope scope, OrganizationOffboardingCase c, IOffboardingExportEvidence exportEvidence, CancellationToken cancellationToken)
@@ -94,8 +95,19 @@ public static class OffboardingDispositionEvidence
         }
 
         var evidence = await exportEvidence.GetAsync(scope, c.OrganizationId, jobId, cancellationToken).ConfigureAwait(false);
-        if (evidence.ExportAuthorizationId != c.ExportAuthorizationId || evidence.ExportManifestSha256 != Convert.ToHexStringLower(manifest)
-            || !string.Equals(evidence.Sha256Hex(), summary.ExportEvidenceSha256, StringComparison.Ordinal))
+        if (evidence.ExportAuthorizationId != c.ExportAuthorizationId || evidence.ExportManifestSha256 != Convert.ToHexStringLower(manifest))
+        {
+            throw Changed("the bound export's publication evidence differs from the evidence the exclusion inventory was derived from");
+        }
+
+        if (evidence.RetainedVersions is null && summary.RetainedVersionEvidence == OffboardingExclusionInventory.RetainedVersionsAuthorityVerified)
+        {
+            // Re-review (execution mismatch code): the inventory was bound on verified retained versions the Authority no longer verifies;
+            // named as such rather than as a generic inventory change.
+            RequireRetainedVersionsVerified(summary with { RetainedVersionEvidence = OffboardingExclusionInventory.RetainedVersionsNotVerified });
+        }
+
+        if (!string.Equals(evidence.Sha256Hex(), summary.ExportEvidenceSha256, StringComparison.Ordinal))
         {
             throw Changed("the bound export's publication evidence differs from the evidence the exclusion inventory was derived from");
         }
@@ -105,7 +117,8 @@ public static class OffboardingDispositionEvidence
 
     /// <summary>
     /// Null when a case-backed disposition may run now; otherwise the reason it must not (a stable code of
-    /// <see cref="OffboardingEvidenceInvalidationCodes"/>): no evidence (an authorization from before C-255), invalidated evidence, a changed
+    /// <see cref="OffboardingEvidenceInvalidationCodes"/>; <c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c> when the bound inventory's
+    /// retained-version evidence is not Authority-verified, recorded in the invalidation column as the mismatch code): no evidence (an authorization from before C-255), invalidated evidence, a changed
     /// inventory, export, revocation or hold snapshot, or fewer than two distinct operators' consumed approvals bound to this evidence (with
     /// an acknowledgement of this inventory digest from each when content is destroyed without transfer).
     /// </summary>
@@ -128,9 +141,12 @@ public static class OffboardingDispositionEvidence
             // Review B1: an inventory whose retained-version evidence the Authority did not verify never authorizes a destruction.
             RequireRetainedVersionsVerified(await RequireBoundInventoryCurrentAsync(scope, c, exportEvidence, cancellationToken).ConfigureAwait(false));
         }
-        catch (AuthorityException)
+        catch (AuthorityException e)
         {
-            return OffboardingEvidenceInvalidationCodes.EvidenceMismatch;
+            // Re-review: the unverified retained-version evidence keeps its own reason (the case's failure code, journal and alert name it).
+            return e.ErrorCode == AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified
+                ? OffboardingEvidenceInvalidationCodes.RetainedVersionEvidenceUnverified
+                : OffboardingEvidenceInvalidationCodes.EvidenceMismatch;
         }
 
         if (!Digest(c, inventorySha, required, c.DispositionEvidenceGeneration).AsSpan().SequenceEqual(c.DispositionEvidenceSha256))
