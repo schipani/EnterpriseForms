@@ -115,7 +115,7 @@ At 320 px a very long single word in a file name breaks inside the word (for exa
 
 ## 9. Implementation (2026-12-10)
 
-Commits on `feat/documents-ux-redesign`: `2f1b4e6c` (PIN-rule 400 fix), `69932e6a` (proposal), `70ea9288` (prototypes), `d2f76974` (the section), `68a77adf` (long-name clamp, single upload summary announcement), `16838d18` (focus return after menu-opened dialogues), `e50337f6` (prototype page removed). Screenshots of the running implementation: `docs/ui/documents-implementation/`.
+Commits on `feat/documents-ux-redesign`: `2f1b4e6c` (PIN-rule 400 fix), `69932e6a` (proposal), `70ea9288` (prototypes), `d2f76974` (the section), `68a77adf` (long-name clamp, single upload summary announcement), `16838d18` (focus return after menu-opened dialogues), `e50337f6` (prototype page removed), `c7006118` (this record), `ff6454a0` (fixes from the independent reviews, 9.8). Screenshots of the running implementation: `docs/ui/documents-implementation/`.
 
 ### 9.1 Building blocks
 
@@ -153,13 +153,17 @@ The section is composed, not monolithic. Generic parts live in `packages/ui` (dr
 
 ### 9.5 Evidence
 
-- **Vitest**: documents feature 42 tests passing (8 model, 7 upload-section, 10 collection security including the new focus-return test, existing PIN, retention and French tests updated). The focus-return test fails without the fix. `npm run typecheck` and ESLint clean; Canadian spelling check clean.
+- **Vitest**: documents feature and i18n catalogues 115 tests passing after the review fixes; before them, the documents feature had 42 (8 model, 7 upload-section, 10 collection security including the new focus-return test, existing PIN, retention and French tests updated). The focus-return test fails without the fix. `npm run typecheck` and ESLint clean; Canadian spelling check clean.
 - **Live run** (Vite against the branch API, 2026-12-10, as Casey Clerk): four files at once under a 1.5 MB/s throttle with speed and time left, pause and resume, a refused `.docx` as a failed card, rows held on "Adding to the record…" through `503 AWAITING_ARCHIVE` until listed, no horizontal scrolling at 320, 390 and 1280 px in light and dark.
 - **Isolated API for item 12**: a second container from image `enterpriseforms/api:docs-ux` on the acceptance networks with the same configuration, on 127.0.0.1:5391 and without the shared `api` alias, so the shared stack and the other DS-2b lanes were untouched. Removed after the check.
 - **axe (WCAG 2.0/2.1/2.2 A and AA)** on the live section: 320, 768 and 1440 px, light and dark, for the list, the row menu, the filter menu, version history, security and the upload security choice: **36 of 36 clean**.
 - **Zoom**: 200 % and 400 % of a 1280 px window (640 and 320 CSS px): no horizontal scrolling; the security dialogue scrolls vertically at 400 % (`50-zoom-*.png`, `51-zoom-*.png`).
 - **Keyboard only**: the drop zone is one stop (Browse files); every row has a named primary action and a named menu; menus open with Enter and close with Escape returning to their button; dialogues trap focus and, after a fix, return focus to the row's menu button (history, security, remove) or its Unlock/Download button (unlock).
 - **Screen reader**: checked through the accessibility tree only (names, roles, the single `role=status` upload summary, the list label, label-in-name). **No real NVDA or VoiceOver session was run**; that remains a manual check for the owner or a reviewer.
+
+### 9.5a Review fixes verified live
+
+The option-card focus ring renders (3 px solid, focus colour) and the radio's name is its title, with the description as its description (`60-option-card-focus-320.png`). The "Show the full name" toggle is 24 px high and named with the file name.
 
 ### 9.6 Deviations from the approved prototypes
 
@@ -173,6 +177,16 @@ The section is composed, not monolithic. Generic parts live in `packages/ui` (dr
 
 - OD-DUX-7 wording awaits the owner's approval.
 - Manual NVDA/VoiceOver review.
-- Independent review findings (UI/accessibility, upload reliability, security regression): recorded in the PR.
 - Hundreds of documents and files over 30 GB: future work (9.3).
+- **Upload manager, pre-existing (DS-2b), not changed here:** a retry of an upload whose server session ended re-reads that ended session instead of starting a new one. The section now offers "Choose the file again" for those cases, so the user is never sent round the loop, but the manager itself should start a new session; that belongs to the upload-manager owner.
+- Estimate limits accepted as minor: the first sample after a resume includes the time to re-read already-sent chunks (speed under-reported, never inflated); a pause and resume inside one render can leave one low sample.
+- Records are keyed by field only (`RecordPage.tsx`, `key={fieldDefinitionId}`); if the route ever reused the page between records, search, filter and refused-file cards could carry over. Not observed; not changed (outside this section).
 - Outside this scope, observed only: in the 400 % zoom capture the application header's last control is cut off at the right edge (`51-zoom-400-security.png`). The app shell is not part of this change and was not investigated.
+
+### 9.8 Independent reviews (2026-12-10)
+
+Three reviewers, each working from the code and the owner's requirements rather than from this record: UI/accessibility, upload reliability, security regression. They ran read-only, against the code and the isolated live page.
+
+- **Security regression: no blocker.** Every action is gated as before 4c7337ee or more strictly. Version download now also needs a clean scan, and a PIN-reset document no longer offers Download. Protected downloads still re-check the unlock. No PIN or unlock reaches storage, a URL, a query key or a message. Search and filter run only over documents already delivered. The backend change turns only the six PIN-rule 400 codes into 400s; every other Authority failure still fails closed as 503. On the reviewer's questions: the Authority does revoke a document's unlocks on a PIN change (`CommandPlanner.DocumentPin.cs`), so "Current unlocks end" is accurate; "Every document is encrypted" matches the product floor (ADR-PB-004). The Unlock button now reappears once a lockout time has passed instead of staying hidden. The server still enforces the lockout, so this was kept.
+- **Upload reliability: no blocker. Four important findings, all fixed in `ff6454a0`:** a row stuck forever for a removed document, a shared back-off counter, a retry offered for ended sessions, and a drop replacing a pending batch. The minor findings on the estimate were also fixed (burst merging, chunk-proportional stall, stall before the first acknowledgement, tracker pruning). The rest are recorded in 9.7.
+- **UI/accessibility: no blocker. Two important findings, both fixed:** the name toggle's target size and its duplicate names, and failures not announced. Minor findings fixed: option-card names, and the divider token. The reviewer's note on the Filter trigger was checked and needed no change: a custom trigger keeps its visible text as its name. The compact drop zone stays an unnamed container, since its only keyboard control is the named Browse button.
