@@ -187,8 +187,6 @@ export default tseslint.config(
       "**/*.stories.{ts,tsx}",
       "apps/web/src/features/support/pages/GalleryPage.tsx",
       "apps/web/src/features/support/developmentGallery.ts",
-      // Documents redesign prototype: development gallery only, synthetic English data (the implementation uses the catalogues).
-      "apps/web/src/features/support/pages/DocumentsPrototypePage.tsx",
       // Catalogs are where interface text belongs.
       "**/i18n/en.ts",
       "**/i18n/fr.ts",
