@@ -159,8 +159,9 @@ public sealed partial class ContentService
             if (evaluation.KeyCheckFailed)
             {
                 // AI review m-3: the provider no longer reproduces the key check recorded at proof time (K_pin lost or recreated). A correct
-                // PIN would fail too, so the mismatch is never counted: the reservation is released and the caller is told the service is
-                // unavailable. Journalled (non-sensitive) for the operators.
+                // PIN would fail too, so the attempt is never counted: the reservation is released and the caller is told the service is
+                // unavailable. Re-review N1: this is decided for every PIN, matched or not, so the answer never reveals whether the PIN was
+                // correct. Journalled (non-sensitive) for the operators.
                 await SettlePinReservationAsync(scope, state, bound.AuthorityUserId, lineage, success: false, now, cancellationToken).ConfigureAwait(false);
                 AuditJournal.Append(scope, state, DocumentPinKeyCheckFailedEvent, new
                 {

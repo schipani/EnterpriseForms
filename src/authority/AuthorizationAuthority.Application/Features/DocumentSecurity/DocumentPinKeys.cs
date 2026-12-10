@@ -216,8 +216,8 @@ public sealed record DocumentPinVerifierMaterial(Guid PinProtectionLineageId, by
 /// <summary>
 /// The outcome of one PIN evaluation: matched, and (on a match under an older key version) the verifier re-computed under the current one.
 /// <see cref="RecomputeFailed"/>: matched, but the re-computation could not be signed (AI review m-5; the attempt is still a success).
-/// <see cref="KeyCheckFailed"/>: not matched, and the provider no longer reproduces the key check (AI review m-3: a lost or recreated K_pin;
-/// never counted as a failed attempt).
+/// <see cref="KeyCheckFailed"/>: the provider no longer reproduces the key check (AI review m-3: a lost or recreated K_pin); set whatever the PIN
+/// was, with <see cref="Matched"/> false, so a correct and a wrong PIN get the same answer (re-review N1); never counted as a failed attempt.
 /// </summary>
 public sealed record DocumentPinEvaluation(bool Matched, DocumentPinVerifierMaterial? Recomputed, bool RecomputeFailed = false, bool KeyCheckFailed = false);
 
@@ -264,9 +264,10 @@ public sealed class DocumentPinCrypto(IIntegrityMacProvider macProvider, IDocume
     /// <summary>
     /// Evaluates a PIN against stored material: the provider verifies under the stored key version (constant time). On a match under a version
     /// other than the current one, the verifier is re-computed under the current version (the only moment the Argon2id output exists, §5.9.4);
-    /// a re-computation that cannot be signed leaves the match standing (<see cref="DocumentPinEvaluation.RecomputeFailed"/>). On a mismatch the
-    /// key check is re-verified before the mismatch may count (AI review m-3). A verifier below the key's minimum version can never be
-    /// evaluated: 409 <c>DOCUMENT_PIN_RESET_REQUIRED</c> (deviation 5; non-retryable).
+    /// a re-computation that cannot be signed leaves the match standing (<see cref="DocumentPinEvaluation.RecomputeFailed"/>). The key check (AI
+    /// review m-3) is re-verified for <b>every</b> PIN, matched or not, before the outcome is used (re-review N1): a failing check, or a provider
+    /// failure while checking, answers a correct and a wrong PIN identically (never counted, never released), with the same provider calls. A
+    /// verifier below the key's minimum version can never be evaluated: 409 <c>DOCUMENT_PIN_RESET_REQUIRED</c> (deviation 5; non-retryable).
     /// </summary>
     public async Task<DocumentPinEvaluation> EvaluateAsync(Guid organizationId, DocumentPinVerifierMaterial stored, string pin, IntegrityKeyRegistration key, CancellationToken cancellationToken)
     {
@@ -277,9 +278,18 @@ public sealed class DocumentPinCrypto(IIntegrityMacProvider macProvider, IDocume
         var message = await MessageAsync(organizationId, stored.PinProtectionLineageId, pin, stored.PinHashSalt, stored.PinHashParametersVersion, holdingOrganizationLock: false, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!await VerifyStoredAsync(organizationId, stored, key, message, cancellationToken).ConfigureAwait(false))
+            var matched = await VerifyStoredAsync(organizationId, stored, key, message, cancellationToken).ConfigureAwait(false);
+            // Re-review N1: the key check runs whatever the comparison said. Checking only after a mismatch made the check an oracle: while it
+            // failed (or the provider failed on it) and the stored verifier still verified, a wrong PIN was answered "unavailable" and released
+            // uncounted, while the correct PIN unlocked. Its outcome now never depends on the PIN.
+            if (await KeyCheckFailsAsync(organizationId, key, cancellationToken).ConfigureAwait(false))
             {
-                return new DocumentPinEvaluation(false, null, KeyCheckFailed: await KeyCheckFailsAsync(organizationId, key, cancellationToken).ConfigureAwait(false));
+                return new DocumentPinEvaluation(false, null, KeyCheckFailed: true);
+            }
+
+            if (!matched)
+            {
+                return new DocumentPinEvaluation(false, null);
             }
 
             if (stored.PinProtectionKeyVersion == key.CurrentSigningKeyVersion)

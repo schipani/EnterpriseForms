@@ -358,16 +358,54 @@ internal sealed class DocumentPinWorld
 
         public int Signs { get; private set; }
 
+        private int verifies;
+
+        /// <summary>Every verification call (N1: the provider calls of a correct and of a wrong PIN are compared).</summary>
+        public int Verifies => Volatile.Read(ref verifies);
+
+        /// <summary>
+        /// Re-review N1: key versions the provider no longer accepts while the others still work (Vault: a version below
+        /// <c>min_decryption_version</c>, answered with an error; an HSM: an unknown version). The refusal is
+        /// <see cref="IntegrityProviderUnavailableException"/> when <see cref="RefuseAsUnavailable"/> is set, otherwise
+        /// <see cref="CryptographicException"/>.
+        /// </summary>
+        public HashSet<int> RefusedVersions { get; } = [];
+
+        public bool RefuseAsUnavailable { get; set; }
+
         public string ProviderName => Inner.ProviderName;
+
+        private void RequireAccepted(IntegrityKeyReference keyReference)
+        {
+            if (RefusedVersions.Contains(keyReference.KeyVersion))
+            {
+                throw RefuseAsUnavailable ? new IntegrityProviderUnavailableException("test: version refused") : new CryptographicException("test: version refused");
+            }
+        }
 
         public Task<IntegrityMacResult> SignAsync(IntegrityKeyReference keyReference, ReadOnlyMemory<byte> canonicalPayload, CancellationToken cancellationToken)
         {
             Signs++;
-            return Down || SignDown ? throw new IntegrityProviderUnavailableException("test outage") : Inner.SignAsync(keyReference, canonicalPayload, cancellationToken);
+            if (Down || SignDown)
+            {
+                throw new IntegrityProviderUnavailableException("test outage");
+            }
+
+            RequireAccepted(keyReference);
+            return Inner.SignAsync(keyReference, canonicalPayload, cancellationToken);
         }
 
-        public Task<bool> VerifyAsync(IntegrityKeyReference keyReference, ReadOnlyMemory<byte> canonicalPayload, ReadOnlyMemory<byte> expectedMac, CancellationToken cancellationToken) =>
-            Down ? throw new IntegrityProviderUnavailableException("test outage") : AnswerInvalid ? Task.FromResult(false) : Inner.VerifyAsync(keyReference, canonicalPayload, expectedMac, cancellationToken);
+        public Task<bool> VerifyAsync(IntegrityKeyReference keyReference, ReadOnlyMemory<byte> canonicalPayload, ReadOnlyMemory<byte> expectedMac, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref verifies);
+            if (Down)
+            {
+                throw new IntegrityProviderUnavailableException("test outage");
+            }
+
+            RequireAccepted(keyReference);
+            return AnswerInvalid ? Task.FromResult(false) : Inner.VerifyAsync(keyReference, canonicalPayload, expectedMac, cancellationToken);
+        }
 
         public Task<int> ProvisionKeyAsync(Guid organizationId, string keyPurpose, string providerKeyName, CancellationToken cancellationToken) =>
             Down ? throw new IntegrityProviderUnavailableException("test outage") : Inner.ProvisionKeyAsync(organizationId, keyPurpose, providerKeyName, cancellationToken);
