@@ -1,6 +1,6 @@
-# Documents section redesign (PG-020) — proposal for approval
+# Documents section redesign (PG-020)
 
-Status: **revised proposal with rendered prototypes, not implemented.** The upload defect fix (section 2) is implemented and tested on this branch. The owner approved the visual direction on 2026-12-10 (section 3); the rendered prototypes (section 4) await the owner's approval before the production section changes.
+Status: **implemented on this branch (draft PR #141, do not merge), awaiting owner review and merge approval.** The owner approved the prototypes with thirteen refinements on 2026-12-10; section 9 records how each was implemented, the deviations, the evidence and the open items. Not merged, not deployed.
 
 Branch `feat/documents-ux-redesign`, based on the DS-2b head `feat/bl-docsec-01-ds2b` (4c7337ee, PR #140). Inspected on the running acceptance stack `ds2a-accept` (web :8191) on 2026-12-10, as Casey Clerk, at 1440 px and 390 px.
 
@@ -102,8 +102,8 @@ At 320 px a very long single word in a file name breaks inside the word (for exa
 | OD-DUX-3 | Check PIN rules in the browser before uploading (a mirror of the Authority's rules)? | No: the server's explanation now arrives within one request, and a mirror can drift from the Authority. |
 | OD-DUX-4 | Hide "Clean" and "Ready" on normal rows? | Settled: yes; they remain in version history. |
 | OD-DUX-5 | Add `FileDropZone` and the `EmptyState` icon option to the shared UI package? | Yes. |
-| OD-DUX-6 | Show transfer speed and time remaining as a browser estimate measured from the real bytes sent (labelled "about")? | Not in this redesign: it is an estimate, not reported by the upload infrastructure. Can be added later as a measured estimate if wanted. |
-| OD-DUX-7 | Primary Browse files button: the approved black token, not the sketch's blue? | Yes (ADR-PB-014). |
+| OD-DUX-6 | Show transfer speed and time remaining as a browser estimate measured from the real bytes sent? | **Decided by the owner (2026-12-10): yes**, smoothed, from acknowledged bytes and active transfer time only, never fabricated, server processing excluded. Implemented (section 9.2). |
+| OD-DUX-7 | Proposed wording for approval: "Primary actions, including Browse files, use the approved primary token (#111111 with a white label in the light theme; the light-on-dark primary in the dark theme), per ADR-PB-014, not the sketch's blue. An organization's validated brand colour, when set, still applies." | **Recommend approval.** It is the existing behaviour of every primary button; the implementation already follows it, so approving it changes nothing. Awaiting the owner. |
 
 ## 8. Tests and evidence planned for the implementation
 
@@ -112,3 +112,67 @@ At 320 px a very long single word in a file name breaks inside the word (for exa
 - Browser (Playwright, isolated stack only, never the developer Vite port): file picker and drop, refused file, several uploads with one failure, Protected upload with a weak then an acceptable PIN (live check of the section 2 fix), unlock and download, replace a Protected document, version history, remove; axe at 320/768/1440 px and 200 %/400 % zoom in light and dark; screenshots for the owner's visual review.
 - One rebuild of the shared acceptance stack's web and API images, coordinated with the other DS-2b lanes.
 - Visual inspection of the running page before calling it done (UI rule 4Z.6).
+
+## 9. Implementation (2026-12-10)
+
+Commits on `feat/documents-ux-redesign`: `2f1b4e6c` (PIN-rule 400 fix), `69932e6a` (proposal), `70ea9288` (prototypes), `d2f76974` (the section), `68a77adf` (long-name clamp, single upload summary announcement), `16838d18` (focus return after menu-opened dialogues), `e50337f6` (prototype page removed). Screenshots of the running implementation: `docs/ui/documents-implementation/`.
+
+### 9.1 Building blocks
+
+- **Shared UI (`packages/ui`)**: `FileDropZone` and `useFileDrop` (large/compact, one tab stop, drag-depth counter, drops on the whole section), `FileTypeIcons`/`fileKindOf`/`fileExtension`, `RadioGroup appearance="cards"` (option cards with icon and description), `ProgressBar labelHidden`, `OverflowMenu` checked items.
+- **Documents feature**: `DocumentCollection` (the record adapter), `DocumentRow`, `UploadList` (upload rows and failed cards), `DocumentsToolbar` (search, filter, sort), `VersionHistoryDialog`, restyled `DocumentSecurityDialog` and `UploadSecurityDialog`; models `documentList`, `uploadConfirmation`, `transferEstimate`, `format`. `DocumentSecurityBadge` removed (its information is in the row).
+- **Unchanged**: the upload manager protocol, the PIN API, permissions and the Authority's decisions, the download route, the record page tabs. No server change beyond the section 2 fix.
+
+### 9.2 The owner's refinements
+
+| # | Refinement | Implementation |
+|---|---|---|
+| 1 | Failed cards neutral | Neutral surface and border; only the warning icon and "Upload failed" are red (`40-weak-pin-failed-1280.png`, `30-mobile-uploading.png`). |
+| 2 | Mobile progress bar full width | The bar sits under the name and controls across the whole row at every width. |
+| 3 | Long names | Two-line clamp below 640 px with a "Show the full name" / "Show less of the name" toggle, shown only when the name is actually clamped (measured), plus a `title`. The accessible name is always the full name, extension included (`26-mobile-320.png`, `26b-mobile-320-fullname.png`). |
+| 4 | Secured / Protected as option cards | `RadioGroup` card appearance, keyboard and screen-reader behaviour of a radio group (`10`, `11`, `29`). |
+| 5 | Security texts | Rewritten against the permission model: Secured = "People whose access to this record includes the document can open it" (record access alone does not open every document: scoped shares are per document); Protected adds the PIN, and an unlock is per person and session. Same corrections in French. |
+| 6 | Speed and time left (OD-DUX-6) | `transferEstimate.ts`: time-weighted moving average (5 s window) of acknowledged bytes over time spent in the Transferring phase only. Pauses, retries, interruptions and drops in acknowledged bytes reset the sample; nothing is shown until 2 s and two samples of evidence; "Stalled" after 15 s without progress; finalizing, scanning and encryption are not part of the estimate. Shown as "8.0 MB of 12.0 MB · 759.6 KB/s · less than a minute left". |
+| 7 | OD-DUX-7 wording | Section 7 above; awaiting the owner. |
+| 8 | Limits and growth | See 9.3. |
+| 9 | Reuse | See 9.4. |
+| 10 | Upload rows disappear only when confirmed | `confirmedInRecord`: the row leaves only when the item is Ready and the record's own projection lists the document in the accepted manifest, not removed, at or beyond the uploaded version. Until then "Adding to the record…", with the list re-read at 1, 2, 4, 8 then every 15 s and a Refresh-list action after eight attempts. A confirmed upload hidden by the current search or filter is counted in a note with "Clear search and filter". |
+| 11 | Version history | Each version states what it is; versions removed under retention, never added to the record, or not clean have no download. The document's level applies to all versions: while a Protected document is locked the dialogue offers Unlock, not per-version downloads (`22-history-1280.png`). |
+| 12 | PIN error fix live | Verified 2026-12-10 against an isolated API container built from this branch (see 9.5): PIN 123456 → `400 DOCUMENT_PIN_SEQUENTIAL` → failed card with the rule text and "Choose another PIN" → retry with an acceptable PIN uploads the same file as Protected · Locked (`40`, `41`, `42`). |
+| 13 | Accessibility | See 9.5. |
+
+### 9.3 The 20-document limit and growth (refinement 8)
+
+- **20 is configuration, not architecture.** It is the field's `upload.maxFiles` in the form layout, set by the designer. The server accepts 1 to 100 (`FormLayout.cs` line 848) and 500 MB per file (`FormLayout.cs` line 848, `UploadSessionHandlers.MaxSizeBytes`). The section reads the limit from the policy and shows "6 of 20 documents".
+- **Hundreds of documents** need, outside this redesign: a raised layout ceiling (a decision, with performance evidence per ADR-PB-009), server-side paging and name search on the documents list (today the record projection returns every document, and search/filter/sort run in the browser), and virtualised rendering. The toolbar, filter and sort already behave as they would over a paged source; the list model is the only part that changes.
+- **Files over 30 GB** are an infrastructure change, not a UI one: the 500 MB ceiling, the chunked session lifetime, the malware scanner's object-size limits, streaming encryption and blob tiers would all have to be re-engineered and re-proved. The upload rows already show sizes in GB and estimate time over long transfers, so the section itself needs no redesign.
+
+### 9.4 Reuse, including messaging (refinement 9)
+
+The section is composed, not monolithic. Generic parts live in `packages/ui` (drop zone, file icons, option cards, progress, menus). The documents feature exports `DocumentRow`, `UploadList`, `DocumentsToolbar`, `VersionHistoryDialog` and the list, confirmation and estimate models through its public index. `DocumentCollection` is only the record adapter: it binds them to the record projection, the record's upload policy and the record's permissions. A future messaging adapter (BL-MSG-01) would bind the same parts to a message's attachments and its own authorization, with no copy of the controls. Security decisions stay on the server in either case.
+
+### 9.5 Evidence
+
+- **Vitest**: documents feature 42 tests passing (8 model, 7 upload-section, 10 collection security including the new focus-return test, existing PIN, retention and French tests updated). The focus-return test fails without the fix. `npm run typecheck` and ESLint clean; Canadian spelling check clean.
+- **Live run** (Vite against the branch API, 2026-12-10, as Casey Clerk): four files at once under a 1.5 MB/s throttle with speed and time left, pause and resume, a refused `.docx` as a failed card, rows held on "Adding to the record…" through `503 AWAITING_ARCHIVE` until listed, no horizontal scrolling at 320, 390 and 1280 px in light and dark.
+- **Isolated API for item 12**: a second container from image `enterpriseforms/api:docs-ux` on the acceptance networks with the same configuration, on 127.0.0.1:5391 and without the shared `api` alias, so the shared stack and the other DS-2b lanes were untouched. Removed after the check.
+- **axe (WCAG 2.0/2.1/2.2 A and AA)** on the live section: 320, 768 and 1440 px, light and dark, for the list, the row menu, the filter menu, version history, security and the upload security choice: **36 of 36 clean**.
+- **Zoom**: 200 % and 400 % of a 1280 px window (640 and 320 CSS px): no horizontal scrolling; the security dialogue scrolls vertically at 400 % (`50-zoom-*.png`, `51-zoom-*.png`).
+- **Keyboard only**: the drop zone is one stop (Browse files); every row has a named primary action and a named menu; menus open with Enter and close with Escape returning to their button; dialogues trap focus and, after a fix, return focus to the row's menu button (history, security, remove) or its Unlock/Download button (unlock).
+- **Screen reader**: checked through the accessibility tree only (names, roles, the single `role=status` upload summary, the list label, label-in-name). **No real NVDA or VoiceOver session was run**; that remains a manual check for the owner or a reviewer.
+
+### 9.6 Deviations from the approved prototypes
+
+- The size, version and date line is shown on every width, including mobile (the prototype dropped the date on phones); it wraps instead.
+- Under the two-line clamp the extension is not kept visible separately; the full name with its extension is in the toggle, the `title` and the accessible name.
+- The search, filter and sort toolbar appears only when there are at least two documents, or while a search or filter is active.
+- Version history shows the document's security level for all versions: there is no per-version security level in the data model.
+- The retry PIN dialogue asks for the PIN once, as in DS-2b; the first choice is confirmed twice.
+
+### 9.7 Open items
+
+- OD-DUX-7 wording awaits the owner's approval.
+- Manual NVDA/VoiceOver review.
+- Independent review findings (UI/accessibility, upload reliability, security regression): recorded in the PR.
+- Hundreds of documents and files over 30 GB: future work (9.3).
+- Outside this scope, observed only: in the 400 % zoom capture the application header's last control is cut off at the right edge (`51-zoom-400-security.png`). The app shell is not part of this change and was not investigated.
