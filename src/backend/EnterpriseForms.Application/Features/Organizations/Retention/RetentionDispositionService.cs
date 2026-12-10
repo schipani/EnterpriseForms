@@ -176,9 +176,12 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
             return false; // the retention categories used this call's budget; the next call continues here
         }
 
-        var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
         foreach (var category in RetentionCategories.OffboardingClasses)
         {
+            // BL-DOCSEC-01 DS-2a (C-255, review M1): re-read before every class. For an offboarding case the Authority answers only while the
+            // case still awaits its disposition and its disposition evidence (export, inventory, acknowledgements, revocation, hold snapshot)
+            // still holds; otherwise it refuses and this pass stops before any further business-only deletion.
+            var holds = await authority.GetActiveLegalHoldsAsync(run.TenantId, run.DispositionOperationId, cancellationToken).ConfigureAwait(false);
             var deferred = new HashSet<Guid>();
             var blocked = new Dictionary<Guid, (RetentionOffboardingCandidate Candidate, string Reason)>();
             while (true)

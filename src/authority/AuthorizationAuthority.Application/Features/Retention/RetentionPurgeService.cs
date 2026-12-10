@@ -249,10 +249,32 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     public async Task<RetentionPurgeAuthorizationState> GetAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var authorization = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-                            ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
-        return ToState(authorization);
+        return ToState(await ReadableAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255, review M1): the authorization the business worker reads (<see cref="GetAsync"/>, <see cref="GetActiveLegalHoldsAsync"/>).
+    /// An offboarding case id resolves only while the case awaits its disposition and its disposition evidence still holds (the same
+    /// revalidation as every disposition), and always to the case's own authorization, never to a persisted row stored under that id; any
+    /// other id resolves to an ordinary authorization.
+    /// </summary>
+    private async Task<RetentionPurgeAuthorization> ReadableAuthorizationAsync(IAuthorityScope scope, Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
+    {
+        var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
+        if (offboardingCase is not null && offboardingCase.OrganizationId == organizationId)
+        {
+            if (!AwaitsDisposition(offboardingCase, organizationId)
+                || await OrganizationOffboarding.OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, offboardingEvidence, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw Conflict("the offboarding case does not await its disposition, or its disposition evidence does not hold");
+            }
+
+            return await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+                   ?? throw Conflict("the purge authorization is not approved");
+        }
+
+        return await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
+               ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
     }
 
     // ---- legal holds ----
@@ -353,9 +375,7 @@ public sealed partial class RetentionPurgeService(IAuthorityStore store, Permiss
     public async Task<IReadOnlyList<RetentionLegalHoldState>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        _ = await scope.Retention.FindAuthorizationAsync(organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-            ?? await OffboardingAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false)
-            ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
+        _ = await ReadableAuthorizationAsync(scope, organizationId, retentionPurgeAuthorizationId, cancellationToken).ConfigureAwait(false);
         return (await scope.Retention.GetLegalHoldsAsync(organizationId, activeOnly: true, cancellationToken).ConfigureAwait(false)).Select(ToState).ToList();
     }
 

@@ -665,11 +665,12 @@ public sealed partial class OrganizationOffboardingTests : IDisposable
         State(otherOrg).ProjectionZedToken = "zed-other";
         Task Purge(Guid id) => retention.PurgeRecordContentAsync(id, new PurgeRecordContentRequest(org, record, RetentionAuthorizedCategories.DeletedRecords, Guid.CreateVersion7(), []), Guid.CreateVersion7(), Ct);
 
-        // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed.
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        // Revoked but disposition not authorized (one of two operators): not an authorization, nothing disposed (review M1: a case id that
+        // does not await its disposition is refused, never answered from a stored row).
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
         await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition);
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => retention.GetAsync(org, caseId, Ct)));
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => Purge(caseId)));
         Assert.Empty(store.RetentionAuthorizations);
 
@@ -744,7 +745,8 @@ public sealed partial class OrganizationOffboardingTests : IDisposable
         Assert.Equal("PartialDocumentsWithheld", export.GetProperty("document_fidelity").GetString());
         Assert.Equal(2, export.GetProperty("withheld_document_count").GetInt32());
         var documents = export.GetProperty("withheld_documents").EnumerateArray().ToList();
-        Assert.Equal(withheld.Select(w => w.FileAttachmentId), documents.Select(d => d.GetProperty("file_attachment_id").GetGuid()));
+        // Review minor 2: listed from the stored inventory (sorted by record, attachment and version).
+        Assert.Equal(withheld.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).Select(w => w.FileAttachmentId), documents.Select(d => d.GetProperty("file_attachment_id").GetGuid()));
         Assert.All(documents, d => Assert.Equal("Protected", d.GetProperty("document_security_level").GetString()));
         Assert.DoesNotContain("FullFidelity", receipt.ReceiptJson, StringComparison.Ordinal);
         // C-255: the receipt names the partial fidelity, the bound inventory digest and how the destruction was acknowledged.

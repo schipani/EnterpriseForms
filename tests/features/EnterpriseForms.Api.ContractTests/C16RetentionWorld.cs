@@ -243,8 +243,16 @@ internal sealed class C16RetentionWorld
                 ? Task.FromResult(state)
                 : throw new AuthorityClientException("NOT_FOUND", 404, false);
 
+        /// <summary>
+        /// BL-DOCSEC-01 DS-2a (review M1): when it returns true, the Authority refuses the holds read as it does for an offboarding case that no
+        /// longer awaits its disposition or whose disposition evidence no longer holds (409 RETENTION_PURGE_AUTHORIZATION_CONFLICT).
+        /// </summary>
+        public Func<bool>? RefuseHoldReads { get; set; }
+
         public Task<IReadOnlyList<AuthorityRetentionLegalHold>> GetActiveLegalHoldsAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<AuthorityRetentionLegalHold>>(Holds.Where(h => h.OrganizationId == organizationId && h.HoldStatusName == "Active").ToList());
+            RefuseHoldReads?.Invoke() == true
+                ? throw new AuthorityClientException("RETENTION_PURGE_AUTHORIZATION_CONFLICT", 409, false)
+                : Task.FromResult<IReadOnlyList<AuthorityRetentionLegalHold>>(Holds.Where(h => h.OrganizationId == organizationId && h.HoldStatusName == "Active").ToList());
 
         public Task<AuthorityPurgeRecordResult> PurgeRecordContentAsync(Guid organizationId, Guid retentionPurgeAuthorizationId, Guid formRecordId, string categoryName, Guid expectedCommittedOperationId,
             IReadOnlyList<StagedContentItem> observedItems, IReadOnlyList<string> attachmentVersionRowsBase64, CancellationToken cancellationToken)

@@ -119,11 +119,40 @@ deleted-record count. The Complete statement binds the same summarized fidelity 
   `Failed` (interrupted at `Revoked`, failure code `DISPOSITION_EVIDENCE_MISMATCH` or `DISPOSITION_EVIDENCE_MISSING`), invalidates the
   evidence and raises a Critical alert (`OffboardingDispositionEvidenceInvalidated`). A legal hold added after authorization is refused
   here.
+- **Worker reads (review M1).** The two reads the business worker makes under a case id
+  (`RetentionPurgeService.GetAsync` and `GetActiveLegalHoldsAsync`) run the same revalidation. For an offboarding case id of the
+  organization they answer only while the case awaits its disposition and its disposition evidence holds, and they answer with the case's
+  own authorization, never with a persisted `retention_purge_authorizations` row stored under that id (a forged row is ignored). Otherwise
+  they refuse with `RETENTION_PURGE_AUTHORIZATION_CONFLICT` (409; before C-255 a case id that did not await its disposition was
+  `NOT_FOUND`). The reads write nothing; the next disposition attempt or pending poll fails the case as above. The business worker
+  re-reads the active holds under the case **before each offboarding class** (`RetentionDispositionService.DisposeOffboardingClassesAsync`),
+  so a hold re-evaluation or invalidation in the middle of a pass stops the pass before the next class; within a class every item is
+  still revalidated by the disposition call itself.
 - **Database.** `trg_offboarding_case_disposition_evidence_update` keeps the preview unchanged after the freeze, the binding inventory
   write-once, generations advancing one at a time only from no evidence or an invalidated generation, invalidations naming the current
   generation, and nothing after the report; `trg_offboarding_approval_acknowledgement_update` makes an approval's schema, acknowledgement
   and bound evidence immutable. Check constraints shape the columns. Both functions run with invoker rights and are not executable by
   PUBLIC.
+
+### 4.1 Open gap: approval rows written by a compromised Authority runtime (review M4)
+
+**Status: OPEN GAP (owner decision pending). Not an accepted risk.** The disposition evidence, its generation, the stored inventory and
+the approval rows (statement schema, acknowledgement, acknowledged digest, bound evidence digest) are stored in AuthorityDb and checked
+against one another by the Authority. The database guards stop ordinary updates of those columns, but an attacker holding the Authority
+runtime database role (or the Authority runtime itself) can insert approval rows with statement schema 2, a matching evidence digest and a
+matching generation and inventory, and the revalidation accepts them: the approvals are not individually signed by the approving
+operators' step-up, and the evidence digest is recomputed from the same writable store. Closing this needs the approvals (or the journal
+bodies that carry them) to be authenticated independently of AuthorityDb, which is the pending journal-authentication decision (M-2).
+Until that decision, this design resists a compromised **business** database (the Level 2 threat model, §4M), not a compromised
+Authority runtime role. Test `DS2aOpenGapForgedSchema2ApprovalRowsAreAcceptedByTheRevalidation` pins the current behaviour and must change
+when the gap is closed.
+
+### 4.2 Visibility of the case detail (review minor 6)
+
+The case detail, its inventory (preview, binding or open-stage) and every identifier in it (record, attachment and version ids, export job
+and authorization ids, digests) are returned only to an active platform operator through the operator assertion (Platform Console BFF →
+Authority internal endpoint, which resolves the caller as an active platform operator and journals each view as `OffboardingCaseViewed`). Organization users, including the Organization Owner, see the case status and the receipt, never the
+detail or the inventory.
 
 ## 5. Receipt
 
@@ -145,10 +174,11 @@ cases read as follows:
 
 | Case position at upgrade | Behaviour |
 |---|---|
-| Before Export | Unchanged, except that a Verify or Freeze completed before the upgrade has no stored preview (the detail view shows none). Export binds the inventory. |
-| Exported, HoldsEvaluated or Revoked, not yet authorized | AuthorizeDisposition binds the inventory from the case's bound export (the export must still be published and unrevoked) and requires the acknowledgement when content would be destroyed without transfer. |
+| Before Export | Unchanged, except that a Verify or Freeze completed before the upgrade has no stored preview (the detail view shows none). Export binds the inventory once the Authority has verified the export's retained-version evidence; until WP-D is wired into the retained-version hook the case stops at Export (`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`, nothing bound or destroyed). |
+| Exported, HoldsEvaluated or Revoked, not yet authorized | AuthorizeDisposition binds the inventory from the case's bound export (the export must still be published and unrevoked, and its retained-version evidence Authority-verified; otherwise it is refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`) and requires the acknowledgement when content would be destroyed without transfer. |
 | AuthorizeDisposition approvals open (statement schema 1) | Invalidated by the first current approval; both operators approve again on the current statement. |
 | Disposition authorized before C-255 (no evidence) | Not executable. Evidence state `RequiresReauthorization`. The next pending poll or disposition attempt fails the case closed (`DISPOSITION_EVIDENCE_MISSING`, Critical alert); no content is disposed. |
+| Disposition in flight at upgrade (the business worker mid-pass under a pre-C-255 authorization) | Refused at the worker's next class (its hold read is refused) or next item (its disposition call is refused); the disposition call or the next pending poll fails the case closed (`DISPOSITION_EVIDENCE_MISSING`, Critical alert) and nothing more is disposed. What the worker disposed before the upgrade stays disposed and appears in the retention journal; recover as below. |
 | Disposed or Retained before C-255 | Completes normally; the receipt says `NotRecordedBeforeC255`. |
 
 **Recovery for a case failed by `DISPOSITION_EVIDENCE_MISSING` or `DISPOSITION_EVIDENCE_MISMATCH`:**

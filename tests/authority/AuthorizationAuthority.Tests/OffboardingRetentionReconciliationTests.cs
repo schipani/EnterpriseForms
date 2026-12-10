@@ -206,7 +206,7 @@ public sealed class OffboardingRetentionReconciliationTests
         var service = Create(h);
         var legacy = await FencedCaseAsync(h, legacy: true);
         Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => service.PurgeRecordContentAsync(legacy, Purge(h), Guid.CreateVersion7(), Ct)));
-        Assert.Equal(AuthorityErrorCodes.NotFound, await RefusedAsync(() => service.GetAsync(h.Org, legacy, Ct)));
+        Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => service.GetAsync(h.Org, legacy, Ct))); // review M1
         Assert.Null(h.Head.ContentHeadPurgedOn);
 
         // A current case whose bound export is revoked afterwards (export binding changed): refused at execution, in the Authority.

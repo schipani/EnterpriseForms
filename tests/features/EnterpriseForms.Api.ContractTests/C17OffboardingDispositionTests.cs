@@ -133,6 +133,37 @@ public sealed class C17OffboardingDispositionTests
     }
 
     [Fact]
+    public async Task DS2aAnInvalidatedCaseStopsTheBusinessOnlyClassesBeforeTheNextClass()
+    {
+        // BL-DOCSEC-01 DS-2a (C-255, review M1): the holds are re-read before every offboarding class. A hold re-evaluation or an export
+        // revocation after the first class makes the Authority refuse (the case no longer awaits its disposition, or its evidence no longer
+        // holds): the pass stops, and nothing of the later business-only classes is deleted.
+        var w = new C16RetentionWorld();
+        var org = C16RetentionWorld.Organization;
+        var form = Guid.CreateVersion7();
+        var purged = w.AddArchivedRecord(ageDays: 1, form: form);
+        w.Store.Forms.Add((form, org));
+        var staged = "staging/" + Guid.CreateVersion7().ToString("N");
+        w.Storage.Objects.Add(staged);
+        w.Store.MigrationJobs.Add(new MemoryRetentionStore.MigrationJobRow(Guid.CreateVersion7(), org, [staged]) { ProvenanceRecordIds = [purged.FormRecordId] });
+        var user = Guid.CreateVersion7();
+        w.Store.Users.Add((user, org));
+        w.Store.SettingsTenants.Add(org);
+        Approve(w);
+        w.Authority.RefuseHoldReads = () => w.Store.Items.Any(i => i.RetentionCategoryName == RetentionCategories.OffboardingClasses[0]);
+
+        var refused = await Assert.ThrowsAsync<AuthorityClientException>(() =>
+            w.Engine.DisposeAsync(new RetentionDispositionRequest(org, Case, RetentionDispositionBases.OrganizationOffboarding, RetentionDispositionScopes.Organization, null, null, null, null), Ct));
+        Assert.Equal((409, "RETENTION_PURGE_AUTHORIZATION_CONFLICT"), (refused.HttpStatusCode, refused.ErrorCode));
+        Assert.Contains(w.Store.Items, i => i.RetentionCategoryName == RetentionCategories.ImportedRecordProvenance);
+        Assert.DoesNotContain(w.Store.Items, i => i.RetentionCategoryName != RetentionCategories.ImportedRecordProvenance && RetentionCategories.OffboardingClasses.Contains(i.RetentionCategoryName));
+        Assert.Contains(w.Store.Forms, f => f.FormDefinitionId == form);
+        Assert.Contains(org, w.Store.SettingsTenants);
+        Assert.Empty(w.Store.ErasedUsers);
+        Assert.Contains(staged, w.Storage.Objects); // the migration import jobs class (the second) did not run
+    }
+
+    [Fact]
     public async Task C17R8ARelatedFormTreeIsDisposedChildrenFirstInsteadOfLeavingTheParentForReview()
     {
         var w = new C16RetentionWorld();
