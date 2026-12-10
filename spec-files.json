@@ -509,8 +509,8 @@
     },
     {
       "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
-      "sha256": "9d3202a52fd1eff8136cb9f910f22ea60310199b139b4df8d8b6a39e37418078",
-      "bytes": 35553
+      "sha256": "26a8f3eb9279b2ad3b119dde9339b34ac2d576461a9607bd88f73f066022ebc2",
+      "bytes": 37307
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -1244,8 +1244,8 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "f36ccfef177f602fdad057cfd855756740e3cdba721314fb31a3b83580c360a2",
-      "bytes": 251772
+      "sha256": "d483f61c722d51157ed4c9b2c8a9db1f62485c8426156b4a5492239a6383bc02",
+      "bytes": 252807
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
@@ -1289,8 +1289,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "0fcf4ccc14d0dfc5b691e3128727447bc6c3f0d5ee9cc87ffa688bf40ca74a31",
-      "bytes": 17095
+      "sha256": "25fff28f5f577a88ea845ad4578a2448cb4af0e99e310967aa96a8d4cad825b6",
+      "bytes": 17254
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",

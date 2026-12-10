@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Text.Json;
+using AuthorizationAuthority.Application.Features.Exports;
+using Npgsql;
+using Xunit;
+
+namespace AuthorizationAuthority.Tests;
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D review M3 on a disposable PostgreSQL 18 with the real Authority migrations (started by
+/// <c>scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1</c>): the organization-lock hold of a governance publication's retained-version
+/// inventory, measured through the runtime store on a realistic synthetic dataset. Scenario A is a full governance publication at the
+/// record limit (2,000 records, 25 accepted revisions each, two attachments and eight field values per commit); scenario B is one record
+/// at the per-record history bound (10,000 revisions, three attachments and five field values per commit). Each inventory is the real
+/// <see cref="RetainedVersionInventory.ComputeAsync"/> (strict, default budget) inside the runtime scope that holds the organization lock.
+/// The synthetic manifest rows are bulk inserted by the administrative (superuser) connection with
+/// <c>session_replication_role = replica</c> (no content-change operation rows exist for them; check constraints still apply). Synthetic
+/// data only; Development/Testing evidence; the numbers are printed and written to the evidence directory when one is given.
+/// </summary>
+public sealed partial class JournalVerificationPostgresIntegrationTests
+{
+    private sealed record MeasuredHead(Guid FormRecordId, Guid CommittedOperationId, long ContentRevision, Dictionary<Guid, int?> Attachments);
+
+    /// <summary>Inserts <paramref name="records"/> records of <paramref name="revisions"/> commits each, <paramref name="attachments"/> attachment leaves and <paramref name="fields"/> field leaves per commit.</summary>
+    private static async Task<List<MeasuredHead>> SeedInventoryDatasetAsync(Guid org, int records, int revisions, int attachments, int fields)
+    {
+        await using var connection = new NpgsqlConnection(Admin);
+        await connection.OpenAsync(Ct);
+        async Task RunAsync(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 600 };
+            command.Parameters.AddWithValue("org", org);
+            command.Parameters.AddWithValue("records", records);
+            command.Parameters.AddWithValue("revisions", revisions);
+            command.Parameters.AddWithValue("attachments", attachments);
+            command.Parameters.AddWithValue("leaves", attachments + fields);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await RunAsync("SET session_replication_role = replica");
+        await RunAsync("DROP TABLE IF EXISTS measured_commits");
+        await RunAsync("CREATE TEMP TABLE measured_commits AS SELECT gen_random_uuid() AS record_manifest_commit_id, r.form_record_id, g::bigint AS committed_content_revision, "
+            + "gen_random_uuid() AS committed_operation_id FROM (SELECT gen_random_uuid() AS form_record_id FROM generate_series(1, @records)) r, generate_series(1, @revisions) g");
+        await RunAsync("INSERT INTO authority.record_manifest_commits (record_manifest_commit_id, organization_id, form_record_id, committed_operation_id, committed_content_revision, "
+            + "manifest_schema_version, manifest_algorithm_version, row_signature_key_version, manifest_leaf_count, manifest_root_digest, manifest_leaf_index_digest, manifest_committed_on) "
+            + "SELECT record_manifest_commit_id, @org, form_record_id, committed_operation_id, committed_content_revision, 1, 1, 1, @leaves, decode(repeat('aa', 32), 'hex'), "
+            + "decode(repeat('bb', 32), 'hex'), now() FROM measured_commits");
+        // Attachment k of a record carries version 1 + (revision - 1) / (k + 1): attachment 0 is replaced at every revision, attachment 1 at every second one, and so on.
+        await RunAsync("INSERT INTO authority.record_manifest_leaves (record_manifest_leaf_id, record_manifest_commit_id, manifest_leaf_position, manifest_item_key, manifest_item_kind_code, "
+            + "manifest_item_id, canonical_payload_digest, row_signature, manifest_leaf_digest, attachment_version_number) "
+            + "SELECT gen_random_uuid(), c.record_manifest_commit_id, k, decode(lpad(to_hex(k), 34, '0'), 'hex'), CASE WHEN k < @attachments THEN 5 ELSE 3 END, "
+            + "CASE WHEN k < @attachments THEN md5(c.form_record_id::text || ':' || k)::uuid ELSE gen_random_uuid() END, decode(repeat('01', 32), 'hex'), decode(repeat('02', 32), 'hex'), "
+            + "decode(repeat('03', 32), 'hex'), CASE WHEN k < @attachments THEN (1 + (c.committed_content_revision - 1) / (k + 1))::int ELSE NULL END "
+            + "FROM measured_commits c, generate_series(0, @leaves - 1) k");
+        await RunAsync("SET session_replication_role = origin");
+        await RunAsync("ANALYZE authority.record_manifest_commits");
+        await RunAsync("ANALYZE authority.record_manifest_leaves");
+
+        var heads = new Dictionary<Guid, MeasuredHead>();
+        await using (var command = new NpgsqlCommand(
+            "SELECT c.form_record_id, c.committed_operation_id, c.committed_content_revision, l.manifest_item_id, l.attachment_version_number FROM authority.record_manifest_commits c "
+            + "JOIN authority.record_manifest_leaves l ON l.record_manifest_commit_id = c.record_manifest_commit_id AND l.manifest_item_kind_code = 5 "
+            + "WHERE c.organization_id = @org AND c.committed_content_revision = @revisions", connection))
+        {
+            command.Parameters.AddWithValue("org", org);
+            command.Parameters.AddWithValue("revisions", (long)revisions);
+            await using var reader = await command.ExecuteReaderAsync(Ct);
+            while (await reader.ReadAsync(Ct))
+            {
+                var record = reader.GetGuid(0);
+                if (!heads.TryGetValue(record, out var head))
+                {
+                    heads[record] = head = new MeasuredHead(record, reader.GetGuid(1), reader.GetInt64(2), []);
+                }
+
+                head.Attachments[reader.GetGuid(3)] = reader.GetInt32(4);
+            }
+        }
+
+        Assert.Equal(records, heads.Count);
+        return heads.Values.ToList();
+    }
+
+    private static async Task<string> InventoryPlanAsync(Guid org, Guid formRecordId, long revision)
+    {
+        await using var connection = new NpgsqlConnection(Admin);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) SELECT c.organization_id, c.form_record_id, c.record_manifest_commit_id, c.committed_content_revision, c.committed_operation_id, "
+            + "l.manifest_item_id, l.attachment_version_number FROM authority.record_manifest_commits c JOIN authority.record_manifest_leaves l "
+            + "ON c.record_manifest_commit_id = l.record_manifest_commit_id WHERE c.organization_id = @org AND c.form_record_id = @record AND c.committed_content_revision <= @revision "
+            + "AND l.manifest_item_kind_code = 5 ORDER BY c.committed_content_revision, l.manifest_item_id LIMIT 250001", connection);
+        command.Parameters.AddWithValue("org", org);
+        command.Parameters.AddWithValue("record", formRecordId);
+        command.Parameters.AddWithValue("revision", revision);
+        var lines = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            lines.Add(reader.GetString(0));
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>One publication's inventories under the organization lock; returns the lock hold and the per-record durations (ms).</summary>
+    private static async Task<(double LockHoldMs, List<double> PerRecordMs, long Leaves, long Retained)> MeasureInventoriesAsync(Guid org, IReadOnlyList<MeasuredHead> heads)
+    {
+        var options = new ExportAuthorizationOptions();
+        var budget = RetainedVersionBudget.From(options);
+        var perRecord = new List<double>(heads.Count);
+        long retained = 0;
+        await using var scope = await RuntimeStore().BeginScopeAsync(Ct);
+        var hold = Stopwatch.StartNew();
+        Assert.NotNull(await scope.LockOrganizationAsync(org, Ct));
+        foreach (var head in heads)
+        {
+            var started = Stopwatch.GetTimestamp();
+            var result = await RetainedVersionInventory.ComputeAsync(scope, org, head.FormRecordId, head.CommittedOperationId, head.ContentRevision, head.Attachments, strict: true,
+                options.MaximumRetainedVersionHistoryCommits, budget, Ct);
+            perRecord.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            Assert.Null(result.Failure);
+            retained += result.Retained.Count;
+        }
+
+        hold.Stop();
+        return (hold.Elapsed.TotalMilliseconds, perRecord, budget.LeavesRead, retained);
+    }
+
+    private static double InventoryPercentile(List<double> values, double percentile)
+    {
+        var ordered = values.Order().ToList();
+        return ordered[(int)Math.Min(ordered.Count - 1, Math.Ceiling(percentile * ordered.Count) - 1)];
+    }
+
+    [Fact]
+    public async Task DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset()
+    {
+        Require();
+        var report = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        // Scenario A: a governance publication at the record limit.
+        var publication = await DocSecOrganizationAsync();
+        var seeding = Stopwatch.StartNew();
+        var heads = await SeedInventoryDatasetAsync(publication, records: 2000, revisions: 25, attachments: 2, fields: 8);
+        seeding.Stop();
+        var runs = new List<Dictionary<string, object?>>();
+        for (var run = 1; run <= 3; run++)
+        {
+            var (hold, perRecord, leaves, retained) = await MeasureInventoriesAsync(publication, heads);
+            Assert.Equal(heads.Count * (24 + 12), retained); // attachment 0: versions 1..24 retained; attachment 1: 1..12
+            Assert.Equal(heads.Count * 25L * 2, leaves);
+            runs.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["run"] = run, ["lock_hold_ms"] = Math.Round(hold, 1), ["per_record_p50_ms"] = Math.Round(InventoryPercentile(perRecord, 0.5), 3),
+                ["per_record_p95_ms"] = Math.Round(InventoryPercentile(perRecord, 0.95), 3), ["per_record_max_ms"] = Math.Round(perRecord.Max(), 3), ["attachment_leaves_read"] = leaves, ["retained_versions"] = retained,
+            });
+        }
+
+        report["scenario_a"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["records"] = heads.Count, ["revisions_per_record"] = 25, ["attachments_per_record"] = 2, ["field_leaves_per_commit"] = 8,
+            ["commits"] = heads.Count * 25, ["leaf_rows"] = heads.Count * 25 * 10, ["seed_ms"] = seeding.ElapsedMilliseconds, ["runs"] = runs,
+            ["plan_one_record"] = await InventoryPlanAsync(publication, heads[0].FormRecordId, heads[0].ContentRevision),
+        };
+
+        // Scenario B: one record at the per-record history bound.
+        var bound = await DocSecOrganizationAsync();
+        var longHead = (await SeedInventoryDatasetAsync(bound, records: 1, revisions: 10_000, attachments: 3, fields: 5)).Single();
+        var single = new List<Dictionary<string, object?>>();
+        for (var run = 1; run <= 3; run++)
+        {
+            var (hold, _, leaves, retained) = await MeasureInventoriesAsync(bound, [longHead]);
+            Assert.Equal(30_000, leaves);
+            Assert.Equal((10_000 - 1) + (5_000 - 1) + (3_334 - 1), retained);
+            single.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["run"] = run, ["lock_hold_ms"] = Math.Round(hold, 1), ["attachment_leaves_read"] = leaves, ["retained_versions"] = retained });
+        }
+
+        report["scenario_b"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["records"] = 1, ["revisions"] = 10_000, ["attachments"] = 3, ["field_leaves_per_commit"] = 5, ["leaf_rows"] = 80_000, ["runs"] = single,
+            ["plan"] = await InventoryPlanAsync(bound, longHead.FormRecordId, longHead.ContentRevision),
+        };
+
+        var json = JsonSerializer.Serialize(report, IndentedJson);
+        Console.WriteLine(json);
+        TestContext.Current.SendDiagnosticMessage(json);
+        if (Environment.GetEnvironmentVariable("SECBL01_EVIDENCE_DIR") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "docsec-retained-inventory-measurement.json"), json, Ct);
+        }
+    }
+}

@@ -261,8 +261,26 @@ The Authority no longer checks that the commits 1 … R are contiguous during th
 caught by the record history check (§4.1) when history is exported and is otherwise not detected by the inventory (a residual: a
 commit row deleted from AuthorityDb also removes its leaves from the inventory; AuthorityDb is the trusted store, outside the
 hostile-BusinessDb threat model). The previous
-fixed 10 000-commit read of the publication check is removed. Measured lock hold time (disposable PostgreSQL gate,
-`DocSecRetainedInventoryLockHoldMeasurement`): see the WP-D review report.
+fixed 10 000-commit read of the publication check is removed.
+
+Measured lock hold time (review M3; disposable PostgreSQL 18 gate, test
+`JournalVerificationPostgresIntegrationTests.DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset`, local Docker on a
+developer workstation, 2026-12-09; Development/Testing evidence, not a staging or production measurement). The test times the
+organization lock plus the inventory of every record, as publication runs it (strict, default budget); it does not time the rest of
+publication.
+
+| Scenario | Data | Lock hold, 3 runs (ms) | Per record p50 / p95 / max (ms) |
+|---|---|---|---|
+| A: the governance maximum (2 000 records) | 2 000 records × 25 revisions × (2 attachments + 8 fields): 50 000 commits, 500 000 leaves; 100 000 attachment leaves read, 72 000 retained versions | 27 210 / 19 132 / 29 760 | 6.2–8.2 / 17.8–23.7 / 66–870 |
+| B: one long history | 1 record × 10 000 revisions (the per-record bound) × (3 attachments + 5 fields): 80 000 leaves; 30 000 attachment leaves read, 18 331 retained versions | 4 116 / 1 790 / 573 | (one record) |
+
+The query plan for one scenario A record uses `uq_manifest_record_revision` and `ix_manifest_leaf_attachment` (0.5 ms, 153 buffer
+hits); in scenario B it reads the 30 000 attachment leaves in 140 ms. Most of the lock hold is per-record overhead outside the query
+(about 10–15 ms per record on average). **Residual (open):** a publication at the 2 000-record maximum with documents holds the
+organization lock for about 20–30 s on this workstation, longer than the 10 s business API timeout recorded for other organization-lock
+holders (IX-4 R-33); other Authority commands of that organization wait during that time. Staging measurement and, if confirmed,
+a reduction (for example a lower governance record maximum for document exports, or inventory outside the lock with a revision
+re-check) are open and need an owner decision.
 
 ### 4.4 Legacy attachment leaves (operational impact)
 

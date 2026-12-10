@@ -256,6 +256,8 @@ class AllowlistFile(unittest.TestCase):
         # 212 -> 214 store skips, 232 -> 234 in total.
         # BL-DOCSEC-01 DS-2a WP-D (C-255): one more DocSec database test (the published document inventory), 214 -> 215 store skips,
         # 234 -> 235 in total.
+        # BL-DOCSEC-01 DS-2a WP-D review M3 (C-255): the retained-inventory lock-hold measurement test, 215 -> 216 store skips,
+        # 235 -> 236 in total.
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)
@@ -287,8 +289,8 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 16, "secbl01_stores": 215, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
-        self.assertEqual(235, len(allowed))
+        self.assertEqual({"vault": 16, "secbl01_stores": 216, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(236, len(allowed))
 
 
 if __name__ == "__main__":
