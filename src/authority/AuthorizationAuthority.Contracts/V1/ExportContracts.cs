@@ -95,6 +95,35 @@ public sealed record ExportAuthorizationCheckRequest(Guid OrganizationId, string
 /// <summary>Body of the download check route only: the consumed single-use download authorization the re-check is bound to.</summary>
 public sealed record ExportDownloadCheckRequest(Guid OrganizationId, string SessionDigestBase64, Guid ExportDownloadAuthorizationId);
 
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (C-255): body of the retained-version inventory route of a governance export (generation binding): one
+/// resolved record at its exported committed operation.
+/// </summary>
+public sealed record ExportRetainedVersionInventoryRequest(Guid OrganizationId, string SessionDigestBase64, Guid FormRecordId, Guid CommittedOperationId);
+
+/// <summary>
+/// One retained document version the export must carry (included or, for a Protected document, withheld) and the latest accepted earlier
+/// commit that carries it. <paramref name="RemovedFromHead"/> (review M1): the attachment is no longer on the exported head (soft-deleted
+/// or unlinked); the version is carried and classified <c>RemovedFromHead</c>.
+/// </summary>
+public sealed record ExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision, bool RemovedFromHead = false);
+
+/// <summary>One earlier accepted revision a MigrationPackage with record history must carry.</summary>
+public sealed record ExportHistoryRevisionReference(long ContentRevision, Guid CommittedOperationId);
+
+/// <summary>
+/// WP-D: the Authority's expected inventory of one record of a governance export, from Authority state only: the current version of each
+/// attachment of the exported head, every retained version (accepted on an attachment leaf of an earlier commit, not disposed by an
+/// approved retention purge), every non-disposed accepted version of an attachment no longer on the head (review M1) and, with record history, exactly the earlier revisions the package must carry (newest first kept, ascending).
+/// </summary>
+public sealed record ExportRetainedVersionInventory(
+    Guid FormRecordId,
+    Guid CommittedOperationId,
+    long ContentRevision,
+    IReadOnlyList<ExportRetainedDocumentVersion> RetainedVersions,
+    IReadOnlyList<ExportHistoryRevisionReference> HistoryRevisions,
+    Guid CorrelationId);
+
 /// <summary>One committed artifact part (sequence from 1, attempt id, SHA-256 of its ciphertext, lower-case hex).</summary>
 public sealed record ExportArtifactPart(int PartSequence, Guid PartAttemptId, string CiphertextSha256Hex);
 

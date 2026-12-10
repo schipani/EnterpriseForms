@@ -704,6 +704,9 @@ public sealed class CommandPlannerTests
 
         public Task<List<RecordManifestCommit>> GetManifestCommitsAsync(Guid organizationId, Guid formRecordId, long afterRevision, int limit, CancellationToken ct) => Task.FromResult(new List<RecordManifestCommit>());
 
+        public Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken ct) => Task.FromResult(new List<RecordAttachmentLeaf>());
+        public Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken ct) => Task.FromResult(ManifestRevisionSummary.None);
+
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken ct) => Task.FromResult(new List<ContentChangeOperation>());
 
         public Task<IdentityBinding?> FindIdentityBindingByIdAsync(Guid identityBindingId, CancellationToken ct) => Task.FromResult(Bindings.FirstOrDefault(b => b.IdentityBindingId == identityBindingId));

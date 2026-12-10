@@ -17,8 +17,13 @@ public sealed record ExportRecordValueV1(
     Guid? FieldOptionId,
     string? OptionLabel);
 
-/// <summary>An exported document version of a record entry.</summary>
-public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string EntryName, string ContentType, long ByteLength, string Sha256, bool RetainedVersion);
+/// <summary>
+/// An exported document version of a record entry. BL-DOCSEC-01 DS-2a WP-D review M1: <paramref name="RemovedFromHead"/> is true for a
+/// version of an attachment no longer on the record's exported head (governance packages only; written only when true, so every other
+/// entry keeps its earlier bytes). An importer never makes such a version a live attachment of the imported record.
+/// </summary>
+public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string EntryName, string ContentType, long ByteLength, string Sha256, bool RetainedVersion,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? RemovedFromHead = null);
 
 /// <summary>
 /// <c>records/{formRecordId}.json</c> (WP-0 §3.1): the record header, form version, content revision and committed operation, the authorized

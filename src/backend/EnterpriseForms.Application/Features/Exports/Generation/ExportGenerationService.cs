@@ -150,6 +150,18 @@ public sealed class ExportGenerationService(
             await InvalidateAsync(context, job.ExportJobId, ex.Failure, cancellationToken).ConfigureAwait(false);
             throw Invalidated();
         }
+        catch (ExportRetainedVersionEvidenceException ex)
+        {
+            // BL-DOCSEC-01 DS-2a WP-D (C-255): a record whose retained versions cannot be proven complete (a legacy attachment leaf without
+            // a version number, or a history beyond the configured bound) fails the governance export closed: nothing is inferred or repaired.
+            await FailAsync(context, job.ExportJobId, ex.Code, cancellationToken).ConfigureAwait(false);
+            throw new BusinessException(ex.Code, 422, ex.Code switch
+            {
+                AuthorityExportErrorCodes.RetainedVersionEvidenceMissing => "a record has a document accepted before document versions were recorded; the package cannot prove that it carries every retained version, so the export failed",
+                AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded => "the export's earlier document versions exceed the configured inventory budget; the export failed",
+                _ => "a record's accepted history is longer than the retained-version bound; the export failed",
+            });
+        }
         catch (ExportScopeTooLargeException)
         {
             await FailAsync(context, job.ExportJobId, ExportErrorCodes.ArtifactTooLarge, cancellationToken).ConfigureAwait(false);
@@ -242,7 +254,13 @@ public sealed class ExportGenerationService(
                 break;
             }
 
-            var content = await source.ReadAsync(context, new ExportRecordRequest(record.FormRecordId, record.ExportedCommittedOperationId, job.DocumentsIncluded, selection), cancellationToken).ConfigureAwait(false);
+            // BL-DOCSEC-01 DS-2a WP-D (C-255): a governance export carries exactly the Authority's retained-version inventory and history
+            // revisions of each record (never a set derived from BusinessDb staged rows); publication re-computes and compares them.
+            var retained = job.IsGovernance && (job.DocumentsIncluded || job.RecordHistoryIncluded)
+                ? await RetainedInventoryAsync(context, job, record, cancellationToken).ConfigureAwait(false)
+                : null;
+            var content = await source.ReadAsync(context, new ExportRecordRequest(record.FormRecordId, record.ExportedCommittedOperationId, job.DocumentsIncluded, selection,
+                retained?.RetainedVersions.Select(v => new ExportRequiredRetainedVersion(v.FileAttachmentId, v.VersionNumber, v.SourceCommittedOperationId, v.RemovedFromHead)).ToList()), cancellationToken).ConfigureAwait(false);
             if (content.FormRecordId != record.FormRecordId || content.FormDefinitionId != record.FormDefinitionId || content.CommittedOperationId != record.ExportedCommittedOperationId
                 || content.ContentRevision != record.ExportedContentRevision)
             {
@@ -280,7 +298,13 @@ public sealed class ExportGenerationService(
 
                 if (!release.Released && ExportDocumentWithholding.Withholds(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
                 {
-                    withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber));
+                    // WP-D review M2: a withheld version's stored ciphertext must exist and match its Authority-verified row (checked without
+                    // decryption); otherwise the record fails as an integrity failure with an incident, never listed as withheld.
+                    await source.VerifyWithheldContentAsync(context, document.Handle, cancellationToken).ConfigureAwait(false);
+                    withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber) with
+                    {
+                        HeadDisposition = document.RemovedFromHead ? ExportManifestJsonV1.HeadDispositionRemovedFromHead : null,
+                    });
                     continue;
                 }
 
@@ -309,7 +333,8 @@ public sealed class ExportGenerationService(
                     throw new ExportRecordException(ExportRecordFailures.Integrity, "DOCUMENT_DUPLICATED", record.FormRecordId);
                 }
 
-                entryDocuments.Add(new ExportRecordDocumentV1(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, name, document.ContentType, document.ByteLength, document.Sha256Hex, document.RetainedVersion));
+                entryDocuments.Add(new ExportRecordDocumentV1(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, name, document.ContentType, document.ByteLength, document.Sha256Hex, document.RetainedVersion,
+                    document.RemovedFromHead ? true : null));
             }
 
             var principals = new List<ExportPrincipalClaimV1>();
@@ -342,7 +367,15 @@ public sealed class ExportGenerationService(
             {
                 // Phase C17 (format §8): each earlier revision verified through the Authority's historic path before it is written.
                 histories = [];
-                foreach (var revision in await source.ReadHistoryAsync(context, record.FormRecordId, content.ContentRevision, options.MaximumHistoryRevisionsPerRecord, cancellationToken).ConfigureAwait(false))
+                var revisions = await source.ReadHistoryAsync(context, record.FormRecordId, content.ContentRevision, retained?.HistoryRevisions.Count ?? options.MaximumHistoryRevisionsPerRecord, cancellationToken).ConfigureAwait(false);
+                if (retained is not null && !revisions.Select(r => (r.ContentRevision, r.CommittedOperationId)).SequenceEqual(retained.HistoryRevisions.Select(r => (r.ContentRevision, r.CommittedOperationId))))
+                {
+                    // WP-D: the history is exactly the Authority's revisions (format §4); a subset or an extra one is never published.
+                    await IncidentAsync(context, "EXPORT_HISTORY_INVENTORY_MISMATCH", ExportIncidentSources.Generation, cancellationToken).ConfigureAwait(false);
+                    throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_INVENTORY_MISMATCH", record.FormRecordId);
+                }
+
+                foreach (var revision in revisions)
                 {
                     var actor = revision.ActorUserId is { } actorId ? new ExportPrincipalClaimV1("User", actorId) : null;
                     if (actor is not null)
@@ -385,7 +418,8 @@ public sealed class ExportGenerationService(
                 content.CompleteProjection, content.MerkleRootHex, content.LeafCount,
                 content.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList(),
                 released.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex,
-                    releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision)).ToList(),
+                    releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision,
+                    d.RemovedFromHead ? ExportManifestJsonV1.HeadDispositionRemovedFromHead : null)).ToList(),
                 content.Documents.Select(d => d.FieldDefinitionId).Distinct().ToList(), children, entries,
                 content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList(),
                 histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null,
@@ -635,6 +669,12 @@ public sealed class ExportGenerationService(
             publication = await authority.BindPublicationAsync(context.ToDelegatedUser(), job.AuthorityExportAuthorizationId!.Value,
                 new AuthorityBindExportPublicationRequest(context.OrganizationId, session, Convert.ToBase64String(manifestBytes), partList.Select(p => new AuthorityExportArtifactPart(p.PartSequence, p.PartAttemptId, p.CiphertextSha256)).ToList(), contentSha256), cancellationToken).ConfigureAwait(false);
         }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded)
+        {
+            // Review M3: the publication's aggregate retained-version budget is exhausted (the Authority revoked the export): final failure
+            // with the actionable code, never a partial package.
+            throw new ExportRetainedVersionEvidenceException(ex.ErrorCode, Guid.Empty);
+        }
         catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityExportErrorCodes.ManifestRejected or AuthorityExportErrorCodes.PublicationConflict)
         {
             throw new ExportRecordException(ex.ErrorCode == AuthorityExportErrorCodes.ManifestRejected ? ExportInvalidationReasons.ManifestRejected : ExportInvalidationReasons.PublicationConflict, ex.ErrorCode);
@@ -880,7 +920,7 @@ public sealed class ExportGenerationService(
                     layoutDigests.GetValueOrDefault(v.FormVersionId))).ToList())).ToList();
         _ = records;
         return (new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, grant.TargetApprovedByUserId,
-            job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount), definitions);
+            job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount, RetainedVersionsComplete: true), definitions);
     }
 
     private async Task<(string Sha256, long Length)> CsvDigestAsync(ExportJob job, IReadOnlyList<ExportJobPart> committed, ExportCsvRenderer renderer, IReadOnlyList<ExportIndexRecordV1> ordered, CancellationToken cancellationToken)
@@ -947,6 +987,45 @@ public sealed class ExportGenerationService(
         {
             throw ExportErrorCodes.Map(ex);
         }
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D (C-255): the Authority's retained-version inventory of one record of a governance export, at the record's
+    /// exported operation and revision. Missing version evidence and the history bound fail the export (final); a content change invalidates
+    /// it; an inconsistent or quarantined history is an integrity failure; every other refusal is handled as the generation check's.
+    /// </summary>
+    private async Task<AuthorityExportRetainedVersionInventory> RetainedInventoryAsync(RequestContext context, ExportJob job, ExportJobRecord record, CancellationToken cancellationToken)
+    {
+        AuthorityExportRetainedVersionInventory inventory;
+        try
+        {
+            inventory = await authority.GetRetainedVersionInventoryAsync(context.ToDelegatedUser(), job.AuthorityExportAuthorizationId!.Value,
+                new AuthorityExportRetainedVersionInventoryRequest(context.OrganizationId, ExportJobLifecycle.RequireSession(context), record.FormRecordId, record.ExportedCommittedOperationId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityExportErrorCodes.RetainedVersionEvidenceMissing or AuthorityExportErrorCodes.RetainedVersionInventoryBoundExceeded
+            or AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded)
+        {
+            throw new ExportRetainedVersionEvidenceException(ex.ErrorCode, record.FormRecordId);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == "CONTENT_REVISION_CONFLICT")
+        {
+            throw new ExportRecordException(ExportRecordFailures.ContentChanged, "HEAD_CHANGED", record.FormRecordId, ex);
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 423 || ex.ErrorCode == "INTEGRITY_QUARANTINE")
+        {
+            throw new ExportRecordException(ExportRecordFailures.Integrity, ex.ErrorCode, record.FormRecordId, ex);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (inventory.FormRecordId != record.FormRecordId || inventory.CommittedOperationId != record.ExportedCommittedOperationId || inventory.ContentRevision != record.ExportedContentRevision)
+        {
+            throw new ExportRecordException(ExportRecordFailures.ContentChanged, "RECORD_IDENTITY_CHANGED", record.FormRecordId);
+        }
+
+        return inventory;
     }
 
     private async Task<Exception> CheckRefusedAsync(RequestContext context, ExportJob job, AuthorityClientException ex, CancellationToken cancellationToken)

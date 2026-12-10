@@ -47,6 +47,21 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     public List<RecordManifestCommit> Commits { get; } = [];
     public List<RecordManifestLeaf> ManifestLeaves { get; } = [];
 
+    /// <summary>BL-DOCSEC-01 DS-2a WP-D (review M3): how many attachment-leaf inventory queries ran (one per record is the contract).</summary>
+    public int AttachmentLeafQueryCount { get; set; }
+
+    /// <summary>WP-D round-2 minor 1: the revision-summary (contiguity) queries served.</summary>
+    public int RevisionSummaryQueryCount { get; set; }
+
+    /// <summary>WP-D test hook: rewrites the rows the attachment-leaf query returns (simulates a store returning a foreign or inconsistent row).</summary>
+    public Func<List<RecordAttachmentLeaf>, List<RecordAttachmentLeaf>>? AttachmentLeafRowsHook { get; set; }
+
+    /// <summary>WP-D: set while a scope holds the organization lock (cleared when it is disposed); lets a test assert that work ran outside the lock.</summary>
+    public int OrganizationLocksHeld { get; set; }
+
+    /// <summary>WP-D: runs when the locked publication re-counts the accepted attachment-version dispositions (under the organization lock).</summary>
+    public Action? DispositionCountsHook { get; set; }
+
     public List<ContentItemIdentity> ItemIdentities { get; } = [];
 
     /// <summary>E3-M2e: the data-key ledger. Emulates the global unique identifier and the P-1 binding guard (the real behaviour is PostgreSQL-only, gate E3-M2e-1).</summary>
@@ -187,6 +202,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.DataGovernanceGrants.Where(g => g.OrganizationId == organizationId || g.TargetOrganizationId == organizationId).OrderByDescending(g => g.GrantRequestedOn).Take(limit).ToList());
 
         public void AddGrant(DataGovernanceGrant grant) => owner.DataGovernanceGrants.Add(grant);
+
+        public Task<PublishedExportDocumentInventory?> GetPublishedExportDocumentInventoryAsync(Guid organizationId, Guid exportAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(PublishedExportDocumentInventory.Of(owner.ExportAuthorizations.FirstOrDefault(a => a.ExportAuthorizationId == exportAuthorizationId), organizationId));
     }
 
     /// <summary>Phase C17: data-governance grants (tracked by reference).</summary>
@@ -223,6 +241,14 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.FormRecordId == formRecordId).ToList());
 
         public void AddDisposition(AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition disposition) => owner.RecordContentDispositions.Add(disposition);
+
+        public Task<Dictionary<Guid, int>> GetAttachmentDispositionCountsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken)
+        {
+            owner.DispositionCountsHook?.Invoke();
+            return Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && formRecordIds.Contains(d.FormRecordId)
+                && d.DispositionKindName == AuthorizationAuthority.Domain.Features.Retention.RecordContentDispositionKinds.AttachmentVersionDisposed)
+                .GroupBy(d => d.FormRecordId).ToDictionary(g => g.Key, g => g.Count()));
+        }
 
         public Task<List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken) =>
             Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.DispositionKindName == dispositionKindName).ToList());
@@ -999,6 +1025,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
+        private bool lockHeld;
+
         protected InMemoryAuthorityStore Store => s;
 
         // Phase C16 (SD-1, PG-057): the same filters, order and limits as the PostgreSQL store.
@@ -1051,7 +1079,16 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IRetentionAuthorityStore Retention => s.RetentionStore;
         public IOrganizationOffboardingStore OrganizationOffboarding => s.OffboardingStore;
 
-        public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
+        public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            if (!lockHeld)
+            {
+                lockHeld = true;
+                s.OrganizationLocksHeld++;
+            }
+
+            return Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
+        }
 
         public Task RequireContentAcceptanceFloorAsync(CancellationToken cancellationToken)
         {
@@ -1333,6 +1370,28 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public Task<List<RecordManifestCommit>> GetManifestCommitsAsync(Guid organizationId, Guid formRecordId, long afterRevision, int limit, CancellationToken cancellationToken) =>
             Task.FromResult(s.Commits.Where(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision > afterRevision).OrderBy(c => c.CommittedContentRevision).Take(limit).ToList());
+
+        public Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken)
+        {
+            var rows = (from c in s.Commits
+                        where c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision
+                        join l in s.ManifestLeaves on c.RecordManifestCommitId equals l.RecordManifestCommitId
+                        where l.ManifestItemKindCode == 5
+                        orderby c.CommittedContentRevision, l.ManifestItemId
+                        select new RecordAttachmentLeaf(c.OrganizationId, c.FormRecordId, c.RecordManifestCommitId, c.CommittedContentRevision, c.CommittedOperationId, l.ManifestItemId, l.AttachmentVersionNumber))
+                .Take(limit).ToList();
+            s.AttachmentLeafQueryCount++;
+            return Task.FromResult(s.AttachmentLeafRowsHook?.Invoke(rows) ?? rows);
+        }
+
+        public Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken cancellationToken)
+        {
+            var revisions = s.Commits.Where(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision)
+                .Select(c => c.CommittedContentRevision).ToList();
+            var summary = revisions.Count == 0 ? ManifestRevisionSummary.None : new ManifestRevisionSummary(revisions.Count, revisions.Min(), revisions.Max());
+            s.RevisionSummaryQueryCount++;
+            return Task.FromResult(summary);
+        }
 
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken) =>
             Task.FromResult(s.Operations.Where(o => contentChangeOperationIds.Contains(o.ContentChangeOperationId)).ToList());
@@ -1742,6 +1801,15 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             return Task.CompletedTask;
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            if (lockHeld)
+            {
+                lockHeld = false;
+                s.OrganizationLocksHeld--;
+            }
+
+            return ValueTask.CompletedTask;
+        }
     }
 }

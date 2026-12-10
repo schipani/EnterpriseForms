@@ -44,17 +44,24 @@ public sealed record ExportManifestV1(
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-254; proposal §5.5, §10.3, OD-DS-11b, OD-DS-11c): one document version the export withholds. Its content is not in
-/// the archive (never decrypted, never read from storage); its identity, its level and registration revision as the Authority's
+/// the archive (never decrypted; WP-D review M2: its stored ciphertext is only checked against its verified row); its identity, its level and registration revision as the Authority's
 /// content-release decision reported them, and the reason are listed so the package is honestly partial. The Authority re-verifies every
 /// listed item at publication (refused-as-withheld by its release decision, its level and registration revision unchanged) and checks that
 /// the included and withheld documents together are exactly the authorized document set. A <c>MigrationPackage</c> keeps the level here
 /// (the content is withheld). <paramref name="WithheldReasonCode"/> is <see cref="ExportManifestJsonV1.WithheldReasonPinRequired"/>.
+/// BL-DOCSEC-01 DS-2a WP-D review M1: <paramref name="HeadDisposition"/> is <see cref="ExportManifestJsonV1.HeadDispositionRemovedFromHead"/>
+/// for a version of an attachment no longer on the record's exported head (schema 3 only), absent otherwise.
 /// </summary>
-public sealed record ExportManifestWithheldDocumentV1(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string DocumentSecurityLevel, long RegistrationRevision, string WithheldReasonCode);
+public sealed record ExportManifestWithheldDocumentV1(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string DocumentSecurityLevel, long RegistrationRevision, string WithheldReasonCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HeadDisposition = null);
 
 /// <summary>
 /// Schema 3 (Phase C17, <c>docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md</c> §4): the data-governance grant a
 /// <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export executed. The Authority checks every member against the grant it holds.
+/// BL-DOCSEC-01 DS-2a WP-D round-2 N3: <paramref name="RetainedVersionsComplete"/> is <c>true</c> in every governance manifest the Authority
+/// publishes since WP-D (C-255): the Authority required the included and withheld document versions to equal its retained-version inventory
+/// exactly before signing. A package without it (published before WP-D) proves nothing about absent versions; the member is absent there,
+/// so such a manifest serializes to exactly its earlier bytes.
 /// </summary>
 public sealed record ExportManifestGovernanceV3(
     Guid DataGovernanceGrantId,
@@ -64,7 +71,8 @@ public sealed record ExportManifestGovernanceV3(
     Guid? TargetOrganizationId,
     Guid? TargetApprovedByUserId,
     bool RecordHistoryIncluded,
-    int ExcludedChallengedRecordCount);
+    int ExcludedChallengedRecordCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RetainedVersionsComplete = null);
 
 /// <summary>Schema 3: one exported form definition entry and its published versions (ascending version number).</summary>
 public sealed record ExportManifestDefinitionV3(Guid FormDefinitionId, string EntryName, IReadOnlyList<ExportManifestDefinitionVersionV3> Versions);
@@ -136,11 +144,14 @@ public sealed record ExportManifestDocumentReferenceV1(Guid FileAttachmentId, in
 /// revision the Authority's content-release decision reported when the document was exported; an export download names them and the
 /// Authority refuses with <c>EXPORT_DOCUMENT_SECURITY_CHANGED</c> when they no longer hold. Both are present or both absent (absent in a
 /// manifest written before the feature, which therefore serializes to exactly its earlier bytes). They are a staleness check that can only
-/// refuse, never a claim the Authority relies on to release.
+/// refuse, never a claim the Authority relies on to release. BL-DOCSEC-01 DS-2a WP-D review M1: <paramref name="HeadDisposition"/> is
+/// <see cref="ExportManifestJsonV1.HeadDispositionRemovedFromHead"/> for a version of an attachment no longer on the record's exported head
+/// (soft-deleted or unlinked; schema 3 only, the Authority checks it against its inventory), absent otherwise.
 /// </remarks>
 public sealed record ExportManifestDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FormRecordId, string ContentType, long ByteLength, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DocumentSecurityLevel = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RegistrationRevision = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RegistrationRevision = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HeadDisposition = null);
 
 /// <summary>One archive entry (name built from ids), its plaintext SHA-256 and length.</summary>
 public sealed record ExportManifestEntryV1(string EntryName, string Sha256, long ByteLength);
@@ -176,6 +187,12 @@ public static partial class ExportManifestJsonV1
 
     /// <summary>BL-DOCSEC-01 DS-2a: the one reason a document is withheld (a Protected document is never exported, OD-DS-11b, OD-DS-11c).</summary>
     public const string WithheldReasonPinRequired = "DOCUMENT_PIN_REQUIRED";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D review M1: the one head disposition a document (included or withheld) may carry: a version of an attachment
+    /// no longer on the record's exported head. Schema 3 (governance) only; absent for every other document.
+    /// </summary>
+    public const string HeadDispositionRemovedFromHead = "RemovedFromHead";
 
     public const string InvariantValueFormat = "Invariant";
 
@@ -221,6 +238,7 @@ public static partial class ExportManifestJsonV1
         RequireVersionShape(manifest);
         RequireDocumentSecurityShape(manifest);
         RequireWithheldShape(manifest);
+        RequireHeadDispositionShape(manifest);
         return manifest;
     }
 
@@ -285,6 +303,17 @@ public static partial class ExportManifestJsonV1
             {
                 throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: a document's security level and registration revision must both be present and valid, or both absent");
             }
+        }
+    }
+
+    /// <summary>WP-D review M1: a head disposition is absent or <see cref="HeadDispositionRemovedFromHead"/>, and only in schema 3.</summary>
+    private static void RequireHeadDispositionShape(ExportManifestV1 manifest)
+    {
+        var dispositions = (manifest.Documents ?? []).Where(d => d is not null).Select(d => d.HeadDisposition)
+            .Concat((manifest.WithheldDocuments ?? []).Where(w => w is not null).Select(w => w.HeadDisposition)).Where(h => h is not null).ToList();
+        if (dispositions.Count > 0 && (manifest.SchemaVersion != SchemaVersion3 || dispositions.Any(h => h != HeadDispositionRemovedFromHead)))
+        {
+            throw new IntegrityFormatException(IntegrityFormatErrorCode.TypeMismatch, "export manifest: a document head disposition is RemovedFromHead, in schema 3 only");
         }
     }
 
