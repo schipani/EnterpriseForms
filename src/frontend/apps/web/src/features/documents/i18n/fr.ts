@@ -69,7 +69,7 @@ export const fr = {
   "documents.state.notInManifest": "Absent du manifeste vérifié",
   "documents.versionState.Current": "Actuelle",
   "documents.versionState.Previous": "Précédente",
-  "documents.versionState.Processed": "Traitée (non validée)",
+  "documents.versionState.Processed": "Non ajoutée à la fiche : elle ne peut pas être téléchargée",
   "documents.actions.versions": "Versions",
   "documents.actions.replace": "Remplacer",
   "documents.actions.remove": "Retirer",

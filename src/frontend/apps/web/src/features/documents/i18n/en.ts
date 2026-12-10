@@ -69,7 +69,7 @@ export const en = {
   "documents.state.notInManifest": "Not in verified manifest",
   "documents.versionState.Current": "Current",
   "documents.versionState.Previous": "Previous",
-  "documents.versionState.Processed": "Processed (not committed)",
+  "documents.versionState.Processed": "Not added to the record: it cannot be downloaded",
   "documents.actions.versions": "Versions",
   "documents.actions.replace": "Replace",
   "documents.actions.remove": "Remove",
