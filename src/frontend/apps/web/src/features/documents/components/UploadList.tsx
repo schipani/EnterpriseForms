@@ -95,9 +95,13 @@ export function UploadList({ items, rejections, waitingLong, canUnlockTarget, ha
     <section aria-label={t("documents.uploads.heading")} className="flex flex-col gap-2">
       <h3 className="flex flex-wrap items-baseline gap-x-2 font-semibold">
         {t("documents.uploads.heading")}
-        {summary ? <span className="text-sm font-normal text-muted">{summary}</span> : null}
+        {summary ? (
+          <span aria-hidden="true" className="text-sm font-normal text-muted">
+            {summary}
+          </span>
+        ) : null}
       </h3>
-      {/* One polite announcement of the counts instead of every row's progress. */}
+      {/* One polite announcement of the counts instead of every row's progress (the visible copy above is hidden from screen readers so it is read once). */}
       <p role="status" className="sr-only">
         {summary}
       </p>

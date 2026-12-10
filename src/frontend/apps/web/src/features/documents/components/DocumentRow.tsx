@@ -43,7 +43,7 @@ export function FileName({ name, className = "" }: { name: string; className?: s
   }, [name, expanded]);
   return (
     <span className="flex min-w-0 flex-col items-start">
-      <span ref={ref} title={name} className={`block max-w-full font-medium leading-snug [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2 sm:line-clamp-none"} ${className}`}>
+      <span ref={ref} title={name} className={`max-w-full font-medium leading-snug [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2 sm:line-clamp-none"} ${className}`}>
         {name}
       </span>
       {clamped || expanded ? (
