@@ -143,6 +143,19 @@ public sealed partial class ExportAuthorizationService
                 correlationId, cancellationToken).ConfigureAwait(false);
         }
 
+        // WP-D round-2 N7: content commits do not take the organization lock, so every exported head is read again immediately before
+        // signing (still under the lock, read committed): a head that moved since validation began (another operation or revision, a
+        // quarantine or a missing head) refuses the publication as CONTENT_CHANGED instead of certifying it. A commit accepted after this
+        // re-check and before the publication commits is not detected; it cannot alter what is certified (the inventory at or below each
+        // exported revision is immutable, and retention disposals take the organization lock).
+        if (await ExportedHeadsMovedAsync(scope, state.OrganizationId, manifest!, cancellationToken).ConfigureAwait(false))
+        {
+            Revoke(scope, state, authorization, ExportRevocationReasons.ManifestRejected, ExportRevokers.Authority, now, correlationId);
+            throw await RefuseLockedAsync(scope, state, authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, operation,
+                new AuthorityException(ExportErrorCodes.ManifestRejected, 422, false, RetainedVersionReasons.ContentChanged), authorization.ExportScopeKindName, authorization.ScopeDigest,
+                authorization.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+
         var publishedOn = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMillisecond), TimeSpan.Zero);
         var statement = new ExportManifestStatementV1(state.OrganizationId, authorization.ExportJobId, authorization.ExportAuthorizationId, authorization.RequestedByAuthorityUserId,
             Hex(authorization.RecordSetDigest), Hex(manifestSha256), request.ContentSha256Hex, partsDigest, authorization.ExportIntentName, authorization.ExportFormatName, publishedOn,
@@ -196,6 +209,15 @@ public sealed partial class ExportAuthorizationService
             publishedOn, authorization.ArtifactExpiresOn.Value, state.AuthorizationRevision, correlationId, authorization.PublishedWithheldDocumentCount), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToPublication(authorization)!;
+    }
+
+    /// <summary>WP-D round-2 N7: whether any exported record's accepted head differs now from the exported operation and revision.</summary>
+    private static async Task<bool> ExportedHeadsMovedAsync(IAuthorityScope scope, Guid organizationId, ExportManifestV1 manifest, CancellationToken cancellationToken)
+    {
+        var heads = (await scope.GetContentHeadsAsync(organizationId, manifest.Records.Select(r => r.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false))
+            .GroupBy(h => h.FormRecordId).ToDictionary(g => g.Key, g => g.ToList());
+        return manifest.Records.Any(r => !heads.TryGetValue(r.FormRecordId, out var found) || found.Count != 1 || found[0].ContentHeadQuarantined
+            || found[0].CommittedOperationId != r.CommittedOperationId || found[0].CommittedContentRevision != r.ContentRevision);
     }
 
     /// <summary>

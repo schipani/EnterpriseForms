@@ -47,6 +47,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     /// <summary>BL-DOCSEC-01 DS-2a WP-D (review M3): how many attachment-leaf inventory queries ran (one per record is the contract).</summary>
     public int AttachmentLeafQueryCount { get; set; }
 
+    /// <summary>WP-D round-2 minor 1: the revision-summary (contiguity) queries served.</summary>
+    public int RevisionSummaryQueryCount { get; set; }
+
     /// <summary>WP-D test hook: rewrites the rows the attachment-leaf query returns (simulates a store returning a foreign or inconsistent row).</summary>
     public Func<List<RecordAttachmentLeaf>, List<RecordAttachmentLeaf>>? AttachmentLeafRowsHook { get; set; }
 
@@ -1191,6 +1194,15 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
                 .Take(limit).ToList();
             s.AttachmentLeafQueryCount++;
             return Task.FromResult(s.AttachmentLeafRowsHook?.Invoke(rows) ?? rows);
+        }
+
+        public Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken cancellationToken)
+        {
+            var revisions = s.Commits.Where(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision)
+                .Select(c => c.CommittedContentRevision).ToList();
+            var summary = revisions.Count == 0 ? ManifestRevisionSummary.None : new ManifestRevisionSummary(revisions.Count, revisions.Min(), revisions.Max());
+            s.RevisionSummaryQueryCount++;
+            return Task.FromResult(summary);
         }
 
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken) =>

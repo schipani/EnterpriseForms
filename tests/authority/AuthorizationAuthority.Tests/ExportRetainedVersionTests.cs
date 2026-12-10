@@ -374,6 +374,88 @@ public sealed class ExportRetainedVersionTests
     }
 
     [Fact]
+    public async Task AContentCommitDuringValidationIsCaughtByTheHeadRecheckBeforeSigning()
+    {
+        // Round-2 N7: the head moves after publication validated it (content commits do not take the organization lock). The inventory at
+        // or below the exported revision is unchanged, so only the re-check immediately before signing can refuse it.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var moved = false;
+        w.Store.AttachmentLeafRowsHook = rows =>
+        {
+            if (!moved)
+            {
+                moved = true;
+                var commit = new RecordManifestCommit
+                {
+                    RecordManifestCommitId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, CommittedOperationId = Guid.CreateVersion7(),
+                    CommittedContentRevision = 3, ManifestRootDigest = RandomNumberGenerator.GetBytes(32), ManifestLeafCount = 2,
+                };
+                w.Store.Commits.Add(commit);
+                AddLeaf(w, commit, ManifestItemKind.RecordHeader, record.FormRecordId, null, 0);
+                AddLeaf(w, commit, ManifestItemKind.Attachment, record.AttachmentId!.Value, 3, 1);
+                var head = w.Store.Heads.Single(h => h.FormRecordId == record.FormRecordId);
+                (head.CommittedContentRevision, head.CommittedOperationId, head.CurrentRecordManifestCommitId) = (3, commit.CommittedOperationId, commit.RecordManifestCommitId);
+            }
+
+            return rows;
+        };
+
+        await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.ContentChanged);
+        Assert.True(moved);
+        Assert.Null(authorization.PublishedStatementSignature);
+    }
+
+    [Theory]
+    [InlineData("first")]
+    [InlineData("middle")]
+    public async Task AGapInTheAcceptedHistoryFailsTheInventoryClosed(string missing)
+    {
+        // Round-2 minor 1: one aggregate (count R, lowest 1, highest R) proves the accepted commits 1 … R contiguous; a missing commit (and with
+        // it its attachment leaves) is RETAINED_VERSION_INVENTORY_INVALID, never a smaller inventory.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        Lengthen(w, record, 12);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var inventory = await w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct);
+        Assert.Single(inventory.RetainedVersions);
+        Assert.Equal(1, w.Store.RevisionSummaryQueryCount);
+
+        var gap = w.Store.Commits.Single(c => c.OrganizationId == w.Org && c.FormRecordId == record.FormRecordId && c.CommittedContentRevision == (missing == "first" ? 1 : 5));
+        w.Store.Commits.Remove(gap);
+        w.Store.ManifestLeaves.RemoveAll(l => l.RecordManifestCommitId == gap.RecordManifestCommitId);
+
+        await RefusedAsync(() => w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct),
+            AuthorityErrorCodes.IntegrityVerificationFailed);
+        await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.Invalid);
+    }
+
+    [Fact]
+    public async Task AnotherOrganizationsCommitDoesNotFillAGap()
+    {
+        // Round-2 minor 1: the aggregate counts only the organization's own commits of the record.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var own = w.Store.Commits.Single(c => c.OrganizationId == w.Org && c.FormRecordId == record.FormRecordId && c.CommittedContentRevision == 1);
+        w.Store.Commits.Remove(own);
+        w.Store.Commits.Add(new RecordManifestCommit
+        {
+            RecordManifestCommitId = Guid.CreateVersion7(), OrganizationId = w.OtherOrg, FormRecordId = record.FormRecordId, CommittedOperationId = Guid.CreateVersion7(),
+            CommittedContentRevision = 1, ManifestRootDigest = RandomNumberGenerator.GetBytes(32), ManifestLeafCount = 1,
+        });
+
+        await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.Invalid);
+    }
+
+    [Fact]
     public async Task AProtectedRetainedVersionWithheldAndListedIsAcceptedAndOmittingItIsRefused()
     {
         foreach (var shape in new[] { "every", "current-only", "included-and-withheld" })

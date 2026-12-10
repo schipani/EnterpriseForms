@@ -370,6 +370,14 @@ public interface IAuthorityScope : IAsyncDisposable
     /// </summary>
     Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D round-2 minor 1: the number, lowest and highest revision of the record's accepted manifest commits at or below
+    /// <paramref name="maximumRevision"/> (lowest and highest null when there is none). One read-only aggregate answered from the unique index
+    /// <c>uq_manifest_record_revision</c> (organization, record, revision); the retained-version inventory requires count = R, lowest 1 and
+    /// highest R, so the accepted history 1 … R has no gap (revisions are unique per record).
+    /// </summary>
+    Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken cancellationToken);
+
     /// <summary>AC-1: the content operations with the given ids (read-only; actor and reprotection attribution).</summary>
     Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken);
 
@@ -626,3 +634,9 @@ public sealed record OwnerRecoveryStorePage(IReadOnlyList<OwnerRecoveryStoreRow>
 /// </summary>
 public sealed record RecordAttachmentLeaf(Guid OrganizationId, Guid FormRecordId, Guid RecordManifestCommitId, long CommittedContentRevision, Guid CommittedOperationId,
     Guid FileAttachmentId, int? AttachmentVersionNumber);
+
+/// <summary>BL-DOCSEC-01 DS-2a WP-D round-2 minor 1: the count and revision range of a record's accepted commits up to a revision.</summary>
+public sealed record ManifestRevisionSummary(long CommitCount, long? MinimumRevision, long? MaximumRevision)
+{
+    public static ManifestRevisionSummary None { get; } = new(0, null, null);
+}

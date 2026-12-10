@@ -36,7 +36,7 @@ public static class RetainedVersionReasons
     /// <summary>A relevant attachment leaf has no version number (accepted before C10 WP8): completeness cannot be proven.</summary>
     public const string EvidenceMissing = ExportErrorCodes.RetainedVersionEvidenceMissing;
 
-    /// <summary>The Authority's own history is inconsistent (gap, duplicate revision, foreign commit, disposal of a current or unknown version).</summary>
+    /// <summary>The Authority's own history is inconsistent (a gap in the accepted commits 1 … R, a foreign row, disposal of a current or unknown version).</summary>
     public const string Invalid = "RETAINED_VERSION_INVENTORY_INVALID";
 
     /// <summary>The record's accepted history is longer than the configured bound.</summary>
@@ -150,7 +150,8 @@ public sealed class RetainedVersionBudget(long commits, long leaves)
 /// from Authority state only (accepted manifest commits and their attachment leaves, accepted retention dispositions; never BusinessDb).
 /// Review M3: one indexed query per record reads only the attachment leaves of the record's commits at or below the exported revision R
 /// (<see cref="IAuthorityScope.GetAttachmentLeavesUpToRevisionAsync"/>), bounded by the per-record history bound and the publication's
-/// <see cref="RetainedVersionBudget"/>; memory O(attachment leaves) of one record. Review M1: where completeness is promised, every
+/// <see cref="RetainedVersionBudget"/>; memory O(attachment leaves) of one record. Round-2 minor 1: before it, one index-only aggregate
+/// (<see cref="IAuthorityScope.GetManifestRevisionSummaryAsync"/>) proves the accepted commits 1 … R contiguous (count R, lowest 1, highest R). Review M1: where completeness is promised, every
 /// attachment with a non-disposed accepted version at or below R is inventoried, including attachments no longer on the head.
 /// </summary>
 public static class RetainedVersionInventory
@@ -181,6 +182,14 @@ public static class RetainedVersionInventory
         if (!budget.TakeCommits(contentRevision))
         {
             return RetainedVersionInventoryResult.Failed(RetainedVersionReasons.BudgetExceeded);
+        }
+
+        // Round-2 minor 1: the accepted history 1 … R is contiguous (one aggregate over the unique (organization, record, revision) index):
+        // a missing accepted commit would silently remove its leaves from the inventory, so it fails closed before anything is counted.
+        var summary = await scope.GetManifestRevisionSummaryAsync(organizationId, formRecordId, contentRevision, cancellationToken).ConfigureAwait(false);
+        if (summary.CommitCount != contentRevision || summary.MinimumRevision != 1 || summary.MaximumRevision != contentRevision)
+        {
+            return RetainedVersionInventoryResult.Failed(RetainedVersionReasons.Invalid);
         }
 
         var current = new Dictionary<Guid, int>();

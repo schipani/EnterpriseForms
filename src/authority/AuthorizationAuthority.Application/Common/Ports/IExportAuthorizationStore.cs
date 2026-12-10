@@ -37,8 +37,8 @@ public interface IExportAuthorizationStore
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a WP-D (C-255): what the Authority verified and bound at an export's publication about its document versions: the six
-/// counts (included and withheld, each current, retained or, review M1, removed from head: the last two are appended so earlier positional
-/// consumers keep compiling), the SHA-256 of the canonical sorted inventory (<c>ExportDocumentInventoryV1</c>) and the withheld versions (canonical JSON, or
+/// counts (included and withheld, each current, retained or, review M1, removed from head: the removed-from-head counts are the last two
+/// positional parameters and are required (round-2 N4), so no consumer can construct an inventory that silently reports zero), the SHA-256 of the canonical sorted inventory (<c>ExportDocumentInventoryV1</c>) and the withheld versions (canonical JSON, or
 /// null when none). Offboarding (WP-C) consumes it; it is evidence of the verified publication, never an authorization.
 /// </summary>
 public sealed record PublishedExportDocumentInventory(
@@ -55,8 +55,8 @@ public sealed record PublishedExportDocumentInventory(
     int WithheldRetainedDocumentCount,
     byte[] DocumentInventorySha256,
     string? WithheldDocumentsJson,
-    int IncludedRemovedDocumentCount = 0,
-    int WithheldRemovedDocumentCount = 0)
+    int IncludedRemovedDocumentCount,
+    int WithheldRemovedDocumentCount)
 {
     public static PublishedExportDocumentInventory? Of(ExportAuthorization? authorization, Guid organizationId) =>
         authorization is { PublishedOn: { } publishedOn, PublishedManifestSha256: { } manifest, PublishedDocumentInventorySha256: { } digest } && authorization.OrganizationId == organizationId
