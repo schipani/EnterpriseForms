@@ -180,7 +180,13 @@ const legacyRoutes = [
  * navigation. Both conditions are replaced at build time, so a production bundle contains neither the route nor its chunk.
  */
 const componentGalleryEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_COMPONENT_GALLERY === "true";
-const developmentRoutes = componentGalleryEnabled ? [createRoute({ getParentRoute: () => appRoute, path: "/gallery", component: lazyRouteComponent(() => import("../features/support/developmentGallery"), "GalleryPage") })] : [];
+const developmentRoutes = componentGalleryEnabled
+  ? [
+      createRoute({ getParentRoute: () => appRoute, path: "/gallery", component: lazyRouteComponent(() => import("../features/support/developmentGallery"), "GalleryPage") }),
+      // Documents section redesign prototype (synthetic data; docs/ui/DOCUMENTS_SECTION_REDESIGN.md).
+      createRoute({ getParentRoute: () => appRoute, path: "/gallery/documents", component: lazyRouteComponent(() => import("../features/support/developmentGallery"), "DocumentsPrototypePage") }),
+    ]
+  : [];
 const noPermissionRoute = createRoute({ getParentRoute: () => appRoute, path: "/no-permission", component: lazyRouteComponent(() => import("../features/support"), "NoPermissionPage") });
 
 const routeTree = rootRoute.addChildren([
