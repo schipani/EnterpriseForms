@@ -78,8 +78,12 @@ public sealed record ExportDownloadCheckRequest(Guid OrganizationId, string Sess
 /// </summary>
 public sealed record ExportRetainedVersionInventoryRequest(Guid OrganizationId, string SessionDigestBase64, Guid FormRecordId, Guid CommittedOperationId);
 
-/// <summary>One retained document version the export must carry (included or, for a Protected document, withheld) and the latest accepted earlier commit that carries it.</summary>
-public sealed record ExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision);
+/// <summary>
+/// One retained document version the export must carry (included or, for a Protected document, withheld) and the latest accepted earlier
+/// commit that carries it. <paramref name="RemovedFromHead"/> (review M1): the attachment is no longer on the exported head (soft-deleted
+/// or unlinked); the version is carried and classified <c>RemovedFromHead</c>.
+/// </summary>
+public sealed record ExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision, bool RemovedFromHead = false);
 
 /// <summary>One earlier accepted revision a MigrationPackage with record history must carry.</summary>
 public sealed record ExportHistoryRevisionReference(long ContentRevision, Guid CommittedOperationId);
@@ -87,7 +91,7 @@ public sealed record ExportHistoryRevisionReference(long ContentRevision, Guid C
 /// <summary>
 /// WP-D: the Authority's expected inventory of one record of a governance export, from Authority state only: the current version of each
 /// attachment of the exported head, every retained version (accepted on an attachment leaf of an earlier commit, not disposed by an
-/// approved retention purge) and, with record history, exactly the earlier revisions the package must carry (newest first kept, ascending).
+/// approved retention purge), every non-disposed accepted version of an attachment no longer on the head (review M1) and, with record history, exactly the earlier revisions the package must carry (newest first kept, ascending).
 /// </summary>
 public sealed record ExportRetainedVersionInventory(
     Guid FormRecordId,

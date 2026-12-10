@@ -126,6 +126,13 @@ public static partial class ArchiveImportReader
             throw Invalid("the manifest's withheld documents are not well formed", manifestEntry.Index);
         }
 
+        // WP-D review M1: a document head disposition is absent or RemovedFromHead (the only value schema 3 defines).
+        if (manifest.Documents.Select(d => d.HeadDisposition).Concat((manifest.WithheldDocuments ?? []).Select(w => w.HeadDisposition))
+            .Any(h => h is not null && h != ExportManifestJsonV1.HeadDispositionRemovedFromHead))
+        {
+            throw Invalid("the manifest's document head dispositions are not well formed", manifestEntry.Index);
+        }
+
         var withheldByRecord = (manifest.WithheldDocuments ?? []).GroupBy(w => w.FormRecordId).ToDictionary(g => g.Key, g => g.Count());
 
         // 4. Organization binding (OD-AI-15).
@@ -340,8 +347,12 @@ public static partial class ArchiveImportReader
                 if (zip is null || listedDocument.FormRecordId != record.Current.FormRecordId || !reference.EntryName.StartsWith(expectedPrefix, StringComparison.Ordinal)
                     || zip.Kind != EntryKind.Document || zip.Size != listedDocument.ByteLength
                     || listed[zip.Name].Sha256 != listedDocument.Sha256 || reference.Sha256 != listedDocument.Sha256 || reference.ByteLength != listedDocument.ByteLength
-                    || reference.EntryName is null)
+                    || reference.EntryName is null
+                    || (reference.RemovedFromHead == true) != (listedDocument.HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead)
+                    || reference.RemovedFromHead == false)
                 {
+                    // WP-D review M1: a record entry's removed-from-head flag must equal the signed manifest's head disposition (and is
+                    // written only as true), so an unsigned entry can neither hide a removed version nor make a live one look removed.
                     throw Invalid("a record's document does not match the manifest", zip?.Index, records.IndexOf(record) + 1);
                 }
 

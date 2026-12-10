@@ -21,8 +21,11 @@ namespace EnterpriseForms.Application.Features.Exports.Generation;
 public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommittedOperationId, bool DocumentsIncluded, IReadOnlySet<Guid>? SelectedFieldDefinitionIds,
     IReadOnlyList<ExportRequiredRetainedVersion>? RequiredRetainedVersions = null);
 
-/// <summary>BL-DOCSEC-01 DS-2a WP-D: one retained document version an export must carry, and the accepted operation that last carried it.</summary>
-public sealed record ExportRequiredRetainedVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId);
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D: one retained document version an export must carry, and the accepted operation that last carried it.
+/// <paramref name="RemovedFromHead"/> (review M1): the attachment is no longer on the exported head (soft-deleted or unlinked).
+/// </summary>
+public sealed record ExportRequiredRetainedVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, bool RemovedFromHead = false);
 
 /// <summary>One released value (invariant wire text; option id and the label published with the record's layout version).</summary>
 public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinitionId, Guid? FormRecordGroupId, string FieldDataType, string InvariantText, Guid? FieldOptionId, string? OptionLabel);
@@ -35,8 +38,13 @@ public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachment
 public sealed record ExportDocumentReleaseRequest(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, bool RetainedVersion, string ReleasePurpose, Guid ExportAuthorizationId,
     string? RecordedDocumentSecurityLevel = null, long? RecordedRegistrationRevision = null);
 
-/// <summary>One exported document version: the current released version, or (full readers) a retained version verified from the Authority's history.</summary>
-public sealed record ExportDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long ByteLength, string Sha256Hex, bool RetainedVersion, ExportDocumentHandle Handle);
+/// <summary>
+/// One exported document version: the current released version, or (full readers) a retained version verified from the Authority's history.
+/// <paramref name="RemovedFromHead"/> (WP-D review M1, governance only): a version of an attachment no longer on the exported head (also
+/// <paramref name="RetainedVersion"/>: its release decision names its version number).
+/// </summary>
+public sealed record ExportDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long ByteLength, string Sha256Hex, bool RetainedVersion, ExportDocumentHandle Handle,
+    bool RemovedFromHead = false);
 
 /// <summary>A verified record as the export includes it: exactly its verified readable items, plus its downloadable documents when requested (DR-12).</summary>
 public sealed record ExportRecordContent(
@@ -787,7 +795,8 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
 
     /// <summary>
     /// BL-DOCSEC-01 DS-2a WP-D (C-255): a governance export's documents. Current versions as for every complete reader; retained versions
-    /// exactly as the Authority's inventory requires. Each source operation's staged snapshot is read once and verified through the
+    /// exactly as the Authority's inventory requires, including (review M1) every non-disposed version of an attachment no longer on the head
+    /// (its field from its verified staged row, which must be a field of the record's form). Each source operation's staged snapshot is read once and verified through the
     /// Authority's historic path (complete, at that operation) before its rows are used; each required version must have exactly one staged
     /// <see cref="FileAttachmentVersion"/> row there. A missing or duplicated row, an attachment the verified projection does not carry or a
     /// version that is not below the current one is an integrity failure with a security incident: never skipped, never withheld.
@@ -806,18 +815,24 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         var wanted = new List<ExportRequiredRetainedVersion>();
         foreach (var version in required)
         {
-            if (!attachments.TryGetValue(version.FileAttachmentId, out var current) || version.VersionNumber < 1 || version.VersionNumber >= current.VersionNumber
+            // A version of a head attachment is below its current version; a removed-from-head version belongs to an attachment the head
+            // no longer carries (review M1).
+            var onHead = attachments.TryGetValue(version.FileAttachmentId, out var current);
+            if (version.VersionNumber < 1 || onHead == version.RemovedFromHead || (onHead && version.VersionNumber >= current!.VersionNumber)
                 || wanted.Any(w => w.FileAttachmentId == version.FileAttachmentId && w.VersionNumber == version.VersionNumber))
             {
                 await RetainedIncidentAsync(context, recordId, "EXPORT_RETAINED_VERSION_INVENTORY_INCONSISTENT", cancellationToken).ConfigureAwait(false);
                 throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_INVENTORY_INCONSISTENT", recordId);
             }
 
-            if (selection is null || selection.Contains(current.FieldDefinitionId))
+            // A removed-from-head version's field is checked against the selection from its staged row below.
+            if (version.RemovedFromHead || selection is null || selection.Contains(current!.FieldDefinitionId))
             {
                 wanted.Add(version);
             }
         }
+
+        var definedFields = verified.Fields.Select(f => f.FieldDefinitionId).ToHashSet();
 
         foreach (var group in wanted.GroupBy(w => w.SourceCommittedOperationId))
         {
@@ -859,7 +874,22 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
                     throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_STAGED_ROW_MISSING", recordId);
                 }
 
-                result.Add(Version(recordId, matching[0], retained: true));
+                if (version.RemovedFromHead)
+                {
+                    // Review M1: the removed attachment's field (from its verified staged row) is a defined field of the record's form.
+                    if (!definedFields.Contains(matching[0].FieldDefinitionId))
+                    {
+                        await RetainedIncidentAsync(context, recordId, "EXPORT_FIELD_DEFINITION_MISSING", cancellationToken).ConfigureAwait(false);
+                        throw new ExportRecordException(ExportRecordFailures.Integrity, "FIELD_DEFINITION_MISSING", recordId);
+                    }
+
+                    if (selection is not null && !selection.Contains(matching[0].FieldDefinitionId))
+                    {
+                        continue;
+                    }
+                }
+
+                result.Add(Version(recordId, matching[0], retained: true, version.RemovedFromHead));
             }
         }
 
@@ -869,14 +899,16 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
     private Task RetainedIncidentAsync(RequestContext context, Guid formRecordId, string detail, CancellationToken cancellationToken) =>
         incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, ExportIncidentSources.Generation, detail), cancellationToken);
 
-    private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained) =>
+    private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained, bool removedFromHead = false) =>
         new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
-            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained));
+            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained),
+            removedFromHead);
 }
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a WP-D (C-255): the Authority cannot prove a governance record's retained versions complete
-/// (<c>RETAINED_VERSION_EVIDENCE_MISSING</c>, <c>RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED</c>). The export fails closed and is final.
+/// (<c>RETAINED_VERSION_EVIDENCE_MISSING</c>, <c>RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED</c>, review M3
+/// <c>RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED</c>). The export fails closed and is final.
 /// </summary>
 public sealed class ExportRetainedVersionEvidenceException(string code, Guid formRecordId) : Exception("retained-version evidence refused: " + code)
 {

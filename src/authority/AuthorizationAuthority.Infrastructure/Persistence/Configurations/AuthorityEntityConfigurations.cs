@@ -391,6 +391,8 @@ public sealed class RecordManifestLeafConfiguration : IEntityTypeConfiguration<R
         builder.HasIndex(e => new { e.RecordManifestCommitId, e.ManifestItemKey }).IsUnique().HasDatabaseName("uq_manifest_leaf_key");
         builder.HasIndex(e => new { e.RecordManifestCommitId, e.ManifestLeafPosition }).IsUnique().HasDatabaseName("uq_manifest_leaf_position");
         builder.HasIndex(e => e.ManifestItemId).HasDatabaseName("ix_manifest_leaf_item"); // R-53: the "accepted before" reuse check
+        // BL-DOCSEC-01 DS-2a WP-D (review M3): the retained-version inventory reads only the attachment leaves of a record's commits.
+        builder.HasIndex(e => e.RecordManifestCommitId).HasFilter("manifest_item_kind_code = 5").HasDatabaseName("ix_manifest_leaf_attachment");
         builder.HasOne<RecordManifestCommit>().WithMany().HasForeignKey(e => e.RecordManifestCommitId).HasConstraintName("fk_manifest_leaf_commit");
         builder.ToTable(t =>
         {

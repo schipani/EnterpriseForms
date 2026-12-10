@@ -58,13 +58,14 @@ public sealed partial class ExportAuthorizationService
             throw ContentChanged();
         }
 
-        // Documents are inventoried only when the export carries documents (publication compares them only then).
+        // Documents are inventoried only when the export carries documents (publication compares them only then); then always, also for a
+        // record with no attachment on its head (review M1: an attachment removed from the head still has versions to carry). One call
+        // covers one record with the per-publication budget (review M3); publication enforces the budget over the whole manifest.
         var leaves = await scope.GetManifestLeavesAsync(headCommit, cancellationToken).ConfigureAwait(false);
-        var current = !authorization.DocumentsIncluded ? new Dictionary<Guid, int?>()
-            : leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).GroupBy(l => l.ManifestItemId).ToDictionary(g => g.Key, g => g.First().AttachmentVersionNumber);
-        var inventory = current.Count == 0 ? RetainedVersionInventoryResult.Empty
+        var current = leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).GroupBy(l => l.ManifestItemId).ToDictionary(g => g.Key, g => g.First().AttachmentVersionNumber);
+        var inventory = !authorization.DocumentsIncluded ? RetainedVersionInventoryResult.Empty
             : await RetainedVersionInventory.ComputeAsync(scope, state.OrganizationId, request.FormRecordId, request.CommittedOperationId, head.CommittedContentRevision, current,
-                strict: true, options.MaximumRetainedVersionHistoryCommits, cancellationToken).ConfigureAwait(false);
+                strict: true, options.MaximumRetainedVersionHistoryCommits, RetainedVersionBudget.From(options), cancellationToken).ConfigureAwait(false);
         switch (inventory.Failure)
         {
             case null:
@@ -74,6 +75,8 @@ public sealed partial class ExportAuthorizationService
                     "an accepted attachment leaf of the record has no version number (accepted before C10 WP8): the export cannot prove that it carries every retained version");
             case RetainedVersionReasons.BoundExceeded:
                 throw new AuthorityException(ExportErrorCodes.RetainedVersionInventoryBoundExceeded, 422, false, "the record's accepted history is longer than the configured retained-version bound");
+            case RetainedVersionReasons.BudgetExceeded:
+                throw new AuthorityException(ExportErrorCodes.RetainedVersionInventoryBudgetExceeded, 422, false, "the record's retained-version inventory exceeds the configured publication budget");
             case RetainedVersionReasons.ContentChanged:
                 throw ContentChanged();
             default:
@@ -99,7 +102,7 @@ public sealed partial class ExportAuthorizationService
         }
 
         return new ExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, head.CommittedContentRevision,
-            inventory.Retained.Select(r => new ExportRetainedDocumentVersion(r.FileAttachmentId, r.VersionNumber, r.SourceCommittedOperationId, r.SourceContentRevision)).ToList(), history, correlationId);
+            inventory.Retained.Select(r => new ExportRetainedDocumentVersion(r.FileAttachmentId, r.VersionNumber, r.SourceCommittedOperationId, r.SourceContentRevision, r.RemovedFromHead)).ToList(), history, correlationId);
     }
 
     private static AuthorityException ContentChanged() =>

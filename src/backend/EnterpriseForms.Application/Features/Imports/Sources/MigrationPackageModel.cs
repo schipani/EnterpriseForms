@@ -57,9 +57,11 @@ public sealed record MigrationParentLink(Guid ParentFormRecordId, Guid FormRelat
 
 /// <summary>
 /// A document reference of a record entry (<c>records/*.json</c>: with its entry name, type, size and SHA-256) or of a history entry
-/// (<c>history/*.json</c>: attachment, version and field only).
+/// (<c>history/*.json</c>: attachment, version and field only). BL-DOCSEC-01 DS-2a WP-D review M1: <paramref name="RemovedFromHead"/> is true
+/// for a version of an attachment no longer on the source record's exported head (carried as evidence; never imported as a live attachment).
 /// </summary>
-public sealed record MigrationDocumentReference(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string? EntryName = null, string? ContentType = null, long? ByteLength = null, string? Sha256 = null);
+public sealed record MigrationDocumentReference(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string? EntryName = null, string? ContentType = null, long? ByteLength = null, string? Sha256 = null,
+    bool? RemovedFromHead = null);
 
 /// <summary><c>records/{id}.json</c> schema 2 and <c>history/{id}/{revision}.json</c> (with provenance members).</summary>
 public sealed record MigrationRecordEntry(

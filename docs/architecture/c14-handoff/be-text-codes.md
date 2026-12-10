@@ -154,6 +154,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `LEGAL_HOLD_SCOPE_INVALID` | — | — | Choose a valid scope: the organization, an existing form or an existing record | L-RET (C16 Retention) |
 | `MIGRATION_IMPORT_DESIGN_PERMISSION_REQUIRED` | — | — | A migration import creates forms: the designer role is required | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING` | — | — | A document version of the package has no file content in the package and was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD` | — | — | This document was removed from the source record before the export; its versions are kept in the package and were not added to the imported record | L-MIGI (C17 Imports, BL-DOCSEC-01 DS-2a WP-D review M1) |
 | `MIGRATION_IMPORT_DOCUMENT_REFUSED` | — | — | A document version of the package was refused by the upload steps and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_REJECTED` | — | — | A document version of the package was rejected by the malware scan or the content check and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENTS_WITHHELD` | — | — | The package withheld Protected document versions of this record; the record was imported without them | L-MIGI (C17 Imports, BL-DOCSEC-01 DS-2a) |
@@ -184,6 +185,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RECORD_REGISTRATION_ABANDONED` | — | — | This record never received accepted content and its creation was abandoned. Create a new record. | Authority pass-through (C16) |
 | `RETAINED_VERSION_EVIDENCE_MISSING` | — | — | A record has a document accepted before document versions were recorded, so the package cannot prove that it includes every earlier version; the export failed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D); Authority pass-through (ExportErrorCodes) |
 | `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` | — | — | A record's accepted history is longer than the earlier-version limit, so the package cannot be completed; the export failed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D); Authority pass-through (ExportErrorCodes) |
+| `RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED` | — | — | The export's earlier document versions exceed the configured inventory limit, so the package cannot be completed; the export failed | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a WP-D review M3); Authority pass-through (ExportErrorCodes) |
 | `RETENTION_CATEGORY_UNKNOWN` | — | — | Choose one or more retention categories | L-RET (C16 Retention) |
 | `RETENTION_PERIOD_INVALID` | — | — | Enter a retention period of 1 to 36,500 days | L-RET (C16 Retention) |
 | `RETENTION_POLICY_REQUIRED` | — | — | No retention period applies to these categories, so nothing is eligible | L-RET (C16 Retention) |

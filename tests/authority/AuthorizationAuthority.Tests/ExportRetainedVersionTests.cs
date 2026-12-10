@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Features.Exports;
+using AuthorizationAuthority.Application.Features.SecurityCommands;
 using AuthorizationAuthority.Contracts.V1;
 using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;
@@ -115,33 +116,37 @@ public sealed class ExportRetainedVersionTests
         var recordB = Guid.Parse("01890000-0000-7000-8000-00000000000b");
         var attachment1 = Guid.Parse("01890000-0000-7000-8000-000000000001");
         var attachment2 = Guid.Parse("01890000-0000-7000-8000-000000000002");
+        var attachment3 = Guid.Parse("01890000-0000-7000-8000-000000000003");
         ExportDocumentInventoryV1.Line[] lines =
         [
-            new(recordB, attachment2, 1, ExportDocumentInventoryV1.Withheld, "Protected", 4, true),
-            new(recordA, attachment1, 10, ExportDocumentInventoryV1.Included, "Secured", 0, false),
-            new(recordA, attachment1, 2, ExportDocumentInventoryV1.Included, "Secured", 0, true),
-            new(recordB, attachment2, 3, ExportDocumentInventoryV1.Withheld, "Protected", 4, false),
+            new(recordB, attachment2, 1, ExportDocumentInventoryV1.Withheld, "Protected", 4, ExportDocumentInventoryV1.Retained),
+            new(recordA, attachment1, 10, ExportDocumentInventoryV1.Included, "Secured", 0, ExportDocumentInventoryV1.Current),
+            new(recordA, attachment1, 2, ExportDocumentInventoryV1.Included, "Secured", 0, ExportDocumentInventoryV1.Retained),
+            new(recordB, attachment2, 3, ExportDocumentInventoryV1.Withheld, "Protected", 4, ExportDocumentInventoryV1.Current),
+            new(recordB, attachment3, 1, ExportDocumentInventoryV1.Included, "Secured", 0, ExportDocumentInventoryV1.RemovedFromHead),
         ];
 
         var canonical = ExportDocumentInventoryV1.Canonical(lines);
 
         Assert.Equal(
             "EnterpriseForms/ExportDocumentInventory/v1\n"
-            + "01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:2:Included:Secured:0\n"
-            + "01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:10:Included:Secured:0\n"
-            + "01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:1:Withheld:Protected:4\n"
-            + "01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:3:Withheld:Protected:4", canonical);
+            + "01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:2:Included:Secured:0:Retained\n"
+            + "01890000-0000-7000-8000-00000000000a:01890000-0000-7000-8000-000000000001:10:Included:Secured:0:Current\n"
+            + "01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:1:Withheld:Protected:4:Retained\n"
+            + "01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000002:3:Withheld:Protected:4:Current\n"
+            + "01890000-0000-7000-8000-00000000000b:01890000-0000-7000-8000-000000000003:1:Included:Secured:0:RemovedFromHead", canonical);
         Assert.Equal(InventoryTestVectorSha256, Convert.ToHexStringLower(ExportDocumentInventoryV1.Digest(lines)));
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("EnterpriseForms/ExportDocumentInventory/v1"u8)), Convert.ToHexStringLower(ExportDocumentInventoryV1.Digest([])));
         Assert.Throws<EnterpriseForms.Integrity.IntegrityFormatException>(() => ExportDocumentInventoryV1.Canonical([lines[0] with { VersionNumber = 0 }]));
         Assert.Throws<EnterpriseForms.Integrity.IntegrityFormatException>(() => ExportDocumentInventoryV1.Canonical([lines[0] with { DocumentSecurityLevel = "Pro:tected" }]));
+        Assert.Throws<EnterpriseForms.Integrity.IntegrityFormatException>(() => ExportDocumentInventoryV1.Canonical([lines[0] with { HeadDisposition = "Removed" }]));
     }
 
     private static readonly int[] BothVersions = [1, 2];
     private static readonly int[] UnknownAndCurrent = [2, 3];
     private static readonly int[] RetainedAndCurrent = [1, 3];
 
-    internal const string InventoryTestVectorSha256 = "033bd09d621543cda4dc86899d64458c5901c6f04ba5b94beb8735c74170a230";
+    internal const string InventoryTestVectorSha256 = "767c02d1aaf11ec6c610db38ca4100f5dd99c99570f34e228048d724d9d6ed1d";
 
     // ---- governance completeness --------------------------------------------------------------------------------------------------
 
@@ -161,7 +166,7 @@ public sealed class ExportRetainedVersionTests
         Assert.Equal((2, 2, 0, 0), (authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount,
             authorization.PublishedWithheldCurrentDocumentCount, authorization.PublishedWithheldRetainedDocumentCount));
         var expected = ExportDocumentInventoryV1.Digest(new[] { first, second }.SelectMany(r => BothVersions.Select(v =>
-            new ExportDocumentInventoryV1.Line(r.FormRecordId, r.AttachmentId!.Value, v, ExportDocumentInventoryV1.Included, "Secured", 0, v == 1))));
+            new ExportDocumentInventoryV1.Line(r.FormRecordId, r.AttachmentId!.Value, v, ExportDocumentInventoryV1.Included, "Secured", 0, v == 1 ? ExportDocumentInventoryV1.Retained : ExportDocumentInventoryV1.Current))));
         Assert.Equal(expected, authorization.PublishedDocumentInventorySha256);
 
         var published = await w.Store.ExportStore.GetPublishedExportDocumentInventoryAsync(w.Org, authorization.ExportAuthorizationId, Ct);
@@ -361,7 +366,7 @@ public sealed class ExportRetainedVersionTests
                 await BindAsync(w, authorization, manifest);
                 Assert.Equal((0, 0, 1, 1), (authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount,
                     authorization.PublishedWithheldCurrentDocumentCount, authorization.PublishedWithheldRetainedDocumentCount));
-                Assert.Equal(ExportDocumentInventoryV1.Digest(BothVersions.Select(v => new ExportDocumentInventoryV1.Line(record.FormRecordId, record.AttachmentId!.Value, v, ExportDocumentInventoryV1.Withheld, "Protected", 3, v == 1))),
+                Assert.Equal(ExportDocumentInventoryV1.Digest(BothVersions.Select(v => new ExportDocumentInventoryV1.Line(record.FormRecordId, record.AttachmentId!.Value, v, ExportDocumentInventoryV1.Withheld, "Protected", 3, v == 1 ? ExportDocumentInventoryV1.Retained : ExportDocumentInventoryV1.Current))),
                     authorization.PublishedDocumentInventorySha256);
                 continue;
             }
@@ -381,6 +386,207 @@ public sealed class ExportRetainedVersionTests
         var manifest = DataGovernanceExportTests.WithholdingEveryVersion(DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver), record, 3, [1, 1, 2]);
 
         await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.Duplicate);
+    }
+
+    // ---- attachments removed from the head (review M1) -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// Review M1: a new accepted revision 3 carries every head leaf except the record's attachment (soft-deleted or unlinked); the head
+    /// moves to it. The attachment's versions 1 (revision 1) and 2 (revision 2) are then removed from the head.
+    /// </summary>
+    private static Guid RemoveAttachmentFromHead(ExportWorld w, ExportWorld.RecordFacts record, int? legacyVersionAtRevision = null)
+    {
+        var attachment = record.AttachmentId!.Value;
+        var previous = record.Head!;
+        var commit = new RecordManifestCommit
+        {
+            RecordManifestCommitId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, CommittedOperationId = Guid.CreateVersion7(),
+            CommittedContentRevision = previous.CommittedContentRevision + 1, ManifestRootDigest = RandomNumberGenerator.GetBytes(32),
+        };
+        w.Store.Commits.Add(commit);
+        var position = 0;
+        foreach (var leaf in w.Store.ManifestLeaves.Where(l => l.RecordManifestCommitId == previous.RecordManifestCommitId && l.ManifestItemId != attachment).ToList())
+        {
+            AddLeaf(w, commit, (ManifestItemKind)leaf.ManifestItemKindCode, leaf.ManifestItemId, null, position++);
+        }
+
+        commit.ManifestLeafCount = position;
+        var head = w.Store.Heads.Single(h => h.FormRecordId == record.FormRecordId);
+        (head.CommittedContentRevision, head.CommittedOperationId, head.CurrentRecordManifestCommitId, head.CommittedManifestRoot) =
+            (commit.CommittedContentRevision, commit.CommittedOperationId, commit.RecordManifestCommitId, commit.ManifestRootDigest);
+        record.Head = commit;
+        record.AttachmentId = null; // the manifest helpers list no current document for the record
+        if (legacyVersionAtRevision is { } legacy)
+        {
+            var legacyCommit = w.Store.Commits.Single(c => c.FormRecordId == record.FormRecordId && c.CommittedContentRevision == legacy);
+            w.Store.ManifestLeaves.Single(l => l.RecordManifestCommitId == legacyCommit.RecordManifestCommitId && l.ManifestItemId == attachment).AttachmentVersionNumber = null;
+        }
+
+        return attachment;
+    }
+
+    /// <summary>Lists the removed attachment's versions: included (with a head disposition) and/or withheld, with its file field.</summary>
+    private static ExportManifestV1 WithRemoved(ExportWorld w, ExportManifestV1 manifest, ExportWorld.RecordFacts record, Guid attachment, int[] included, int[]? withheld = null,
+        string? headDisposition = ExportManifestJsonV1.HeadDispositionRemovedFromHead, long registrationRevision = 3)
+    {
+        var fileField = record.FormDefinitionId == w.FormA ? w.FileA : w.FileB;
+        var fields = manifest.Fields.ToList();
+        if (fields.All(f => f.FieldDefinitionId != fileField))
+        {
+            var entry = w.Store.PublishedVersions.Where(v => v.FormDefinitionId == record.FormDefinitionId).SelectMany(v => FieldSearchRules.ReadManifest(v)).First(f => f.FieldDefinitionId == fileField);
+            fields.Add(new ExportManifestFieldV1(fileField, record.FormDefinitionId, entry.FieldLabel, entry.FieldDataType, entry.FieldClassification) { LabelLanguage = manifest.SchemaVersion >= ExportManifestJsonV1.SchemaVersion2 ? "en" : null });
+        }
+
+        var withheldEntries = (withheld ?? []).Select(v => new ExportManifestWithheldDocumentV1(record.FormRecordId, attachment, v, "Protected", registrationRevision, ExportManifestJsonV1.WithheldReasonPinRequired, headDisposition)).ToList();
+        return manifest with
+        {
+            Fields = fields,
+            Records = manifest.Records.Select(r => r.FormRecordId == record.FormRecordId
+                ? r with { Documents = [.. r.Documents, .. included.Select(v => new ExportManifestDocumentReferenceV1(attachment, v))] } : r).ToList(),
+            Documents = [.. manifest.Documents, .. included.Select(v => new ExportManifestDocumentV1(attachment, v, record.FormRecordId, "application/pdf", 10, new string('a', 64), null, null, headDisposition))],
+            WithheldDocuments = withheldEntries.Count > 0 ? [.. manifest.WithheldDocuments ?? [], .. withheldEntries] : manifest.WithheldDocuments,
+            Fidelity = withheldEntries.Count > 0 ? ExportManifestJsonV1.PartialFidelity : manifest.Fidelity,
+        };
+    }
+
+    [Fact]
+    public async Task VersionsOfAnAttachmentRemovedFromTheHeadAreRequiredAndClassified()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var attachment = RemoveAttachmentFromHead(w, record);
+        var (authorization, grant) = await SubmitAsync(world);
+
+        var inventory = await w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct);
+        Assert.Equal([(attachment, 1, true), (attachment, 2, true)], inventory.RetainedVersions.Select(v => (v.FileAttachmentId, v.VersionNumber, v.RemovedFromHead)));
+        Assert.Equal([1L, 2L], inventory.RetainedVersions.Select(v => v.SourceContentRevision));
+
+        var baseline = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        Assert.Empty(baseline.Documents);
+        await BindAsync(w, authorization, WithRemoved(w, baseline, record, attachment, [1, 2]));
+
+        Assert.Equal((0, 0, 2, 0, 0, 0), (authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount, authorization.PublishedIncludedRemovedDocumentCount,
+            authorization.PublishedWithheldCurrentDocumentCount, authorization.PublishedWithheldRetainedDocumentCount, authorization.PublishedWithheldRemovedDocumentCount));
+        Assert.Equal(ExportDocumentInventoryV1.Digest(BothVersions.Select(v => new ExportDocumentInventoryV1.Line(record.FormRecordId, attachment, v, ExportDocumentInventoryV1.Included, "Secured", 0, ExportDocumentInventoryV1.RemovedFromHead))),
+            authorization.PublishedDocumentInventorySha256);
+        var published = await w.Store.ExportStore.GetPublishedExportDocumentInventoryAsync(w.Org, authorization.ExportAuthorizationId, Ct);
+        Assert.Equal((2, 0), (published!.IncludedRemovedDocumentCount, published.WithheldRemovedDocumentCount));
+    }
+
+    [Theory]
+    [InlineData("omitted")]
+    [InlineData("one-omitted")]
+    [InlineData("unclassified")]
+    [InlineData("disposed-listed")]
+    public async Task AnAttachmentRemovedFromTheHeadCannotBeOmittedOrMisclassified(string shape)
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var attachment = RemoveAttachmentFromHead(w, record);
+        if (shape == "disposed-listed")
+        {
+            w.Store.RecordContentDispositions.Add(new RecordContentDisposition
+            {
+                RecordContentDispositionId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, DispositionKindName = RecordContentDispositionKinds.AttachmentVersionDisposed,
+                DisposedFileAttachmentId = attachment, DisposedAttachmentVersionNumber = 1, DisposedBeforeContentRevision = 2, RetentionPurgeAuthorizationId = Guid.CreateVersion7(), ContentDisposedOn = DateTimeOffset.UtcNow.AddDays(-1),
+            });
+        }
+
+        var (authorization, grant) = await SubmitAsync(world);
+        var baseline = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var (manifest, reason) = shape switch
+        {
+            "omitted" => (baseline, RetainedVersionReasons.Missing),
+            "one-omitted" => (WithRemoved(w, baseline, record, attachment, [2]), RetainedVersionReasons.Missing),
+            "unclassified" => (WithRemoved(w, baseline, record, attachment, [1, 2], headDisposition: null), RetainedVersionReasons.HeadDispositionMismatch),
+            _ => (WithRemoved(w, baseline, record, attachment, [1, 2]), RetainedVersionReasons.Disposed),
+        };
+
+        await RejectedAsync(w, authorization, manifest, reason);
+    }
+
+    [Fact]
+    public async Task ADisposedVersionOfARemovedAttachmentIsCorrectlyExcluded()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var attachment = RemoveAttachmentFromHead(w, record);
+        w.Store.RecordContentDispositions.Add(new RecordContentDisposition
+        {
+            RecordContentDispositionId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, DispositionKindName = RecordContentDispositionKinds.AttachmentVersionDisposed,
+            DisposedFileAttachmentId = attachment, DisposedAttachmentVersionNumber = 1, DisposedBeforeContentRevision = 2, RetentionPurgeAuthorizationId = Guid.CreateVersion7(), ContentDisposedOn = DateTimeOffset.UtcNow.AddDays(-1),
+        });
+        var (authorization, grant) = await SubmitAsync(world);
+
+        await BindAsync(w, authorization, WithRemoved(w, DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver), record, attachment, [2]));
+        Assert.Equal(1, authorization.PublishedIncludedRemovedDocumentCount);
+    }
+
+    [Fact]
+    public async Task AProtectedAttachmentRemovedFromTheHeadIsWithheldAndCounted()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        ExportWithholdingPublicationTests.Register(w, record, "Protected", 3);
+        var attachment = RemoveAttachmentFromHead(w, record);
+        var (authorization, grant) = await SubmitAsync(world);
+
+        await BindAsync(w, authorization, WithRemoved(w, DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver), record, attachment, [], [1, 2]));
+        Assert.Equal((0, 2), (authorization.PublishedIncludedRemovedDocumentCount, authorization.PublishedWithheldRemovedDocumentCount));
+        Assert.Equal(ExportDocumentInventoryV1.Digest(BothVersions.Select(v => new ExportDocumentInventoryV1.Line(record.FormRecordId, attachment, v, ExportDocumentInventoryV1.Withheld, "Protected", 3, ExportDocumentInventoryV1.RemovedFromHead))),
+            authorization.PublishedDocumentInventorySha256);
+    }
+
+    [Fact]
+    public async Task AHeadAttachmentClassifiedAsRemovedIsRefused()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        manifest = manifest with { Documents = manifest.Documents.Select(d => d with { HeadDisposition = ExportManifestJsonV1.HeadDispositionRemovedFromHead }).ToList() };
+
+        await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.HeadDispositionMismatch);
+    }
+
+    [Fact]
+    public async Task ALegacyLeafOfARemovedAttachmentFailsClosed()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        RemoveAttachmentFromHead(w, record, legacyVersionAtRevision: 1);
+        var (authorization, grant) = await SubmitAsync(world);
+
+        await RefusedAsync(() => w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct),
+            ExportErrorCodes.RetainedVersionEvidenceMissing);
+        await RejectedAsync(w, authorization, DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver), ExportErrorCodes.RetainedVersionEvidenceMissing);
+    }
+
+    [Fact]
+    public async Task AnOrdinaryExportCannotListAnAttachmentRemovedFromTheHead()
+    {
+        using var w = new ExportWorld();
+        var record = w.AddRecord(w.FormA);
+        var attachment = RemoveAttachmentFromHead(w, record);
+        w.AllowExport(w.FormA, w.Owner);
+        var resolution = await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.ListScope(ExportResolveModes.Submit, [record.FormRecordId]), Guid.CreateVersion7(), Ct);
+        var authorization = w.Store.ExportAuthorizations.Single();
+        var manifest = w.Manifest(resolution, w.Owner);
+
+        // A head disposition belongs to schema 3 (the strict parser refuses it in an ordinary manifest); without one the version is not authorized.
+        await RejectedAsync(w, authorization, WithRemoved(w, manifest, record, attachment, [1]), "MANIFEST_UNREADABLE");
+        using var again = new ExportWorld();
+        var second = again.AddRecord(again.FormA);
+        var secondAttachment = RemoveAttachmentFromHead(again, second);
+        again.AllowExport(again.FormA, again.Owner);
+        var secondResolution = await again.Service.ResolveAsync(ExportWorld.Actor(again.Owner), again.ListScope(ExportResolveModes.Submit, [second.FormRecordId]), Guid.CreateVersion7(), Ct);
+        await RejectedAsync(again, again.Store.ExportAuthorizations.Single(), WithRemoved(again, again.Manifest(secondResolution, again.Owner), second, secondAttachment, [1], headDisposition: null), "DOCUMENT_NOT_AUTHORIZED");
     }
 
     // ---- legacy leaves -------------------------------------------------------------------------------------------------------------
@@ -456,26 +662,31 @@ public sealed class ExportRetainedVersionTests
         }
     }
 
-    // ---- bounds, paging, organizations ----------------------------------------------------------------------------------------------
+    // ---- bounds, budget, organizations ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task AHistoryLongerThanOnePageIsInventoriedCompletelyAndTheBoundFailsClosed()
+    public async Task ALongHistoryIsInventoriedWithOneQueryPerRecordAndTheBoundFailsClosed()
     {
         using var world = new DataGovernanceExportTests.World();
         var w = world.W;
         var record = w.AddRecord(w.FormA);
-        Lengthen(w, record, RetainedVersionInventory.PageSize + 120);
+        var other = w.AddRecord(w.FormB);
+        Lengthen(w, record, 620);
         var (authorization, grant) = await SubmitAsync(world, ExportIntents.MigrationPackage, history: true);
 
         var inventory = await w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct);
         var retained = Assert.Single(inventory.RetainedVersions);
-        Assert.Equal((record.AttachmentId!.Value, 1, 1L), (retained.FileAttachmentId, retained.VersionNumber, retained.SourceContentRevision));
-        Assert.Equal(RetainedVersionInventory.PageSize + 120, inventory.ContentRevision);
-        Assert.Equal(Enumerable.Range(RetainedVersionInventory.PageSize + 120 - w.Options.MaximumHistoryRevisionsPerRecord, w.Options.MaximumHistoryRevisionsPerRecord).Select(r => (long)r),
+        Assert.Equal((record.AttachmentId!.Value, 1, 1L, false), (retained.FileAttachmentId, retained.VersionNumber, retained.SourceContentRevision, retained.RemovedFromHead));
+        Assert.Equal(620, inventory.ContentRevision);
+        Assert.Equal(Enumerable.Range(620 - w.Options.MaximumHistoryRevisionsPerRecord, w.Options.MaximumHistoryRevisionsPerRecord).Select(r => (long)r),
             inventory.HistoryRevisions.Select(h => h.ContentRevision));
+        Assert.Equal(1, w.Store.AttachmentLeafQueryCount); // review M3: one attachment-leaf query for the record, whatever its history length
 
+        w.Store.AttachmentLeafQueryCount = 0;
         await BindAsync(w, authorization, DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver));
-        Assert.Equal((1, 1), (authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount));
+        Assert.Equal((2, 2), (authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount));
+        Assert.Equal(2, w.Store.AttachmentLeafQueryCount); // one per record of the manifest
+        _ = other;
 
         // A bound below the record's history fails closed (route and publication).
         using var bounded = new DataGovernanceExportTests.World();
@@ -487,6 +698,60 @@ public sealed class ExportRetainedVersionTests
         await RefusedAsync(() => b.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(b.Owner), boundedAuthorization.ExportAuthorizationId, InventoryRequest(b, boundedAuthorization, long_), Guid.CreateVersion7(), Ct),
             ExportErrorCodes.RetainedVersionInventoryBoundExceeded);
         await RejectedAsync(b, boundedAuthorization, DataGovernanceExportTests.GovernanceManifest(b, boundedAuthorization, boundedGrant, bounded.Approver), ExportErrorCodes.RetainedVersionInventoryBoundExceeded);
+    }
+
+    [Theory]
+    [InlineData("commits")]
+    [InlineData("leaves")]
+    public async Task ThePublicationBudgetFailsClosedWithItsActionableCode(string budget)
+    {
+        // Review M3: two records, each within the per-record bound; together beyond the publication's aggregate budget.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var first = w.AddRecord(w.FormA);
+        var second = w.AddRecord(w.FormB);
+        Lengthen(w, first, 12);
+        Lengthen(w, second, 12);
+        if (budget == "commits")
+        {
+            w.Options.MaximumRetainedVersionCommitsPerPublication = 20; // 12 + 12 accepted commits
+        }
+        else
+        {
+            w.Options.MaximumRetainedVersionLeavesPerPublication = 15; // 12 + 12 attachment leaves
+        }
+
+        var (authorization, grant) = await SubmitAsync(world);
+
+        // One record alone fits (the inventory route covers one record per call).
+        var inventory = await w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, first), Guid.CreateVersion7(), Ct);
+        Assert.Single(inventory.RetainedVersions);
+
+        var refused = await RefusedAsync(() => BindAsync(w, authorization, DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver)), ExportErrorCodes.RetainedVersionInventoryBudgetExceeded);
+        Assert.Equal(422, refused.HttpStatusCode);
+        Assert.NotNull(authorization.AuthorizationRevokedOn);
+        Assert.Null(authorization.PublishedOn);
+
+        // The route refuses a single record beyond the budget with the same code.
+        using var small = new DataGovernanceExportTests.World();
+        var s = small.W;
+        var only = s.AddRecord(s.FormA);
+        Lengthen(s, only, 12);
+        s.Options.MaximumRetainedVersionLeavesPerPublication = 5;
+        var (smallAuthorization, _) = await SubmitAsync(small);
+        await RefusedAsync(() => s.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(s.Owner), smallAuthorization.ExportAuthorizationId, InventoryRequest(s, smallAuthorization, only), Guid.CreateVersion7(), Ct),
+            ExportErrorCodes.RetainedVersionInventoryBudgetExceeded);
+    }
+
+    [Fact]
+    public void TheBudgetOptionsAreValidated()
+    {
+        ExportAuthorizationOptions.Validate(new ExportAuthorizationOptions());
+        Assert.Equal((1_000_000, 250_000), (new ExportAuthorizationOptions().MaximumRetainedVersionCommitsPerPublication, new ExportAuthorizationOptions().MaximumRetainedVersionLeavesPerPublication));
+        Assert.Throws<InvalidOperationException>(() => ExportAuthorizationOptions.Validate(new ExportAuthorizationOptions { MaximumRetainedVersionCommitsPerPublication = 0 }));
+        Assert.Throws<InvalidOperationException>(() => ExportAuthorizationOptions.Validate(new ExportAuthorizationOptions { MaximumRetainedVersionCommitsPerPublication = 10_000_001 }));
+        Assert.Throws<InvalidOperationException>(() => ExportAuthorizationOptions.Validate(new ExportAuthorizationOptions { MaximumRetainedVersionLeavesPerPublication = 0 }));
+        Assert.Throws<InvalidOperationException>(() => ExportAuthorizationOptions.Validate(new ExportAuthorizationOptions { MaximumRetainedVersionLeavesPerPublication = 2_000_001 }));
     }
 
     [Fact]
@@ -514,18 +779,31 @@ public sealed class ExportRetainedVersionTests
         await RejectedAsync(w, authorization, WithVersions(manifest, record, 1, 2), RetainedVersionReasons.Unexpected);
     }
 
-    [Fact]
-    public async Task AGapInTheAuthoritysOwnHistoryIsInvalid()
+    [Theory]
+    [InlineData("foreign-organization")]
+    [InlineData("foreign-record")]
+    [InlineData("beyond-the-exported-revision")]
+    [InlineData("other-operation-at-the-head")]
+    public async Task ARowTheAuthorityQueryShouldNeverReturnFailsClosed(string shape)
     {
+        // Review minor 4: the inventory re-checks every row of its one query (organization, record, revision range, head operation).
         using var world = new DataGovernanceExportTests.World();
         var w = world.W;
         var record = w.AddRecord(w.FormA);
-        Lengthen(w, record, 5);
-        w.Store.Commits.RemoveAll(c => c.FormRecordId == record.FormRecordId && c.CommittedContentRevision == 3);
-        var (authorization, _) = await SubmitAsync(world);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        w.Store.AttachmentLeafRowsHook = rows => rows.Select((row, i) => i != 0 ? row : shape switch
+        {
+            "foreign-organization" => row with { OrganizationId = w.OtherOrg },
+            "foreign-record" => row with { FormRecordId = Guid.CreateVersion7() },
+            "beyond-the-exported-revision" => row with { CommittedContentRevision = 3 },
+            _ => row with { CommittedContentRevision = 2, CommittedOperationId = Guid.CreateVersion7() },
+        }).ToList();
 
+        var expected = shape == "other-operation-at-the-head" ? RetainedVersionReasons.ContentChanged : RetainedVersionReasons.Invalid;
         await RefusedAsync(() => w.Service.GetRetainedVersionInventoryAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, InventoryRequest(w, authorization, record), Guid.CreateVersion7(), Ct),
-            AuthorityErrorCodes.IntegrityVerificationFailed);
+            shape == "other-operation-at-the-head" ? AuthorityErrorCodes.ContentRevisionConflict : AuthorityErrorCodes.IntegrityVerificationFailed);
+        await RejectedAsync(w, authorization, manifest, expected);
     }
 
     // ---- record history ------------------------------------------------------------------------------------------------------------

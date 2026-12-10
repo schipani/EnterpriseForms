@@ -89,6 +89,53 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
         }
     }
 
+    /// <summary>A record whose second attachment is removed from the head in its second operation (still carried by its first).</summary>
+    private static (C12VerifiedSourceFixture.Record Record, Guid File, Guid Removed, Guid Operation) RecordWithRemovedAttachment(C12VerifiedSourceFixture fixture)
+    {
+        var record = fixture.AddRecord(replaced: true, secondAttachment: true);
+        var operation = record.Operations[0].OperationId;
+        var first = record.Staged[operation].Rows.OfType<FileAttachmentVersion>().ToList();
+        var file = first.Single(v => record.Staged[record.Head.OperationId].Rows.OfType<FileAttachmentVersion>().Any(h => h.FileAttachmentId == v.FileAttachmentId && h.VersionNumber == 2)).FileAttachmentId;
+        var removed = first.Single(v => v.FileAttachmentId != file).FileAttachmentId;
+        record.Staged[record.Head.OperationId].Rows.RemoveAll(r => r is FileAttachmentVersion v && v.FileAttachmentId == removed);
+        return (record, file, removed, operation);
+    }
+
+    [Fact]
+    public async Task AVersionOfAnAttachmentRemovedFromTheHeadIsReadAndClassifiedRemoved()
+    {
+        var (_, fixture, source) = VerifiedSource();
+        var (record, file, removed, operation) = RecordWithRemovedAttachment(fixture);
+
+        var content = await source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null,
+            [new ExportRequiredRetainedVersion(file, 1, operation), new ExportRequiredRetainedVersion(removed, 1, operation, RemovedFromHead: true)]), Ct);
+
+        Assert.Equal(3, content.Documents.Count);
+        Assert.Equal((1, true, true), content.Documents.Where(d => d.FileAttachmentId == removed).Select(d => (d.VersionNumber, d.RetainedVersion, d.RemovedFromHead)).Single());
+        Assert.All(content.Documents.Where(d => d.FileAttachmentId == file), d => Assert.False(d.RemovedFromHead));
+    }
+
+    [Fact]
+    public async Task ARemovedFromHeadClassificationTheVerifiedHeadContradictsIsAnIntegrityFailure()
+    {
+        var (world, fixture, source) = VerifiedSource();
+        var (record, file, removed, operation) = RecordWithRemovedAttachment(fixture);
+        ExportRequiredRetainedVersion[][] contradictions =
+        [
+            [new(file, 1, operation, RemovedFromHead: true)], // the attachment is still on the head
+            [new(removed, 1, operation)],                     // a removed attachment is classified as on the head
+        ];
+
+        foreach (var required in contradictions)
+        {
+            var failure = await Assert.ThrowsAsync<ExportRecordException>(() =>
+                source.ReadAsync(As(Owner), new ExportRecordRequest(record.FormRecordId, record.Head.OperationId, true, null, required), Ct));
+            Assert.Equal((ExportRecordFailures.Integrity, "RETAINED_VERSION_INVENTORY_INCONSISTENT"), (failure.Failure, failure.DetailCode));
+        }
+
+        Assert.Contains(world.Incidents.Observations, o => o.VerificationErrorCode == "EXPORT_RETAINED_VERSION_INVENTORY_INCONSISTENT");
+    }
+
     /// <summary>A submitted export whose job is made a governance job (the generation path under test; publication is not reached).</summary>
     private static async Task<(C12ExportWorld World, Guid JobId)> GovernanceJobAsync()
     {
@@ -105,14 +152,15 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
         var record = world.Source.Records.Values.Single();
         var attachment = record.Documents.Single().FileAttachmentId;
         var source = Guid.CreateVersion7();
+        var removed = Guid.CreateVersion7();
         world.Authority.RetainedInventory = request => new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, record.ContentRevision,
-            [new AuthorityExportRetainedDocumentVersion(attachment, 1, source, 1)], [], Guid.CreateVersion7());
+            [new AuthorityExportRetainedDocumentVersion(attachment, 1, source, 1), new AuthorityExportRetainedDocumentVersion(removed, 3, source, 1, RemovedFromHead: true)], [], Guid.CreateVersion7());
 
         await world.Generation.AdvanceAsync(As(Owner), jobId, new Contracts.Features.AdvanceExportRequest(), Ct);
 
         Assert.Contains("RetainedInventory", world.Authority.Calls);
         var read = world.Source.Requests.Single();
-        Assert.Equal([new ExportRequiredRetainedVersion(attachment, 1, source)], read.RequiredRetainedVersions!);
+        Assert.Equal([new ExportRequiredRetainedVersion(attachment, 1, source), new ExportRequiredRetainedVersion(removed, 3, source, RemovedFromHead: true)], read.RequiredRetainedVersions!);
     }
 
     [Fact]
@@ -129,6 +177,7 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
     [Theory]
     [InlineData(AuthorityExportErrorCodes.RetainedVersionEvidenceMissing)]
     [InlineData(AuthorityExportErrorCodes.RetainedVersionInventoryBoundExceeded)]
+    [InlineData(AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded)]
     public async Task MissingVersionEvidenceFailsTheGovernanceExportWithItsOwnCode(string code)
     {
         var (world, jobId) = await GovernanceJobAsync();

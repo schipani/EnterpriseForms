@@ -96,6 +96,9 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
     private sealed class AuthorityScope(AuthorityDbContext context, IDbContextTransaction transaction, AuthorityWorkSignal? wakeup, ISecurityAlertSink? alerts, ContentAcceptancePolicy policy,
         IJournalReceiptVerifier journalReceiptVerifier) : IAuthorityScope, IAuditAccessScope, ISecurityCommandTimelineScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
+        /// <summary>ManifestItemKind.Attachment (the partial index <c>ix_manifest_leaf_attachment</c> covers exactly these leaves).</summary>
+        private const byte AttachmentLeafKind = 5;
+
         private bool committed;
         private bool authorizationWorkAppended;
         private const string FenceSavepoint = "content_acceptance_fence";
@@ -797,6 +800,16 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
                 .OrderBy(c => c.CommittedContentRevision)
                 .Take(limit)
                 .ToListAsync(cancellationToken);
+
+        public Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken) =>
+            (from c in context.ManifestCommits.AsNoTracking()
+             where c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision
+             join l in context.ManifestLeaves.AsNoTracking() on c.RecordManifestCommitId equals l.RecordManifestCommitId
+             where l.ManifestItemKindCode == AttachmentLeafKind
+             orderby c.CommittedContentRevision, l.ManifestItemId
+             select new RecordAttachmentLeaf(c.OrganizationId, c.FormRecordId, c.RecordManifestCommitId, c.CommittedContentRevision, c.CommittedOperationId, l.ManifestItemId, l.AttachmentVersionNumber))
+            .Take(limit)
+            .ToListAsync(cancellationToken);
 
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken) =>
             context.ContentOperations.AsNoTracking().Where(o => contentChangeOperationIds.Contains(o.ContentChangeOperationId)).ToListAsync(cancellationToken);

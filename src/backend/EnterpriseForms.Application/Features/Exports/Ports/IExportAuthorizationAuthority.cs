@@ -57,6 +57,9 @@ public static class AuthorityExportErrorCodes
 
     /// <summary>BL-DOCSEC-01 DS-2a WP-D: the record's accepted history is longer than the configured retained-version bound.</summary>
     public const string RetainedVersionInventoryBoundExceeded = "RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED";
+
+    /// <summary>BL-DOCSEC-01 DS-2a WP-D review M3: the retained-version inventory exceeds the configured publication work budget.</summary>
+    public const string RetainedVersionInventoryBudgetExceeded = "RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED";
 }
 
 public sealed record AuthorityExportScopeRequest(
@@ -155,8 +158,11 @@ public sealed record AuthorityExportRevocation(Guid ExportAuthorizationId, Guid 
 /// </summary>
 public sealed record AuthorityExportRetainedVersionInventoryRequest(Guid OrganizationId, string SessionDigestBase64, Guid FormRecordId, Guid CommittedOperationId);
 
-/// <summary>One retained (non-current, not disposed) document version and the accepted commit that last carried it.</summary>
-public sealed record AuthorityExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision);
+/// <summary>
+/// One retained (non-current, not disposed) document version and the accepted commit that last carried it. <paramref name="RemovedFromHead"/>
+/// (review M1): a version of an attachment no longer on the exported head, carried and classified <c>RemovedFromHead</c>.
+/// </summary>
+public sealed record AuthorityExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision, bool RemovedFromHead = false);
 
 /// <summary>One accepted revision below the exported one that the record history must carry.</summary>
 public sealed record AuthorityExportHistoryRevisionReference(long ContentRevision, Guid CommittedOperationId);

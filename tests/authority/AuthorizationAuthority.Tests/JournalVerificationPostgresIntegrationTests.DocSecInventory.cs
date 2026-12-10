@@ -5,7 +5,7 @@ namespace AuthorizationAuthority.Tests;
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a WP-D (C-255) on a disposable PostgreSQL 18 with the real Authority migrations (started by
-/// <c>scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1</c>): a publication's document inventory (four counts and
+/// <c>scripts/dev/sec-bl-01-wp4-pg-azurite-gate.ps1</c>): a publication's document inventory (six counts, review M1, and
 /// <c>published_document_inventory_sha256</c>) is shaped by <c>ck_export_authorization_document_inventory</c> and bound once by
 /// <c>trg_export_authorization_document_inventory_update</c>; the runtime store reads it back only for its own organization. The DDL
 /// statements run on the administrative (schema owner) connection, so the refusals come from the constraint and the trigger themselves,
@@ -35,6 +35,8 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         // ck_export_authorization_document_inventory: no inventory before publication, no negative count, no counts without a digest.
         Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + Digest + ByExport, org, export), StringComparison.Ordinal);
         Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + "published_included_retained_document_count = -1" + ByExport, org, export), StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + "published_withheld_removed_document_count = -1" + ByExport, org, export), StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + "published_included_removed_document_count = 1" + ByExport, org, export), StringComparison.Ordinal);
         Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + "published_included_current_document_count = 1" + ByExport, org, export), StringComparison.Ordinal);
 
         const string Publish = "published_on = now(), published_manifest_sha256 = decode(repeat('04', 32), 'hex'), published_statement_bytes = decode('7b7d', 'hex'), "
@@ -45,10 +47,12 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         // The counts must add up to the published included and withheld counts, and the digest is exactly 32 bytes.
         Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + Publish + ", " + Digest
             + ", published_included_current_document_count = 1, published_included_retained_document_count = 1, published_withheld_current_document_count = 1, published_withheld_retained_document_count = 1" + ByExport, org, export), StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + Publish + ", " + Digest
+            + ", published_included_current_document_count = 1, published_included_retained_document_count = 1, published_included_removed_document_count = 1, published_withheld_current_document_count = 1, published_withheld_retained_document_count = 0, published_withheld_removed_document_count = 2" + ByExport, org, export), StringComparison.Ordinal);
         Assert.Contains("ck_export_authorization_document_inventory", await WithholdingRefusalAsync(Update + Publish + ", published_document_inventory_sha256 = decode(repeat('0c', 31), 'hex')"
             + ", published_included_current_document_count = 1, published_included_retained_document_count = 2, published_withheld_current_document_count = 1, published_withheld_retained_document_count = 1" + ByExport, org, export), StringComparison.Ordinal);
         Assert.Equal(1, await WithholdingAdminSqlAsync(Update + Publish + ", " + Digest
-            + ", published_included_current_document_count = 1, published_included_retained_document_count = 2, published_withheld_current_document_count = 1, published_withheld_retained_document_count = 1" + ByExport, org, export));
+            + ", published_included_current_document_count = 1, published_included_retained_document_count = 1, published_included_removed_document_count = 1, published_withheld_current_document_count = 1, published_withheld_retained_document_count = 0, published_withheld_removed_document_count = 1" + ByExport, org, export));
 
         // trg_export_authorization_document_inventory_update: once published, neither a count nor the digest changes.
         foreach (var change in new[]
@@ -56,20 +60,23 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             "published_document_inventory_sha256 = decode(repeat('0d', 32), 'hex')",
             "published_included_current_document_count = 2, published_included_retained_document_count = 1",
             "published_withheld_current_document_count = 2, published_withheld_retained_document_count = 0",
+            "published_included_retained_document_count = 2, published_included_removed_document_count = 0",
+            "published_withheld_current_document_count = 2, published_withheld_removed_document_count = 0",
         })
         {
             Assert.Contains("document inventory is bound once per job", await WithholdingRefusalAsync(Update + change + ByExport, org, export), StringComparison.Ordinal);
         }
 
         Assert.StartsWith("23514", await WithholdingRefusalAsync(Update + "published_document_inventory_sha256 = NULL, published_included_current_document_count = 0, published_included_retained_document_count = 0, "
-            + "published_withheld_current_document_count = 0, published_withheld_retained_document_count = 0" + ByExport, org, export), StringComparison.Ordinal);
+            + "published_included_removed_document_count = 0, published_withheld_current_document_count = 0, published_withheld_retained_document_count = 0, published_withheld_removed_document_count = 0" + ByExport, org, export), StringComparison.Ordinal);
 
         // The runtime store returns the bound inventory to its organization only.
         await using var runtime = new RuntimeContextFactory(Runtime!).CreateDbContext();
         var store = new ExportAuthorizationStore(runtime);
         var published = await store.GetPublishedExportDocumentInventoryAsync(org, export, Ct);
         Assert.NotNull(published);
-        Assert.Equal((1, 2, 1, 1), (published.IncludedCurrentDocumentCount, published.IncludedRetainedDocumentCount, published.WithheldCurrentDocumentCount, published.WithheldRetainedDocumentCount));
+        Assert.Equal((1, 1, 1, 1, 0, 1), (published.IncludedCurrentDocumentCount, published.IncludedRetainedDocumentCount, published.IncludedRemovedDocumentCount,
+            published.WithheldCurrentDocumentCount, published.WithheldRetainedDocumentCount, published.WithheldRemovedDocumentCount));
         Assert.Equal(Enumerable.Repeat((byte)0x0c, 32), published.DocumentInventorySha256);
         Assert.Contains("\"y\"", published.WithheldDocumentsJson, StringComparison.Ordinal);
         Assert.Null(await store.GetPublishedExportDocumentInventoryAsync(Guid.CreateVersion7(), export, Ct));

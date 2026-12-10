@@ -155,9 +155,12 @@ public sealed class ExportGenerationService(
             // BL-DOCSEC-01 DS-2a WP-D (C-255): a record whose retained versions cannot be proven complete (a legacy attachment leaf without
             // a version number, or a history beyond the configured bound) fails the governance export closed: nothing is inferred or repaired.
             await FailAsync(context, job.ExportJobId, ex.Code, cancellationToken).ConfigureAwait(false);
-            throw new BusinessException(ex.Code, 422, ex.Code == AuthorityExportErrorCodes.RetainedVersionEvidenceMissing
-                ? "a record has a document accepted before document versions were recorded; the package cannot prove that it carries every retained version, so the export failed"
-                : "a record's accepted history is longer than the retained-version bound; the export failed");
+            throw new BusinessException(ex.Code, 422, ex.Code switch
+            {
+                AuthorityExportErrorCodes.RetainedVersionEvidenceMissing => "a record has a document accepted before document versions were recorded; the package cannot prove that it carries every retained version, so the export failed",
+                AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded => "the export's earlier document versions exceed the configured inventory budget; the export failed",
+                _ => "a record's accepted history is longer than the retained-version bound; the export failed",
+            });
         }
         catch (ExportScopeTooLargeException)
         {
@@ -257,7 +260,7 @@ public sealed class ExportGenerationService(
                 ? await RetainedInventoryAsync(context, job, record, cancellationToken).ConfigureAwait(false)
                 : null;
             var content = await source.ReadAsync(context, new ExportRecordRequest(record.FormRecordId, record.ExportedCommittedOperationId, job.DocumentsIncluded, selection,
-                retained?.RetainedVersions.Select(v => new ExportRequiredRetainedVersion(v.FileAttachmentId, v.VersionNumber, v.SourceCommittedOperationId)).ToList()), cancellationToken).ConfigureAwait(false);
+                retained?.RetainedVersions.Select(v => new ExportRequiredRetainedVersion(v.FileAttachmentId, v.VersionNumber, v.SourceCommittedOperationId, v.RemovedFromHead)).ToList()), cancellationToken).ConfigureAwait(false);
             if (content.FormRecordId != record.FormRecordId || content.FormDefinitionId != record.FormDefinitionId || content.CommittedOperationId != record.ExportedCommittedOperationId
                 || content.ContentRevision != record.ExportedContentRevision)
             {
@@ -295,7 +298,10 @@ public sealed class ExportGenerationService(
 
                 if (!release.Released && ExportDocumentWithholding.Withholds(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
                 {
-                    withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber));
+                    withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber) with
+                    {
+                        HeadDisposition = document.RemovedFromHead ? ExportManifestJsonV1.HeadDispositionRemovedFromHead : null,
+                    });
                     continue;
                 }
 
@@ -324,7 +330,8 @@ public sealed class ExportGenerationService(
                     throw new ExportRecordException(ExportRecordFailures.Integrity, "DOCUMENT_DUPLICATED", record.FormRecordId);
                 }
 
-                entryDocuments.Add(new ExportRecordDocumentV1(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, name, document.ContentType, document.ByteLength, document.Sha256Hex, document.RetainedVersion));
+                entryDocuments.Add(new ExportRecordDocumentV1(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, name, document.ContentType, document.ByteLength, document.Sha256Hex, document.RetainedVersion,
+                    document.RemovedFromHead ? true : null));
             }
 
             var principals = new List<ExportPrincipalClaimV1>();
@@ -408,7 +415,8 @@ public sealed class ExportGenerationService(
                 content.CompleteProjection, content.MerkleRootHex, content.LeafCount,
                 content.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList(),
                 released.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex,
-                    releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision)).ToList(),
+                    releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision,
+                    d.RemovedFromHead ? ExportManifestJsonV1.HeadDispositionRemovedFromHead : null)).ToList(),
                 content.Documents.Select(d => d.FieldDefinitionId).Distinct().ToList(), children, entries,
                 content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList(),
                 histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null,
@@ -657,6 +665,12 @@ public sealed class ExportGenerationService(
         {
             publication = await authority.BindPublicationAsync(context.ToDelegatedUser(), job.AuthorityExportAuthorizationId!.Value,
                 new AuthorityBindExportPublicationRequest(context.OrganizationId, session, Convert.ToBase64String(manifestBytes), partList.Select(p => new AuthorityExportArtifactPart(p.PartSequence, p.PartAttemptId, p.CiphertextSha256)).ToList(), contentSha256), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded)
+        {
+            // Review M3: the publication's aggregate retained-version budget is exhausted (the Authority revoked the export): final failure
+            // with the actionable code, never a partial package.
+            throw new ExportRetainedVersionEvidenceException(ex.ErrorCode, Guid.Empty);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityExportErrorCodes.ManifestRejected or AuthorityExportErrorCodes.PublicationConflict)
         {
@@ -985,7 +999,8 @@ public sealed class ExportGenerationService(
             inventory = await authority.GetRetainedVersionInventoryAsync(context.ToDelegatedUser(), job.AuthorityExportAuthorizationId!.Value,
                 new AuthorityExportRetainedVersionInventoryRequest(context.OrganizationId, ExportJobLifecycle.RequireSession(context), record.FormRecordId, record.ExportedCommittedOperationId), cancellationToken).ConfigureAwait(false);
         }
-        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityExportErrorCodes.RetainedVersionEvidenceMissing or AuthorityExportErrorCodes.RetainedVersionInventoryBoundExceeded)
+        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityExportErrorCodes.RetainedVersionEvidenceMissing or AuthorityExportErrorCodes.RetainedVersionInventoryBoundExceeded
+            or AuthorityExportErrorCodes.RetainedVersionInventoryBudgetExceeded)
         {
             throw new ExportRetainedVersionEvidenceException(ex.ErrorCode, record.FormRecordId);
         }

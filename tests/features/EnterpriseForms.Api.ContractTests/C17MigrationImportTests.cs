@@ -360,6 +360,31 @@ public sealed class C17MigrationImportTests
     }
 
     [Fact]
+    public async Task BlDocSec01AVersionRemovedFromTheSourceHeadIsReportedAndNeverMadeALiveDocument()
+    {
+        using var package = new Package { RemovedDocument = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        // WP-D review M1: the package keeps the removed version's bytes as evidence; the import uploads only the two head versions and
+        // reports the removed one per document.
+        Assert.Equal(2, world.Documents.Sessions.Count);
+        Assert.Equal(1, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.RemovedAttachment && i.Code == MigrationImportErrorCodes.DocumentRemovedFromHead);
+    }
+
+    [Fact]
+    public async Task BlDocSec01ARemovedFromHeadFlagTheSignedManifestDoesNotCarryIsRefused()
+    {
+        using var package = new Package { RemovedDocument = true, RemovedDispositionUnsigned = true };
+        var world = new World(package);
+        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await world.RefusedAsync()).ErrorCode);
+        Assert.Equal(0, world.WriterCalls);
+    }
+
+    [Fact]
     public async Task BlDocSec01AWithheldListChangedWithoutTheSealOrADisagreeingRecordCountIsRefused()
     {
         using var stripped = new Package { WithheldVersions = 1, ManifestAfterSigning = bytes =>
@@ -421,6 +446,16 @@ public sealed class C17MigrationImportTests
         public int? RecordWithheldCountOverride { get; set; }
 
         public Guid ProtectedAttachment { get; } = Guid.CreateVersion7();
+
+        /// <summary>WP-D review M1: the root record carries a version of a second attachment removed from its head before the export.</summary>
+        public bool RemovedDocument { get; set; }
+
+        /// <summary>When set with <see cref="RemovedDocument"/>, the signed manifest does not classify it RemovedFromHead (an entry/manifest disagreement).</summary>
+        public bool RemovedDispositionUnsigned { get; set; }
+
+        public Guid RemovedAttachment { get; } = Guid.CreateVersion7();
+
+        public byte[] RemovedDocumentBytes { get; } = Encoding.UTF8.GetBytes("%PDF-1.7 a document removed from the record");
 
         /// <summary>The export authorization and manifest digest of the last build (the Authority's publication of it).</summary>
         public Guid ExportAuthorizationId { get; private set; }
@@ -508,9 +543,10 @@ public sealed class C17MigrationImportTests
             var rootValues = new object[] { Value(FamilyName, null, "String", "Roy"), Value(Notes, witnessEntry, "String", "seen at noon"), Value(Phone, null, "String", "555-0100") };
             var doc1 = new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/1/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1), retainedVersion = true };
             var doc2 = new { fileAttachmentId = Attachment, versionNumber = 2, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/2/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2), retainedVersion = false };
+            var removedDoc = new { fileAttachmentId = RemovedAttachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + RemovedAttachment.ToString("D") + "/1/removed.pdf", contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes), retainedVersion = true, removedFromHead = true };
             var childValues = new object[] { Value(Street, null, "String", "1 rue Principale") };
             var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
-                documents: [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
+                documents: RemovedDocument ? [doc1, doc2, removedDoc] : [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
             if ((RecordWithheldCountOverride ?? WithheldVersions) is > 0 and var recordWithheld)
             {
                 rootEntry["withheldDocumentCount"] = recordWithheld;
@@ -530,6 +566,10 @@ public sealed class C17MigrationImportTests
             Add(ExportEntryNames.Record(Child), childEntry);
             Add(doc1.entryName, DocumentV1);
             Add(doc2.entryName, DocumentV2);
+            if (RemovedDocument)
+            {
+                Add(removedDoc.entryName, RemovedDocumentBytes);
+            }
             Add("layouts/" + CaseV2.ToString("D") + ".json", new { formVersionId = CaseV2 });
             Add("definitions/forms/" + CaseForm.ToString("D") + ".json", new
             {
@@ -584,13 +624,17 @@ public sealed class C17MigrationImportTests
                 {
                     formRecordId = r.Id, formDefinitionId = r.Form, formVersionId = r.Version, contentRevision = r.Revision, committedOperationId = r.Op, merkleRoot = new string('a', 64), leafCount = 3L,
                     items = r.Values.Select(v => JsonSerializer.SerializeToNode(v)!).Select(v => new { itemKind = (string)v["itemKind"]!, itemId = (Guid)v["itemId"]!, fieldDefinitionId = (Guid)v["fieldDefinitionId"]!, formRecordGroupId = (Guid?)v["formRecordGroupId"] }).ToArray(),
-                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } } : Array.Empty<object>(), childFormRecordIds = r.Children,
+                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } }
+                        .Concat(RemovedDocument ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1 }] : Array.Empty<object>()).ToArray() : Array.Empty<object>(), childFormRecordIds = r.Children,
                 }).ToArray(),
                 documents = new object[]
                 {
                     new { fileAttachmentId = Attachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1) },
                     new { fileAttachmentId = Attachment, versionNumber = 2, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2) },
-                },
+                }.Concat(RemovedDocument
+                    ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes),
+                        headDisposition = RemovedDispositionUnsigned ? null : ExportManifestJsonV1.HeadDispositionRemovedFromHead }]
+                    : Array.Empty<object>()).ToArray(),
                 entries = listed,
                 lossy = false,
                 governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 2 },

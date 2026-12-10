@@ -999,6 +999,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.HasIndex("ManifestItemId")
                         .HasDatabaseName("ix_manifest_leaf_item");
 
+                    b.HasIndex("RecordManifestCommitId")
+                        .HasDatabaseName("ix_manifest_leaf_attachment")
+                        .HasFilter("manifest_item_kind_code = 5");
+
                     b.HasIndex("RecordManifestCommitId", "ManifestItemKey")
                         .IsUnique()
                         .HasDatabaseName("uq_manifest_leaf_key");
@@ -1599,6 +1603,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("published_included_current_document_count");
 
+                    b.Property<int>("PublishedIncludedRemovedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_included_removed_document_count");
+
                     b.Property<int>("PublishedIncludedRetainedDocumentCount")
                         .HasColumnType("integer")
                         .HasColumnName("published_included_retained_document_count");
@@ -1642,6 +1650,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<string>("PublishedWithheldDocumentsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("published_withheld_documents_json");
+
+                    b.Property<int>("PublishedWithheldRemovedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_withheld_removed_document_count");
 
                     b.Property<int>("PublishedWithheldRetainedDocumentCount")
                         .HasColumnType("integer")
@@ -1733,7 +1745,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
 
-                            t.HasCheckConstraint("ck_export_authorization_document_inventory", "published_included_current_document_count >= 0 AND published_included_retained_document_count >= 0 AND published_withheld_current_document_count >= 0 AND published_withheld_retained_document_count >= 0 AND (published_document_inventory_sha256 IS NULL OR (octet_length(published_document_inventory_sha256) = 32 AND published_on IS NOT NULL AND published_included_current_document_count + published_included_retained_document_count = published_document_count AND published_withheld_current_document_count + published_withheld_retained_document_count = published_withheld_document_count)) AND (published_document_inventory_sha256 IS NOT NULL OR (published_included_current_document_count = 0 AND published_included_retained_document_count = 0 AND published_withheld_current_document_count = 0 AND published_withheld_retained_document_count = 0))");
+                            t.HasCheckConstraint("ck_export_authorization_document_inventory", "published_included_current_document_count >= 0 AND published_included_retained_document_count >= 0 AND published_included_removed_document_count >= 0 AND published_withheld_current_document_count >= 0 AND published_withheld_retained_document_count >= 0 AND published_withheld_removed_document_count >= 0 AND (published_document_inventory_sha256 IS NULL OR (octet_length(published_document_inventory_sha256) = 32 AND published_on IS NOT NULL AND published_included_current_document_count + published_included_retained_document_count + published_included_removed_document_count = published_document_count AND published_withheld_current_document_count + published_withheld_retained_document_count + published_withheld_removed_document_count = published_withheld_document_count)) AND (published_document_inventory_sha256 IS NOT NULL OR (published_included_current_document_count = 0 AND published_included_retained_document_count = 0 AND published_included_removed_document_count = 0 AND published_withheld_current_document_count = 0 AND published_withheld_retained_document_count = 0 AND published_withheld_removed_document_count = 0))");
 
                             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
 

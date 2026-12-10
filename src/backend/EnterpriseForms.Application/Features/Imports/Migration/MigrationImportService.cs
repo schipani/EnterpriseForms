@@ -43,6 +43,12 @@ public static class MigrationImportErrorCodes
     /// manifest). Reported per record; the record imports without them and its documents are not complete.
     /// </summary>
     public const string DocumentsWithheld = "MIGRATION_IMPORT_DOCUMENTS_WITHHELD";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D review M1: the package carries versions of a document that was removed from the source record (soft-deleted or
+    /// unlinked) before the export; they are kept in the package as evidence and not imported as a live document of the record.
+    /// </summary>
+    public const string DocumentRemovedFromHead = "MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD";
 }
 
 /// <summary>
@@ -799,6 +805,20 @@ public sealed class MigrationImportService(
         var before = index == 0 ? [] : (revisions[index - 1].Documents ?? []).Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();
         foreach (var reference in (revision.Documents ?? []).Where(d => !before.Contains((d.FileAttachmentId, d.VersionNumber))).OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber))
         {
+            if (reference.RemovedFromHead == true)
+            {
+                // WP-D review M1: a version of a document removed from the source record before the export is never made a live document
+                // of the imported record (reported per document; the package keeps its bytes as evidence).
+                var removedKey = reference.FileAttachmentId.ToString("N") + ":" + reference.VersionNumber.ToString(CultureInfo.InvariantCulture);
+                if (progress.DocumentsDone.TryAdd(removedKey, Guid.Empty))
+                {
+                    progress.SkippedDocumentCount++;
+                    progress.Notes.TryAdd(reference.FileAttachmentId, MigrationImportErrorCodes.DocumentRemovedFromHead);
+                }
+
+                continue;
+            }
+
             var outcome = await DocumentAsync(run, record, revision, index, reference.FileAttachmentId, reference.VersionNumber, cancellationToken).ConfigureAwait(false);
             if (outcome != Replay.Advanced)
             {

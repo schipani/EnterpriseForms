@@ -125,6 +125,16 @@ public sealed partial class ExportAuthorizationService
                 authorization.ScopeDigest, authorization.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
         }
 
+        if (failure == RetainedVersionReasons.BudgetExceeded)
+        {
+            // Review M3: the publication's aggregate retained-version budget is exhausted: fail closed with the actionable code (raise the
+            // configured budget or narrow the export), never a partial inventory.
+            Revoke(scope, state, authorization, ExportRevocationReasons.ManifestRejected, ExportRevokers.Authority, now, correlationId);
+            throw await RefuseLockedAsync(scope, state, authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, operation,
+                new AuthorityException(ExportErrorCodes.RetainedVersionInventoryBudgetExceeded, 422, false, failure), authorization.ExportScopeKindName, authorization.ScopeDigest,
+                authorization.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+
         if (failure is not null)
         {
             Revoke(scope, state, authorization, ExportRevocationReasons.ManifestRejected, ExportRevokers.Authority, now, correlationId);
@@ -170,12 +180,16 @@ public sealed partial class ExportAuthorizationService
         authorization.PublishedWithheldDocumentsJson = manifest.WithheldDocuments is { } withheldDocuments
             ? CanonicalJson.Serialize(withheldDocuments.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).ThenBy(w => w.VersionNumber).ToList())
             : null;
-        // BL-DOCSEC-01 DS-2a WP-D (C-255): the published document inventory the Authority verified (offboarding consumes it): the four
-        // counts and the SHA-256 of the canonical sorted version list (export-manifest-seal-format.md, "Published document inventory").
-        authorization.PublishedIncludedCurrentDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Included && !l.Retained);
-        authorization.PublishedIncludedRetainedDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Included && l.Retained);
-        authorization.PublishedWithheldCurrentDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Withheld && !l.Retained);
-        authorization.PublishedWithheldRetainedDocumentCount = inventory!.Count(l => l.Disposition == ExportDocumentInventoryV1.Withheld && l.Retained);
+        // BL-DOCSEC-01 DS-2a WP-D (C-255): the published document inventory the Authority verified (offboarding consumes it): the six
+        // counts (included and withheld, each current, retained or removed from head; review M1) and the SHA-256 of the canonical sorted
+        // version list (export-manifest-seal-format.md, "Published document inventory").
+        int Count(string disposition, string headDisposition) => inventory!.Count(l => l.Disposition == disposition && l.HeadDisposition == headDisposition);
+        authorization.PublishedIncludedCurrentDocumentCount = Count(ExportDocumentInventoryV1.Included, ExportDocumentInventoryV1.Current);
+        authorization.PublishedIncludedRetainedDocumentCount = Count(ExportDocumentInventoryV1.Included, ExportDocumentInventoryV1.Retained);
+        authorization.PublishedIncludedRemovedDocumentCount = Count(ExportDocumentInventoryV1.Included, ExportDocumentInventoryV1.RemovedFromHead);
+        authorization.PublishedWithheldCurrentDocumentCount = Count(ExportDocumentInventoryV1.Withheld, ExportDocumentInventoryV1.Current);
+        authorization.PublishedWithheldRetainedDocumentCount = Count(ExportDocumentInventoryV1.Withheld, ExportDocumentInventoryV1.Retained);
+        authorization.PublishedWithheldRemovedDocumentCount = Count(ExportDocumentInventoryV1.Withheld, ExportDocumentInventoryV1.RemovedFromHead);
         authorization.PublishedDocumentInventorySha256 = ExportDocumentInventoryV1.Digest(inventory!);
         AuditJournal.Append(scope, state, ExportJournalKinds.Published, new PublishedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, authorization.ExportFormatName,
             Hex(manifestSha256), Hex(authorization.RecordSetDigest), partsDigest, request.ContentSha256Hex, request.Parts.Count, manifest.Records.Count, manifest.Documents.Count, seal.KeyName, seal.KeyVersion,
@@ -396,7 +410,7 @@ public sealed partial class ExportAuthorizationService
         var levels = failure is null && levelIds.Count > 0 ? await ContentService.AttachmentLevelsAsync(scope, state.OrganizationId, levelIds, cancellationToken).ConfigureAwait(false) : [];
         var listedDocuments = failure is null ? manifest.Documents.ToDictionary(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)) : [];
         var inventory = new List<ExportDocumentInventoryV1.Line>();
-        var documentRules = new DocumentVersionRules(governance, options.MaximumRetainedVersionHistoryCommits, authorization.AuthorizedOn);
+        var documentRules = new DocumentVersionRules(governance, options.MaximumRetainedVersionHistoryCommits, authorization.AuthorizedOn, RetainedVersionBudget.From(options));
 
         // Pass 2: the manifest's claims against those facts.
         foreach (var record in failure is null ? manifest.Records : [])
@@ -457,9 +471,10 @@ public sealed partial class ExportAuthorizationService
     /// WP-D: how listed document versions are checked. <paramref name="Completeness"/> (governance: FullTenantAuthorized, MigrationPackage,
     /// offboarding) requires the included and withheld versions to equal the Authority's expected inventory exactly; otherwise (an ordinary
     /// export) retained versions are optional and each listed one must be valid. <paramref name="AuthorizedOn"/> separates a disposal that
-    /// raced the export (stale) from one that preceded it.
+    /// raced the export (stale) from one that preceded it. <paramref name="Budget"/>: the publication's aggregate retained-version work
+    /// budget (review M3), shared by every record of the manifest.
     /// </summary>
-    private sealed record DocumentVersionRules(bool Completeness, int MaximumHistoryCommits, DateTimeOffset AuthorizedOn);
+    private sealed record DocumentVersionRules(bool Completeness, int MaximumHistoryCommits, DateTimeOffset AuthorizedOn, RetainedVersionBudget Budget);
 
     /// <summary>
     /// WP-D: a manifest the strict parser refuses is classified when the refusal is the same document version both included and withheld,
@@ -541,22 +556,70 @@ public sealed partial class ExportAuthorizationService
         // any claim is checked, so missing version evidence is reported as such) and lazily otherwise (only when a retained version is listed).
         async Task<RetainedVersionInventoryResult> ExpectedAsync() => expected ??= await RetainedVersionInventory.ComputeAsync(scope, organizationId, record.FormRecordId, record.CommittedOperationId,
             record.ContentRevision, projection.DocumentFields.Keys.ToDictionary(id => id, id => attachments.TryGetValue(id, out var leaf) ? leaf.AttachmentVersionNumber : null),
-            rules.Completeness, rules.MaximumHistoryCommits, cancellationToken).ConfigureAwait(false);
+            rules.Completeness, rules.MaximumHistoryCommits, rules.Budget, cancellationToken).ConfigureAwait(false);
 
-        if (rules.Completeness && projection.DocumentFields.Count > 0 && (await ExpectedAsync().ConfigureAwait(false)).Failure is { } inventoryFailure)
+        // Review M1: with completeness, the inventory is computed for every record (an attachment removed from the head still has versions
+        // the package must carry, even when no attachment is on the head any more).
+        if (rules.Completeness && (await ExpectedAsync().ConfigureAwait(false)).Failure is { } inventoryFailure)
         {
             return inventoryFailure;
         }
+
+        // Review M1: the file field of each attachment no longer on the head, from the Authority's permanent item identity (the binding the
+        // attachment was accepted with). Only a complete projection carries removed-from-head versions.
+        var removedFields = new Dictionary<Guid, Guid>();
+        if (rules.Completeness && expected!.RemovedAttachments.Count > 0)
+        {
+            foreach (var identity in await scope.FindItemIdentitiesAsync([.. expected.RemovedAttachments.Order()], cancellationToken).ConfigureAwait(false))
+            {
+                if (identity.OrganizationId == organizationId && identity.FormRecordId == record.FormRecordId && identity.ManifestItemKindCode == (byte)ManifestItemKind.Attachment
+                    && identity.BoundFieldDefinitionId is { } boundField)
+                {
+                    removedFields[identity.ManifestItemId] = boundField;
+                }
+            }
+
+            if (removedFields.Count != expected.RemovedAttachments.Count)
+            {
+                // An accepted attachment leaf without its permanent identity: the Authority cannot place the version (fail closed).
+                return RetainedVersionReasons.EvidenceMissing;
+            }
+        }
+
+        bool RemovedFromHead(Guid fileAttachmentId) => removedFields.ContainsKey(fileAttachmentId);
 
         string DisposalFailure(DisposedAttachmentVersionFact disposal) => disposal.ContentDisposedOn >= rules.AuthorizedOn ? RetainedVersionReasons.Stale : RetainedVersionReasons.Disposed;
 
         // One document version (included or withheld): an expected attachment of a listed file field, at its current version or (full
         // readers) a version of the Authority's inventory; with completeness the version set is compared as a whole below.
-        async Task<string?> CheckDocumentAsync(Guid fileAttachmentId, int versionNumber)
+        async Task<string?> CheckDocumentAsync(Guid fileAttachmentId, int versionNumber, string? headDisposition)
         {
+            if (removedFields.TryGetValue(fileAttachmentId, out var removedField))
+            {
+                // Review M1: a version of an attachment no longer on the head (governance, complete projection): its field is listed, it is
+                // classified as removed from head, and its version is compared with the inventory as a whole below.
+                if (!projection.Complete)
+                {
+                    return "DOCUMENT_NOT_AUTHORIZED";
+                }
+
+                if (!fieldsById.TryGetValue(removedField, out var removedListedField) || removedListedField.FormDefinitionId != record.FormDefinitionId)
+                {
+                    return "DOCUMENT_FIELD_NOT_LISTED";
+                }
+
+                return headDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead ? null : RetainedVersionReasons.HeadDispositionMismatch;
+            }
+
             if (!attachments.TryGetValue(fileAttachmentId, out var current) || !projection.DocumentFields.TryGetValue(fileAttachmentId, out var fileField))
             {
                 return "DOCUMENT_NOT_AUTHORIZED";
+            }
+
+            if (headDisposition is not null)
+            {
+                // Only a version of an attachment no longer on the head is classified as removed from head.
+                return RetainedVersionReasons.HeadDispositionMismatch;
             }
 
             if (!fieldsById.TryGetValue(fileField, out var listedField) || listedField.FormDefinitionId != record.FormDefinitionId)
@@ -601,7 +664,8 @@ public sealed partial class ExportAuthorizationService
 
         foreach (var document in record.Documents)
         {
-            if (await CheckDocumentAsync(document.FileAttachmentId, document.VersionNumber).ConfigureAwait(false) is { } documentFailure)
+            var headDisposition = listedDocuments.TryGetValue((record.FormRecordId, document.FileAttachmentId, document.VersionNumber), out var listedEntry) ? listedEntry.HeadDisposition : null;
+            if (await CheckDocumentAsync(document.FileAttachmentId, document.VersionNumber, headDisposition).ConfigureAwait(false) is { } documentFailure)
             {
                 return documentFailure;
             }
@@ -619,7 +683,7 @@ public sealed partial class ExportAuthorizationService
         var withheldAttachments = new HashSet<Guid>();
         foreach (var item in withheld)
         {
-            if (await CheckDocumentAsync(item.FileAttachmentId, item.VersionNumber).ConfigureAwait(false) is { } documentFailure)
+            if (await CheckDocumentAsync(item.FileAttachmentId, item.VersionNumber, item.HeadDisposition).ConfigureAwait(false) is { } documentFailure)
             {
                 return documentFailure;
             }
@@ -642,11 +706,12 @@ public sealed partial class ExportAuthorizationService
 
         if (rules.Completeness)
         {
-            // WP-D: per expected attachment, the included and withheld versions equal the Authority's inventory (current + retained) exactly.
-            var known = await ExpectedAsync().ConfigureAwait(false);
-            foreach (var attachment in projection.DocumentFields.Keys.Order())
+            // WP-D: per expected attachment (on the head or, review M1, removed from it), the included and withheld versions equal the
+            // Authority's inventory (current + retained, or every non-disposed version of a removed attachment) exactly.
+            var known = expected!;
+            foreach (var attachment in projection.DocumentFields.Keys.Concat(known.RemovedAttachments).Distinct().Order())
             {
-                var expectedVersions = known.Retained.Where(r => r.FileAttachmentId == attachment).Select(r => r.VersionNumber).Append(known.CurrentVersions[attachment]).ToHashSet();
+                var expectedVersions = known.ExpectedVersions(attachment);
                 var listedVersions = record.Documents.Where(d => d.FileAttachmentId == attachment).Select(d => d.VersionNumber)
                     .Concat(withheld.Where(w => w.FileAttachmentId == attachment).Select(w => w.VersionNumber)).ToHashSet();
                 if (listedVersions.SetEquals(expectedVersions))
@@ -656,19 +721,27 @@ public sealed partial class ExportAuthorizationService
 
                 var unexpected = listedVersions.Except(expectedVersions).ToList();
                 var missing = expectedVersions.Except(listedVersions).ToList();
-                if (unexpected.Count > 0 && missing.Count > 0 && listedVersions.Count == expectedVersions.Count)
-                {
-                    return RetainedVersionReasons.Renumbered;
-                }
-
                 if (unexpected.Count > 0)
                 {
+                    // Review minor 3: a disposed version and a version outside the attachment's known range are classified before the
+                    // count-based renumbering check (a disposed version listed in place of another is still a disposed version).
                     var disposals = unexpected.Select(v => known.DisposalOf(attachment, v)).OfType<DisposedAttachmentVersionFact>().ToList();
-                    return disposals.Count == 0 ? RetainedVersionReasons.Unexpected : disposals.Any(d => DisposalFailure(d) == RetainedVersionReasons.Stale) ? RetainedVersionReasons.Stale : RetainedVersionReasons.Disposed;
+                    if (disposals.Count > 0)
+                    {
+                        return disposals.Any(d => DisposalFailure(d) == RetainedVersionReasons.Stale) ? RetainedVersionReasons.Stale : RetainedVersionReasons.Disposed;
+                    }
+
+                    var highest = expectedVersions.Concat(known.Disposed.Where(d => d.FileAttachmentId == attachment).Select(d => d.VersionNumber)).DefaultIfEmpty(0).Max();
+                    if (unexpected.Any(v => v > highest))
+                    {
+                        return RetainedVersionReasons.Unexpected;
+                    }
+
+                    return missing.Count > 0 && listedVersions.Count == expectedVersions.Count ? RetainedVersionReasons.Renumbered : RetainedVersionReasons.Unexpected;
                 }
 
                 // A current version left out is the incompleteness of every export (DS-2a); a retained version left out is WP-D's.
-                return missing.Contains(known.CurrentVersions[attachment]) ? "DOCUMENTS_INCOMPLETE" : RetainedVersionReasons.Missing;
+                return known.CurrentVersions.TryGetValue(attachment, out var currentVersion) && missing.Contains(currentVersion) ? "DOCUMENTS_INCOMPLETE" : RetainedVersionReasons.Missing;
             }
         }
 
@@ -687,17 +760,19 @@ public sealed partial class ExportAuthorizationService
         }
 
         // The verified inventory of this record (levels as the one resolver reports them; withheld entries Protected at their revision).
+        string HeadDispositionOf(Guid fileAttachmentId, int versionNumber) => ExportDocumentInventoryV1.HeadDispositionOf(
+            !RemovedFromHead(fileAttachmentId) && versionNumber != attachments[fileAttachmentId].AttachmentVersionNumber, RemovedFromHead(fileAttachmentId));
         foreach (var document in record.Documents)
         {
             var level = levels[document.FileAttachmentId];
             inventory.Add(new ExportDocumentInventoryV1.Line(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, ExportDocumentInventoryV1.Included, level.DocumentSecurityLevel,
-                level.RegistrationRevision, document.VersionNumber != attachments[document.FileAttachmentId].AttachmentVersionNumber));
+                level.RegistrationRevision, HeadDispositionOf(document.FileAttachmentId, document.VersionNumber)));
         }
 
         foreach (var item in withheld)
         {
             inventory.Add(new ExportDocumentInventoryV1.Line(record.FormRecordId, item.FileAttachmentId, item.VersionNumber, ExportDocumentInventoryV1.Withheld, item.DocumentSecurityLevel,
-                item.RegistrationRevision, item.VersionNumber != attachments[item.FileAttachmentId].AttachmentVersionNumber));
+                item.RegistrationRevision, HeadDispositionOf(item.FileAttachmentId, item.VersionNumber)));
         }
 
         return null;

@@ -69,4 +69,12 @@ public static class ExportErrorCodes
 
     /// <summary>422 (WP-D): a record's accepted history is longer than <c>Exports:MaximumRetainedVersionHistoryCommits</c>; the export fails closed.</summary>
     public const string RetainedVersionInventoryBoundExceeded = "RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED";
+
+    /// <summary>
+    /// 422 (WP-D review M3): the retained-version inventory of one publication (all its records together) needs more accepted commits or
+    /// attachment leaves than <c>Exports:MaximumRetainedVersionCommitsPerPublication</c> / <c>MaximumRetainedVersionLeavesPerPublication</c>
+    /// allow. The export fails closed (the publication runs under the organization lock, so its work is bounded); a narrower scope (one form)
+    /// or a reviewed configuration change is the remedy. Nothing is truncated.
+    /// </summary>
+    public const string RetainedVersionInventoryBudgetExceeded = "RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED";
 }

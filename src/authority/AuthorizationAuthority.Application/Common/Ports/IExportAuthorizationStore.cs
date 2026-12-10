@@ -36,8 +36,9 @@ public interface IExportAuthorizationStore
 }
 
 /// <summary>
-/// BL-DOCSEC-01 DS-2a WP-D (C-255): what the Authority verified and bound at an export's publication about its document versions: the four
-/// counts, the SHA-256 of the canonical sorted inventory (<c>ExportDocumentInventoryV1</c>) and the withheld versions (canonical JSON, or
+/// BL-DOCSEC-01 DS-2a WP-D (C-255): what the Authority verified and bound at an export's publication about its document versions: the six
+/// counts (included and withheld, each current, retained or, review M1, removed from head: the last two are appended so earlier positional
+/// consumers keep compiling), the SHA-256 of the canonical sorted inventory (<c>ExportDocumentInventoryV1</c>) and the withheld versions (canonical JSON, or
 /// null when none). Offboarding (WP-C) consumes it; it is evidence of the verified publication, never an authorization.
 /// </summary>
 public sealed record PublishedExportDocumentInventory(
@@ -53,12 +54,15 @@ public sealed record PublishedExportDocumentInventory(
     int WithheldCurrentDocumentCount,
     int WithheldRetainedDocumentCount,
     byte[] DocumentInventorySha256,
-    string? WithheldDocumentsJson)
+    string? WithheldDocumentsJson,
+    int IncludedRemovedDocumentCount = 0,
+    int WithheldRemovedDocumentCount = 0)
 {
     public static PublishedExportDocumentInventory? Of(ExportAuthorization? authorization, Guid organizationId) =>
         authorization is { PublishedOn: { } publishedOn, PublishedManifestSha256: { } manifest, PublishedDocumentInventorySha256: { } digest } && authorization.OrganizationId == organizationId
             ? new PublishedExportDocumentInventory(authorization.OrganizationId, authorization.ExportAuthorizationId, authorization.ExportJobId, authorization.ExportIntentName,
                 authorization.DataGovernanceGrantId, publishedOn, [.. manifest], authorization.PublishedIncludedCurrentDocumentCount, authorization.PublishedIncludedRetainedDocumentCount,
-                authorization.PublishedWithheldCurrentDocumentCount, authorization.PublishedWithheldRetainedDocumentCount, [.. digest], authorization.PublishedWithheldDocumentsJson)
+                authorization.PublishedWithheldCurrentDocumentCount, authorization.PublishedWithheldRetainedDocumentCount, [.. digest], authorization.PublishedWithheldDocumentsJson,
+                authorization.PublishedIncludedRemovedDocumentCount, authorization.PublishedWithheldRemovedDocumentCount)
             : null;
 }

@@ -160,10 +160,18 @@ retention dispositions; never BusinessDb rows):
 
 - the current version of each exported attachment (its leaf in the exported commit), plus
 - every version carried by an attachment leaf of an accepted commit of the record at or below the exported revision, minus
-- the versions the Authority recorded as disposed by an approved retention purge (`AttachmentVersionDisposed`).
+- the versions the Authority recorded as disposed by an approved retention purge (`AttachmentVersionDisposed`);
+- and (review M1) every attachment of the record with a non-disposed accepted version at or below the exported revision that is **no
+  longer on the exported head** (soft-deleted or unlinked): each such version is classified `RemovedFromHead`.
 
-Only attachments of the exported head (of the selected file fields) are inventoried; versions of an attachment no longer on the head are
-outside the package. For governance intents (FullTenantAuthorized, MigrationPackage) the included versions (`documents[]`) and the
+Every version carries a head disposition: `Current` (the attachment's version on the exported head), `Retained` (an earlier version of an
+attachment on the head) or `RemovedFromHead`. In the manifest, a document (`documents[]` or `withheldDocuments[]`) of a removed attachment
+carries `headDisposition: "RemovedFromHead"` and no other document carries the member; the record entry lists such a version with
+`removedFromHead: true` (written only when true). Its file field is the Authority's permanent binding of the attachment
+(`content_item_identities.bound_field_definition_id`) and must be a listed field of the record's form. The published inventory counts
+and digest carry the head disposition (`export-manifest-seal-format.md`, "Published document inventory"). A migration import never makes
+a removed-from-head version a live document of the imported record (reported per document as
+`MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD`). For governance intents (FullTenantAuthorized, MigrationPackage) the included versions (`documents[]`) and the
 withheld versions (`withheldDocuments[]`, DS-2a) together must equal that set **exactly**, each version once. Refusals (reason codes of
 `422 EXPORT_MANIFEST_REJECTED`):
 
@@ -177,21 +185,28 @@ withheld versions (`withheldDocuments[]`, DS-2a) together must equal that set **
 | `DOCUMENT_VERSION_INCLUDED_AND_WITHHELD` | the same version is both included and withheld |
 | `RETAINED_VERSION_DISPOSED` | a listed version was disposed before the export was authorized |
 | `RETAINED_VERSION_INVENTORY_STALE` | a listed version was disposed after the export was authorized (a disposal raced the export) |
-| `RETAINED_VERSION_INVENTORY_INVALID` | the Authority's own history is inconsistent (gap, duplicate or foreign commit, a disposal of a current or never-accepted version); the record is not counted |
+| `RETAINED_VERSION_INVENTORY_INVALID` | the Authority's own history is inconsistent (a foreign row, a revision outside 1 … R, two head leaves of one attachment, head leaves that differ from the verified head, a version above the current one, a disposal of a current or never-accepted version); the record is not counted |
 | `CONTENT_CHANGED` | the exported revision is no longer the accepted one when the inventory is read (a content commit raced the export) |
 | `RETAINED_VERSION_EVIDENCE_MISSING` | a relevant attachment leaf has no version number (§4.4) |
 | `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` | the record's accepted history is longer than the bound (§4.3) |
+| `DOCUMENT_HEAD_DISPOSITION_MISMATCH` | a version of an attachment no longer on the head is not classified `RemovedFromHead`, or a version of a head attachment is |
+
+A publication whose inventories together exceed the aggregate budget (§4.3) is refused with `422 RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED`
+itself (not a manifest rejection reason) and revoked.
 
 A withheld retained version is listed in `withheldDocuments[]` like a withheld current version (Protected at the claimed registration
 revision; the level is per attachment, so every version of a Protected attachment is withheld). Ordinary (C12) exports keep optional
-retained versions: full readers may list any, and each listed one must be in the Authority's inventory (a disposed one is
+retained versions of head attachments: full readers may list any, and each listed one must be in the Authority's inventory (a version
+of an attachment no longer on the head is `DOCUMENT_NOT_AUTHORIZED`) (a disposed one is
 `RETAINED_VERSION_DISPOSED` or `RETAINED_VERSION_INVENTORY_STALE`, anything else `DOCUMENT_VERSION_UNCONFIRMED`); a legacy leaf keeps its
 C12 behaviour (`DOCUMENT_VERSION_UNCONFIRMED` for a listed retained version, the current version is unaffected).
 
-**Snapshot.** Publication computes the inventory inside its organization-locked transaction (the lock retention disposals and content
-commits of the organization take), with the record's revision pinned to the exported operation: a content commit accepted after the
-export was resolved is `CONTENT_CHANGED`, a disposal recorded after `authorized_on` is `RETAINED_VERSION_INVENTORY_STALE`. Every refusal
-revokes the authorization; nothing is signed.
+**Snapshot.** Publication computes the inventory inside its transaction after taking the organization lock, with the record's revision
+pinned to the exported operation. Retention disposals take the same organization lock, so none is recorded while the inventory is read; a
+disposal recorded after `authorized_on` (before the lock was taken) is `RETAINED_VERSION_INVENTORY_STALE`. Content commits do not take
+the organization lock; they move the record's head, so a content commit accepted after the export was resolved is detected instead: the
+head no longer names the exported operation (`CONTENT_CHANGED`, before the inventory is read) or the inventory's query returns a leaf at
+the exported revision of another operation (`CONTENT_CHANGED`). Every refusal revokes the authorization; nothing is signed.
 
 **Generation.** The business generator never enumerates retained versions from BusinessDb. For each governance record it asks the
 Authority for the record's inventory (§4.3) and reads each required version from its source operation's verified staged snapshot
@@ -206,21 +221,39 @@ records) are reported separately from integrity and availability failures.
 `POST /internal/v1/export-authorizations/{id}/retained-version-inventory` (Authority, governance exports only, read-only):
 `{ organizationId, sessionDigestBase64, formRecordId, committedOperationId }` →
 `{ formRecordId, committedOperationId, contentRevision, retainedVersions: [{ fileAttachmentId, versionNumber, sourceCommittedOperationId,
-sourceContentRevision }], historyRevisions: [{ contentRevision, committedOperationId }], correlationId }`. It requires everything the
+sourceContentRevision, removedFromHead }], historyRevisions: [{ contentRevision, committedOperationId }], correlationId }`. It requires everything the
 generation check requires (the caller's own live governance authorization, the generation session binding, the executed grant), the
 record of the resolved set at exactly its resolved operation, and that operation still the accepted head. Refusals:
 `INVALID_COMMAND` (not a governance export, a record or operation outside the resolved set), `CONTENT_REVISION_CONFLICT` (409, the head
 moved: the job is invalidated), `INTEGRITY_QUARANTINE`/`INTEGRITY_VERIFICATION_FAILED` (423, quarantined or inconsistent history: the job
-fails), `RETAINED_VERSION_EVIDENCE_MISSING` and `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` (422: the job fails with that code, not
-retryable). `retainedVersions` is empty unless the export carries documents; `historyRevisions` is empty unless it carries history.
+fails), `RETAINED_VERSION_EVIDENCE_MISSING`, `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` and `RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED`
+(422: the job fails with that code, not retryable; the last also from publication). `retainedVersions` (including removed-from-head
+versions, `removedFromHead: true`) is empty unless the export carries documents; `historyRevisions` is empty unless it carries history.
 `sourceCommittedOperationId` is the latest accepted commit at or below the exported revision that carries the version.
 
-Complexity per record with R accepted revisions and L leaves in total: the commits are paged in revision order (500 per page,
-⌈R / 500⌉ reads) and each earlier commit's leaves are read once (R − 1 reads, O(L) work); the history must be contiguous 1 … R with R the
-exported operation. Memory is O(attachments × versions) of one record; records are processed one at a time (publication and generation
-stream per record). The bound `Exports:MaximumRetainedVersionHistoryCommits` (Authority option, default 10 000, accepted 1 … 100 000)
-limits R: a longer history fails closed with `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` (governance and ordinary exports alike for a
-listed retained version), never truncated. The previous fixed 10 000-commit read of the publication check is removed.
+Complexity (review M3). Per record with R accepted revisions: **one indexed query** reads only the attachment leaves of the record's
+commits at revision ≤ R (`manifest_item_kind_code = 5`, the partial index `ix_manifest_leaf_attachment` on
+`record_manifest_commit_id`, joined to the commits by the unique `(organization_id, form_record_id, committed_content_revision)` key), in
+revision order, limited to the remaining leaf budget plus one row; then the record's disposals are read once. Work and memory are
+O(A) for the A attachment leaves of one record; records are processed one at a time (publication and generation stream per record).
+Every returned row is re-checked (organization, record, revision within 1 … R, the head's rows of the exported operation and equal to the
+verified head). Two bounds, both fail closed and never truncate:
+
+- per record: `Exports:MaximumRetainedVersionHistoryCommits` (Authority option, default 10 000, accepted 1 … 100 000) limits R; a
+  longer history fails with `RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED` (governance and ordinary exports alike for a listed retained
+  version);
+- per publication (aggregate, the time publication holds the organization lock): `Exports:MaximumRetainedVersionCommitsPerPublication`
+  (default 1 000 000, accepted 1 … 10 000 000; the sum of the inventoried records' R) and
+  `Exports:MaximumRetainedVersionLeavesPerPublication` (default 250 000, accepted 1 … 2 000 000; attachment leaves read). Beyond either,
+  publication is refused `422 RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED` and revoked; the job fails with that code (raise the budget
+  within its range or export fewer records). The inventory route applies the same budget to its one record.
+
+The Authority no longer checks that the commits 1 … R are contiguous during the inventory (it reads no commit rows); a missing commit is
+caught by the record history check (§4.1) when history is exported and is otherwise not detected by the inventory (a residual: a
+commit row deleted from AuthorityDb also removes its leaves from the inventory; AuthorityDb is the trusted store, outside the
+hostile-BusinessDb threat model). The previous
+fixed 10 000-commit read of the publication check is removed. Measured lock hold time (disposable PostgreSQL gate,
+`DocSecRetainedInventoryLockHoldMeasurement`): see the WP-D review report.
 
 ### 4.4 Legacy attachment leaves (operational impact)
 

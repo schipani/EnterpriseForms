@@ -44,6 +44,12 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     public List<RecordManifestCommit> Commits { get; } = [];
     public List<RecordManifestLeaf> ManifestLeaves { get; } = [];
 
+    /// <summary>BL-DOCSEC-01 DS-2a WP-D (review M3): how many attachment-leaf inventory queries ran (one per record is the contract).</summary>
+    public int AttachmentLeafQueryCount { get; set; }
+
+    /// <summary>WP-D test hook: rewrites the rows the attachment-leaf query returns (simulates a store returning a foreign or inconsistent row).</summary>
+    public Func<List<RecordAttachmentLeaf>, List<RecordAttachmentLeaf>>? AttachmentLeafRowsHook { get; set; }
+
     public List<ContentItemIdentity> ItemIdentities { get; } = [];
 
     /// <summary>E3-M2e: the data-key ledger. Emulates the global unique identifier and the P-1 binding guard (the real behaviour is PostgreSQL-only, gate E3-M2e-1).</summary>
@@ -1173,6 +1179,19 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
         public Task<List<RecordManifestCommit>> GetManifestCommitsAsync(Guid organizationId, Guid formRecordId, long afterRevision, int limit, CancellationToken cancellationToken) =>
             Task.FromResult(s.Commits.Where(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision > afterRevision).OrderBy(c => c.CommittedContentRevision).Take(limit).ToList());
+
+        public Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken)
+        {
+            var rows = (from c in s.Commits
+                        where c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision
+                        join l in s.ManifestLeaves on c.RecordManifestCommitId equals l.RecordManifestCommitId
+                        where l.ManifestItemKindCode == 5
+                        orderby c.CommittedContentRevision, l.ManifestItemId
+                        select new RecordAttachmentLeaf(c.OrganizationId, c.FormRecordId, c.RecordManifestCommitId, c.CommittedContentRevision, c.CommittedOperationId, l.ManifestItemId, l.AttachmentVersionNumber))
+                .Take(limit).ToList();
+            s.AttachmentLeafQueryCount++;
+            return Task.FromResult(s.AttachmentLeafRowsHook?.Invoke(rows) ?? rows);
+        }
 
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken) =>
             Task.FromResult(s.Operations.Where(o => contentChangeOperationIds.Contains(o.ContentChangeOperationId)).ToList());
