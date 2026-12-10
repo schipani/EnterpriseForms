@@ -28,6 +28,14 @@ public sealed partial class ContentService
     public const string DocumentPinVerificationFailedEvent = "DocumentPinVerificationFailed";
     public const string DocumentPinUserBlockedEvent = "DocumentPinUserBlocked";
     public const string DocumentPinGuessingAlertEvent = "DocumentPinGuessingAlert";
+
+    /// <summary>
+    /// DS-2a Minor: the organization PIN-creation ceiling was reached (once per window, non-sensitive: the organization and the window only,
+    /// never a PIN or document content).
+    /// </summary>
+    public const string DocumentPinCreationCeilingAlertEvent = "DocumentPinCreationCeilingAlert";
+
+    private const string CreationAlertDataKey = "document_pin_creation_alert_window";
     public const string DocumentPinVerifierRecomputedEvent = "DocumentPinVerifierRecomputed";
     public const string DocumentPinVerifierRecomputeFailedEvent = "DocumentPinVerifierRecomputeFailed";
     public const string DocumentPinKeyCheckFailedEvent = "DocumentPinKeyCheckFailed";
@@ -528,7 +536,17 @@ public sealed partial class ContentService
 
                 RequireAcceptablePin(request.DocumentPin);
                 var key = await DocumentPinKeys.FindProvenAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw DocumentPinCrypto.Unavailable();
-                await RequirePinCreationQuotaAsync(scope, state.OrganizationId, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await RequirePinCreationQuotaAsync(scope, state.OrganizationId, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
+                }
+                catch (AuthorityException refusal) when (JournalCreationCeilingAlert(scope, state, refusal, clock))
+                {
+                    // The intent is not yet added: the alert and the counters are the only staged changes.
+                    await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    throw;
+                }
+
                 var material = await PinCrypto.CreateAsync(state.OrganizationId, Guid.CreateVersion7(), request.DocumentPin!, key, cancellationToken).ConfigureAwait(false);
                 SetPendingPin(intent, material, null);
                 return;
@@ -971,9 +989,15 @@ public sealed partial class ContentService
     /// <summary>
     /// The creation quotas (§5.4 "Hashing-cost abuse"): 20 verifier creations per user and 200 per organization per hour, counted in the
     /// caller's transaction (a rolled-back creation is not counted; a rejected owner command and a refused replay commit their counts).
-    /// Re-review N2: the user's cap is checked first and only a creation within it counts against the organization ceiling, so one user's
-    /// refused requests never consume the organization's budget and one user can use at most a tenth of it (the ceiling is at least ten
-    /// times the user cap). The ceiling remains the organization-wide bound on hashing cost. Refusal: 429 <c>DOCUMENT_PIN_CREATION_LIMIT</c>.
+    /// The user's cap is checked first and only a creation within it counts against the organization ceiling, so one user's refused requests
+    /// never consume the organization's budget. The user's window follows the organization's (a user row whose window start differs from the
+    /// organization's has its start moved to the organization's, keeping its count, so a concurrent increment is never lost and the organization's
+    /// start only moves forward). Guaranteed: the organization is admitted at most <see cref="PinLimits.CreationsPerOrganization"/> times and a user
+    /// at most <see cref="PinLimits.CreationsPerUser"/> times per user window, which ends with the organization's window once aligned (a user
+    /// whose earlier window expired inside an organization window is counted afresh, so at most twice the cap in one organization window), so one
+    /// user consumes at most a fifth of the ceiling in any window and a tenth in steady state. The first organization-ceiling
+    /// refusal in a window marks the exception for <see cref="JournalCreationCeilingAlert"/> (the caller journals it in its transaction and
+    /// commits). Refusal: 429 <c>DOCUMENT_PIN_CREATION_LIMIT</c>.
     /// </summary>
     internal static async Task RequirePinCreationQuotaAsync(IAuthorityScope scope, Guid organizationId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -991,10 +1015,45 @@ public sealed partial class ContentService
         }
 
         var organization = await scope.DocumentSecurity.IncrementAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, now, PinLimits.CreationWindow, reservation, cancellationToken).ConfigureAwait(false);
+        if (user.AttemptWindowStartedOn != organization.AttemptWindowStartedOn)
+        {
+            await scope.DocumentSecurity.ChangeAttemptAsync(organizationId, DocumentPinAttemptScopes.UserPinCreationWindow, userId, Guid.Empty, new DocumentPinAttemptChange(AlignWindowOn: organization.AttemptWindowStartedOn), now, cancellationToken).ConfigureAwait(false);
+        }
+
         if (organization.AttemptFailureCount > PinLimits.CreationsPerOrganization)
         {
-            throw Limited(organization, now);
+            var refusal = Limited(organization, now);
+            if (organization.AlertLastRaisedOn is null || organization.AlertLastRaisedOn < organization.AttemptWindowStartedOn)
+            {
+                await scope.DocumentSecurity.ChangeAttemptAsync(organizationId, DocumentPinAttemptScopes.OrganizationPinCreationWindow, Guid.Empty, Guid.Empty, new DocumentPinAttemptChange(SetAlertRaisedOn: now), now, cancellationToken).ConfigureAwait(false);
+                refusal.Data[CreationAlertDataKey] = organization.AttemptWindowStartedOn;
+            }
+
+            throw refusal;
         }
+    }
+
+    /// <summary>
+    /// Journals the organization-ceiling alert when <paramref name="refusal"/> is the first ceiling refusal of its window (non-sensitive: the
+    /// organization and the window). The caller commits (the refusal itself commits nothing). True when an alert was journaled.
+    /// </summary>
+    internal static bool JournalCreationCeilingAlert(IAuthorityScope scope, OrganizationAuthorizationState state, AuthorityException refusal, TimeProvider clock)
+    {
+        if (refusal.ErrorCode != DocumentPinErrorCodes.PinCreationLimit || refusal.Data[CreationAlertDataKey] is not DateTimeOffset windowStartedOn)
+        {
+            return false;
+        }
+
+        refusal.Data.Remove(CreationAlertDataKey);
+        AuditJournal.Append(scope, state, DocumentPinCreationCeilingAlertEvent, new
+        {
+            organization_id = state.OrganizationId,
+            creation_window_started_on = windowStartedOn,
+            creation_window_minutes = (int)PinLimits.CreationWindow.TotalMinutes,
+            creation_ceiling = PinLimits.CreationsPerOrganization,
+            authorization_revision = state.AuthorizationRevision,
+        }, clock);
+        return true;
     }
 
     /// <summary>The PIN rules (§5.4 "Format"), each with its own 400 reason code.</summary>

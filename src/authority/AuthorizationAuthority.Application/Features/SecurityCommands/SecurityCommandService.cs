@@ -67,6 +67,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
 
                 if (refusal is not null)
                 {
+                    Content.ContentService.JournalCreationCeilingAlert(scope, state, refusal, clock);
                     await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                     Report("ReplayRefused");
                     throw refusal;
@@ -196,6 +197,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                 // C8 M2 (AC-7): refused membership and role commands are archived evidence too (no identities beyond the actor's binding).
                 AuditJournal.Append(scope, state, "MembershipCommandRejected", new { security_command_id = command.SecurityCommandId, command_kind = request.CommandKind.ToString(), actor_identity_binding_id = bound.Binding.IdentityBindingId, rejection_reason = ex.ErrorCode, correlation_id = correlationId }, clock);
             }
+            Content.ContentService.JournalCreationCeilingAlert(scope, state, ex, clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             Report(ex.ErrorCode);
             throw;
@@ -630,10 +632,18 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
     /// Deviation 1: the retried PIN of an idempotent ProtectDocument / ChangeDocumentPin replay against the verifier material the original
     /// command committed (its normalized payload). Missing PIN, unreadable material or a mismatch: 409 <c>IDEMPOTENCY_CONFLICT</c>.
     /// </summary>
+    internal static readonly TimeSpan ReplayedPinCheckWindow = TimeSpan.FromMinutes(5);
+
     private async Task RequireReplayedDocumentPinAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, SecurityCommandRequest request, SecurityCommand existing,
         CancellationToken cancellationToken)
     {
         static AuthorityException Conflict() => new(AuthorityErrorCodes.IdempotencyConflict, 409, false, "idempotency key reused with a different request or actor");
+        // DS-2a Minor: a retried PIN is accepted only shortly after the original command; later, the replay is a conflict and the PIN is not checked.
+        if (clock.GetUtcNow() - existing.CommandCreatedOn > ReplayedPinCheckWindow)
+        {
+            throw Conflict();
+        }
+
         var pin = CanonicalJson.Deserialize<DocumentPinCommandPayload>(request.CommandPayload).DocumentPin;
         if (pin is not { Length: > 0 and <= Content.ContentService.PinLimits.MaximumInputLength } || ReplayMaterial(existing.CommandPayloadJson) is not { } material)
         {

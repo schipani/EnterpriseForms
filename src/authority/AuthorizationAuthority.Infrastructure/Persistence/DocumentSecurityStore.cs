@@ -271,6 +271,7 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
         command.CommandText = """
             UPDATE authority.document_pin_attempts SET
                 attempt_failure_count = CASE WHEN @reset THEN 0 ELSE GREATEST(attempt_failure_count + @delta, 0) END,
+                attempt_window_started_on = COALESCE(@align_window::timestamptz, attempt_window_started_on),
                 attempt_lockout_until = CASE WHEN @clear_lockout THEN NULL ELSE COALESCE(@lockout_until::timestamptz, attempt_lockout_until) END,
                 user_document_blocked_on = CASE WHEN @clear_block THEN NULL ELSE COALESCE(user_document_blocked_on, @blocked_on::timestamptz) END,
                 alert_last_raised_on = COALESCE(@alert_raised_on::timestamptz, alert_last_raised_on),
@@ -286,6 +287,7 @@ internal sealed class DocumentSecurityStore(AuthorityDbContext context) : IDocum
         Add(command, "blocked_on", change.SetBlockedOn, System.Data.DbType.DateTimeOffset);
         Add(command, "alert_raised_on", change.SetAlertRaisedOn, System.Data.DbType.DateTimeOffset);
         Add(command, "pending_delta", change.PendingReservationDelta);
+        Add(command, "align_window", change.AlignWindowOn, System.Data.DbType.DateTimeOffset);
         Add(command, "now", now, System.Data.DbType.DateTimeOffset);
         Add(command, "organization_id", organizationId);
         Add(command, "scope_name", attemptScopeName);

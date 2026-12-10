@@ -468,6 +468,7 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
                 if (row is not null)
                 {
                     row.AttemptFailureCount = change.ResetFailureCount ? 0 : Math.Max(row.AttemptFailureCount + change.FailureCountDelta, 0);
+                    row.AttemptWindowStartedOn = change.AlignWindowOn ?? row.AttemptWindowStartedOn;
                     row.AttemptLockoutUntil = change.ClearLockout ? null : change.SetLockoutUntil ?? row.AttemptLockoutUntil;
                     row.UserDocumentBlockedOn = change.ClearBlock ? null : row.UserDocumentBlockedOn ?? change.SetBlockedOn;
                     row.AlertLastRaisedOn = change.SetAlertRaisedOn ?? row.AlertLastRaisedOn;

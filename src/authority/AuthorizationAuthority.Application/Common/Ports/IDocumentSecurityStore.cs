@@ -131,7 +131,8 @@ public interface IDocumentSecurityStore
 /// <summary>
 /// BL-DOCSEC-01 DS-2a: one change of a counter row. <c>FailureCountDelta</c> is added (never below zero) unless <c>ResetFailureCount</c>;
 /// a lockout or block is set (a block keeps its first time) or cleared; an alert time is set; <c>PendingReservationDelta</c> is added to the
-/// pending (in-flight) reservations (never below zero; AI review M-1).
+/// pending (in-flight) reservations (never below zero; AI review M-1). <c>AlignWindowOn</c> moves the row's window start to that time, keeping the count
+/// (the per-user creation window following the organization's; the count is kept so a concurrent increment is never lost).
 /// </summary>
 public sealed record DocumentPinAttemptChange(
     int FailureCountDelta = 0,
@@ -141,4 +142,5 @@ public sealed record DocumentPinAttemptChange(
     DateTimeOffset? SetBlockedOn = null,
     bool ClearBlock = false,
     DateTimeOffset? SetAlertRaisedOn = null,
-    int PendingReservationDelta = 0);
+    int PendingReservationDelta = 0,
+    DateTimeOffset? AlignWindowOn = null);

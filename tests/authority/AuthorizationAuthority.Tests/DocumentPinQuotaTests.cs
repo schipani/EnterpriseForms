@@ -165,4 +165,85 @@ public sealed class DocumentPinQuotaTests
         Assert.Equal(0, w.Failures(DocumentPinAttemptScopes.UserDocumentWindow, colleague));
         Assert.Equal(0, w.Failures(DocumentPinAttemptScopes.UserOrganizationWindow, colleague));
     }
+
+    [Fact]
+    public async Task AUsersCreationWindowFollowsTheOrganizationWindow()
+    {
+        var w = await W.CreateAsync();
+        var first = w.AddUser();
+        var user = w.AddUser();
+        Assert.True(await CreateOnceAsync(w, first));
+        var organization = w.Store.DocumentPinAttempts.Single(a => a.AttemptScopeName == DocumentPinAttemptScopes.OrganizationPinCreationWindow);
+
+        // The user's own row is from an expired window with a count; the organization's window is current.
+        w.Store.DocumentPinAttempts.Add(new AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt
+        {
+            DocumentPinAttemptId = Guid.CreateVersion7(),
+            OrganizationId = w.Org,
+            AttemptScopeName = DocumentPinAttemptScopes.UserPinCreationWindow,
+            AuthorityUserId = user,
+            PinProtectionLineageId = Guid.Empty,
+            AttemptWindowStartedOn = organization.AttemptWindowStartedOn - TimeSpan.FromHours(2),
+            AttemptFailureCount = 7,
+            AttemptLastFailureOn = organization.AttemptWindowStartedOn - TimeSpan.FromHours(2),
+            AttemptRowModifiedOn = organization.AttemptWindowStartedOn - TimeSpan.FromHours(2),
+        });
+        Assert.True(await CreateOnceAsync(w, user));
+        var row = w.Store.DocumentPinAttempts.Single(a => a.AttemptScopeName == DocumentPinAttemptScopes.UserPinCreationWindow && a.AuthorityUserId == user);
+        Assert.Equal(organization.AttemptWindowStartedOn, row.AttemptWindowStartedOn);
+        Assert.Equal(1, row.AttemptFailureCount); // counted afresh from the expired window
+    }
+
+    [Fact]
+    public async Task TheFirstOrganizationCeilingRefusalInAWindowJournalsOneNonSensitiveAlert()
+    {
+        var w = await W.CreateAsync();
+        foreach (var user in Enumerable.Range(0, ContentService.PinLimits.CreationsPerOrganization / ContentService.PinLimits.CreationsPerUser).Select(_ => w.AddUser()))
+        {
+            for (var i = 0; i < ContentService.PinLimits.CreationsPerUser; i++)
+            {
+                Assert.True(await CreateOnceAsync(w, user));
+            }
+        }
+
+        Assert.Empty(w.Audit(ContentService.DocumentPinCreationCeilingAlertEvent));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(DocumentPinErrorCodes.PinCreationLimit, await w.RefusedAsync(() => w.RegisterAsync(w.NewIntent())));
+        }
+
+        var alert = Assert.Single(w.Audit(ContentService.DocumentPinCreationCeilingAlertEvent));
+        Assert.DoesNotContain(W.Pin, alert.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.Contains("creation_window_started_on", alert.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Store.DocumentIntents, x => x.IntentStateName == DocumentIntentStateNames.Open);
+
+        // A new window raises a new alert.
+        w.ElapseWindows();
+        foreach (var user in Enumerable.Range(0, ContentService.PinLimits.CreationsPerOrganization / ContentService.PinLimits.CreationsPerUser).Select(_ => w.AddUser()))
+        {
+            for (var i = 0; i < ContentService.PinLimits.CreationsPerUser; i++)
+            {
+                Assert.True(await CreateOnceAsync(w, user));
+            }
+        }
+
+        Assert.Equal(DocumentPinErrorCodes.PinCreationLimit, await w.RefusedAsync(() => w.RegisterAsync(w.NewIntent())));
+        Assert.Equal(2, w.Audit(ContentService.DocumentPinCreationCeilingAlertEvent).Count);
+    }
+
+    [Fact]
+    public async Task AReplayedPinIsCheckedOnlyWithinFiveMinutesOfTheOriginalCommand()
+    {
+        var w = await W.CreateAsync();
+        var doc = await w.AddDocumentAsync();
+        var first = await w.ChangePinAsync(doc, W.OtherPin, key: "window-key");
+        var replay = await w.ChangePinAsync(doc, W.OtherPin, expected: 1, key: "window-key");
+        Assert.Equal(first.CommandId, replay.CommandId);
+
+        var counted = w.Failures(DocumentPinAttemptScopes.UserPinCreationWindow, w.Owner);
+        var command = w.Store.Commands.Single(c => c.CommandKindName == nameof(SecurityCommandKind.ChangeDocumentPin));
+        command.CommandCreatedOn -= TimeSpan.FromMinutes(6);
+        Assert.Equal(AuthorityErrorCodes.IdempotencyConflict, await w.RefusedAsync(() => w.ChangePinAsync(doc, W.OtherPin, expected: 1, key: "window-key")));
+        Assert.Equal(counted, w.Failures(DocumentPinAttemptScopes.UserPinCreationWindow, w.Owner));
+    }
 }
