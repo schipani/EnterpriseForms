@@ -5,6 +5,7 @@ import { ActionIcons, Badge, Button, Checkbox, errorTextClass, IconButton, Selec
 import { useState, type ReactNode } from "react";
 import { classificationLabel, CurrentProtectionSection } from "./FieldSecuritySection";
 import { OptionsEditor } from "./OptionsEditor";
+import { DocumentSecuritySection } from "../documentSecurity/DocumentSecuritySection";
 import { DependentChoices, RulesTab } from "./RulesTab";
 import { FieldSearchSection } from "../../search";
 import { ErrorPanel } from "../../support";
@@ -506,6 +507,11 @@ export function FieldProperties(props: DesignerInspectorProps & { element: Field
             </Badge>
           </p>
           <CurrentProtectionSection formDefinitionId={props.formDefinitionId} field={field} canEdit={canDesign} onStrengthen={(request) => props.onStrengthen(field.fieldDefinitionId, request)} pending={props.strengthenPending} error={props.strengthenError} />
+          {element.kind === "documentCollection" ? (
+            <div className="border-t border-line pt-3">
+              <DocumentSecuritySection settings={element.documentSecurity} canDesign={canDesign} onChange={(next) => onChange(updateElementByKey(layout, key, (current) => (current.kind === "documentCollection" ? { ...current, documentSecurity: next } : current)))} />
+            </div>
+          ) : null}
         </div>
       ),
     },

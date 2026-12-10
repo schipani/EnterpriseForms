@@ -3,7 +3,7 @@ import { DOWNLOAD_PATH, resolvePath, useApi, useRuntime } from "@enterpriseforms
 import type { DocumentSecuritySettings, LayoutUploadPolicy } from "@enterpriseforms/form-renderer";
 import { uploadFailureText } from "@enterpriseforms/upload-manager";
 import { ActionIcons, Badge, Button, buttonClass, Card, DataTable, Dialog, LoadingBlock, ProgressBar, RowActions, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { phaseTone, useUploadItems } from "../../jobs";
 import { ErrorPanel } from "../../support";
@@ -63,6 +63,13 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   const maxBytes = policy?.maxFileSizeBytes ?? 500 * 1024 * 1024;
   const allowed = policy?.allowedContentTypes ?? [];
   const activeDocuments = documents.filter((document) => document.attachmentLifecycleState !== "Removed");
+  // The caller's unlock state of each Protected document comes only from its PIN state (the summary carries the level alone).
+  const pinStates = useQueries({
+    queries: activeDocuments
+      .filter((document) => document.documentSecurityLevel === "Protected")
+      .map((document) => ({ queryKey: documentPinStateKey(formRecordId, document.fileAttachmentId), queryFn: ({ signal }: { signal: AbortSignal }) => pinApi.state(formRecordId, document.fileAttachmentId, signal) })),
+  });
+  const stateOf = (fileAttachmentId: string) => pinStates.map((query) => query.data).find((data, index) => data !== undefined && activeDocuments.filter((d) => d.documentSecurityLevel === "Protected")[index]?.fileAttachmentId === fileAttachmentId) ?? null;
   const labelNode = <bdi {...(labelAttributes?.lang ? { lang: labelAttributes.lang } : {})} dir={labelAttributes?.dir ?? "auto"}>{label}</bdi>;
 
   // Re-read the projection whenever another upload becomes Ready (server-committed). The callback is kept in a ref
@@ -251,7 +258,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
           { key: "version", header: t("documents.column.version"), render: (row) => t("documents.version.short", { version: String(row.currentVersionNumber) }) },
           { key: "scan", header: t("documents.column.scan"), render: (row) => <Badge tone={row.scanVerdict === "Clean" ? "success" : "danger"}>{codeText("documents.scan", row.scanVerdict)}</Badge> },
           { key: "state", header: t("documents.column.state"), render: (row) => <Badge tone={row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest ? "success" : "warning"}>{row.inAcceptedManifest ? codeText("documents.state", row.attachmentLifecycleState) : t("documents.state.notInManifest")}</Badge> },
-          { key: "security", header: t("documents.security.column"), render: (row) => <DocumentSecurityBadge view={securityOf(row)} onUnlockExpired={refreshAfterUnlock} /> },
+          { key: "security", header: t("documents.security.column"), render: (row) => <DocumentSecurityBadge view={securityOf(row, stateOf(row.fileAttachmentId))} onUnlockExpired={refreshAfterUnlock} /> },
           { key: "uploaded", header: t("documents.column.uploaded"), render: (row) => getActiveFormatter().instant(row.uploadedOn) },
           {
             key: "actions",
@@ -260,7 +267,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
             render: (row) => {
               const ready = row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest;
               const overflow: Array<{ key: string; content: ReactNode }> = [];
-              const security = securityOf(row);
+              const security = securityOf(row, stateOf(row.fileAttachmentId));
               overflow.push({ key: "security", content: <button type="button" className="w-full text-left" onClick={() => setSecurityTarget(row)}>{t("documents.actions.security")}</button> });
               if (ready) {
                 overflow.push({ key: "versions", content: <button type="button" className="w-full text-left" onClick={() => setHistoryTarget(row)}>{t("documents.actions.versions")}</button> });

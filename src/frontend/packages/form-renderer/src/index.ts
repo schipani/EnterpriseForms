@@ -27,6 +27,8 @@ export {
   type LayoutTextMap,
   type LayoutUploadPolicy,
   type DocumentSecuritySettings,
+  type DocumentSecurityLevel,
+  DOCUMENT_SECURITY_LEVELS,
   type LayoutValidation,
   type RelatedElement,
   type TranslationTextProblem,

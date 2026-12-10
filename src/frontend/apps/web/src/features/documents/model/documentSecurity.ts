@@ -1,6 +1,6 @@
 import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/app-runtime";
-import { DOCUMENT_PIN_MAXIMUM_LENGTH, DOCUMENT_PIN_MINIMUM_LENGTH, type PinProtectionState } from "../api/documentPinApi";
+import { DOCUMENT_PIN_MAXIMUM_LENGTH, DOCUMENT_PIN_MINIMUM_LENGTH, type DocumentPinStateResponse, type PinProtectionState } from "../api/documentPinApi";
 
 /**
  * BL-DOCSEC-01 DS-2b: the document security vocabulary shared by the documents components. Nothing here handles a PIN beyond checking
@@ -48,7 +48,7 @@ export function digitsOnly(value: string): string {
   return value.replace(/[^0-9]/g, "").slice(0, DOCUMENT_PIN_MAXIMUM_LENGTH);
 }
 
-/** The security fields the business API adds to a document summary (contract section 2). */
+/** What a document row shows of its security: the summary's level plus, for a Protected document, the caller's PIN state (GET pin/state). */
 export type DocumentSecurityView = {
   level: "Secured" | "Protected";
   pinProtectionState: PinProtectionState | null;
@@ -56,16 +56,15 @@ export type DocumentSecurityView = {
   unlockExpiresOn: string | null;
 };
 
-type SummaryWithSecurity = DocumentSummaryResponse & { pinProtectionState?: string | null; unlocked?: boolean | null; unlockExpiresOn?: string | null };
-
-export function securityOf(document: DocumentSummaryResponse): DocumentSecurityView {
-  const summary = document as SummaryWithSecurity;
-  const state = summary.pinProtectionState;
+export function securityOf(document: DocumentSummaryResponse, state?: DocumentPinStateResponse | null): DocumentSecurityView {
+  const level = document.documentSecurityLevel === "Protected" ? "Protected" : "Secured";
+  const pin = state?.pinProtectionState;
+  const expires = state?.callerUnlockExpiresOn ?? null;
   return {
-    level: summary.documentSecurityLevel === "Protected" ? "Protected" : "Secured",
-    pinProtectionState: state === "Active" || state === "PinResetRequired" || state === "Removed" ? state : null,
-    unlocked: summary.unlocked === true,
-    unlockExpiresOn: summary.unlockExpiresOn ?? null,
+    level,
+    pinProtectionState: pin === "Active" || pin === "PinResetRequired" || pin === "Removed" ? pin : null,
+    unlocked: level === "Protected" && expires !== null && Date.parse(expires) > Date.now(),
+    unlockExpiresOn: expires,
   };
 }
 
