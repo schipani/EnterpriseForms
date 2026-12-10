@@ -30,7 +30,8 @@ without anyone acknowledging that it was never transferred. C-255 closes that ga
 2. A partial export is never presented as full fidelity: the inventory, the operator statements and the receipt say `Partial`. A
    **full-fidelity preservation** (re-review N2) is claimed only when the fidelity is `Full` **and** nothing is destroyed without transfer
    (`full_fidelity_preservation` = `Full` and `destroyed_without_transfer` = 0): value history or deleted-record content destroyed without
-   transfer makes it false. The receipt, the Export, AuthorizeDisposition and Complete statements (`exclusion_inventory`) and the inventory
+   transfer makes it false. It also requires retained-version evidence `AuthorityVerified` and a complete inventory (round-2 re-review
+   m1): an inventory that lacks a member, in particular the destroyed-without-transfer count, never yields it. The receipt, the Export, AuthorizeDisposition and Complete statements (`exclusion_inventory`) and the inventory
    view (`fullFidelityPreservation`) apply the same rule. While the
    Authority has not verified the export's retained-version evidence (review B1), the fidelity is `Unverified`, never `Full`, and nothing
    is bound or destroyed: Export and AuthorizeDisposition are refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED` (the review
@@ -171,9 +172,13 @@ when the gap is closed.
 
 - **Binding inventory.** `OffboardingExclusionInventory.BindingAsync` checks the resolved records against a set of the registry's
   candidates (constant time per record).
-- **Worker hold reads.** Under a case id every hold read runs the full revalidation, including recomputing the binding inventory from the
-  registry (bounded by `MaximumPreviewRecords`, 10,000 records). The worker therefore reads once per batch of at most 100 items, not once
-  per item (§4). Caching across batches is not done: it would widen the window in which a re-evaluated hold or a revoked export is not
+- **Worker hold reads.** Under a case id every hold read runs the full revalidation (`OffboardingDispositionEvidence.MismatchAsync`). It
+  does **not** recompute the binding inventory from the registry (round-2 re-review m2). It verifies the stored inventory against its
+  digest and its completeness, re-fetches the bound export's Authority publication evidence (the export row, its resolved record set and
+  withheld document list, and the retained-version evidence) and compares the export authorization, the verified manifest SHA-256 and the
+  export-evidence digest the inventory recorded. It then recomputes the disposition evidence digest, compares the active hold snapshot
+  and checks the bound, acknowledged approvals. The cost grows with the export's resolved record set (at most `MaximumPreviewRecords`,
+  10,000 records). The worker therefore reads once per batch of at most 100 items, not once per item (§4). Caching across batches is not done: it would widen the window in which a re-evaluated hold or a revoked export is not
   seen. Each content disposition is still revalidated by the Authority individually; that is the per-item check the design relies on.
 - **Detail view preview.** While Verify or Freeze is open, the case detail recomputes the verification preview on every view, because the
   organization is still live before the freeze and the operators must review the current state. It is not cached: the Authority has no
@@ -205,6 +210,17 @@ Options for the owner:
 
 Until then the operator procedure is §6 step 4: record the exception for manual review and escalate; do not dispose.
 
+**No new stranded cases (round-2 re-review M1).** Revoke now refuses a case whose binding inventory could not authorize the disposition,
+so new cases do not reach this position. Before revoking, the Authority takes the binding inventory (the stored one, verified against its
+digest, its completeness and the bound export's current publication evidence; or, for a case exported before C-255, the one computed now
+from that evidence) and applies the same retained-version check as Export (review B1) and AuthorizeDisposition. A case without
+Authority-verified retained-version evidence is refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`; a revoked or changed
+export or missing evidence is refused with its own code (`OFFBOARDING_EXPORT_NOT_VERIFIED`, `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`,
+`OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE`). The case stays at `HoldsEvaluated`, access is not revoked and the case can still be
+cancelled by two operators. **Warning:** this check does not help a case that was already revoked before it existed; such a case remains
+the open item above. The check holds only at the moment of revocation: evidence that changes later (for example the export is revoked
+afterwards) still fails AuthorizeDisposition and the execution-time revalidation closed, and that case follows §6 step 4.
+
 ### 4.4 Visibility of the case detail (review minor 6)
 
 The case detail, its inventory (preview, binding or open-stage) and every identifier in it (record, attachment and version ids, export job
@@ -216,7 +232,8 @@ detail or the inventory.
 
 For a case with a stored binding inventory, the receipt's `export` block is derived from that inventory and the bound approvals, never from
 the export row (review minor 2): `export_fidelity` (`Full`, `Partial` or `Unverified`), `full_fidelity_preservation` (true only for
-`Full` with nothing destroyed without transfer, re-review N2), `retained_version_evidence`, the withheld documents and counts, `excluded_challenged_record_count`,
+`Full` with retained-version evidence `AuthorityVerified`, a complete inventory and nothing destroyed without transfer, re-review N2 and
+round-2 m1), `retained_version_evidence`, the withheld documents and counts, `excluded_challenged_record_count`,
 `record_value_history_revision_count`, `organization_deleted_record_count`, `destroyed_without_transfer_count`,
 `exclusion_inventory_sha256` and `destruction_acknowledgement`: `AcknowledgedByTwoOperators` when at least two distinct bound approvals
 acknowledged the stored digest, `NotRequired` when nothing was destroyed without transfer. Before Complete the Authority verifies the stored
@@ -224,8 +241,10 @@ inventory against its digest; an acknowledgement the bound approvals do not supp
 (`OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`). Only a case without a stored inventory (disposed before C-255) keeps the earlier shape:
 `NotRecordedBeforeC255`, partial from the export row, unchanged block when nothing was withheld or excluded. An inventory stored by an
 earlier build that lacks members added since (value-history counts, destroyed item counts, retained-version destruction counts) is
-summarized tolerantly (re-review N9): a missing count reads as zero and a missing classification as the conservative one (`Unverified`,
-`NotVerified`), so the receipt and the views never fail on it and never claim more than it recorded. No governance setting
+summarized tolerantly for the views (re-review N9): a missing count is shown as zero and a missing classification as the conservative one
+(`Unverified`, `NotVerified`), the summary names the missing members, and it never claims a full-fidelity preservation (round-2
+re-review m1). The decision paths do not tolerate it: Revoke, AuthorizeDisposition, the execution-time revalidation and Complete refuse
+an incomplete stored inventory with `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE` (fail closed), so no receipt is issued from one. No governance setting
 currently declares a full-fidelity preservation requirement; if one is introduced it must refuse a non-`Full` export at Export.
 
 ## 6. Existing cases and operator recovery
@@ -236,6 +255,7 @@ cases read as follows:
 | Case position at upgrade | Behaviour |
 |---|---|
 | Before Export | Unchanged, except that a Verify or Freeze completed before the upgrade has no stored preview (the detail view shows none). Export binds the inventory once the Authority has verified the export's retained-version evidence; until WP-D is wired into the retained-version hook the case stops at Export (`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`, nothing bound or destroyed). |
+| Exported or HoldsEvaluated, not yet revoked | Revoke is refused unless the binding inventory (stored, or computed from the bound export for a case exported before C-255) is current, complete and has Authority-verified retained-version evidence (`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED` or the evidence code; round-2 re-review M1). The case is not revoked and can still be cancelled by two operators. **Do not look for a way around this refusal:** revoking such a case would strand it (§4.3). |
 | Exported, HoldsEvaluated or Revoked, not yet authorized | AuthorizeDisposition binds the inventory from the case's bound export (the export must still be published and unrevoked, and its retained-version evidence Authority-verified; otherwise it is refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`) and requires the acknowledgement when content would be destroyed without transfer. |
 | AuthorizeDisposition approvals open (statement schema 1) | Invalidated by the first current approval; both operators approve again on the current statement. |
 | Disposition authorized before C-255 (no evidence) | Not executable. Evidence state `RequiresReauthorization`. The next pending poll or disposition attempt fails the case closed (`DISPOSITION_EVIDENCE_MISSING`, Critical alert); no content is disposed. |
@@ -253,7 +273,9 @@ cases read as follows:
 4. If a new legal hold applies, re-evaluate holds (two operators). If the bound export is no longer published or was revoked, the case
    cannot be re-authorized (AuthorizeDisposition is refused with `OFFBOARDING_EXPORT_NOT_VERIFIED`, and a case past revocation cannot be
    cancelled): record the exception for manual review and escalate; do not dispose. The same applies when the bound export predates
-   WP-D and its retained versions can never be verified (open item, §4.3).
+   WP-D and its retained versions can never be verified (open item, §4.3). A case that has **not** been revoked yet is never in this
+   position: Revoke refuses it (round-2 re-review M1); while it is at `HoldsEvaluated` either wait until the evidence is verified or have
+   two operators cancel the case.
 5. Each of two distinct operators reviews the binding inventory, then approves AuthorizeDisposition with step-up, acknowledging the
    displayed inventory digest when acknowledgement is required. The case then carries evidence generation `n + 1` and the business worker
    resumes the disposition.

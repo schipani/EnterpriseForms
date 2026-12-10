@@ -651,8 +651,9 @@ public sealed class RetentionDispositionService(IRetentionStore store, IRetentio
     /// <summary>
     /// The Authority-held holds covering a metadata item. An ordinary run re-reads them for every item: a hold placed at any time before the
     /// item is disposed blocks it. Re-review N6: an offboarding run reads them once per batch (<paramref name="snapshot"/>), because for a case
-    /// id every read makes the Authority revalidate the whole disposition evidence (including the bound exclusion inventory, which it
-    /// recomputes from its registry). This is bounded: the organization is frozen and its relationships are revoked, so no organization user
+    /// id every read makes the Authority revalidate the whole disposition evidence: it verifies the stored exclusion inventory against its
+    /// digest, re-fetches the bound export's publication evidence and compares its digests, and checks the hold snapshot and the bound
+    /// approvals (it does not recompute the inventory from its registry). This is bounded: the organization is frozen and its relationships are revoked, so no organization user
     /// holds the permission to place a hold, and any Active hold that does appear (for example through the operators' ReevaluateHolds) no
     /// longer matches the case's hold snapshot, so the next batch's read (and every Authority-decided content disposition at once) is
     /// refused; at most one batch of metadata deletions can follow such a hold.

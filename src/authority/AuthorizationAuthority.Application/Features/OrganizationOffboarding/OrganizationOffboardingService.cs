@@ -743,6 +743,35 @@ public sealed partial class OrganizationOffboardingService(
         AuditJournal.Append(scope, state, "OffboardingApprovalsInvalidated", details, clock);
     }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the case's binding inventory as a decision may use it now: the stored one, verified against its digest, its
+    /// completeness and the bound export's current publication evidence (<c>Computed</c> null); or, for a case exported before C-255 (none
+    /// stored), the one computed now from the bound export's publication evidence (returned in <c>Computed</c>, for AuthorizeDisposition to
+    /// store). Fails closed when the export or its evidence is missing or changed. The caller checks the retained-version evidence.
+    /// </summary>
+    private async Task<(OffboardingInventorySummary Summary, OffboardingExclusionInventory.Computed? Computed)> CurrentBindingInventoryAsync(DecisionContext c, CancellationToken cancellationToken)
+    {
+        if (c.Case.ExclusionInventoryJson is not null)
+        {
+            return (await OffboardingDispositionEvidence.RequireBoundInventoryCurrentAsync(c.Scope, c.Case, evidencePort, cancellationToken).ConfigureAwait(false), null);
+        }
+
+        if (c.Case.ExportJobId is not { } legacyJobId)
+        {
+            throw AuthorityOffboardingExportEvidence.Unavailable("the case has no bound export");
+        }
+
+        var evidence = await evidencePort.GetAsync(c.Scope, c.Case.OrganizationId, legacyJobId, cancellationToken).ConfigureAwait(false);
+        if (c.Case.ExportManifestSha256 is not { } boundManifest || evidence.ExportAuthorizationId != c.Case.ExportAuthorizationId
+            || evidence.ExportManifestSha256 != Convert.ToHexStringLower(boundManifest))
+        {
+            throw OffboardingDispositionEvidence.Changed("the bound export's publication evidence differs from the export the case bound");
+        }
+
+        var computed = await OffboardingExclusionInventory.BindingAsync(c.Scope, c.Case.OrganizationId, c.Case.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
+        return (computed.Summary, computed);
+    }
+
     /// <summary>BL-DOCSEC-01 DS-2a (C-255): whether the case's export binding and exclusion inventory still match the Authority's state.</summary>
     private async Task<bool> BoundEvidenceHoldsAsync(IAuthorityScope scope, OrganizationOffboardingCase c, CancellationToken cancellationToken)
     {
@@ -884,36 +913,28 @@ public sealed partial class OrganizationOffboardingService(
                 {
                     // C17 re-review R-4: the holds must still be the evaluated ones when access is revoked (re-evaluate them first otherwise).
                     await RequireHoldSnapshotAsync(c.Scope, c.Case, cancellationToken).ConfigureAwait(false);
+                    // BL-DOCSEC-01 DS-2a round-2 re-review M1 (mirrors review B1 at Export): access is never revoked on evidence that could not
+                    // authorize the disposition. A case past revocation can be neither authorized nor cancelled, so a case whose binding
+                    // inventory (stored, or computed now for a case exported before C-255) is not current, complete and Authority-verified is
+                    // refused here (OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED, or the evidence code) and stays cancellable.
+                    var (current, _) = await CurrentBindingInventoryAsync(c, cancellationToken).ConfigureAwait(false);
+                    OffboardingDispositionEvidence.RequireRetainedVersionsVerified(current);
                 }
                 else if (next == OffboardingStages.AuthorizeDisposition)
                 {
                     await RequireHoldSnapshotAsync(c.Scope, c.Case, cancellationToken).ConfigureAwait(false);
                     // BL-DOCSEC-01 DS-2a (C-255): the binding inventory (stored at Export, re-verified against the export's current publication
                     // evidence; computed now for a case exported before C-255), then the explicit acknowledgement of destruction without transfer.
-                    if (c.Case.ExclusionInventoryJson is null)
+                    (inventory, inventoryToStore) = await CurrentBindingInventoryAsync(c, cancellationToken).ConfigureAwait(false);
+                    if (inventoryToStore is not null)
                     {
-                        if (c.Case.ExportJobId is not { } legacyJobId)
-                        {
-                            throw AuthorityOffboardingExportEvidence.Unavailable("the case has no bound export");
-                        }
-
-                        var evidence = await evidencePort.GetAsync(c.Scope, c.Case.OrganizationId, legacyJobId, cancellationToken).ConfigureAwait(false);
-                        if (c.Case.ExportManifestSha256 is not { } boundManifest || evidence.ExportAuthorizationId != c.Case.ExportAuthorizationId
-                            || evidence.ExportManifestSha256 != Convert.ToHexStringLower(boundManifest))
-                        {
-                            throw OffboardingDispositionEvidence.Changed("the bound export's publication evidence differs from the export the case bound");
-                        }
-
-                        inventoryToStore = await OffboardingExclusionInventory.BindingAsync(c.Scope, c.Case.OrganizationId, c.Case.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
-                        inventory = inventoryToStore.Summary;
                         inventorySha = inventoryToStore.Sha256;
                         c.StageInventory = InventoryView(inventoryToStore.Json, inventoryToStore.Sha256, false);
                     }
                     else
                     {
-                        inventory = await OffboardingDispositionEvidence.RequireBoundInventoryCurrentAsync(c.Scope, c.Case, evidencePort, cancellationToken).ConfigureAwait(false);
                         inventorySha = c.Case.ExclusionInventorySha256;
-                        c.StageInventory = InventoryView(c.Case.ExclusionInventoryJson, c.Case.ExclusionInventorySha256!, true);
+                        c.StageInventory = InventoryView(c.Case.ExclusionInventoryJson!, c.Case.ExclusionInventorySha256!, true);
                     }
 
                     // Review B1: never authorized while the retained-version evidence is not Authority-verified (fidelity Unverified).
@@ -959,6 +980,7 @@ public sealed partial class OrganizationOffboardingService(
 
                         inventorySha = storedSha;
                         inventory = OffboardingExclusionInventory.Summarize(stored);
+                        OffboardingExclusionInventory.RequireComplete(inventory); // round-2 re-review m1: never a receipt from an incomplete inventory
                         acknowledgementRequired = inventory.DestructionAcknowledgementRequired;
                         c.StageInventory = InventoryView(stored, storedSha, true);
                         var acknowledgement = await ReceiptAcknowledgementAsync(c.Scope, c.Case, inventory, cancellationToken).ConfigureAwait(false);
@@ -1562,7 +1584,7 @@ public sealed partial class OrganizationOffboardingService(
     /// acknowledgement "not recorded" (<see cref="Legacy"/>).
     /// </summary>
     private sealed record ReceiptExport(bool Bound, string? Fidelity, string? RetainedVersionEvidence, int ExcludedChallengedRecordCount, List<ExportManifestWithheldDocumentV1> WithheldDocuments,
-        int RecordValueHistoryRevisionCount, int OrganizationDeletedRecordCount, int DestroyedWithoutTransferCount, string Acknowledgement)
+        int RecordValueHistoryRevisionCount, int OrganizationDeletedRecordCount, int DestroyedWithoutTransferCount, string Acknowledgement, bool FullFidelityPreservation = false)
     {
         public bool Partial => WithheldDocuments.Count > 0 || ExcludedChallengedRecordCount > 0;
 
@@ -1574,7 +1596,7 @@ public sealed partial class OrganizationOffboardingService(
             using var document = JsonDocument.Parse(inventoryJson);
             var withheld = document.RootElement.GetProperty("withheld_protected_documents").GetProperty("versions").Deserialize<List<ExportManifestWithheldDocumentV1>>(CanonicalJson.Options) ?? [];
             return new(true, summary.ExportFidelity, summary.RetainedVersionEvidence, summary.ExcludedChallengedRecordCount, withheld, summary.RecordValueHistoryRevisionCount,
-                summary.OrganizationDeletedRecordCount, summary.DestroyedWithoutTransferCount, acknowledgement);
+                summary.OrganizationDeletedRecordCount, summary.DestroyedWithoutTransferCount, acknowledgement, summary.FullFidelityPreservation);
         }
     }
 
@@ -1609,7 +1631,8 @@ public sealed partial class OrganizationOffboardingService(
 
         // BL-DOCSEC-01 DS-2a (OD-DS-11c, C-255): a case with a bound exclusion inventory states the export's fidelity from it (Full only when
         // nothing was withheld or excluded and the retained-version evidence was verified), whether it is a full-fidelity preservation (re-review
-        // N2: Full and nothing destroyed without transfer, so value history or deleted-record content destroyed makes it false), its
+        // N2 and round-2 m1: Full, retained versions AuthorityVerified, a complete inventory and nothing destroyed without transfer, so value
+        // history or deleted-record content destroyed makes it false), its
         // retained-version evidence state, the withheld document versions (identifiers, level, registration revision and reason), the counts
         // of what was destroyed without transfer, the inventory digest and how the destruction was acknowledged (by both AuthorizeDisposition
         // operators, or not required). A case disposed before C-255 keeps the earlier form: a partial package is labelled Partial with the
@@ -1621,7 +1644,7 @@ public sealed partial class OrganizationOffboardingService(
                 exportBlock.manifest_sha256,
                 exportBlock.exported_on,
                 export_fidelity = exported.Fidelity,
-                full_fidelity_preservation = OffboardingInventorySummary.IsFullFidelityPreservation(exported.Fidelity, exported.DestroyedWithoutTransferCount),
+                full_fidelity_preservation = exported.FullFidelityPreservation,
                 retained_version_evidence = exported.RetainedVersionEvidence,
                 document_fidelity = exported.WithheldDocuments.Count > 0 ? ExportManifestJsonV1.PartialFidelity : null,
                 withheld_document_count = exported.WithheldDocuments.Count,

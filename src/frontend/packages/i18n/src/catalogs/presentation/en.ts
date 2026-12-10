@@ -168,7 +168,7 @@ export const en = {
   "presentation.authority.offboardingEvidenceState.RequiresReauthorization": "The disposition was authorized before destruction acknowledgements existed, without evidence; two operators authorize it again",
   "presentation.authority.offboardingInventoryKind.VerificationPreview": "Preview computed before the freeze; the Verify and Freeze approvers review it and their approvals bind it, but it authorizes no destruction",
   "presentation.authority.offboardingInventoryKind.Binding": "Binding inventory derived from the bound export's Authority publication evidence",
-  "presentation.authority.offboardingExportFidelity.Full": "Nothing was withheld or excluded, and the Authority verified the export's retained document versions; it is a full-fidelity preservation only if nothing is destroyed without transfer",
+  "presentation.authority.offboardingExportFidelity.Full": "No Protected document or record was withheld or excluded from the export, and the Authority verified the export's retained document versions; it is a full-fidelity preservation only if nothing is destroyed without transfer",
   "presentation.authority.offboardingExportFidelity.Partial": "Content was withheld or excluded; the export is not a full-fidelity preservation",
   "presentation.authority.offboardingExportFidelity.Unverified": "The Authority has not verified the export's retained document versions; its fidelity is unknown and nothing can be destroyed",
   "presentation.authority.offboardingPreservation.FullFidelity": "Full-fidelity preservation: nothing was withheld or excluded from the export, and nothing is destroyed without transfer",

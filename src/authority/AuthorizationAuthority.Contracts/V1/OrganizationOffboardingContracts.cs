@@ -106,8 +106,10 @@ public sealed record OffboardingApprovalView(Guid ApprovalId, string Stage, Guid
 /// with <c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>) or <c>NotEvaluatedInPreview</c>. <c>Stored</c> false means the Authority
 /// computed it for display only. <c>RecordValueHistory*</c> count the superseded content revisions destroyed without transfer (an export
 /// carries no record history). <c>InventoryJson</c> is the canonical JSON the digest covers. <c>FullFidelityPreservation</c> (re-review N2) is
-/// true only when <c>ExportFidelity</c> is <c>Full</c> and <c>DestroyedWithoutTransferCount</c> is zero: a <c>Full</c> export whose
-/// disposition destroys value history or deleted-record content without transfer is not a full-fidelity preservation.
+/// true only when <c>ExportFidelity</c> is <c>Full</c>, <c>RetainedVersionEvidence</c> is <c>AuthorityVerified</c>, the stored inventory
+/// has every member (round-2 re-review m1: an inventory stored by an earlier build that lacks one, such as the destroyed-without-transfer
+/// count, is shown with zero counts but never as a full-fidelity preservation) and <c>DestroyedWithoutTransferCount</c> is zero: a
+/// <c>Full</c> export whose disposition destroys value history or deleted-record content without transfer is not a full-fidelity preservation.
 /// </summary>
 public sealed record OffboardingExclusionInventoryView(
     string InventoryKind,

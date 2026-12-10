@@ -461,19 +461,44 @@ public static class OffboardingExclusionInventory
     /// <summary>
     /// The summary of a stored inventory (counts and classifications only), for statements, receipts and views. Re-review N9: every member is
     /// read tolerantly, because an inventory stored by an earlier build may lack members added since (value history, retained-version
-    /// destruction counts, treatments); a missing count reads as zero, a missing optional count as null, and a missing classification as the
-    /// conservative one (fidelity <c>Unverified</c>, retained versions <c>NotVerified</c>), so a stored inventory never yields a server error
-    /// and never claims more than it recorded. The stored JSON is still bound by its digest; this only reads it.
+    /// destruction counts, treatments), so a stored inventory never yields a server error in a view. Round-2 re-review m1: a member that is
+    /// missing (or of the wrong kind) is never read as an optimistic value. It is named in <see cref="OffboardingInventorySummary.MissingMembers"/>,
+    /// a missing classification reads as the conservative one (fidelity <c>Unverified</c>, retained versions <c>NotVerified</c>), and an
+    /// incomplete summary is never a full-fidelity preservation. A missing count is shown as zero in a view only; every decision path
+    /// (Revoke, AuthorizeDisposition, the execution-time revalidation and Complete) refuses an incomplete stored inventory with
+    /// <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c> (<see cref="RequireComplete"/>). The stored JSON is still bound by its digest; this only reads it.
     /// </summary>
     public static OffboardingInventorySummary Summarize(string json)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
+        var missing = new List<string>();
         static JsonElement? Member(JsonElement element, string property) =>
             element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
         static int? Number(JsonElement element, string property) => Member(element, property) is { ValueKind: JsonValueKind.Number } n && n.TryGetInt32(out var v) ? v : null;
         static string? Text(JsonElement element, string property) => Member(element, property) is { ValueKind: JsonValueKind.String } t ? t.GetString() : null;
-        int Count(string member, string property) => Member(root, member) is { } m ? Number(m, property) ?? 0 : 0;
+        string? RequiredText(JsonElement element, string path, string property)
+        {
+            var text = Text(element, property);
+            if (text is null)
+            {
+                missing.Add(path + property);
+            }
+
+            return text;
+        }
+
+        int Count(string member, string property)
+        {
+            if (Member(root, member) is { } m && Number(m, property) is { } value)
+            {
+                return value;
+            }
+
+            missing.Add(member + "." + property);
+            return 0;
+        }
+
         JsonElement? OtherOf(string exclusionClass)
         {
             if (Member(root, "other_exclusions") is not { ValueKind: JsonValueKind.Array } others)
@@ -492,35 +517,101 @@ public static class OffboardingExclusionInventory
             return null;
         }
 
-        int Other(string exclusionClass, string property) => OtherOf(exclusionClass) is { } o ? Number(o, property) ?? 0 : 0;
+        // Absent when the class is not part of this kind of inventory (the preview-only classes of a binding inventory): zero, not missing.
+        int Other(string exclusionClass, string property, bool required)
+        {
+            if (OtherOf(exclusionClass) is { } o && Number(o, property) is { } value)
+            {
+                return value;
+            }
+
+            if (required)
+            {
+                missing.Add("other_exclusions[" + exclusionClass + "]." + property);
+            }
+
+            return 0;
+        }
+
+        var kind = RequiredText(root, string.Empty, "inventory_kind") ?? string.Empty;
+        var preview = kind == PreviewKind;
         var retained = Member(root, "retained_versions") ?? default;
+        var retainedState = RequiredText(retained, "retained_versions.", "evidence_state") ?? RetainedVersionsNotVerified;
+        int? RetainedCount(string property)
+        {
+            var value = Number(retained, property);
+            if (value is null && retainedState == RetainedVersionsAuthorityVerified)
+            {
+                missing.Add("retained_versions." + property);
+            }
+
+            return value;
+        }
+
         var destroyed = Count("destroyed_without_transfer", "total_item_count");
+        bool acknowledgementRequired;
+        if (Member(root, "destruction_acknowledgement_required") is { ValueKind: JsonValueKind.True or JsonValueKind.False } required)
+        {
+            acknowledgementRequired = required.GetBoolean();
+        }
+        else
+        {
+            missing.Add("destruction_acknowledgement_required");
+            acknowledgementRequired = true; // conservative: never "nothing to acknowledge" without the member
+        }
+
+        string? exportEvidence = null;
+        if (!preview)
+        {
+            exportEvidence = Member(root, "export") is { } export ? Text(export, "export_evidence_sha256") : null;
+            if (exportEvidence is null)
+            {
+                missing.Add("export.export_evidence_sha256");
+            }
+        }
+
         return new OffboardingInventorySummary(
-            Text(root, "inventory_kind") ?? string.Empty,
-            Text(root, "export_fidelity") ?? OffboardingExclusionInventory.UnverifiedFidelity,
+            kind,
+            RequiredText(root, string.Empty, "export_fidelity") ?? UnverifiedFidelity,
             Count("included", "record_count"),
             Count("included", "document_version_count"),
             Count("withheld_protected_documents", "document_count"),
             Count("withheld_protected_documents", "document_version_count"),
             Count("excluded_challenged_records", "record_count"),
-            Other(OffboardingExclusionInventory.QuarantinedRecords, "record_count"),
-            Other(OffboardingExclusionInventory.UnexportableDocuments, "document_version_count"),
-            Other(OffboardingExclusionInventory.OrganizationDeletedRecords, "record_count"),
+            Other(QuarantinedRecords, "record_count", preview),
+            Other(UnexportableDocuments, "document_version_count", preview),
+            Other(OrganizationDeletedRecords, "record_count", true),
             destroyed,
-            Member(root, "destruction_acknowledgement_required") is { ValueKind: JsonValueKind.True or JsonValueKind.False } required ? required.GetBoolean() : destroyed > 0,
-            Text(retained, "evidence_state") ?? OffboardingExclusionInventory.RetainedVersionsNotVerified,
-            Member(root, "export") is { } export ? Text(export, "export_evidence_sha256") : null,
-            Number(retained, "included_retained_version_count"),
-            Number(retained, "withheld_retained_version_count"),
-            Other(OffboardingExclusionInventory.RecordValueHistory, "record_count"),
-            Other(OffboardingExclusionInventory.RecordValueHistory, "superseded_revision_count"));
+            acknowledgementRequired,
+            retainedState,
+            exportEvidence,
+            RetainedCount("included_retained_version_count"),
+            RetainedCount("withheld_retained_version_count"),
+            Other(RecordValueHistory, "record_count", true),
+            Other(RecordValueHistory, "superseded_revision_count", true),
+            missing);
+    }
+
+    /// <summary>
+    /// Round-2 re-review m1: a decision never proceeds on a stored inventory that lacks members (an inventory written by an earlier build, or
+    /// altered): <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c> (fail closed). Only the views read an incomplete inventory.
+    /// </summary>
+    public static void RequireComplete(OffboardingInventorySummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        if (!summary.Complete)
+        {
+            throw AuthorityOffboardingExportEvidence.Unavailable("the stored exclusion inventory lacks members a decision needs: " + string.Join(", ", summary.MissingMembers!));
+        }
     }
 }
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a: the counts and classifications of an exclusion inventory (no identifiers). Re-review N2: <see cref="FullFidelityPreservation"/>
 /// is true only when the export fidelity is <c>Full</c> and nothing is destroyed without transfer (value history or deleted-record content
-/// destroyed makes it false); every place that claims preservation (receipt, statements, view) uses it.
+/// destroyed makes it false); round-2 re-review m1: also only when the retained-version evidence is <c>AuthorityVerified</c> and the summary
+/// is <see cref="Complete"/> (no member missing, in particular the destroyed-without-transfer count). Every place that claims preservation
+/// (receipt, statements, view) uses it. <see cref="MissingMembers"/> names the members the stored inventory lacks (empty when complete).
 /// </summary>
 public sealed record OffboardingInventorySummary(
     string InventoryKind,
@@ -540,11 +631,19 @@ public sealed record OffboardingInventorySummary(
     int? IncludedRetainedVersionCount = null,
     int? WithheldRetainedVersionCount = null,
     int RecordValueHistoryRecordCount = 0,
-    int RecordValueHistoryRevisionCount = 0)
+    int RecordValueHistoryRevisionCount = 0,
+    IReadOnlyList<string>? MissingMembers = null)
 {
-    public bool FullFidelityPreservation => IsFullFidelityPreservation(ExportFidelity, DestroyedWithoutTransferCount);
+    /// <summary>Whether every member the summary reads was present in the inventory (round-2 re-review m1).</summary>
+    public bool Complete => MissingMembers is null || MissingMembers.Count == 0;
 
-    /// <summary>The coordinator's rule (re-review N2): <c>Full</c> fidelity and zero items destroyed without transfer.</summary>
-    public static bool IsFullFidelityPreservation(string? exportFidelity, int destroyedWithoutTransferCount) =>
-        exportFidelity == OffboardingExclusionInventory.FullFidelity && destroyedWithoutTransferCount == 0;
+    public bool FullFidelityPreservation => Complete && IsFullFidelityPreservation(ExportFidelity, RetainedVersionEvidence, DestroyedWithoutTransferCount);
+
+    /// <summary>
+    /// The coordinator's rule (re-review N2, round-2 m1): <c>Full</c> fidelity, retained-version evidence <c>AuthorityVerified</c> and zero
+    /// items destroyed without transfer (a missing count is null and never satisfies it).
+    /// </summary>
+    public static bool IsFullFidelityPreservation(string? exportFidelity, string? retainedVersionEvidence, int? destroyedWithoutTransferCount) =>
+        exportFidelity == OffboardingExclusionInventory.FullFidelity && retainedVersionEvidence == OffboardingExclusionInventory.RetainedVersionsAuthorityVerified
+        && destroyedWithoutTransferCount == 0;
 }

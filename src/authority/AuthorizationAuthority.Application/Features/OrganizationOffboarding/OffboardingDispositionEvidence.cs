@@ -11,7 +11,9 @@ namespace AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 /// exclusion inventory digest and whether it destroys content without transfer, the legal-hold snapshot, the revocation (security command and
 /// authorization revision) and the generation; its SHA-256 is signed in both approvers' statements and stored on the case and on each
 /// approval. Before every case-backed disposition, at the disposition report and when the business worker asks for pending cases, the
-/// Authority recomputes everything from its own state (<see cref="MismatchAsync"/>); any difference fails closed.
+/// Authority revalidates the bound evidence against its own current state (<see cref="MismatchAsync"/>: the stored inventory against its
+/// digest, the export's re-fetched publication evidence against the digests it recorded, the recomputed evidence digest, the hold snapshot
+/// and the bound approvals; the inventory itself is not recomputed from the registry); any difference fails closed.
 /// </summary>
 public static class OffboardingDispositionEvidence
 {
@@ -62,7 +64,8 @@ public static class OffboardingDispositionEvidence
     /// The case's stored binding inventory, verified against its own digest and against the bound export's current Authority publication
     /// evidence. Throws <c>OFFBOARDING_EXCLUSION_INVENTORY_CHANGED</c> on any difference (<c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>
     /// when the difference is that the Authority no longer verifies the retained versions it verified at binding), <c>OFFBOARDING_EXPORT_NOT_VERIFIED</c> when the bound
-    /// export was revoked or is no longer published, and <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c> when evidence is missing.
+    /// export was revoked or is no longer published, and <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c> when evidence is missing or the
+    /// stored inventory lacks members (round-2 re-review m1).
     /// </summary>
     public static async Task<OffboardingInventorySummary> RequireBoundInventoryCurrentAsync(IAuthorityScope scope, OrganizationOffboardingCase c, IOffboardingExportEvidence exportEvidence, CancellationToken cancellationToken)
     {
@@ -89,6 +92,8 @@ public static class OffboardingDispositionEvidence
             throw AuthorityOffboardingExportEvidence.Unavailable("the stored exclusion inventory is not readable");
         }
 
+        // Round-2 re-review m1: a stored inventory missing members never authorizes or executes anything (fail closed, never read as zero).
+        OffboardingExclusionInventory.RequireComplete(summary);
         if (summary.InventoryKind != OffboardingExclusionInventory.BindingKind || summary.DestructionAcknowledgementRequired != c.DestructionAcknowledgementRequired)
         {
             throw Changed("the stored exclusion inventory is not the case's binding inventory");

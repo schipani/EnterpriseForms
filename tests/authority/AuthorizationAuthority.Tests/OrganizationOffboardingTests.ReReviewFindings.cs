@@ -110,11 +110,18 @@ public sealed partial class OrganizationOffboardingTests
     [Fact]
     public void DS2aN2ThePreservationRuleNeedsFullFidelityAndNothingDestroyed()
     {
-        Assert.True(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, 0));
-        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, 1));
-        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.PartialFidelity, 0));
-        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.UnverifiedFidelity, 0));
-        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(null, 0));
+        const string Verified = OffboardingExclusionInventory.RetainedVersionsAuthorityVerified;
+        Assert.True(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, Verified, 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, Verified, 1));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.PartialFidelity, Verified, 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.UnverifiedFidelity, Verified, 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(null, Verified, 0));
+
+        // Round-2 m1: retained versions not Authority-verified, or the destroyed count missing, is never a full-fidelity preservation.
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, OffboardingExclusionInventory.RetainedVersionsNotVerified, 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, "PendingIntegration", 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, null, 0));
+        Assert.False(OffboardingInventorySummary.IsFullFidelityPreservation(OffboardingExclusionInventory.FullFidelity, Verified, null));
     }
 
     // ---- N7: the case's authorization is computed, never the materialized row ----
@@ -178,12 +185,44 @@ public sealed partial class OrganizationOffboardingTests
             summary.OrganizationDeletedRecordCount, summary.RecordValueHistoryRecordCount, summary.RecordValueHistoryRevisionCount));
         Assert.Equal(("PendingIntegration", (int?)null, (int?)null, false), (summary.RetainedVersionEvidence, summary.IncludedRetainedVersionCount, summary.WithheldRetainedVersionCount, summary.DestructionAcknowledgementRequired));
 
-        // Members missing altogether read as zero counts and the conservative classifications, never as a server error.
+        // Round-2 m1: the members the earlier build did not write are flagged, and the summary claims no full-fidelity preservation.
+        Assert.False(summary.Complete);
+        Assert.Equal(["other_exclusions[RecordValueHistory].record_count", "other_exclusions[RecordValueHistory].superseded_revision_count"], summary.MissingMembers!.Order(StringComparer.Ordinal));
+        Assert.False(summary.FullFidelityPreservation);
+        Assert.Equal(AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable, Assert.Throws<AuthorityException>(() => OffboardingExclusionInventory.RequireComplete(summary)).ErrorCode);
+
+        // Members missing altogether read as zero counts and the conservative classifications, never as a server error; the acknowledgement
+        // reads as required (never "nothing to acknowledge" without the member).
         var empty = OffboardingExclusionInventory.Summarize("{}");
-        Assert.Equal((OffboardingExclusionInventory.UnverifiedFidelity, OffboardingExclusionInventory.RetainedVersionsNotVerified, 0, false, false, (string?)null),
+        Assert.Equal((OffboardingExclusionInventory.UnverifiedFidelity, OffboardingExclusionInventory.RetainedVersionsNotVerified, 0, true, false, (string?)null),
             (empty.ExportFidelity, empty.RetainedVersionEvidence, empty.DestroyedWithoutTransferCount, empty.DestructionAcknowledgementRequired, empty.FullFidelityPreservation, empty.ExportEvidenceSha256));
+        Assert.Contains("destroyed_without_transfer.total_item_count", empty.MissingMembers!);
+        Assert.Contains("export.export_evidence_sha256", empty.MissingMembers!);
         var wrongKinds = OffboardingExclusionInventory.Summarize("""{"export_fidelity":7,"included":{"record_count":"three"},"other_exclusions":{},"retained_versions":[],"export":"x"}""");
         Assert.Equal((OffboardingExclusionInventory.UnverifiedFidelity, 0), (wrongKinds.ExportFidelity, wrongKinds.IncludedRecordCount));
+        Assert.Contains("included.record_count", wrongKinds.MissingMembers!);
+        Assert.Contains("export_fidelity", wrongKinds.MissingMembers!);
+    }
+
+    [Fact]
+    public void DS2aM1ACompleteInventoryThatOmitsOnlyTheDestroyedCountIsNotAFullFidelityPreservation()
+    {
+        // Round-2 m1: Full fidelity and verified retained versions, but the destroyed-without-transfer member is missing: never optimistic.
+        var json = $$"""
+            {"inventory_format":"DynamicForms/OffboardingExclusionInventory/v1","inventory_kind":"Binding","export":{"export_evidence_sha256":"{{new string('b', 64)}}"},
+             "export_fidelity":"Full","included":{"record_count":1,"document_version_count":0},
+             "retained_versions":{"evidence_state":"AuthorityVerified","included_retained_version_count":0,"withheld_retained_version_count":0},
+             "withheld_protected_documents":{"document_count":0,"document_version_count":0},"excluded_challenged_records":{"record_count":0},
+             "other_exclusions":[{"exclusion_class":"RecordValueHistory","record_count":0,"superseded_revision_count":0},{"exclusion_class":"OrganizationDeletedRecords","record_count":0}],
+             "destruction_acknowledgement_required":false}
+            """;
+        var summary = OffboardingExclusionInventory.Summarize(json);
+        Assert.Equal((false, false, 0), (summary.Complete, summary.FullFidelityPreservation, summary.DestroyedWithoutTransferCount));
+        Assert.Equal(["destroyed_without_transfer.total_item_count"], summary.MissingMembers!);
+
+        // With the member present it is complete and a full-fidelity preservation.
+        var complete = OffboardingExclusionInventory.Summarize(json.Replace("\"destruction_acknowledgement_required\"", "\"destroyed_without_transfer\":{\"total_item_count\":0},\"destruction_acknowledgement_required\"", StringComparison.Ordinal));
+        Assert.Equal((true, true), (complete.Complete, complete.FullFidelityPreservation));
     }
 
     [Fact]
@@ -193,5 +232,69 @@ public sealed partial class OrganizationOffboardingTests
         Case(caseId).ExclusionInventoryJson = EarlierInventory(org, caseId);
         var inventory = (await DetailAsync(caseId)).ExclusionInventory!;
         Assert.Equal(("Full", 3, 0, "PendingIntegration"), (inventory.ExportFidelity, inventory.IncludedRecordCount, inventory.DestroyedWithoutTransferCount, inventory.RetainedVersionEvidence));
+        // Round-2 m1: an incomplete inventory with unverified retained versions never claims a full-fidelity preservation.
+        Assert.False(inventory.FullFidelityPreservation);
+    }
+
+    [Fact]
+    public async Task DS2aM1EveryDecisionPathRefusesAnIncompleteStoredInventory()
+    {
+        // Round-2 m1: the view tolerates an inventory stored by an earlier build; AuthorizeDisposition and the execution-time revalidation do not.
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        var c = Case(caseId);
+        c.ExclusionInventoryJson = EarlierInventory(org, caseId);
+        c.ExclusionInventorySha256 = CanonicalJson.Digest(c.ExclusionInventoryJson);
+        Assert.NotNull((await DetailAsync(caseId)).ExclusionInventory);
+        Assert.Equal(AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable, await RefusedAsync(() => StageAsync(caseId, OffboardingStages.AuthorizeDisposition)));
+        Assert.DoesNotContain(Approvals(caseId, OffboardingStages.AuthorizeDisposition), a => a.ApprovalStateName == OnboardingApprovalStates.Valid);
+        await using var scope = await store.BeginScopeAsync(Ct);
+        Assert.Equal(AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable,
+            await RefusedAsync(() => OffboardingDispositionEvidence.RequireBoundInventoryCurrentAsync(scope, c, ExportEvidence, Ct)));
+    }
+
+    // ---- Round-2 M1: revocation is refused on evidence that could never authorize the disposition ----
+
+    [Fact]
+    public async Task DS2aM1RevokeIsRefusedWithoutVerifiedRetainedVersionEvidenceAndTheCaseStaysCancellable()
+    {
+        // A case exported before C-255 (no stored inventory) whose bound export's retained versions the Authority has not verified.
+        var caseId = await AdvanceToAsync(OffboardingStates.HoldsEvaluated);
+        var c = Case(caseId);
+        (c.ExclusionInventoryJson, c.ExclusionInventorySha256, c.DestructionAcknowledgementRequired, c.ExclusionInventoryBoundOn) = (null, null, null, null);
+        retainedVersionsVerified = false;
+        var edgesBefore = ActiveEdges(org).Count;
+
+        var review = await Service.DecideAsync(alice.Actor, caseId, Input(OffboardingDecisions.Approve, OffboardingStages.Revoke, dryRun: true), Guid.CreateVersion7(), Ct);
+        Assert.Equal((false, AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified), (review.Eligible, review.RefusalCode));
+        Assert.Equal(AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Revoke)));
+        Assert.Equal((OffboardingStates.HoldsEvaluated, (DateTimeOffset?)null, edgesBefore), (Case(caseId).OffboardingStateName, Case(caseId).AccessRevokedOn, ActiveEdges(org).Count));
+        Assert.Empty(Approvals(caseId, OffboardingStages.Revoke));
+
+        // Not revoked, so still cancellable (two operators once frozen); the fence is released.
+        await DecideAsync(alice, caseId, OffboardingDecisions.Cancel);
+        await DecideAsync(blake, caseId, OffboardingDecisions.Cancel);
+        Assert.Equal(OffboardingStates.Cancelled, Case(caseId).OffboardingStateName);
+        Assert.False(State(org).OrganizationWriteFenceEnabled);
+    }
+
+    [Fact]
+    public async Task DS2aM1RevokeIsRefusedWhenTheStoredInventoryNoLongerHoldsAndProceedsWhenItDoes()
+    {
+        // A stored binding inventory whose retained-version evidence the Authority no longer verifies: Revoke is refused (case cancellable).
+        var caseId = await AdvanceToAsync(OffboardingStates.HoldsEvaluated);
+        retainedVersionsVerified = false;
+        Assert.Equal(AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Revoke)));
+        Assert.Equal(OffboardingStates.HoldsEvaluated, Case(caseId).OffboardingStateName);
+
+        // A revoked bound export is refused too (the case could never be authorized after revocation).
+        retainedVersionsVerified = true;
+        var export = store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob);
+        export.AuthorizationRevokedOn = clock.GetUtcNow();
+        Assert.Equal(AuthorityErrorCodes.OffboardingExportNotVerified, await RefusedAsync(() => DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.Revoke)));
+
+        // With the evidence current again, revocation proceeds as before.
+        export.AuthorizationRevokedOn = null;
+        await StageAsync(caseId, OffboardingStages.Revoke);
+        Assert.Equal(OffboardingStates.Revoked, Case(caseId).OffboardingStateName);
     }
 }

@@ -1502,7 +1502,7 @@ never translated or read as a code, always rendered as plain text and never as m
 | `RequiresReauthorization` | offboardingEvidenceState | — | The disposition was authorized before destruction acknowledgements existed, without evidence; two operators authorize it again | Authority |
 | `VerificationPreview` | offboardingInventoryKind | — | Preview computed before the freeze; the Verify and Freeze approvers review it and their approvals bind it, but it authorizes no destruction | Authority |
 | `Binding` | offboardingInventoryKind | — | Binding inventory derived from the bound export's Authority publication evidence | Authority |
-| `Full` | offboardingExportFidelity | — | Nothing was withheld or excluded, and the Authority verified the export's retained document versions; it is a full-fidelity preservation only if nothing is destroyed without transfer | Authority |
+| `Full` | offboardingExportFidelity | — | No Protected document or record was withheld or excluded from the export, and the Authority verified the export's retained document versions; it is a full-fidelity preservation only if nothing is destroyed without transfer | Authority |
 | `Partial` | offboardingExportFidelity | — | Content was withheld or excluded; the export is not a full-fidelity preservation | Authority |
 | `Unverified` | offboardingExportFidelity | — | The Authority has not verified the export's retained document versions; its fidelity is unknown and nothing can be destroyed | Authority |
 | `FullFidelity` | offboardingPreservation | — | Full-fidelity preservation: nothing was withheld or excluded from the export, and nothing is destroyed without transfer (`fullFidelityPreservation` true; BL-DOCSEC-01 DS-2a re-review N2) | Authority |
