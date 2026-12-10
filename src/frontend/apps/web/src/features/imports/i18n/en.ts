@@ -84,6 +84,13 @@ export const en = {
   "imports.dryRun.running": "Checking every record; this can take a while for a large file",
   "imports.dryRun.kept": "Your file and mapping are kept.",
 
+  "imports.partial.title": { one: "This source is partial: {count} document was withheld", other: "This source is partial: {count} documents were withheld" },
+  "imports.partial.bodyArchive": "The archive's signed manifest lists {count} protected document versions as withheld. Their content is not in the archive and is not imported.",
+  "imports.partial.bodyPackage": "The package's signed manifest lists {count} protected document versions as withheld. Their content is not in the package and is not imported; the records that lost documents are listed in the results.",
+  "imports.partial.neverComplete": "An import of a partial source is never reported as complete.",
+  "imports.partial.digest": "Manifest digest (SHA-256):",
+  "imports.partial.acknowledge": "I accept this partial import",
+  "imports.partial.acknowledgeHelp": "Confirming binds your approval to the manifest digest shown. The withheld documents stay missing until a full-fidelity source is imported.",
   "imports.outcome.completedTitle": "The import completed",
   "imports.outcome.completedText": "Every approved record was imported as a draft in the form's current version.",
   "imports.outcome.partialTitle": "The import partially completed",

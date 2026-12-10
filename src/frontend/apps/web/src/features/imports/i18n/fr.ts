@@ -84,6 +84,13 @@ export const fr = {
   "imports.dryRun.running": "Vérification de chaque fiche ; cela peut prendre un certain temps pour un gros fichier",
   "imports.dryRun.kept": "Votre fichier et votre mise en correspondance sont conservés.",
 
+  "imports.partial.title": { one: "Cette source est partielle : {count} document a été exclu", other: "Cette source est partielle : {count} documents ont été exclus" },
+  "imports.partial.bodyArchive": "Le manifeste signé de l'archive indique {count} versions de documents protégés comme exclues. Leur contenu ne figure pas dans l'archive et n'est pas importé.",
+  "imports.partial.bodyPackage": "Le manifeste signé du paquet indique {count} versions de documents protégés comme exclues. Leur contenu ne figure pas dans le paquet et n'est pas importé; les fiches qui ont perdu des documents sont indiquées dans les résultats.",
+  "imports.partial.neverComplete": "L'importation d'une source partielle n'est jamais présentée comme terminée.",
+  "imports.partial.digest": "Empreinte du manifeste (SHA-256) :",
+  "imports.partial.acknowledge": "J'accepte cette importation partielle",
+  "imports.partial.acknowledgeHelp": "Votre confirmation lie votre approbation à l'empreinte du manifeste affichée. Les documents exclus restent manquants tant qu'une source à fidélité complète n'est pas importée.",
   "imports.outcome.completedTitle": "L'importation est terminée",
   "imports.outcome.completedText": "Chaque fiche approuvée a été importée comme brouillon dans la version actuelle du formulaire.",
   "imports.outcome.partialTitle": "L'importation est partiellement terminée",
