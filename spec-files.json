@@ -148,6 +148,11 @@
       "bytes": 220332
     },
     {
+      "path": "docs/architecture/BL_DOCSEC_01_DS2A_M2_OBSERVED_FINDING.md",
+      "sha256": "e6c2f1385bda3d44b3c5882c61fbfdb6c5dae82bf41e772fb8ba0f293233406f",
+      "bytes": 9037
+    },
+    {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
       "sha256": "cc1ecd1f2bbab84621eed19f0e8f8ee22276f24be45112d6df2fc4343dfff0e4",
       "bytes": 6456
