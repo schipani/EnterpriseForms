@@ -250,6 +250,8 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         </div>
       ) : null}
 
+      {open || ready ? <ExportWithheldNotice job={job} /> : null}
+
       {ready ? (
         <div className="flex flex-col gap-3">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
@@ -421,6 +423,42 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         {download.isError ? <ActionError error={download.error} /> : null}
       </Dialog>
     </Card>
+  );
+}
+
+/**
+ * BL-DOCSEC-01 DS-2b: documents the export withheld (Protected, locked at preparation). The count and the list are display hints; the signed
+ * manifest is the evidence. The list comes only with the single-export read, at most the server's bound, and says so when truncated.
+ */
+function withheldReasonText(t: ReturnType<typeof useText>, code: string): string {
+  return code === "DOCUMENT_PIN_REQUIRED" ? t("jobs.exportCard.withheldReason.DOCUMENT_PIN_REQUIRED") : t("jobs.exportCard.withheldReason.other");
+}
+
+function ExportWithheldNotice({ job }: { job: ExportJobResponse }) {
+  const t = useText();
+  const count = Number(job.withheldDocumentCount ?? 0);
+  const items = job.withheldDocuments ?? [];
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <StatusMessage announce={false} tone="warning" title={t("jobs.exportCard.withheldTitle", { count })}>
+      <p>{t("jobs.exportCard.withheldBody")}</p>
+      <p className="mt-1">{job.fullFidelity ? t("jobs.exportCard.fidelityFull") : t("jobs.exportCard.fidelityPartial")}</p>
+      {items.length > 0 ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer underline underline-offset-4">{t("jobs.exportCard.withheldList", { count })}</summary>
+          <ul className="mt-1 flex flex-col gap-1" aria-label={t("jobs.exportCard.withheldListLabel")}>
+            {items.map((item) => (
+              <li key={`${item.fileAttachmentId}:${String(item.versionNumber)}`} className="break-all text-xs">
+                {t("jobs.exportCard.withheldItem", { recordId: item.formRecordId, documentId: item.fileAttachmentId, version: String(item.versionNumber), reason: withheldReasonText(t, item.withheldReasonCode) })}
+              </li>
+            ))}
+          </ul>
+          {job.withheldDocumentsTruncated ? <p className="mt-1 text-xs">{t("jobs.exportCard.withheldTruncated", { shown: items.length, count })}</p> : null}
+        </details>
+      ) : null}
+    </StatusMessage>
   );
 }
 

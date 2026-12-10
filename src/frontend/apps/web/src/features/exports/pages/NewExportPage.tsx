@@ -289,6 +289,7 @@ export function NewExportPage() {
             <li>{t("exports.before.notEncryptedOnDevice")}</li>
             <li>{t("exports.before.withdrawnOnChange")}</li>
             <li>{t("exports.before.tabOpen")}</li>
+            {!csv && documentsIncluded ? <li>{t("exports.before.protectedWithheld")}</li> : null}
             {data ? (
               <li>
                 {!csv && documentsIncluded
