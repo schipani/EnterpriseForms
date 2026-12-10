@@ -85,7 +85,7 @@ export function RecordPage() {
   const renderDocuments = (element: DocumentElement) => {
     const field = data.fields.find((candidate) => candidate.fieldDefinitionId === element.fieldDefinitionId);
     const shown = formText?.label(element) ?? null;
-    return <DocumentCollection key={element.fieldDefinitionId} formRecordId={formRecordId} fieldDefinitionId={element.fieldDefinitionId} label={shown?.text || field?.fieldDisplayName || t("formRecords.common.documents")} labelAttributes={labelAttributes(shown)} documents={data.documents.filter((document) => document.fieldDefinitionId === element.fieldDefinitionId)} policy={element.upload} canEdit={data.permissions.canEdit && contentEditable} contentRevision={Number(data.record.contentRevision)} editLayoutVersionId={data.editLayoutVersionId ?? null} onChanged={() => void projection.refetch()} replaceableIds={data.replaceableDocumentIds ?? []} />;
+    return <DocumentCollection key={element.fieldDefinitionId} formRecordId={formRecordId} fieldDefinitionId={element.fieldDefinitionId} label={shown?.text || field?.fieldDisplayName || t("formRecords.common.documents")} labelAttributes={labelAttributes(shown)} documents={data.documents.filter((document) => document.fieldDefinitionId === element.fieldDefinitionId)} policy={element.upload} documentSecurity={element.documentSecurity} canEdit={data.permissions.canEdit && contentEditable} contentRevision={Number(data.record.contentRevision)} editLayoutVersionId={data.editLayoutVersionId ?? null} onChanged={() => void projection.refetch()} replaceableIds={data.replaceableDocumentIds ?? []} />;
   };
 
   return (

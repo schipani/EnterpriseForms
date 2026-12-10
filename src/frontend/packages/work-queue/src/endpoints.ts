@@ -183,6 +183,13 @@ export const ENDPOINTS = {
   "documents.list": { method: "GET", path: "/api/v1/form-records/{formRecordId}/documents" },
   "documents.get": { method: "GET", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}" },
   "documents.remove": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/remove" },
+  // BL-DOCSEC-01 DS-2b: the Protected document PIN operations (the PIN travels only in these request bodies).
+  "documentPin.state": { method: "GET", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin-state" },
+  "documentPin.verify": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/verify" },
+  "documentPin.protect": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/protect" },
+  "documentPin.change": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/change" },
+  "documentPin.remove": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/remove" },
+  "documentPin.readmit": { method: "POST", path: "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/readmit" },
   "organization.branding": { method: "GET", path: "/api/v1/organization/branding" },
   "organization.updateBranding": { method: "PUT", path: "/api/v1/organization/branding" },
   "organization.uploadLogo": { method: "POST", path: "/api/v1/organization/branding/logo" },

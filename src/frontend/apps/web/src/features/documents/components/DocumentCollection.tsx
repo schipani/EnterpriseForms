@@ -1,13 +1,19 @@
 import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
 import { DOWNLOAD_PATH, resolvePath, useApi, useRuntime } from "@enterpriseforms/app-runtime";
-import type { LayoutUploadPolicy } from "@enterpriseforms/form-renderer";
+import type { DocumentSecuritySettings, LayoutUploadPolicy } from "@enterpriseforms/form-renderer";
 import { uploadFailureText } from "@enterpriseforms/upload-manager";
 import { ActionIcons, Badge, Button, buttonClass, Card, DataTable, Dialog, LoadingBlock, ProgressBar, RowActions, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { phaseTone, useUploadItems } from "../../jobs";
 import { ErrorPanel } from "../../support";
+import { documentPinStateKey, useDocumentPinApi } from "../api/documentPinApi";
 import { lookup, t as text, useText } from "../i18n";
+import { isOpenable, securityOf } from "../model/documentSecurity";
+import { DocumentSecurityBadge } from "./DocumentSecurityBadge";
+import { DocumentSecurityDialog } from "./DocumentSecurityDialog";
+import { UnlockDocumentDialog } from "./UnlockDocumentDialog";
+import { RetryPinDialog, UploadSecurityDialog, type UploadSecurityChoice } from "./UploadSecurityDialog";
 
 /** A size in the viewer's number format (B, KB, MB with one decimal). */
 export const formatBytes = (bytes: number | string) => {
@@ -27,13 +33,14 @@ export type LabelAttributes = { lang?: string | undefined; dir?: "ltr" | "rtl" |
  * app-shell upload manager), listing, authorized download (browser-native, server-decrypted), version history, remove.
  * A document is only shown as Ready when the server committed its verified version.
  */
-export function DocumentCollection({ formRecordId, fieldDefinitionId, label, labelAttributes, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [] }: { formRecordId: string; fieldDefinitionId: string; label: string; labelAttributes?: LabelAttributes | undefined; documents: readonly DocumentSummaryResponse[]; policy: LayoutUploadPolicy | undefined; canEdit: boolean; contentRevision: number; editLayoutVersionId?: string | null; onChanged: () => void; replaceableIds?: readonly string[] }) {
+export function DocumentCollection({ formRecordId, fieldDefinitionId, label, labelAttributes, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [], documentSecurity }: { formRecordId: string; fieldDefinitionId: string; label: string; labelAttributes?: LabelAttributes | undefined; documents: readonly DocumentSummaryResponse[]; policy: LayoutUploadPolicy | undefined; canEdit: boolean; contentRevision: number; editLayoutVersionId?: string | null; onChanged: () => void; replaceableIds?: readonly string[]; documentSecurity?: DocumentSecuritySettings | undefined }) {
   // C10 WP8-B: a share recipient may replace only the documents the authority lists for them (advisory; the server decides).
   const mayReplace = (fileAttachmentId: string) => canEdit || replaceableIds.includes(fileAttachmentId);
   useFormatter();
   const t = useText();
   const { uploads } = useRuntime();
   const api = useApi();
+  const pinApi = useDocumentPinApi();
   const queryClient = useQueryClient();
   const items = useUploadItems().filter((item) => item.formRecordId === formRecordId && item.fieldDefinitionId === fieldDefinitionId);
   const input = useRef<HTMLInputElement>(null);
@@ -44,6 +51,14 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   const [removeTarget, setRemoveTarget] = useState<DocumentSummaryResponse | null>(null);
   const [reason, setReason] = useState("");
   const [historyTarget, setHistoryTarget] = useState<DocumentSummaryResponse | null>(null);
+  // BL-DOCSEC-01 DS-2b: files waiting for the person's security choice, the document whose security panel or unlock is open, and the Protected upload waiting for its PIN again.
+  const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
+  const [securityTarget, setSecurityTarget] = useState<DocumentSummaryResponse | null>(null);
+  const [unlockTarget, setUnlockTarget] = useState<{ document: DocumentSummaryResponse; thenDownload: boolean } | null>(null);
+  const [retryPinTarget, setRetryPinTarget] = useState<{ clientUploadId: string; fileName: string } | null>(null);
+  const permittedLevels = documentSecurity?.permittedDocumentSecurityLevels ?? ["Secured"];
+  // The person chooses a level only when the field permits Protected; otherwise the upload takes the field's only level.
+  const choosesLevel = permittedLevels.includes("Protected");
   const maxFiles = policy?.maxFiles ?? 100;
   const maxBytes = policy?.maxFileSizeBytes ?? 500 * 1024 * 1024;
   const allowed = policy?.allowedContentTypes ?? [];
@@ -100,7 +115,36 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
     }
     setRejected(problems);
     if (accepted.length > 0) {
-      uploads.enqueue(accepted, { formRecordId, fieldDefinitionId, expectedLayoutVersionId: editLayoutVersionId });
+      if (choosesLevel) {
+        setPendingFiles(accepted);
+      } else {
+        uploads.enqueue(accepted, { formRecordId, fieldDefinitionId, expectedLayoutVersionId: editLayoutVersionId });
+      }
+    }
+  };
+  const confirmSecurity = (choice: UploadSecurityChoice) => {
+    const files = pendingFiles ?? [];
+    setPendingFiles(null);
+    uploads.enqueue(files, { formRecordId, fieldDefinitionId, expectedLayoutVersionId: editLayoutVersionId }, { level: choice.level, documentPin: choice.documentPin });
+  };
+  const refreshAfterUnlock = () => {
+    void queryClient.invalidateQueries({ queryKey: ["records"] });
+    onChanged();
+  };
+  /** Starts the browser download of a document (a link click: the browser streams the server-decrypted bytes). */
+  const startDownload = (row: DocumentSummaryResponse) => {
+    const link = window.document.createElement("a");
+    link.href = resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: row.fileAttachmentId });
+    link.download = row.originalFileName;
+    link.click();
+  };
+  /** A Protected document downloads only while this person's unlock is current (read fresh); otherwise the PIN is asked first. */
+  const downloadProtected = async (row: DocumentSummaryResponse) => {
+    const fresh = await queryClient.fetchQuery({ queryKey: documentPinStateKey(formRecordId, row.fileAttachmentId), queryFn: ({ signal }) => pinApi.state(formRecordId, row.fileAttachmentId, signal), staleTime: 0 }).catch(() => null);
+    if (fresh?.callerUnlockExpiresOn && Date.parse(fresh.callerUnlockExpiresOn) > Date.now()) {
+      startDownload(row);
+    } else {
+      setUnlockTarget({ document: row, thenDownload: true });
     }
   };
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -170,6 +214,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium">
                   {item.fileName}
+                  {item.requestedDocumentSecurityLevel === "Protected" ? <span className="ml-2 text-xs text-muted">({t("documents.uploads.protectedNote")})</span> : null}
                   {item.replacesFileAttachmentId ? <span className="ml-2 text-xs text-muted">{t("documents.uploads.newVersion")}</span> : null}
                 </span>
                 <Badge tone={phaseTone(item.phase)}>{item.phase === "Processing" ? t("documents.uploads.processing", { stage: item.processingStage ?? t("documents.uploads.queuedStage") }) : codeText("documents.phase", item.phase)}</Badge>
@@ -178,7 +223,13 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
               {/* Phase C14 §3.3: the failure is rendered from its stable code; server diagnostic text is never shown. */}
               {item.errorCode ? <p className="text-sm text-danger">{uploadFailureText(item.errorCode)}</p> : null}
               <div className="mt-1 flex gap-2">
-                {item.phase === "Failed" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>{t("documents.uploads.retry")}</Button> : null}
+                {item.phase === "Failed" && item.hasBytes ? (
+                  item.requestedDocumentSecurityLevel === "Protected" ? (
+                    <Button size="sm" variant="secondary" onClick={() => setRetryPinTarget({ clientUploadId: item.clientUploadId, fileName: item.fileName })}>{t("documents.uploads.retryWithPin")}</Button>
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>{t("documents.uploads.retry")}</Button>
+                  )
+                ) : null}
                 {item.phase === "Paused" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>{t("documents.uploads.resume")}</Button> : null}
                 {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" ? <Button size="sm" variant="secondary" onClick={() => uploads.pause(item.clientUploadId)}>{t("documents.uploads.pause")}</Button> : null}
                 {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" || item.phase === "Paused" ? <Button size="sm" variant="secondary" onClick={() => uploads.cancel(item.clientUploadId)}>{t("documents.uploads.cancel")}</Button> : null}
@@ -200,6 +251,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
           { key: "version", header: t("documents.column.version"), render: (row) => t("documents.version.short", { version: String(row.currentVersionNumber) }) },
           { key: "scan", header: t("documents.column.scan"), render: (row) => <Badge tone={row.scanVerdict === "Clean" ? "success" : "danger"}>{codeText("documents.scan", row.scanVerdict)}</Badge> },
           { key: "state", header: t("documents.column.state"), render: (row) => <Badge tone={row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest ? "success" : "warning"}>{row.inAcceptedManifest ? codeText("documents.state", row.attachmentLifecycleState) : t("documents.state.notInManifest")}</Badge> },
+          { key: "security", header: t("documents.security.column"), render: (row) => <DocumentSecurityBadge view={securityOf(row)} onUnlockExpired={refreshAfterUnlock} /> },
           { key: "uploaded", header: t("documents.column.uploaded"), render: (row) => getActiveFormatter().instant(row.uploadedOn) },
           {
             key: "actions",
@@ -208,6 +260,8 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
             render: (row) => {
               const ready = row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest;
               const overflow: Array<{ key: string; content: ReactNode }> = [];
+              const security = securityOf(row);
+              overflow.push({ key: "security", content: <button type="button" className="w-full text-left" onClick={() => setSecurityTarget(row)}>{t("documents.actions.security")}</button> });
               if (ready) {
                 overflow.push({ key: "versions", content: <button type="button" className="w-full text-left" onClick={() => setHistoryTarget(row)}>{t("documents.actions.versions")}</button> });
               }
@@ -235,7 +289,15 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
                 <RowActions
                   overflowLabel={t("documents.actions.more", { fileName: row.originalFileName })}
                   primary={
-                    ready ? (
+                    ready && !isOpenable(security) && security.pinProtectionState !== "PinResetRequired" ? (
+                      <Button size="sm" variant="secondary" onClick={() => setUnlockTarget({ document: row, thenDownload: true })}>
+                        {t("documents.actions.unlock")}
+                      </Button>
+                    ) : ready && security.level === "Protected" ? (
+                      <Button size="sm" variant="secondary" onClick={() => void downloadProtected(row)}>
+                        {t("documents.actions.download")}
+                      </Button>
+                    ) : ready ? (
                       <a href={resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: row.fileAttachmentId })} download={row.originalFileName} className={buttonClass("secondary", "sm")}>
                         {t("documents.actions.download")}
                       </a>
@@ -289,6 +351,32 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
         <TextInput label={t("documents.remove.reason")} value={reason} required maxLength={500} onChange={(event) => setReason(event.target.value)} />
         {remove.isError ? <ErrorPanel error={remove.error} /> : null}
       </Dialog>
+      {pendingFiles ? <UploadSecurityDialog fileCount={pendingFiles.length} permittedLevels={permittedLevels} defaultLevel={documentSecurity?.defaultDocumentSecurityLevel ?? "Secured"} onConfirm={confirmSecurity} onCancel={() => setPendingFiles(null)} /> : null}
+      {retryPinTarget ? (
+        <RetryPinDialog
+          fileName={retryPinTarget.fileName}
+          onCancel={() => setRetryPinTarget(null)}
+          onConfirm={(documentPin) => {
+            uploads.retry(retryPinTarget.clientUploadId, documentPin);
+            setRetryPinTarget(null);
+          }}
+        />
+      ) : null}
+      {securityTarget ? <DocumentSecurityDialog formRecordId={formRecordId} fileAttachmentId={securityTarget.fileAttachmentId} fileName={securityTarget.originalFileName} onClose={() => { setSecurityTarget(null); refreshAfterUnlock(); }} /> : null}
+      {unlockTarget ? (
+        <UnlockDocumentDialog
+          formRecordId={formRecordId}
+          fileAttachmentId={unlockTarget.document.fileAttachmentId}
+          fileName={unlockTarget.document.originalFileName}
+          onClose={() => setUnlockTarget(null)}
+          onUnlocked={() => {
+            refreshAfterUnlock();
+            if (unlockTarget.thenDownload) {
+              startDownload(unlockTarget.document);
+            }
+          }}
+        />
+      ) : null}
       {historyTarget ? <VersionHistoryDialog formRecordId={formRecordId} document={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
     </Card>
   );
