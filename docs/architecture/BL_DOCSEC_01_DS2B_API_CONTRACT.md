@@ -14,14 +14,14 @@ with the Authority's stable `code`.
 ## 2. Endpoints (business API, `/api/v1`)
 | Method and path | Body / headers | Result |
 |---|---|---|
-| `GET /form-records/{formRecordId}/documents/{fileAttachmentId}/pin-state` | | `DocumentPinStateResponse` (ETag = registrationRevision) |
+| `GET /form-records/{formRecordId}/documents/{fileAttachmentId}/pin/state` | | `DocumentPinStateResponse` (ETag = registrationRevision) |
 | `POST .../pin/verify` | `{ documentPin, unlockLifetimeMinutes? (5,15,30) }` | `{ unlockExpiresOn }` — session-bound unlock |
 | `POST .../pin/protect` | `{ documentPin, changeReason?, useDevelopmentStepUp? }`, `If-Match: registrationRevision` | `DocumentPinStateResponse` — Secured → Protected |
 | `POST .../pin/change` | same | `DocumentPinStateResponse` |
 | `POST .../pin/remove` | `{ changeReason?, useDevelopmentStepUp? }`, `If-Match` | `DocumentPinStateResponse` — Protected → Secured |
 | `POST .../pin/readmit` | `{ userId, changeReason?, useDevelopmentStepUp? }`, `If-Match` | `DocumentPinStateResponse` |
 | `POST /uploads` (existing begin) | adds `documentPin?` (only with `requestedDocumentSecurityLevel: "Protected"`) | existing `UploadSessionResponse` + `documentSecurityLevel` |
-| `GET /form-records/{id}/documents` and `/{fileAttachmentId}` (existing) | | summaries gain `documentSecurityLevel`, `pinProtectionState?`, `unlocked` (bool), `unlockExpiresOn?` |
+| `GET /form-records/{id}/documents` and `/{fileAttachmentId}` (existing) | | summaries gain only `documentSecurityLevel`; unlock, expiry, lockout and block state come from `GET .../pin/state` |
 | `GET .../download` (existing) | | a locked Protected document answers 403 `DOCUMENT_PIN_REQUIRED` |
 | `GET/PUT /organization/document-security-policy`, `POST .../impact-preview` (existing) | | `availableDocumentSecurityLevels` now includes `Protected` when the deployment and the organization's K_pin allow it |
 
