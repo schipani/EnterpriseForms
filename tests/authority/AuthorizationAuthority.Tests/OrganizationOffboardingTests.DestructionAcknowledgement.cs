@@ -7,6 +7,7 @@ using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.Organizations;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
+using AuthorizationAuthority.Domain.Features.RecordChallenges;
 using AuthorizationAuthority.Domain.Features.Retention;
 using EnterpriseForms.Integrity.Exports;
 using Xunit;
@@ -54,6 +55,16 @@ public sealed partial class OrganizationOffboardingTests
         export.PublishedWithheldDocumentsJson = withheld.Count == 0 ? null : CanonicalJson.Serialize(withheld);
     }
 
+    /// <summary>Review M5: an enabled challenge on the record (the record-challenge gate locks it on the bulk path).</summary>
+    private Guid Challenged(Guid formRecordId)
+    {
+        store.RecordChallenges.Add(new RecordAccessChallenge
+        {
+            RecordAccessChallengeId = Guid.CreateVersion7(), OrganizationId = org, FormRecordId = formRecordId, IsChallengeEnabled = true, ChallengeTypeName = "Passphrase", ChallengeSecretHash = new byte[32], ChallengePolicyVersion = 1,
+        });
+        return formRecordId;
+    }
+
     private static ExportManifestWithheldDocumentV1 Withheld(Guid formRecordId, int version = 1) => new(formRecordId, Guid.CreateVersion7(), version, DocumentSecurityLevels.Protected, 2, ExportManifestJsonV1.WithheldReasonPinRequired);
 
     /// <summary>A Revoked case whose bound export withheld one Protected document version of one exported record.</summary>
@@ -78,7 +89,7 @@ public sealed partial class OrganizationOffboardingTests
         var inventory = (await DetailAsync(caseId)).ExclusionInventory!;
         Assert.Equal((OffboardingExclusionInventory.BindingKind, true, "Partial", 1, 1, true), (inventory.InventoryKind, inventory.Stored, inventory.ExportFidelity,
             inventory.WithheldProtectedDocumentVersionCount, inventory.DestroyedWithoutTransferCount, inventory.DestructionAcknowledgementRequired));
-        Assert.Equal(OffboardingExclusionInventory.RetainedVersionsPendingIntegration, inventory.RetainedVersionEvidence); // WP-D integration: never claimed as zero
+        Assert.Equal(OffboardingExclusionInventory.RetainedVersionsAuthorityVerified, inventory.RetainedVersionEvidence); // review B1: verified evidence (the WP-D hook's stand-in)
         Assert.NotNull((await DetailAsync(caseId)).VerificationPreview);
 
         // An ordinary approval (no acknowledgement) and a declined acknowledgement are refused; nothing is recorded.
@@ -110,7 +121,7 @@ public sealed partial class OrganizationOffboardingTests
     public async Task DS2aChallengedRecordsTheExportExcludedJoinTheSameAcknowledgement()
     {
         // C17-D-05 is never an authorization to destroy: the excluded challenged records need the same explicit acknowledgement.
-        var challenged = new[] { RegisterRecordWithContent(), RegisterRecordWithContent() };
+        var challenged = new[] { Challenged(RegisterRecordWithContent()), Challenged(RegisterRecordWithContent()) };
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked, shapeExport: e => e.ExcludedChallengedRecordCount = 2);
         var inventory = (await DetailAsync(caseId)).ExclusionInventory!;
         Assert.Equal(("Partial", 0, 2, 2), (inventory.ExportFidelity, inventory.WithheldProtectedDocumentVersionCount, inventory.ExcludedChallengedRecordCount, inventory.DestroyedWithoutTransferCount));
@@ -130,11 +141,12 @@ public sealed partial class OrganizationOffboardingTests
         var (caseId, _) = await PartialCaseAsync();
         Assert.Equal("ApprovalRecorded", (await DecideAsync(alice, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition, ack: Acknowledge(caseId))).Outcome);
 
-        // A different digest (the verification preview's, a random one) is refused; Alice's approval over the real digest stays open.
+        // A different digest (the verification preview's, a random one) is refused with its own code (review minor 4); Alice's approval
+        // over the real digest stays open.
         var preview = Convert.ToHexStringLower(Case(caseId).VerificationInventorySha256!);
-        Assert.Equal(AuthorityErrorCodes.OffboardingExclusionInventoryChanged, await RefusedAsync(() =>
+        Assert.Equal(AuthorityErrorCodes.OffboardingAcknowledgedInventoryMismatch, await RefusedAsync(() =>
             DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition, ack: new Ack(true, preview))));
-        Assert.Equal(AuthorityErrorCodes.OffboardingExclusionInventoryChanged, await RefusedAsync(() =>
+        Assert.Equal(AuthorityErrorCodes.OffboardingAcknowledgedInventoryMismatch, await RefusedAsync(() =>
             DecideAsync(blake, caseId, OffboardingDecisions.Approve, OffboardingStages.AuthorizeDisposition, ack: new Ack(true, new string('a', 64)))));
         Assert.Equal(OnboardingApprovalStates.Valid, Assert.Single(Approvals(caseId, OffboardingStages.AuthorizeDisposition)).ApprovalStateName);
         Assert.False(OffboardingStages.DispositionAuthorized(Case(caseId)));
@@ -181,7 +193,7 @@ public sealed partial class OrganizationOffboardingTests
         // Every case-backed disposition is refused by the Authority (revalidation at execution, not only at approval).
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
         }
 
         // The worker's next poll fails the case for review and invalidates the evidence; nothing is reported or disposed.
@@ -209,7 +221,7 @@ public sealed partial class OrganizationOffboardingTests
         // The hold prevails over the acknowledgement: no disposition runs, the report cannot be accepted, the case fails for review.
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
         }
 
         var report = await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
@@ -270,7 +282,7 @@ public sealed partial class OrganizationOffboardingTests
         Assert.True(detail.ExclusionInventory.DestructionAcknowledgementRequired);
         await using (var scope = await store.BeginScopeAsync(Ct))
         {
-            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct)));
+            Assert.Equal(RetentionErrorCodes.AuthorizationConflict, await RefusedAsync(() => RetentionPurgeService.RequireAuthorizationForDispositionAsync(scope, State(org), caseId, Ct, ExportEvidence)));
         }
 
         // The worker's poll detects it: Failed for review, the pre-change authorization invalidated (generation 0).
@@ -338,7 +350,7 @@ public sealed partial class OrganizationOffboardingTests
     public async Task DS2aTheInventoryCarriesOnlyCountsClassificationsAndIdentifiers()
     {
         var withheldRecord = RegisterRecordWithContent();
-        RegisterRecordWithContent(); // challenged, excluded
+        Challenged(RegisterRecordWithContent()); // challenged, excluded
         var caseId = await AdvanceToAsync(OffboardingStates.Revoked, shapeExport: e =>
         {
             ShapePartial(e, [Withheld(withheldRecord)], withheldRecord);
@@ -412,7 +424,8 @@ public sealed partial class OrganizationOffboardingTests
     [Fact]
     public async Task DS2aTheExclusionInventoryAndDispositionEvidenceDigestsAreCanonical()
     {
-        // Test vector: fixed identifiers, one exported record with one withheld Protected version, one excluded challenged record.
+        // Test vector: fixed identifiers, one exported record (content revision 3: two superseded revisions) with one withheld Protected
+        // version, one excluded challenged record, one record the organization deleted (not purged), verified retained-version evidence.
         var organization = Guid.Parse("01938a7c-0000-7000-8000-000000000001");
         var caseId = Guid.Parse("01938a7c-0000-7000-8000-000000000002");
         var exported = Guid.Parse("01938a7c-0000-7000-8000-000000000003");
@@ -420,23 +433,29 @@ public sealed partial class OrganizationOffboardingTests
         var attachment = Guid.Parse("01938a7c-0000-7000-8000-000000000005");
         var job = Guid.Parse("01938a7c-0000-7000-8000-000000000006");
         var authorization = Guid.Parse("01938a7c-0000-7000-8000-000000000007");
+        var deleted = Guid.Parse("01938a7c-0000-7000-8000-00000000000a");
         var vector = new InMemoryAuthorityStore();
-        foreach (var id in new[] { exported, challenged })
+        foreach (var (id, revision, lifecycle) in new[] { (exported, 3L, ResourceLifecycleStates.Active), (challenged, 1L, ResourceLifecycleStates.Active), (deleted, 2L, ResourceLifecycleStates.Revoked) })
         {
             vector.Resources.Add(new AuthorityResource
             {
                 AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = organization, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = id,
-                ParentResourceEntityId = Guid.Parse("01938a7c-0000-7000-8000-000000000008"), ResourceLifecycleState = ResourceLifecycleStates.Active, ResourceRegisteredOn = DateTimeOffset.UnixEpoch,
+                ParentResourceEntityId = Guid.Parse("01938a7c-0000-7000-8000-000000000008"), ResourceLifecycleState = lifecycle, ResourceRegisteredOn = DateTimeOffset.UnixEpoch,
             });
             vector.Heads.Add(new RecordContentHead
             {
-                RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = organization, FormRecordId = id, CommittedContentRevision = 1, CommittedOperationId = Guid.CreateVersion7(),
+                RecordContentHeadId = Guid.CreateVersion7(), OrganizationId = organization, FormRecordId = id, CommittedContentRevision = revision, CommittedOperationId = Guid.CreateVersion7(),
                 CommittedManifestRoot = new byte[32], SignatureKeyVersion = 1, ContentHeadModifiedOn = DateTimeOffset.UnixEpoch,
             });
         }
 
+        vector.RecordChallenges.Add(new RecordAccessChallenge
+        {
+            RecordAccessChallengeId = Guid.CreateVersion7(), OrganizationId = organization, FormRecordId = challenged, IsChallengeEnabled = true, ChallengeTypeName = "Passphrase", ChallengeSecretHash = new byte[32], ChallengePolicyVersion = 1,
+        });
         var evidence = new OffboardingExportEvidence(authorization, job, new string('c', 64), new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero), [exported], 1, 3, 1,
-            [new ExportManifestWithheldDocumentV1(exported, attachment, 2, DocumentSecurityLevels.Protected, 4, ExportManifestJsonV1.WithheldReasonPinRequired)], null);
+            [new ExportManifestWithheldDocumentV1(exported, attachment, 2, DocumentSecurityLevels.Protected, 4, ExportManifestJsonV1.WithheldReasonPinRequired)],
+            new OffboardingRetainedVersionEvidence(2, 1, 1, 0, new string('e', 64)));
         await using var scope = await vector.BeginScopeAsync(Ct);
         var inventory = await OffboardingExclusionInventory.BindingAsync(scope, organization, caseId, evidence, Ct);
         Assert.Equal(ExpectedInventoryJson, inventory.Json);
@@ -452,16 +471,16 @@ public sealed partial class OrganizationOffboardingTests
         Assert.Equal(ExpectedEvidenceSha256, Convert.ToHexStringLower(OffboardingDispositionEvidence.Digest(bound, inventory.Sha256, true, 1)));
     }
 
-    // Pinned test vector (C-255): the canonical exclusion inventory JSON and its SHA-256, and the disposition evidence that binds it.
+    // Pinned test vector (C-255; recomputed for the review findings B1/M2/M3/M5): the canonical exclusion inventory JSON and its SHA-256, and the disposition evidence that binds it.
     private const string ExpectedInventoryJson = """
-        {"inventory_format":"DynamicForms/OffboardingExclusionInventory/v1","inventory_kind":"Binding","organization_id":"01938a7c-0000-7000-8000-000000000001","organization_offboarding_case_id":"01938a7c-0000-7000-8000-000000000002","export":{"export_job_id":"01938a7c-0000-7000-8000-000000000006","export_authorization_id":"01938a7c-0000-7000-8000-000000000007","export_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","export_published_on":"2026-12-05T12:00:00+00:00","export_evidence_sha256":"44b10c2e2ecc656296992d8a78f686a08e84766c81806b4c9b7bd0c5a29bf84d"},"export_fidelity":"Partial","included":{"record_count":1,"document_version_count":3},"retained_versions":{"evidence_state":"PendingIntegration","included_retained_version_count":null,"withheld_retained_version_count":null,"published_document_inventory_sha256":null},"withheld_protected_documents":{"document_count":1,"document_version_count":1,"record_count":1,"versions":[{"form_record_id":"01938a7c-0000-7000-8000-000000000003","file_attachment_id":"01938a7c-0000-7000-8000-000000000005","version_number":2,"document_security_level":"Protected","registration_revision":4,"withheld_reason_code":"DOCUMENT_PIN_REQUIRED"}]},"excluded_challenged_records":{"record_count":1,"form_record_ids":["01938a7c-0000-7000-8000-000000000004"]},"other_exclusions":[{"exclusion_class":"OrganizationDeletedRecords","record_count":0,"document_version_count":0,"treatment":"DeletedByTheOrganizationBeforeOffboarding","destroyed_without_transfer":false,"form_record_ids":[]},{"exclusion_class":"RegistrationsWithoutContent","record_count":0,"document_version_count":0,"treatment":"NoAcceptedContent","destroyed_without_transfer":false,"form_record_ids":[]}],"destroyed_without_transfer":{"withheld_protected_document_version_count":1,"excluded_challenged_record_count":1,"other_item_count":0,"total_item_count":2},"destruction_acknowledgement_required":true}
+        {"inventory_format":"DynamicForms/OffboardingExclusionInventory/v1","inventory_kind":"Binding","organization_id":"01938a7c-0000-7000-8000-000000000001","organization_offboarding_case_id":"01938a7c-0000-7000-8000-000000000002","export":{"export_job_id":"01938a7c-0000-7000-8000-000000000006","export_authorization_id":"01938a7c-0000-7000-8000-000000000007","export_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","export_published_on":"2026-12-05T12:00:00+00:00","export_evidence_sha256":"0ee4921b1dcf81fd5c0931ad34b2d9c7f331444eb45253bb8be8e000ca5229c3"},"export_fidelity":"Partial","included":{"record_count":1,"document_version_count":3},"retained_versions":{"evidence_state":"AuthorityVerified","included_retained_version_count":1,"withheld_retained_version_count":0,"destroyed_without_transfer_retained_version_count":0,"published_document_inventory_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},"withheld_protected_documents":{"document_count":1,"document_version_count":1,"record_count":1,"versions":[{"form_record_id":"01938a7c-0000-7000-8000-000000000003","file_attachment_id":"01938a7c-0000-7000-8000-000000000005","version_number":2,"document_security_level":"Protected","registration_revision":4,"withheld_reason_code":"DOCUMENT_PIN_REQUIRED"}]},"excluded_challenged_records":{"record_count":1,"form_record_ids":["01938a7c-0000-7000-8000-000000000004"]},"other_exclusions":[{"exclusion_class":"RecordValueHistory","record_count":1,"document_version_count":0,"superseded_revision_count":2,"treatment":"CurrentValuesOnlyInTheExport","destroyed_without_transfer":true,"destroyed_item_count":2,"form_record_ids":["01938a7c-0000-7000-8000-000000000003"]},{"exclusion_class":"OrganizationDeletedRecords","record_count":1,"document_version_count":0,"superseded_revision_count":0,"treatment":"DeletedByTheOrganizationBeforeOffboarding","destroyed_without_transfer":true,"destroyed_item_count":1,"form_record_ids":["01938a7c-0000-7000-8000-00000000000a"]},{"exclusion_class":"RegistrationsWithoutContent","record_count":0,"document_version_count":0,"superseded_revision_count":0,"treatment":"NoAcceptedContent","destroyed_without_transfer":false,"destroyed_item_count":0,"form_record_ids":[]}],"destroyed_without_transfer":{"withheld_protected_document_version_count":1,"excluded_challenged_record_count":1,"other_item_count":3,"total_item_count":5},"destruction_acknowledgement_required":true}
         """;
 
-    private const string ExpectedInventorySha256 = "9b6430544012fe0a42c6e5158220fd4164050e51fb3262709faf18fc2704b31e";
+    private const string ExpectedInventorySha256 = "8fb53c8cb8b20c8975216c45c49d6f883e6dd977965a7992e02d3887825863c5";
 
     private const string ExpectedEvidenceJson = """
-        {"evidence_format":"DynamicForms/OffboardingDispositionEvidence/v1","organization_id":"01938a7c-0000-7000-8000-000000000001","organization_offboarding_case_id":"01938a7c-0000-7000-8000-000000000002","export_job_id":"01938a7c-0000-7000-8000-000000000006","export_authorization_id":"01938a7c-0000-7000-8000-000000000007","export_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","exclusion_inventory_sha256":"9b6430544012fe0a42c6e5158220fd4164050e51fb3262709faf18fc2704b31e","destruction_acknowledgement_required":true,"legal_hold_snapshot_digest_hex":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","legal_hold_snapshot_count":0,"revocation_security_command_id":"01938a7c-0000-7000-8000-000000000009","revocation_authorization_revision":42,"disposition_evidence_generation":1}
+        {"evidence_format":"DynamicForms/OffboardingDispositionEvidence/v1","organization_id":"01938a7c-0000-7000-8000-000000000001","organization_offboarding_case_id":"01938a7c-0000-7000-8000-000000000002","export_job_id":"01938a7c-0000-7000-8000-000000000006","export_authorization_id":"01938a7c-0000-7000-8000-000000000007","export_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","exclusion_inventory_sha256":"8fb53c8cb8b20c8975216c45c49d6f883e6dd977965a7992e02d3887825863c5","destruction_acknowledgement_required":true,"legal_hold_snapshot_digest_hex":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","legal_hold_snapshot_count":0,"revocation_security_command_id":"01938a7c-0000-7000-8000-000000000009","revocation_authorization_revision":42,"disposition_evidence_generation":1}
         """;
 
-    private const string ExpectedEvidenceSha256 = "32b755b1d6d344523b19e41716688924614325a5ef71b4630b005a5e449b3c51";
+    private const string ExpectedEvidenceSha256 = "967b481383d9b9f179c4a972a3bacbcefc1ab8aa422c170cb5f1514c3e53072b";
 }

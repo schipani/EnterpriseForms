@@ -573,7 +573,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers. */
+        /** C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers. BL-DOCSEC-01 DS-2a (C-255): the open stage's exclusion inventory (Verify/Freeze preview; Export binding inventory of exportJobId). */
         get: operations["GetOrganizationOffboarding"];
         put?: never;
         post?: never;
@@ -838,6 +838,8 @@ export interface components {
              */
             dispositionEvidenceGeneration: number | string;
             dispositionEvidenceInvalidationCode?: null | string;
+            openStageInventory?: null | components["schemas"]["OffboardingExclusionInventoryView"];
+            openStageInventoryUnavailableCode?: null | string;
         };
         OffboardingCaseStatus: {
             /** Format: uuid */
@@ -916,6 +918,7 @@ export interface components {
             archiveState: null | string;
             /** Format: uuid */
             correlationId: string;
+            stageInventory?: null | components["schemas"]["OffboardingExclusionInventoryView"];
         };
         OffboardingExclusionInventoryView: {
             inventoryKind: string;
@@ -943,6 +946,20 @@ export interface components {
             destructionAcknowledgementRequired: boolean;
             retainedVersionEvidence: string;
             inventoryJson: string;
+            /** Format: int32 */
+            includedRetainedVersionCount?: null | number | string;
+            /** Format: int32 */
+            withheldRetainedVersionCount?: null | number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            recordValueHistoryRecordCount: number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            recordValueHistoryRevisionCount: number | string;
         };
         OffboardingListItem: {
             /** Format: uuid */
@@ -2575,7 +2592,9 @@ export interface operations {
     };
     GetOrganizationOffboarding: {
         parameters: {
-            query?: never;
+            query?: {
+                exportJobId?: string;
+            };
             header?: never;
             path: {
                 caseId: string;

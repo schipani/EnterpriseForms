@@ -1384,13 +1384,21 @@
         "tags": [
           "OrganizationOffboarding"
         ],
-        "summary": "C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers.",
+        "summary": "C17 case: state, stage awaited, stage approvals, revocation counts, disposition report and receipt digest. The Authority records each view before it answers. BL-DOCSEC-01 DS-2a (C-255): the open stage's exclusion inventory (Verify/Freeze preview; Export binding inventory of exportJobId).",
         "operationId": "GetOrganizationOffboarding",
         "parameters": [
           {
             "name": "caseId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exportJobId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -2223,6 +2231,22 @@
               "null",
               "string"
             ]
+          },
+          "openStageInventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "openStageInventoryUnavailableCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -2557,6 +2581,16 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "stageInventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -2674,6 +2708,42 @@
           },
           "inventoryJson": {
             "type": "string"
+          },
+          "includedRetainedVersionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheldRetainedVersionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recordValueHistoryRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "recordValueHistoryRevisionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         },
         "additionalProperties": false

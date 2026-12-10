@@ -4,6 +4,7 @@ using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Content;
 using AuthorizationAuthority.Application.Features.RecordChallenges;
 using AuthorizationAuthority.Contracts.V1;
+using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.Organizations;
 using EnterpriseForms.Integrity.Exports;
@@ -11,12 +12,39 @@ using EnterpriseForms.Integrity.Exports;
 namespace AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 
 /// <summary>
-/// BL-DOCSEC-01 DS-2a (C-255): the retained-version evidence of a published export (WP-D, R1): how many retained document versions the
-/// package includes and withholds, and the digest of the Authority's published document inventory. Null until WP-D's publication
-/// evidence is wired in; the inventory then says <see cref="OffboardingExclusionInventory.RetainedVersionsPendingIntegration"/> and never
-/// claims a count.
+/// BL-DOCSEC-01 DS-2a (C-255, review B1): the Authority-verified retained-version evidence of a published export (WP-D): how many current and
+/// retained document versions the package includes and withholds, and the SHA-256 of the Authority's published document inventory. The
+/// withheld counts cover the same versions as the publication's withheld list (current + retained = the list's length); the included counts
+/// cover the package's document versions (current + retained = the published document count). <see cref="AuthorityOffboardingExportEvidence"/>
+/// checks both and fails closed on a difference. Absent (null), the export's fidelity is <c>Unverified</c> and nothing can be bound or destroyed.
 /// </summary>
-public sealed record OffboardingRetainedVersionEvidence(int IncludedDocumentVersionCount, int WithheldDocumentVersionCount, string PublishedDocumentInventorySha256);
+public sealed record OffboardingRetainedVersionEvidence(
+    int IncludedCurrentVersionCount,
+    int IncludedRetainedVersionCount,
+    int WithheldCurrentVersionCount,
+    int WithheldRetainedVersionCount,
+    string PublishedDocumentInventorySha256);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a (C-255, review B1): the hook through which the Authority's verified retained-version evidence of a publication reaches the
+/// offboarding inventory. WP-D provides it as <c>IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync</c> (record
+/// <c>PublishedExportDocumentInventory</c>); the integration implements this interface over it (a publication without that evidence, from
+/// before WP-D, returns null). Until then <see cref="RetainedVersionEvidenceNotWired"/> returns null: never zero, never verified.
+/// </summary>
+public interface IOffboardingRetainedVersionEvidence
+{
+    /// <summary>The Authority-verified retained-version evidence of the published export <paramref name="exportAuthorization"/>, or null when there is none.</summary>
+    Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken);
+}
+
+/// <summary>BL-DOCSEC-01 DS-2a: the retained-version hook before WP-D's store method is wired in: no evidence (fail closed).</summary>
+public sealed class RetainedVersionEvidenceNotWired : IOffboardingRetainedVersionEvidence
+{
+    public static readonly RetainedVersionEvidenceNotWired Instance = new();
+
+    public Task<OffboardingRetainedVersionEvidence?> GetAsync(IAuthorityScope scope, ExportAuthorization exportAuthorization, CancellationToken cancellationToken) =>
+        Task.FromResult<OffboardingRetainedVersionEvidence?>(null);
+}
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-255): the Authority publication evidence of the export an offboarding case binds, as the exclusion inventory needs
@@ -52,8 +80,10 @@ public sealed record OffboardingExportEvidence(
         withheld_documents = OffboardingExclusionInventory.Sorted(WithheldDocuments),
         retained_versions = RetainedVersions is null ? null : new
         {
-            included_document_version_count = RetainedVersions.IncludedDocumentVersionCount,
-            withheld_document_version_count = RetainedVersions.WithheldDocumentVersionCount,
+            included_current_version_count = RetainedVersions.IncludedCurrentVersionCount,
+            included_retained_version_count = RetainedVersions.IncludedRetainedVersionCount,
+            withheld_current_version_count = RetainedVersions.WithheldCurrentVersionCount,
+            withheld_retained_version_count = RetainedVersions.WithheldRetainedVersionCount,
             published_document_inventory_sha256 = RetainedVersions.PublishedDocumentInventorySha256,
         },
     });
@@ -63,20 +93,24 @@ public sealed record OffboardingExportEvidence(
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-255): the feature port to the Authority publication evidence of an export. The default implementation
-/// (<see cref="AuthorityOffboardingExportEvidence"/>) reads the export authorization row; WP-D's
-/// <c>GetPublishedExportDocumentInventoryAsync</c> supplies <see cref="OffboardingExportEvidence.RetainedVersions"/> at integration.
+/// (<see cref="AuthorityOffboardingExportEvidence"/>) reads the export authorization row and asks its <see cref="IOffboardingRetainedVersionEvidence"/>
+/// hook for <see cref="OffboardingExportEvidence.RetainedVersions"/> (WP-D's <c>GetPublishedExportDocumentInventoryAsync</c> at integration).
 /// Missing or inconsistent evidence throws (<c>OFFBOARDING_EXPORT_NOT_VERIFIED</c> or <c>OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE</c>); it is
-/// never returned as zero.
+/// never returned as zero. Missing retained-version evidence is returned as null and the inventory says so (it is never verified by default).
+/// Registered in the Authority's dependency injection and injected into <c>OrganizationOffboardingService</c> and <c>RetentionPurgeService</c>.
 /// </summary>
 public interface IOffboardingExportEvidence
 {
     Task<OffboardingExportEvidence> GetAsync(IAuthorityScope scope, Guid organizationId, Guid exportJobId, CancellationToken cancellationToken);
 }
 
-/// <summary>BL-DOCSEC-01 DS-2a: <see cref="IOffboardingExportEvidence"/> over the Authority's export authorization row.</summary>
-public sealed class AuthorityOffboardingExportEvidence : IOffboardingExportEvidence
+/// <summary>BL-DOCSEC-01 DS-2a: <see cref="IOffboardingExportEvidence"/> over the Authority's export authorization row and the retained-version hook.</summary>
+public sealed class AuthorityOffboardingExportEvidence(IOffboardingRetainedVersionEvidence? retainedVersions = null) : IOffboardingExportEvidence
 {
+    /// <summary>The default (retained-version evidence not wired: every export's fidelity is Unverified and nothing can be bound or destroyed).</summary>
     public static readonly AuthorityOffboardingExportEvidence Instance = new();
+
+    private readonly IOffboardingRetainedVersionEvidence retained = retainedVersions ?? RetainedVersionEvidenceNotWired.Instance;
 
     public async Task<OffboardingExportEvidence> GetAsync(IAuthorityScope scope, Guid organizationId, Guid exportJobId, CancellationToken cancellationToken)
     {
@@ -126,11 +160,24 @@ public sealed class AuthorityOffboardingExportEvidence : IOffboardingExportEvide
             throw Unavailable("a withheld document belongs to a record outside the exported set");
         }
 
-        // WP-D (R1) integration point: the retained-version counts and published_document_inventory_sha256 come from
-        // GetPublishedExportDocumentInventoryAsync once that store method exists. Until then they are not claimed (null, never zero).
+        // WP-D integration point (review B1): the retained-version counts and published_document_inventory_sha256 come from the hook
+        // (GetPublishedExportDocumentInventoryAsync once wired). Null is never zero: the inventory then says NotVerified and binds nothing.
+        var retainedVersions = await retained.GetAsync(scope, export, cancellationToken).ConfigureAwait(false);
+        if (retainedVersions is not null && !Consistent(retainedVersions, export.PublishedDocumentCount, withheld.Count))
+        {
+            throw Unavailable("the export's retained-version evidence does not match its published document and withheld counts");
+        }
+
         return new OffboardingExportEvidence(export.ExportAuthorizationId, export.ExportJobId, Convert.ToHexStringLower(manifest), publishedOn, [.. ids.Order()],
-            export.PublishedRecordCount, export.PublishedDocumentCount, export.ExcludedChallengedRecordCount, OffboardingExclusionInventory.Sorted(withheld), null);
+            export.PublishedRecordCount, export.PublishedDocumentCount, export.ExcludedChallengedRecordCount, OffboardingExclusionInventory.Sorted(withheld), retainedVersions);
     }
+
+    /// <summary>The retained-version evidence agrees with the publication: non-negative counts, a SHA-256 digest, included and withheld totals equal.</summary>
+    private static bool Consistent(OffboardingRetainedVersionEvidence r, int publishedDocumentCount, int withheldCount) =>
+        r.IncludedCurrentVersionCount >= 0 && r.IncludedRetainedVersionCount >= 0 && r.WithheldCurrentVersionCount >= 0 && r.WithheldRetainedVersionCount >= 0
+        && r.PublishedDocumentInventorySha256 is { Length: 64 } digest && digest.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f')
+        && r.IncludedCurrentVersionCount + r.IncludedRetainedVersionCount == publishedDocumentCount
+        && r.WithheldCurrentVersionCount + r.WithheldRetainedVersionCount == withheldCount;
 
     internal static AuthorityException Unavailable(string detail) => new(AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable, 409, false, detail);
 }
@@ -145,13 +192,20 @@ public sealed class AuthorityOffboardingExportEvidence : IOffboardingExportEvide
 /// SHA-256 of those bytes. The test vector is pinned in <c>OrganizationOffboardingTests.DS2aTheExclusionInventoryAndDispositionEvidenceDigestsAreCanonical</c>.
 /// </para>
 /// <list type="bullet">
-/// <item><b>VerificationPreview</b> (Verify and Freeze, before the freeze): computed from the organization's current records, documents and
-/// challenges: what would be withheld or excluded if exported now. A preview: it authorizes nothing.</item>
+/// <item><b>VerificationPreview</b> (Verify and Freeze): computed from the organization's current records, documents and challenges: what
+/// would be withheld or excluded if exported now. Returned to the approvers in the review (dry run) and in the case detail while the stage is
+/// open, and its digest and counts are bound, labelled as a preview, in the Verify and Freeze statements (review B2). A preview authorizes no
+/// destruction.</item>
 /// <item><b>Binding</b> (Export; AuthorizeDisposition for a case exported before C-255): derived from the bound export's Authority publication
 /// evidence (<see cref="IOffboardingExportEvidence"/>) and the frozen record registry: the withheld Protected document versions, the
-/// challenged records the governance export excluded (their count must equal the count the Authority bound at authorization), and the
-/// other exclusions. Its digest is what both disposal approvers acknowledge.</item>
+/// challenged records the governance export excluded (each verified through <see cref="RecordChallengeGate"/> and their number equal to the
+/// count the Authority bound at authorization), the retained-version counts, and the other exclusions. Shown to the Export approvers before
+/// they approve; its digest is what both disposal approvers acknowledge.</item>
 /// </list>
+/// <para>Export fidelity: <c>Partial</c> when anything is withheld or excluded; otherwise <c>Unverified</c> while the retained-version evidence
+/// is not Authority-verified; <c>Full</c> only when nothing is withheld or excluded and that evidence is verified. Content destroyed without
+/// transfer by the disposition (withheld versions, excluded challenged records, value history of exported records, records the organization
+/// deleted that are not purged yet) requires the acknowledgement whatever the fidelity.</para>
 /// </summary>
 public static class OffboardingExclusionInventory
 {
@@ -160,8 +214,12 @@ public static class OffboardingExclusionInventory
     public const string PreviewKind = "VerificationPreview";
     public const string FullFidelity = "Full";
     public const string PartialFidelity = "Partial";
-    public const string RetainedVersionsPendingIntegration = "PendingIntegration";
+    public const string UnverifiedFidelity = "Unverified";
+
+    /// <summary>Retained-version evidence states: verified by the Authority, not verified (missing or not wired: never zero), or not part of a preview.</summary>
     public const string RetainedVersionsAuthorityVerified = "AuthorityVerified";
+    public const string RetainedVersionsNotVerified = "NotVerified";
+    public const string RetainedVersionsNotEvaluatedInPreview = "NotEvaluatedInPreview";
 
     /// <summary>The other-exclusion classes that exist today (C-255 "other exclusions permitted by existing governance").</summary>
     public const string QuarantinedRecords = "QuarantinedRecords";
@@ -169,7 +227,17 @@ public static class OffboardingExclusionInventory
     public const string OrganizationDeletedRecords = "OrganizationDeletedRecords";
     public const string RegistrationsWithoutContent = "RegistrationsWithoutContent";
 
-    /// <summary>A preview enumerates at most this many records (the governance export ceiling); beyond it the preview fails closed.</summary>
+    /// <summary>
+    /// Review M2: the earlier accepted content revisions (field and record value history) of the exported records. A full-tenant export carries
+    /// current values only (record history is a MigrationPackage feature), so the disposition destroys this history without transfer.
+    /// </summary>
+    public const string RecordValueHistory = "RecordValueHistory";
+
+    /// <summary>
+    /// The inventory enumerates at most this many records (the governance export ceiling); beyond it the Authority refuses with
+    /// <c>OFFBOARDING_INVENTORY_LIMIT_EXCEEDED</c> (intended fail-closed behaviour: never truncated). The preview reads one manifest's leaves
+    /// per exportable record, sequentially, under the organization lock (bounded by this ceiling).
+    /// </summary>
     public const int MaximumPreviewRecords = 10000;
 
     private static readonly string[] CandidateStates = [ResourceLifecycleStates.Active, ResourceLifecycleStates.Quarantined];
@@ -182,7 +250,10 @@ public static class OffboardingExclusionInventory
 
     private sealed record WithheldItem(Guid form_record_id, Guid file_attachment_id, int version_number, string document_security_level, long registration_revision, string withheld_reason_code);
 
-    private sealed record OtherExclusion(string exclusion_class, int record_count, int document_version_count, string treatment, bool destroyed_without_transfer, List<Guid> form_record_ids);
+    private sealed record OtherExclusion(string exclusion_class, int record_count, int document_version_count, int superseded_revision_count, string treatment, bool destroyed_without_transfer,
+        int destroyed_item_count, List<Guid> form_record_ids);
+
+    private sealed record Registry(List<AuthorityResource> Candidates, List<Guid> Deleted, int WithoutContent, Dictionary<Guid, RecordContentHead> Heads);
 
     internal static List<ExportManifestWithheldDocumentV1> Sorted(IEnumerable<ExportManifestWithheldDocumentV1> withheld) =>
         [.. withheld.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).ThenBy(w => w.VersionNumber)];
@@ -192,47 +263,57 @@ public static class OffboardingExclusionInventory
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(evidence);
-        var (candidates, deleted, withoutContent) = await RegistryAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
+        var registry = await RegistryAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         var resolved = evidence.ResolvedRecordIds.ToHashSet();
+        var candidateIds = registry.Candidates.Select(c => c.ResourceEntityId).ToList();
+        if (resolved.Any(id => !candidateIds.Contains(id)))
+        {
+            throw AuthorityOffboardingExportEvidence.Unavailable("the export resolved a record that is not an exportable record of the organization");
+        }
 
         // The governance export left out exactly the challenged records among its candidates (writes are frozen since it was authorized):
-        // the excluded set is derived from the registry and must have the size the Authority bound at authorization, otherwise fail closed.
-        var excluded = candidates.Select(c => c.ResourceEntityId).Where(id => !resolved.Contains(id)).Order().ToList();
+        // the excluded set is derived from the registry, must have the size the Authority bound at authorization, and (review M5) every id in
+        // it, and no other candidate, must be locked by the record-challenge gate on the bulk path. Any difference fails closed.
+        var excluded = candidateIds.Where(id => !resolved.Contains(id)).Order().ToList();
         if (excluded.Count != evidence.ExcludedChallengedRecordCount)
         {
             throw AuthorityOffboardingExportEvidence.Unavailable("the records the export excluded do not match the challenged records the Authority counted when it authorized the export");
         }
 
+        var locked = await LockedAsync(scope, organizationId, candidateIds, cancellationToken).ConfigureAwait(false);
+        if (!locked.SetEquals(excluded))
+        {
+            throw AuthorityOffboardingExportEvidence.Unavailable("the records the export excluded are not exactly the records the record-challenge gate locks");
+        }
+
         var withheld = evidence.WithheldDocuments.Select(w => new WithheldItem(w.FormRecordId, w.FileAttachmentId, w.VersionNumber, w.DocumentSecurityLevel, w.RegistrationRevision, w.WithheldReasonCode)).ToList();
         var others = new List<OtherExclusion>
         {
-            new(OrganizationDeletedRecords, deleted.Count, 0, "DeletedByTheOrganizationBeforeOffboarding", false, deleted),
-            new(RegistrationsWithoutContent, withoutContent, 0, "NoAcceptedContent", false, []),
+            History([.. resolved], registry.Heads),
+            Deleted(registry.Deleted),
+            new(RegistrationsWithoutContent, registry.WithoutContent, 0, 0, "NoAcceptedContent", false, 0, []),
         };
-        return Build(BindingKind, organizationId, caseId, evidence, evidence.PublishedRecordCount, evidence.PublishedDocumentVersionCount, withheld, excluded, others, evidence.RetainedVersions);
+        var retainedState = evidence.RetainedVersions is null ? RetainedVersionsNotVerified : RetainedVersionsAuthorityVerified;
+        return Build(BindingKind, organizationId, caseId, evidence, evidence.PublishedRecordCount, evidence.PublishedDocumentVersionCount, withheld, excluded, others, evidence.RetainedVersions, retainedState);
     }
 
     /// <summary>
     /// The Verify/Freeze preview: the organization's exportable records now, the records a challenge would exclude, the quarantined records and
-    /// unexportable documents that would block publication, and the Protected document versions a governance export would withhold.
+    /// unexportable documents that would block publication, the Protected document versions a governance export would withhold, the value
+    /// history and deleted records the disposition would destroy. Retained versions are not evaluated in a preview.
     /// </summary>
     public static async Task<Computed> PreviewAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid caseId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(state);
-        var (candidates, deleted, withoutContent) = await RegistryAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (candidates.Count > MaximumPreviewRecords)
-        {
-            throw AuthorityOffboardingExportEvidence.Unavailable($"the organization has more than {MaximumPreviewRecords} records; the inventory preview cannot enumerate them");
-        }
-
-        var ids = candidates.Select(c => c.ResourceEntityId).ToList();
+        var registry = await RegistryAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var ids = registry.Candidates.Select(c => c.ResourceEntityId).ToList();
         var challenged = ids.Count == 0 ? new HashSet<Guid>() : (await RecordChallengeGate.LockedRecordsAsync(scope, state, Guid.Empty, null, ids, now, cancellationToken).ConfigureAwait(false)).ToHashSet();
-        var heads = (await scope.GetContentHeadsAsync(state.OrganizationId, ids, cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
-        var quarantined = candidates.Where(c => !challenged.Contains(c.ResourceEntityId)
+        var heads = registry.Heads;
+        var quarantined = registry.Candidates.Where(c => !challenged.Contains(c.ResourceEntityId)
                                                 && (c.ResourceLifecycleState == ResourceLifecycleStates.Quarantined || heads[c.ResourceEntityId].ContentHeadQuarantined))
             .Select(c => c.ResourceEntityId).Order().ToList();
-        var exportable = candidates.Select(c => c.ResourceEntityId).Where(id => !challenged.Contains(id) && !quarantined.Contains(id)).ToList();
+        var exportable = registry.Candidates.Select(c => c.ResourceEntityId).Where(id => !challenged.Contains(id) && !quarantined.Contains(id)).ToList();
 
         // The current document versions of the exportable records (their manifests' attachment leaves), classified by the one level resolver.
         var versions = new List<(Guid Record, Guid Attachment, int Version)>();
@@ -257,38 +338,79 @@ public static class OffboardingExclusionInventory
         var included = versions.Count - withheld.Count - unexportable.Count;
         var others = new List<OtherExclusion>
         {
-            new(QuarantinedRecords, quarantined.Count, 0, "BlocksExportPublication", false, quarantined),
-            new(UnexportableDocuments, unexportable.Select(v => v.Record).Distinct().Count(), unexportable.Count, "BlocksExportPublication", false, [.. unexportable.Select(v => v.Record).Distinct().Order()]),
-            new(OrganizationDeletedRecords, deleted.Count, 0, "DeletedByTheOrganizationBeforeOffboarding", false, deleted),
-            new(RegistrationsWithoutContent, withoutContent, 0, "NoAcceptedContent", false, []),
+            new(QuarantinedRecords, quarantined.Count, 0, 0, "BlocksExportPublication", false, 0, quarantined),
+            new(UnexportableDocuments, unexportable.Select(v => v.Record).Distinct().Count(), unexportable.Count, 0, "BlocksExportPublication", false, 0, [.. unexportable.Select(v => v.Record).Distinct().Order()]),
+            History(exportable, heads),
+            Deleted(registry.Deleted),
+            new(RegistrationsWithoutContent, registry.WithoutContent, 0, 0, "NoAcceptedContent", false, 0, []),
         };
-        return Build(PreviewKind, state.OrganizationId, caseId, null, exportable.Count, included, withheld, [.. challenged.Order()], others, null);
+        return Build(PreviewKind, state.OrganizationId, caseId, null, exportable.Count, included, withheld, [.. challenged.Order()], others, null, RetainedVersionsNotEvaluatedInPreview);
+    }
+
+    /// <summary>The candidates the record-challenge gate locks on the bulk path (no session: every protected record is locked).</summary>
+    private static async Task<HashSet<Guid>> LockedAsync(IAuthorityScope scope, Guid organizationId, List<Guid> candidateIds, CancellationToken cancellationToken) =>
+        candidateIds.Count == 0
+            ? []
+            : (await RecordChallengeGate.LockedRecordsAsync(scope, new OrganizationAuthorizationState { OrganizationId = organizationId }, Guid.Empty, null, candidateIds, DateTimeOffset.MinValue, cancellationToken)
+                .ConfigureAwait(false)).ToHashSet();
+
+    /// <summary>
+    /// Review M2: the earlier accepted revisions of <paramref name="records"/> (content revision R has R − 1 earlier ones), from the Authority's
+    /// content heads; a purged head has none left. Destroyed without transfer: a full-tenant export carries current values only.
+    /// </summary>
+    private static OtherExclusion History(IEnumerable<Guid> records, Dictionary<Guid, RecordContentHead> heads)
+    {
+        var withHistory = records.Select(id => heads[id]).Where(h => h.ContentHeadPurgedOn is null && h.CommittedContentRevision > 1).ToList();
+        var revisions = checked((int)withHistory.Sum(h => h.CommittedContentRevision - 1));
+        return new(RecordValueHistory, withHistory.Count, 0, revisions, "CurrentValuesOnlyInTheExport", revisions > 0, revisions, [.. withHistory.Select(h => h.FormRecordId).Order()]);
     }
 
     /// <summary>
-    /// The organization's record registry as the governance export sees it: candidates (Active or Quarantined, with a form and accepted content,
-    /// purged or not), records the organization deleted that still have accepted content, and registrations without accepted content.
+    /// Review M3: records the organization deleted that still have accepted, not purged content. The disposition's DeletedRecords category
+    /// purges them (the retention engine selects every non-archived record), and the governance export never carries them: destroyed without
+    /// transfer. Purged ones are gone already and are not listed.
     /// </summary>
-    private static async Task<(List<AuthorityResource> Candidates, List<Guid> Deleted, int WithoutContent)> RegistryAsync(IAuthorityScope scope, Guid organizationId, CancellationToken cancellationToken)
+    private static OtherExclusion Deleted(List<Guid> deleted) =>
+        new(OrganizationDeletedRecords, deleted.Count, 0, 0, "DeletedByTheOrganizationBeforeOffboarding", deleted.Count > 0, deleted.Count, deleted);
+
+    /// <summary>
+    /// The organization's record registry as the governance export sees it: candidates (Active or Quarantined, with a form and accepted content,
+    /// purged or not), records the organization deleted that still have accepted content not purged yet, registrations without accepted
+    /// content, and the content heads. More than <see cref="MaximumPreviewRecords"/> candidates refuse (<c>OFFBOARDING_INVENTORY_LIMIT_EXCEEDED</c>).
+    /// </summary>
+    private static async Task<Registry> RegistryAsync(IAuthorityScope scope, Guid organizationId, CancellationToken cancellationToken)
     {
         var records = await scope.GetResourcesByTypeAsync(organizationId, [ResourceTypeNames.FormRecord],
             [ResourceLifecycleStates.Active, ResourceLifecycleStates.Quarantined, ResourceLifecycleStates.Revoked, ResourceLifecycleStates.Registered], cancellationToken).ConfigureAwait(false);
-        var heads = (await scope.GetContentHeadsAsync(organizationId, records.Select(r => r.ResourceEntityId).ToList(), cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
+        var heads = (await scope.GetContentHeadsAsync(organizationId, records.Select(r => r.ResourceEntityId).Distinct().ToList(), cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
         bool HasContent(AuthorityResource r) => heads.GetValueOrDefault(r.ResourceEntityId) is { CommittedContentRevision: > 0, CommittedOperationId: not null };
         var candidates = records.Where(r => CandidateStates.Contains(r.ResourceLifecycleState) && r.ParentResourceEntityId is not null && HasContent(r))
             .DistinctBy(r => r.ResourceEntityId).OrderBy(r => r.ResourceEntityId).ToList();
-        var deleted = records.Where(r => r.ResourceLifecycleState == ResourceLifecycleStates.Revoked && HasContent(r)).Select(r => r.ResourceEntityId).Distinct().Order().ToList();
+        if (candidates.Count > MaximumPreviewRecords)
+        {
+            throw LimitExceeded();
+        }
+
+        var deleted = records.Where(r => r.ResourceLifecycleState == ResourceLifecycleStates.Revoked && HasContent(r) && heads[r.ResourceEntityId].ContentHeadPurgedOn is null)
+            .Select(r => r.ResourceEntityId).Distinct().Order().ToList();
         var withoutContent = records.Where(r => !HasContent(r)).Select(r => r.ResourceEntityId).Distinct().Count();
-        return (candidates, deleted, withoutContent);
+        return new Registry(candidates, deleted, withoutContent, heads);
     }
 
+    private static AuthorityException LimitExceeded() => new(AuthorityErrorCodes.OffboardingInventoryLimitExceeded, 409, false,
+        $"the organization has more than {MaximumPreviewRecords} records; the offboarding inventory is never truncated: escalate to platform engineering");
+
     private static Computed Build(string kind, Guid organizationId, Guid caseId, OffboardingExportEvidence? evidence, int includedRecords, int includedDocumentVersions, List<WithheldItem> withheld,
-        List<Guid> excludedChallenged, List<OtherExclusion> others, OffboardingRetainedVersionEvidence? retained)
+        List<Guid> excludedChallenged, List<OtherExclusion> others, OffboardingRetainedVersionEvidence? retained, string retainedState)
     {
         withheld = [.. withheld.OrderBy(w => w.form_record_id).ThenBy(w => w.file_attachment_id).ThenBy(w => w.version_number)];
-        var destroyed = withheld.Count + excludedChallenged.Count + others.Where(o => o.destroyed_without_transfer).Sum(o => o.record_count + o.document_version_count);
+        // Withheld retained versions are in the withheld list already (counted once); the other classes contribute their destroyed items.
+        var otherDestroyed = others.Where(o => o.destroyed_without_transfer).Sum(o => o.destroyed_item_count);
+        var destroyed = withheld.Count + excludedChallenged.Count + otherDestroyed;
         var acknowledgementRequired = destroyed > 0;
-        var fidelity = withheld.Count > 0 || excludedChallenged.Count > 0 ? PartialFidelity : FullFidelity;
+        var fidelity = withheld.Count > 0 || excludedChallenged.Count > 0 ? PartialFidelity
+            : retainedState != RetainedVersionsAuthorityVerified ? UnverifiedFidelity
+            : FullFidelity;
         var json = CanonicalJson.Serialize(new
         {
             inventory_format = Format,
@@ -307,9 +429,10 @@ public static class OffboardingExclusionInventory
             included = new { record_count = includedRecords, document_version_count = includedDocumentVersions },
             retained_versions = new
             {
-                evidence_state = retained is null ? RetainedVersionsPendingIntegration : RetainedVersionsAuthorityVerified,
-                included_retained_version_count = retained?.IncludedDocumentVersionCount,
-                withheld_retained_version_count = retained?.WithheldDocumentVersionCount,
+                evidence_state = retainedState,
+                included_retained_version_count = retained?.IncludedRetainedVersionCount,
+                withheld_retained_version_count = retained?.WithheldRetainedVersionCount,
+                destroyed_without_transfer_retained_version_count = retained?.WithheldRetainedVersionCount,
                 published_document_inventory_sha256 = retained?.PublishedDocumentInventorySha256,
             },
             withheld_protected_documents = new
@@ -325,7 +448,7 @@ public static class OffboardingExclusionInventory
             {
                 withheld_protected_document_version_count = withheld.Count,
                 excluded_challenged_record_count = excludedChallenged.Count,
-                other_item_count = destroyed - withheld.Count - excludedChallenged.Count,
+                other_item_count = otherDestroyed,
                 total_item_count = destroyed,
             },
             destruction_acknowledgement_required = acknowledgementRequired,
@@ -340,10 +463,22 @@ public static class OffboardingExclusionInventory
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         int Count(string member, string property) => root.GetProperty(member).GetProperty(property).GetInt32();
-        int Other(string exclusionClass) => root.GetProperty("other_exclusions").EnumerateArray()
-            .Where(o => o.GetProperty("exclusion_class").GetString() == exclusionClass).Select(o => o.GetProperty("record_count").GetInt32()).FirstOrDefault();
-        int OtherVersions(string exclusionClass) => root.GetProperty("other_exclusions").EnumerateArray()
-            .Where(o => o.GetProperty("exclusion_class").GetString() == exclusionClass).Select(o => o.GetProperty("document_version_count").GetInt32()).FirstOrDefault();
+        JsonElement? OtherOf(string exclusionClass)
+        {
+            foreach (var o in root.GetProperty("other_exclusions").EnumerateArray())
+            {
+                if (o.GetProperty("exclusion_class").GetString() == exclusionClass)
+                {
+                    return o.Clone();
+                }
+            }
+
+            return null;
+        }
+
+        int Other(string exclusionClass, string property) => OtherOf(exclusionClass) is { } o ? o.GetProperty(property).GetInt32() : 0;
+        int? Optional(JsonElement element, string property) => element.GetProperty(property).ValueKind == JsonValueKind.Null ? null : element.GetProperty(property).GetInt32();
+        var retained = root.GetProperty("retained_versions");
         return new OffboardingInventorySummary(
             root.GetProperty("inventory_kind").GetString()!,
             root.GetProperty("export_fidelity").GetString()!,
@@ -352,13 +487,17 @@ public static class OffboardingExclusionInventory
             Count("withheld_protected_documents", "document_count"),
             Count("withheld_protected_documents", "document_version_count"),
             Count("excluded_challenged_records", "record_count"),
-            Other(QuarantinedRecords),
-            OtherVersions(UnexportableDocuments),
-            Other(OrganizationDeletedRecords),
+            Other(QuarantinedRecords, "record_count"),
+            Other(UnexportableDocuments, "document_version_count"),
+            Other(OrganizationDeletedRecords, "record_count"),
             Count("destroyed_without_transfer", "total_item_count"),
             root.GetProperty("destruction_acknowledgement_required").GetBoolean(),
-            root.GetProperty("retained_versions").GetProperty("evidence_state").GetString()!,
-            root.GetProperty("export").ValueKind == JsonValueKind.Null ? null : root.GetProperty("export").GetProperty("export_evidence_sha256").GetString());
+            retained.GetProperty("evidence_state").GetString()!,
+            root.GetProperty("export").ValueKind == JsonValueKind.Null ? null : root.GetProperty("export").GetProperty("export_evidence_sha256").GetString(),
+            Optional(retained, "included_retained_version_count"),
+            Optional(retained, "withheld_retained_version_count"),
+            Other(RecordValueHistory, "record_count"),
+            Other(RecordValueHistory, "superseded_revision_count"));
     }
 }
 
@@ -377,4 +516,8 @@ public sealed record OffboardingInventorySummary(
     int DestroyedWithoutTransferCount,
     bool DestructionAcknowledgementRequired,
     string RetainedVersionEvidence,
-    string? ExportEvidenceSha256);
+    string? ExportEvidenceSha256,
+    int? IncludedRetainedVersionCount = null,
+    int? WithheldRetainedVersionCount = null,
+    int RecordValueHistoryRecordCount = 0,
+    int RecordValueHistoryRevisionCount = 0);

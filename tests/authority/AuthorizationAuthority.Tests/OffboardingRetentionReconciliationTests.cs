@@ -33,8 +33,11 @@ public sealed class OffboardingRetentionReconciliationTests
         h.SpiceDbControl.Allowed.Add(("administer_security", h.Reader.ToString("D")));
         var permissions = new PermissionCheckService(h.Store, TestProjection.Verifier(h.Store, (ISpiceDbProjection)(object)h.SpiceDbControl));
         var gate = HumanCommandStepUpGate.Create(HumanCommandStepUpGate.SyntheticMode, "Testing", "TestIdentityProvider");
-        return new RetentionPurgeService(h.Store, permissions, gate, ContentRevisionCoordinator.WithoutIndex, h.Service, TimeProvider.System);
+        return new RetentionPurgeService(h.Store, permissions, gate, ContentRevisionCoordinator.WithoutIndex, h.Service, TimeProvider.System, Evidence);
     }
+
+    /// <summary>BL-DOCSEC-01 DS-2a (review B1): the export evidence port with verified retained-version evidence (the WP-D hook's stand-in).</summary>
+    private static readonly AuthorityOffboardingExportEvidence Evidence = new(new OrganizationOffboardingTests.TestRetainedVersions(() => true));
 
     /// <summary>
     /// A Revoked case whose disposition <paramref name="operators"/> distinct platform operators authorized, holding the fence. BL-DOCSEC-01 DS-2a
@@ -65,7 +68,7 @@ public sealed class OffboardingRetentionReconciliationTests
         {
             await using var scope = await h.Store.BeginScopeAsync(Ct);
             var inventory = await OffboardingExclusionInventory.BindingAsync(scope, h.Org, caseId,
-                await AuthorityOffboardingExportEvidence.Instance.GetAsync(scope, h.Org, export.ExportJobId, Ct), Ct);
+                await Evidence.GetAsync(scope, h.Org, export.ExportJobId, Ct), Ct);
             offboardingCase.ExclusionInventoryJson = inventory.Json;
             offboardingCase.ExclusionInventorySha256 = inventory.Sha256;
             offboardingCase.DestructionAcknowledgementRequired = inventory.Summary.DestructionAcknowledgementRequired;
@@ -108,7 +111,8 @@ public sealed class OffboardingRetentionReconciliationTests
 
     private static OrganizationOffboardingApproval Approval(ContentHistoryTests.Harness h, Guid caseId, DateTimeOffset on)
     {
-        var evidence = h.Store.OffboardingCases.Single(c => c.OrganizationOffboardingCaseId == caseId).DispositionEvidenceSha256;
+        var c = h.Store.OffboardingCases.Single(x => x.OrganizationOffboardingCaseId == caseId);
+        var evidence = c.DispositionEvidenceSha256;
         return new OrganizationOffboardingApproval
         {
             OrganizationOffboardingApprovalId = Guid.CreateVersion7(), OrganizationOffboardingCaseId = caseId, OffboardingStageName = OffboardingStages.AuthorizeDisposition,
@@ -116,6 +120,8 @@ public sealed class OffboardingRetentionReconciliationTests
             ApprovalEvidenceKindName = "OperatorSignature", ApprovalEvidenceSha256 = new byte[32], ApprovalEvidenceIdentifier = "evidence", ApprovalRecordedOn = on,
             ApprovalStateName = OnboardingApprovalStates.Consumed,
             ApprovalStatementSchemaVersion = evidence is null ? OffboardingStatementSchemas.Legacy : OffboardingStatementSchemas.Current, BoundDispositionEvidenceSha256 = evidence,
+            // Review M2: the record's superseded revisions are destroyed without transfer, so the approvers acknowledged the inventory digest.
+            DestructionAcknowledged = c.DestructionAcknowledgementRequired == true, AcknowledgedExclusionInventorySha256 = c.DestructionAcknowledgementRequired == true ? c.ExclusionInventorySha256 : null,
         };
     }
 

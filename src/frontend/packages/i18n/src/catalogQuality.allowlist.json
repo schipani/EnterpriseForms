@@ -83,7 +83,9 @@
       { "status": "justified", "term": "ID", "frenchPattern": "Entra ID", "reason": "Brand name Microsoft Entra ID stays untranslated (glossary row identifier (id))." },
       { "status": "justified", "term": "charger", "catalogue": "apps/web/src/features/form-records/i18n", "key": "formRecords.edit.discardLatest", "reason": "'charger la dernière version' means load (glossary 'loading' = chargement), not upload." },
       { "status": "justified", "term": "charger", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.OWNER_RECOVERY_PROBATION", "reason": "Reflexive idiom 'se charger de' (to take care of), unrelated to upload." },
-      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT", "reason": "'held' (a duplicate held by a stopped import), not 'withheld by policy'." }
+      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT", "reason": "'held' (a duplicate held by a stopped import), not 'withheld by policy'." },
+      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/presentation", "key": "presentation.authority.offboardingExportFidelity.Full", "reason": "BL-DOCSEC-01 DS-2a review (C-255): Protected document versions retained (withheld) from a portable export, required by the review to match the English 'withheld or excluded'; not the audit 'withheld by policy' display notice." },
+      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/presentation", "key": "presentation.authority.offboardingExportFidelity.Partial", "reason": "BL-DOCSEC-01 DS-2a review (C-255): Protected document versions retained (withheld) from a portable export, required by the review to match the English 'withheld or excluded'; not the audit 'withheld by policy' display notice." }
     ]
   }
 }

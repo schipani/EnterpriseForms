@@ -96,13 +96,16 @@ public sealed record OffboardingApprovalView(Guid ApprovalId, string Stage, Guid
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-255): an Authority-computed exclusion inventory (counts, classifications and identifiers only; never content, file
-/// names, PINs or restricted values). <c>InventoryKind</c> <c>VerificationPreview</c> is the preview computed at Verify and Freeze (before the
-/// freeze, informational); <c>Binding</c> is derived from the bound export's Authority publication evidence at Export, and its
-/// <c>InventorySha256</c> is the exclusion inventory digest both AuthorizeDisposition approvers acknowledge. <c>ExportFidelity</c> is
-/// <c>Partial</c> whenever anything is withheld or excluded (a partial export is never a full-fidelity preservation).
-/// <c>RetainedVersionEvidence</c> is <c>PendingIntegration</c> until retained-version counts are bound. <c>Stored</c> false means the
-/// Authority computed it for display only (a case from before C-255; the AuthorizeDisposition stage binds it). <c>InventoryJson</c> is the
-/// canonical JSON the digest covers.
+/// names, PINs or restricted values). <c>InventoryKind</c> <c>VerificationPreview</c> is the preview computed at Verify and Freeze: the
+/// approvers of those stages see it (case detail and dry run) and its digest and counts are bound in their statements, labelled as a preview
+/// (the export does not exist yet, so it is not the binding inventory). <c>Binding</c> is derived from the bound export's Authority publication
+/// evidence at Export (shown to the Export approvers before they approve), and its <c>InventorySha256</c> is the exclusion inventory digest both
+/// AuthorizeDisposition approvers acknowledge. <c>ExportFidelity</c> is <c>Partial</c> whenever anything is withheld or excluded,
+/// <c>Unverified</c> while the retained-version evidence is not Authority-verified, and <c>Full</c> only when nothing is withheld or excluded
+/// and that evidence is verified. <c>RetainedVersionEvidence</c> is <c>AuthorityVerified</c>, <c>NotVerified</c> (a disposition is refused
+/// with <c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>) or <c>NotEvaluatedInPreview</c>. <c>Stored</c> false means the Authority
+/// computed it for display only. <c>RecordValueHistory*</c> count the superseded content revisions destroyed without transfer (an export
+/// carries no record history). <c>InventoryJson</c> is the canonical JSON the digest covers.
 /// </summary>
 public sealed record OffboardingExclusionInventoryView(
     string InventoryKind,
@@ -120,7 +123,18 @@ public sealed record OffboardingExclusionInventoryView(
     int DestroyedWithoutTransferCount,
     bool DestructionAcknowledgementRequired,
     string RetainedVersionEvidence,
-    string InventoryJson);
+    string InventoryJson,
+    int? IncludedRetainedVersionCount = null,
+    int? WithheldRetainedVersionCount = null,
+    int RecordValueHistoryRecordCount = 0,
+    int RecordValueHistoryRevisionCount = 0);
+
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a (C-255, review B2): <c>OpenStageInventory</c> is the inventory the approvers of the open stage review before approving:
+/// the Authority's current preview while Verify or Freeze is open, or (while Export is open and the request names <c>exportJobId</c>) the
+/// binding inventory that export would bind. <c>OpenStageInventoryUnavailableCode</c> names why it could not be computed (never shown as zero).
+/// The case detail, including these record identifiers, is returned only to an active platform operator.
+/// </remarks>
 
 public sealed record OffboardingCaseDetail(
     OffboardingCaseStatus Case,
@@ -143,7 +157,9 @@ public sealed record OffboardingCaseDetail(
     string? ExclusionInventoryUnavailableCode = null,
     string DispositionEvidenceState = "NotBound",
     int DispositionEvidenceGeneration = 0,
-    string? DispositionEvidenceInvalidationCode = null);
+    string? DispositionEvidenceInvalidationCode = null,
+    OffboardingExclusionInventoryView? OpenStageInventory = null,
+    string? OpenStageInventoryUnavailableCode = null);
 
 /// <summary>
 /// One operator decision on one case. <c>Decision</c>: <c>approve</c> (the stage named by <c>Stage</c>, which must be the one the case
@@ -188,7 +204,8 @@ public sealed record OffboardingDecisionResponse(
     string Outcome,
     OffboardingCaseDetail? Case,
     string? ArchiveState,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    OffboardingExclusionInventoryView? StageInventory = null);
 
 public static class OffboardingDecisions
 {

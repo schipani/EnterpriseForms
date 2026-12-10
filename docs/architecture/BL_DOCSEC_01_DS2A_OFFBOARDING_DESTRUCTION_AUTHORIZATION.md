@@ -14,9 +14,16 @@ challenge-locked records (C17-D-05). Before C-255 an ordinary two-operator Autho
 without anyone acknowledging that it was never transferred. C-255 closes that gap:
 
 1. The Authority computes an **exclusion inventory** for every case: a *verification preview* at Verify and Freeze (labelled
-   `VerificationPreview`; it authorizes nothing) and the *binding inventory* at Export (labelled `Binding`), derived from the bound
-   export's Authority publication evidence, never from the business database.
-2. A partial export is never presented as full fidelity: the inventory, the operator statements and the receipt say `Partial`.
+   `VerificationPreview`) and the *binding inventory* at Export (labelled `Binding`), derived from the bound export's Authority publication
+   evidence, never from the business database. The approvers of each of those stages see the inventory before they approve (review B2):
+   the open stage's inventory is in the case detail (`openStageInventory`; for Export, the detail names the export with `exportJobId`) and
+   in the review (dry run) response (`stageInventory`). The Verify and Freeze statements bind the preview's digest and counts, labelled as
+   a preview (`verification_preview`): it authorizes no destruction, and a statement signed against one preview is refused once the
+   preview changes. The Export statement binds the binding inventory.
+2. A partial export is never presented as full fidelity: the inventory, the operator statements and the receipt say `Partial`. While the
+   Authority has not verified the export's retained-version evidence (review B1), the fidelity is `Unverified`, never `Full`, and nothing
+   is bound or destroyed: Export and AuthorizeDisposition are refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED` (the review
+   still shows the inventory) and the execution-time revalidation refuses every case-backed disposition.
 3. When the disposition destroys content without transfer, **both** AuthorizeDisposition operators explicitly acknowledge the same
    inventory digest. The acknowledgement is bound into a **disposition evidence** digest that the Authority revalidates before every
    disposition; any change invalidates the approvals and fails the case closed.
@@ -41,19 +48,38 @@ field values (test `DS2aTheInventoryCarriesOnlyCountsClassificationsAndIdentifie
 |---|---|
 | `inventory_kind` | `VerificationPreview` or `Binding` |
 | `export` | bound export job, authorization, manifest SHA-256, publication time and `export_evidence_sha256` (the digest of the Authority publication evidence the inventory was derived from) |
-| `export_fidelity` | `Full` or `Partial` (`Partial` when anything is withheld or excluded) |
+| `export_fidelity` | `Partial` when anything is withheld or excluded; otherwise `Unverified` while the retained-version evidence is not Authority-verified; `Full` only when nothing is withheld or excluded **and** that evidence is verified |
 | `included` | exported record and document version counts |
-| `retained_versions` | `evidence_state` `PendingIntegration` until WP-D's published document inventory is wired in (then `AuthorityVerified` with counts); never reported as zero |
+| `retained_versions` | `evidence_state` `AuthorityVerified` (with `included_retained_version_count`, `withheld_retained_version_count`, `destroyed_without_transfer_retained_version_count` and `published_document_inventory_sha256`), `NotVerified` (no evidence: counts null, never zero) or `NotEvaluatedInPreview`. The counts are also in the export evidence whose digest the inventory binds, so they are covered by the inventory digest |
 | `withheld_protected_documents` | the Protected document versions the export withheld (record, attachment, version, level, registration revision, reason) |
 | `excluded_challenged_records` | the challenged records the export excluded; their number must equal the count the Authority bound when it authorized the export |
-| `other_exclusions` | `OrganizationDeletedRecords` and `RegistrationsWithoutContent` (informational: not destroyed without transfer by this case); the preview also lists `QuarantinedRecords` and `UnexportableDocuments`, which block publication |
-| `destroyed_without_transfer` | withheld Protected versions + excluded challenged records + other items; `total_item_count` |
+| `other_exclusions` | each class has `record_count`, `document_version_count`, `superseded_revision_count`, `treatment`, `destroyed_without_transfer`, `destroyed_item_count`, `form_record_ids`. `RecordValueHistory` (review M2): the superseded accepted content revisions of the exported records (content revision R has R − 1), from the Authority's content heads; a full-tenant export carries current values only, so they are destroyed without transfer. `OrganizationDeletedRecords` (review M3): records the organization deleted whose accepted content is not purged yet; the business retention engine's DeletedRecords category selects every non-archived record, so the disposition destroys them without transfer (purged ones are gone and not listed). `RegistrationsWithoutContent` (informational). The preview also lists `QuarantinedRecords` and `UnexportableDocuments`, which block publication |
+| `destroyed_without_transfer` | withheld Protected versions (current and retained) + excluded challenged records + `other_item_count` (value-history revisions + deleted records); `total_item_count` |
 | `destruction_acknowledgement_required` | true when `total_item_count` > 0 |
 
-Missing or inconsistent evidence (a withheld count without its list, a challenged count the registry does not support, an export without
-documents or related records, more than 10 000 records in a preview, a content leaf without a version) fails closed with
-`OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE` and is never treated as zero. The Authority reads export evidence through the feature port
-`IOffboardingExportEvidence` (default implementation: the export authorization row).
+Missing or inconsistent evidence (a withheld count without its list, a challenged count the registry does not support, an excluded set
+that is not exactly the set the record-challenge gate locks, an export without documents or related records, retained-version counts
+that disagree with the publication, a content leaf without a version) fails closed with `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE` and is
+never treated as zero.
+
+**Excluded challenged records (review M5).** The excluded set is derived from the frozen registry (candidates the export did not resolve);
+its size must equal the count the Authority bound when it authorized the export, and every excluded id, and no other candidate, must be
+locked by `RecordChallengeGate` on the bulk path (no session). Any difference fails closed.
+
+**Export evidence port.** The Authority reads export evidence through `IOffboardingExportEvidence`, registered once in the Authority's
+dependency injection and injected into both `OrganizationOffboardingService` and `RetentionPurgeService` (review minor 1). Its default,
+`AuthorityOffboardingExportEvidence`, reads the export authorization row and asks the retained-version hook
+`IOffboardingRetainedVersionEvidence`. Until WP-D is integrated the hook is unwired (`RetainedVersionEvidenceNotWired`, returns null), so
+every inventory is `NotVerified` and offboarding stops at Export. The integration implements the hook over WP-D's
+`IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync` (a publication from before WP-D returns null, which stays
+`NotVerified`); the Authority checks that the included current + retained counts equal the published document count, that the withheld
+current + retained counts equal the withheld list, and that the inventory digest is a SHA-256.
+
+**Enumeration limit (review minor 5).** The inventory enumerates at most 10 000 candidate records (the governance export ceiling). Beyond
+it the Authority refuses with `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED` (never truncated); escalate to platform engineering. The preview reads
+one manifest's leaves per exportable record sequentially under the organization lock, which this ceiling bounds; a decision reuses the
+inventory it computed for the post-decision detail instead of enumerating twice. Batching the manifest reads needs a new store method on a
+port WP-D also changes and is left for the integration.
 
 ## 3. Acknowledgement and disposition evidence
 
@@ -71,9 +97,12 @@ The AuthorizeDisposition statement (statement schema 2, `DynamicForms/Organizati
 Each operator's approval also stores the statement schema, whether it acknowledged destruction, the acknowledged inventory digest and the
 bound evidence digest. When `destruction_acknowledgement_required` is true, an approval requires
 `acknowledgeDestructionWithoutTransfer = true` and `acknowledgedExclusionInventorySha256` equal to the binding digest
-(`OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED` otherwise; a different digest is `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`). When it is
+(`OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED` otherwise; a different digest is `OFFBOARDING_ACKNOWLEDGED_INVENTORY_MISMATCH`,
+review minor 4, while a change of the inventory or its export is `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`). When it is
 false, supplying an acknowledgement is refused (`INVALID_COMMAND`): a full-fidelity export needs none and its behaviour is unchanged.
-The stage completes only when two distinct operators' approvals bind the same evidence digest.
+The stage completes only when two distinct operators' approvals bind the same evidence digest. The binding inventory's `exclusion_inventory`
+statement object also carries `inventory_kind`, the retained-version evidence state and counts, the value-history revision count and the
+deleted-record count. The Complete statement binds the same summarized fidelity and counts of the stored inventory (review minor 3).
 
 ## 4. Invalidation and revalidation
 
@@ -98,10 +127,16 @@ The stage completes only when two distinct operators' approvals bind the same ev
 
 ## 5. Receipt
 
-A partial export's receipt `export` block adds `export_fidelity: "Partial"`, `full_fidelity_preservation: false`,
-`excluded_challenged_record_count`, `exclusion_inventory_sha256` and `destruction_acknowledgement` (`AcknowledgedByTwoOperators`, or
-`NotRecordedBeforeC255` for a case disposed before this change). A full-fidelity receipt's `export` block is unchanged. No governance
-setting currently declares a full-fidelity preservation requirement; if one is introduced it must refuse a partial export at Export.
+For a case with a stored binding inventory, the receipt's `export` block is derived from that inventory and the bound approvals, never from
+the export row (review minor 2): `export_fidelity` (`Full`, `Partial` or `Unverified`), `full_fidelity_preservation` (true only for
+`Full`), `retained_version_evidence`, the withheld documents and counts, `excluded_challenged_record_count`,
+`record_value_history_revision_count`, `organization_deleted_record_count`, `destroyed_without_transfer_count`,
+`exclusion_inventory_sha256` and `destruction_acknowledgement`: `AcknowledgedByTwoOperators` when at least two distinct bound approvals
+acknowledged the stored digest, `NotRequired` when nothing was destroyed without transfer. Before Complete the Authority verifies the stored
+inventory against its digest; an acknowledgement the bound approvals do not support refuses the stage
+(`OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`). Only a case without a stored inventory (disposed before C-255) keeps the earlier shape:
+`NotRecordedBeforeC255`, partial from the export row, unchanged block when nothing was withheld or excluded. No governance setting
+currently declares a full-fidelity preservation requirement; if one is introduced it must refuse a non-`Full` export at Export.
 
 ## 6. Existing cases and operator recovery
 
@@ -136,11 +171,14 @@ Never edit inventory, evidence or approval columns by SQL; the guards refuse it,
 ## 7. Codes
 
 Error codes (en-CA and fr-CA catalogue entries, `be-text-codes.md`): `OFFBOARDING_DESTRUCTION_ACKNOWLEDGEMENT_REQUIRED`,
-`OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`, `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE`. Invalidation codes: `LEGAL_HOLDS_REEVALUATED`,
+`OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`, `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE`, `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`,
+`OFFBOARDING_ACKNOWLEDGED_INVENTORY_MISMATCH`, `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED`. Invalidation codes: `LEGAL_HOLDS_REEVALUATED`,
 `DISPOSITION_EVIDENCE_MISSING`, `DISPOSITION_EVIDENCE_MISMATCH`. Evidence states: `NotBound`, `Current`, `Invalidated`,
-`RequiresReauthorization`.
+`RequiresReauthorization`. Fidelity: `Full`, `Partial`, `Unverified`. Retained-version evidence: `AuthorityVerified`, `NotVerified`,
+`NotEvaluatedInPreview`. Receipt acknowledgement: `AcknowledgedByTwoOperators`, `NotRequired`, `NotRecordedBeforeC255`.
 
 ## 8. Not in scope
 
-The Platform Console pages and web UI (a separate task uses the contracts above), BL-OFFB-01, WP-D's retained-version evidence (the
-inventory reports `PendingIntegration` until then), and any change to the PIN core.
+The Platform Console pages and web UI (a separate task uses the contracts above), BL-OFFB-01, the wiring of WP-D's published document
+inventory into the retained-version hook (integration; until then offboarding stops at Export with
+`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`), and any change to the PIN core.

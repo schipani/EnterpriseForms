@@ -125,7 +125,8 @@ public static class OffboardingDispositionEvidence
 
         try
         {
-            await RequireBoundInventoryCurrentAsync(scope, c, exportEvidence, cancellationToken).ConfigureAwait(false);
+            // Review B1: an inventory whose retained-version evidence the Authority did not verify never authorizes a destruction.
+            RequireRetainedVersionsVerified(await RequireBoundInventoryCurrentAsync(scope, c, exportEvidence, cancellationToken).ConfigureAwait(false));
         }
         catch (AuthorityException)
         {
@@ -151,6 +152,21 @@ public static class OffboardingDispositionEvidence
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255, review B1): refuses an inventory whose retained-version evidence is not Authority-verified
+    /// (<c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>): its fidelity is Unverified, and destroying what it may have left out is never
+    /// authorized or executed.
+    /// </summary>
+    public static void RequireRetainedVersionsVerified(OffboardingInventorySummary inventory)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        if (inventory.RetainedVersionEvidence != OffboardingExclusionInventory.RetainedVersionsAuthorityVerified)
+        {
+            throw new AuthorityException(AuthorityErrorCodes.OffboardingRetainedVersionEvidenceUnverified, 409, false,
+                "the Authority has not verified the retained document versions of the bound export; nothing it may have left out can be destroyed");
+        }
     }
 
     /// <summary>The consumed AuthorizeDisposition approvals of the current schema bound to the case's current disposition evidence.</summary>

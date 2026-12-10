@@ -308,9 +308,31 @@ public static class AuthorityErrorCodes
 
     /// <summary>
     /// 409 (BL-DOCSEC-01 DS-2a, C-255): the Authority cannot establish the exclusion inventory (export publication evidence missing or
-    /// inconsistent, or too many records to enumerate). Missing evidence is never treated as nothing excluded.
+    /// inconsistent, or excluded records the record-challenge gate does not confirm). Missing evidence is never treated as nothing excluded.
     /// </summary>
     public const string OffboardingExclusionEvidenceUnavailable = "OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255 review B1): the Authority has not verified the retained document versions of the bound export (its
+    /// published document inventory is missing or not wired in yet). The export's fidelity is Unverified, never Full; the export cannot be bound
+    /// and the disposition cannot be authorized or executed until the Authority verifies that evidence.
+    /// </summary>
+    public const string OffboardingRetainedVersionEvidenceUnverified = "OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255 review minor 4): the exclusion inventory digest an operator acknowledged is not the case's binding
+    /// inventory digest (the operator's own input; other operators' approvals stay open). Distinct from a real evidence change
+    /// (<see cref="OffboardingExclusionInventoryChanged"/>).
+    /// </summary>
+    public const string OffboardingAcknowledgedInventoryMismatch = "OFFBOARDING_ACKNOWLEDGED_INVENTORY_MISMATCH";
+
+    /// <summary>
+    /// 409 (BL-DOCSEC-01 DS-2a, C-255 review minor 5): the organization has more records than the offboarding inventory enumerates (the
+    /// governance export ceiling, 10 000). Intended fail-closed behaviour: the inventory is never truncated; offboarding such an organization
+    /// needs an engineering change (escalate to platform engineering).
+    /// </summary>
+    public const string OffboardingInventoryLimitExceeded = "OFFBOARDING_INVENTORY_LIMIT_EXCEEDED";
+
     /// <summary>
     /// Phase C16 (OD-AI-10, DR-C7-1): 409, not retryable: the record registration was abandoned (it never received accepted content); a
     /// resumption of the same creation or import is refused for ever. The client creates a new record.
