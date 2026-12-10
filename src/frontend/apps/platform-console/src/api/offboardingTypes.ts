@@ -9,6 +9,8 @@ export type OffboardingApprovalView = S["OffboardingApprovalView"];
 export type OffboardingCaseDetail = S["OffboardingCaseDetail"];
 export type OffboardingDecisionResponse = S["OffboardingDecisionResponse"];
 
+export type OffboardingExclusionInventoryView = S["OffboardingExclusionInventoryView"];
+
 export type OffboardingDecisionKind = "approve" | "withdraw" | "pause" | "resume" | "fail" | "cancel";
 
 /** The stage inputs a decision binds into its statement (Export: job and manifest digest; EvaluateHolds: determination and reference). */
@@ -22,6 +24,9 @@ export interface OffboardingStageInputs {
   placeHoldScope?: string | null;
   placeHoldFormDefinitionId?: string | null;
   placeHoldFormRecordId?: string | null;
+  /** BL-DOCSEC-01 DS-2b: AuthorizeDisposition acknowledgement of destruction without transfer, bound to the inventory digest it was given for. */
+  acknowledgeDestructionWithoutTransfer?: boolean | null;
+  acknowledgedExclusionInventorySha256?: string | null;
 }
 
 /** C17 re-review R-4: the out-of-line, two-operator stage that re-evaluates the legal holds (it never moves the case's state). */
