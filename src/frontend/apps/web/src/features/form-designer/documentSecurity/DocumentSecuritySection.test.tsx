@@ -31,7 +31,7 @@ describe("DocumentSecuritySection", () => {
   it("edits the permitted levels as a consistent setting", async () => {
     const { onChange } = renderIt();
     await userEvent.click(await screen.findByRole("checkbox", { name: /Protected/ }));
-    expect(onChange).toHaveBeenCalledWith({ permittedDocumentSecurityLevels: ["Secured"], minimumDocumentSecurityLevel: "Secured", defaultDocumentSecurityLevel: "Secured" });
+    expect(onChange).toHaveBeenCalledWith({ permittedDocumentSecurityLevels: ["Secured", "Protected"], minimumDocumentSecurityLevel: "Secured", defaultDocumentSecurityLevel: "Secured" });
   });
 
   it("does not offer Protected when the organization does not", async () => {

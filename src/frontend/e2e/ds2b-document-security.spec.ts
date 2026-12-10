@@ -10,6 +10,7 @@ const run = Date.now().toString(36);
 const SHOTS = "../../artifacts/stage-b/ds2b-ui";
 const FORM = `DocSec ${run}`;
 const PIN = "482915";
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
 
 const VIEWPORTS = [
@@ -44,7 +45,7 @@ test.describe.serial("DS-2b document security", () => {
     await page.getByLabel(/Reason for the change/).fill("Allow PIN protection");
     await page.getByRole("checkbox", { name: /development-only step-up/ }).first().check();
     await shot(page, "01-policy-card");
-    await page.getByRole("button", { name: "Save policy" }).click();
+    await page.getByLabel("Document security").getByRole("button", { name: "Save policy" }).click();
     await expect(page.getByText("Policy saved")).toBeVisible();
     void card;
     await signOut(page);
@@ -63,7 +64,8 @@ test.describe.serial("DS-2b document security", () => {
     await placeFromPicker(page, "Add document collection", /Evidence/);
     const modal = await openFieldConfig(page, "Evidence", "Security & Encryption");
     await expect(modal.getByText("Document security", { exact: true })).toBeVisible();
-    await expect(modal.getByRole("checkbox", { name: /Protected/ })).toBeChecked();
+    await expect(modal.getByRole("checkbox", { name: /Protected/ })).not.toBeChecked();
+    await modal.getByRole("checkbox", { name: /Protected/ }).check();
     await shot(page, "02-designer-settings");
     await modal.getByRole("button", { name: "Apply Changes" }).click();
     await expect(modal).toBeHidden();
@@ -81,7 +83,7 @@ test.describe.serial("DS-2b document security", () => {
     recordUrl = page.url();
     await page.getByRole("tab", { name: "Documents" }).click();
     const input = page.getByLabel(/Choose files for Evidence/);
-    await input.setInputFiles([{ name: "secret.txt", mimeType: "text/plain", buffer: Buffer.from(`synthetic secret ${run}`) }]);
+    await input.setInputFiles([{ name: "secret.png", mimeType: "image/png", buffer: PNG }]);
     const dialog = page.getByRole("dialog", { name: "Choose the document security" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: /Protected/ }).check();
@@ -99,9 +101,57 @@ test.describe.serial("DS-2b document security", () => {
     const retry = page.getByRole("dialog", { name: "Enter the PIN again" });
     await retry.getByLabel(/^PIN/).fill(PIN);
     await retry.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByRole("rowheader", { name: "secret.txt" })).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole("rowheader", { name: "secret.png" })).toBeVisible({ timeout: 120_000 });
     const row = page.getByRole("row", { name: /secret\.txt/ });
     await expect(row.getByText(/^Protected, (locked|unlocked until)/)).toBeVisible();
     await shot(page, "03c-protected-badge");
+  });
+});
+
+test.describe("DS-2b document security responsive and accessibility", () => {
+  test("7a policy card is accessible and contained at all viewports", async ({ page }) => {
+    await signIn(page, "owner");
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/app/organization/data-protection");
+      await expect(page.getByText("Document security").first()).toBeVisible();
+      await page.getByRole("button", { name: "Preview the impact" }).click();
+      await expect(page.getByText("Impact of this change")).toBeVisible();
+      await accessibleAndContained(page, `policy card ${vp.name}`);
+      await shot(page, `07a-policy-${vp.name}`);
+    }
+    await signOut(page);
+  });
+
+  test("7b upload security dialog is accessible and contained at all viewports", async ({ page }) => {
+    await signIn(page, "clerk");
+    await page.goto(recordUrl || "/app/records");
+    await page.getByRole("tab", { name: "Documents" }).click();
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.getByLabel(/Choose files for Evidence/).setInputFiles([{ name: "layout.png", mimeType: "image/png", buffer: PNG }]);
+      const dialog = page.getByRole("dialog", { name: "Choose the document security" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("radio", { name: /Protected/ }).check();
+      await accessibleAndContained(page, `upload dialog ${vp.name}`);
+      await shot(page, `07b-upload-dialog-${vp.name}`);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+    }
+    await signOut(page);
+  });
+});
+
+test.describe("DS-2b document security French", () => {
+  test.use({ locale: "fr-CA" });
+  test("8 upload security dialog renders in French", async ({ page }) => {
+    await signIn(page, "clerk");
+    await page.goto(recordUrl || "/app/records");
+    await page.getByRole("tab", { name: /Documents/ }).click();
+    await page.getByLabel(/Evidence/).first().setInputFiles([{ name: "fr.png", mimeType: "image/png", buffer: PNG }]);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/NIP/).first()).toBeVisible();
+    await shot(page, "08-upload-dialog-fr");
+    await signOut(page);
   });
 });
