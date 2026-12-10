@@ -81,17 +81,19 @@ locked by `RecordChallengeGate` on the bulk path (no session). Any difference fa
 **Export evidence port.** The Authority reads export evidence through `IOffboardingExportEvidence`, registered once in the Authority's
 dependency injection and injected into both `OrganizationOffboardingService` and `RetentionPurgeService` (review minor 1). Its default,
 `AuthorityOffboardingExportEvidence`, reads the export authorization row and asks the retained-version hook
-`IOffboardingRetainedVersionEvidence`. Until WP-D is integrated the hook is unwired (`RetainedVersionEvidenceNotWired`, returns null), so
-every inventory is `NotVerified` and offboarding stops at Export. The integration implements the hook over WP-D's
-`IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync` (a publication from before WP-D returns null, which stays
-`NotVerified`); the Authority checks that the included current + retained counts equal the published document count, that the withheld
-current + retained counts equal the withheld list, and that the inventory digest is a SHA-256.
+`IOffboardingRetainedVersionEvidence`, a required port (no unwired fallback). `StoreOffboardingRetainedVersionEvidence` implements it over WP-D's
+`IExportAuthorizationStore.GetPublishedExportDocumentInventoryAsync` (integration, C-255): it maps the six counts (included and withheld, each
+current, retained and removed from head) and the inventory digest as lower-case hex of `DocumentInventorySha256`. A null inventory (a publication
+from before WP-D) stays `NotVerified`, so offboarding stops at Export. The Authority checks that the three included counts equal the published
+document count, that the three withheld counts equal the withheld list's length, that the list's `RemovedFromHead` entries equal the withheld
+removed count, and that the inventory digest is a lower-case hex SHA-256. The canonical `OffboardingExportEvidence/v1` JSON carries
+`included_removed_from_head_version_count` and `withheld_removed_from_head_version_count` in `retained_versions`.
 
 **Enumeration limit (review minor 5).** The inventory enumerates at most 10 000 candidate records (the governance export ceiling). Beyond
 it the Authority refuses with `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED` (never truncated); escalate to platform engineering. The preview reads
 one manifest's leaves per exportable record sequentially under the organization lock, which this ceiling bounds; a decision reuses the
 inventory it computed for the post-decision detail instead of enumerating twice. Batching the manifest reads needs a new store method on a
-port WP-D also changes and is left for the integration.
+port WP-D also changed and remains open.
 
 ## 3. Acknowledgement and disposition evidence
 
@@ -301,6 +303,6 @@ Error codes (en-CA and fr-CA catalogue entries, `be-text-codes.md`): `OFFBOARDIN
 
 ## 8. Not in scope
 
-The Platform Console pages and web UI (a separate task uses the contracts above), BL-OFFB-01, the wiring of WP-D's published document
-inventory into the retained-version hook (integration; until then offboarding stops at Export with
-`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`), and any change to the PIN core.
+The Platform Console pages and web UI (a separate task uses the contracts above), BL-OFFB-01, and any change to the PIN core. (The wiring of WP-D's published document
+inventory into the retained-version port is done at integration; a publication without that evidence still stops offboarding at Export with
+`OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`.)
