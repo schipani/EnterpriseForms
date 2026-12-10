@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using AuthorizationAuthority.Application.Features.Exports;
+using AuthorizationAuthority.Domain.Features.Retention;
 using AuthorizationAuthority.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -152,6 +153,37 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         return (hold.Elapsed.TotalMilliseconds, perRecord, budget.LeavesRead, retained);
     }
 
+    /// <summary>
+    /// Owner decision C-255 item 3: the lock hold of the locked re-validation that replaces the in-lock inventory: the organization lock and one
+    /// grouped count of the accepted attachment-version dispositions of every record (the heads are re-read by the publication's existing
+    /// bulk head check, which this synthetic dataset has no rows for). The inventories themselves run before the lock, in their own scope.
+    /// </summary>
+    private static async Task<(double LockHoldMs, double InventoriesOutsideLockMs)> MeasureLockedRevalidationAsync(Guid org, IReadOnlyList<MeasuredHead> heads)
+    {
+        var options = new ExportAuthorizationOptions();
+        var outside = Stopwatch.StartNew();
+        var counts = new Dictionary<Guid, int>();
+        await using (var pre = await RuntimeStore().BeginScopeAsync(Ct))
+        {
+            counts = await pre.Retention.GetAttachmentDispositionCountsAsync(org, [.. heads.Select(h => h.FormRecordId)], Ct);
+            var budget = RetainedVersionBudget.From(options);
+            foreach (var head in heads)
+            {
+                Assert.Null((await RetainedVersionInventory.ComputeAsync(pre, org, head.FormRecordId, head.CommittedOperationId, head.ContentRevision, head.Attachments, strict: true,
+                    options.MaximumRetainedVersionHistoryCommits, budget, Ct)).Failure);
+            }
+        }
+
+        outside.Stop();
+        await using var scope = await RuntimeStore().BeginScopeAsync(Ct);
+        var hold = Stopwatch.StartNew();
+        Assert.NotNull(await scope.LockOrganizationAsync(org, Ct));
+        var now = await scope.Retention.GetAttachmentDispositionCountsAsync(org, [.. heads.Select(h => h.FormRecordId)], Ct);
+        hold.Stop();
+        Assert.Equal(counts.Count, now.Count);
+        return (hold.Elapsed.TotalMilliseconds, outside.Elapsed.TotalMilliseconds);
+    }
+
     private static double InventoryPercentile(List<double> values, double percentile)
     {
         var ordered = values.Order().ToList();
@@ -198,6 +230,52 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task DocSecAttachmentDispositionCountsAreGroupedPerRecordOnPostgres()
+    {
+        // Owner decision C-255 item 3: the locked re-validation counts the accepted attachment-version dispositions of every record in one
+        // grouped query (the EF translation is proven here on the real store as the runtime role); other kinds and other records are not counted.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var heads = await SeedInventoryDatasetAsync(org, records: 3, revisions: 4, attachments: 1, fields: 1);
+        await using (var connection = new NpgsqlConnection(Admin))
+        {
+            await connection.OpenAsync(Ct);
+            await using (var replica = new NpgsqlCommand("SET session_replication_role = replica", connection))
+            {
+                await replica.ExecuteNonQueryAsync(Ct);
+            }
+
+            async Task InsertAsync(Guid record, string kind, Guid? attachment, int? version)
+            {
+                await using var command = new NpgsqlCommand(
+                    "INSERT INTO authority.record_content_dispositions (record_content_disposition_id, organization_id, form_record_id, disposition_kind_name, disposed_before_content_revision, "
+                    + "retention_purge_authorization_id, content_disposed_on, disposed_file_attachment_id, disposed_attachment_version_number) VALUES (gen_random_uuid(), @org, @record, @kind, 3, gen_random_uuid(), now(), @attachment, @version)", connection);
+                command.Parameters.AddWithValue("org", org);
+                command.Parameters.AddWithValue("record", record);
+                command.Parameters.AddWithValue("kind", kind);
+                command.Parameters.AddWithValue("attachment", (object?)attachment ?? DBNull.Value);
+                command.Parameters.AddWithValue("version", (object?)version ?? DBNull.Value);
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            var attachmentId = heads[0].Attachments.Keys.Single();
+            await InsertAsync(heads[0].FormRecordId, RecordContentDispositionKinds.AttachmentVersionDisposed, attachmentId, 1);
+            await InsertAsync(heads[0].FormRecordId, RecordContentDispositionKinds.AttachmentVersionDisposed, attachmentId, 2);
+            await InsertAsync(heads[1].FormRecordId, RecordContentDispositionKinds.AttachmentVersionDisposed, heads[1].Attachments.Keys.Single(), 1);
+            await InsertAsync(heads[2].FormRecordId, RecordContentDispositionKinds.RecordPurged, null, null);
+        }
+
+        await using var scope = await RuntimeStore().BeginScopeAsync(Ct);
+        var counts = await scope.Retention.GetAttachmentDispositionCountsAsync(org, [.. heads.Select(h => h.FormRecordId)], Ct);
+
+        Assert.Equal(2, counts.Count);
+        Assert.Equal(2, counts[heads[0].FormRecordId]);
+        Assert.Equal(1, counts[heads[1].FormRecordId]);
+        Assert.False(counts.ContainsKey(heads[2].FormRecordId));
+        Assert.Empty(await scope.Retention.GetAttachmentDispositionCountsAsync(Guid.CreateVersion7(), [.. heads.Select(h => h.FormRecordId)], Ct));
+    }
+
+    [Fact]
     public async Task DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset()
     {
         Require();
@@ -214,9 +292,10 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             var (hold, perRecord, leaves, retained) = await MeasureInventoriesAsync(publication, heads);
             Assert.Equal(heads.Count * (24 + 12), retained); // attachment 0: versions 1..24 retained; attachment 1: 1..12
             Assert.Equal(heads.Count * 25L * 2, leaves);
+            var (revalidation, outside) = await MeasureLockedRevalidationAsync(publication, heads);
             runs.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
-                ["run"] = run, ["lock_hold_ms"] = Math.Round(hold, 1), ["per_record_p50_ms"] = Math.Round(InventoryPercentile(perRecord, 0.5), 3),
+                ["run"] = run, ["lock_hold_ms"] = Math.Round(hold, 1), ["lock_hold_after_item3_ms"] = Math.Round(revalidation, 1), ["inventories_outside_lock_ms"] = Math.Round(outside, 1), ["per_record_p50_ms"] = Math.Round(InventoryPercentile(perRecord, 0.5), 3),
                 ["per_record_p95_ms"] = Math.Round(InventoryPercentile(perRecord, 0.95), 3), ["per_record_max_ms"] = Math.Round(perRecord.Max(), 3), ["attachment_leaves_read"] = leaves, ["retained_versions"] = retained,
             });
         }

@@ -50,6 +50,15 @@ public sealed class ExportRetainedVersionTests
         Assert.Null(authorization.PublishedOn);
     }
 
+    /// <summary>As <see cref="RejectedAsync"/>, through one service instance (so its test seam applies).</summary>
+    private static async Task RejectedWithAsync(ExportAuthorizationService service, ExportWorld w, ExportAuthorization authorization, ExportManifestV1 manifest, string reason)
+    {
+        var refused = await RefusedAsync(() => service.BindPublicationAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, w.Bind(manifest, w.Owner), Guid.CreateVersion7(), Ct), ExportErrorCodes.ManifestRejected);
+        Assert.Equal(reason, refused.Message);
+        Assert.NotNull(authorization.AuthorizationRevokedOn);
+        Assert.Null(authorization.PublishedOn);
+    }
+
     /// <summary>Replaces the listed versions of the record's attachment (records and documents lists), keeping the document template.</summary>
     private static ExportManifestV1 WithVersions(ExportManifestV1 manifest, ExportWorld.RecordFacts record, params int[] versions)
     {
@@ -384,28 +393,98 @@ public sealed class ExportRetainedVersionTests
         var (authorization, grant) = await SubmitAsync(world);
         var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
         var moved = false;
-        w.Store.AttachmentLeafRowsHook = rows =>
+        // Fires under the organization lock (the locked re-count of the dispositions), after the head was validated and before signing.
+        w.Store.DispositionCountsHook = () =>
         {
             if (!moved)
             {
                 moved = true;
-                var commit = new RecordManifestCommit
-                {
-                    RecordManifestCommitId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, CommittedOperationId = Guid.CreateVersion7(),
-                    CommittedContentRevision = 3, ManifestRootDigest = RandomNumberGenerator.GetBytes(32), ManifestLeafCount = 2,
-                };
-                w.Store.Commits.Add(commit);
-                AddLeaf(w, commit, ManifestItemKind.RecordHeader, record.FormRecordId, null, 0);
-                AddLeaf(w, commit, ManifestItemKind.Attachment, record.AttachmentId!.Value, 3, 1);
-                var head = w.Store.Heads.Single(h => h.FormRecordId == record.FormRecordId);
-                (head.CommittedContentRevision, head.CommittedOperationId, head.CurrentRecordManifestCommitId) = (3, commit.CommittedOperationId, commit.RecordManifestCommitId);
+                AcceptCommit3(w, record);
             }
-
-            return rows;
         };
 
         await RejectedAsync(w, authorization, manifest, RetainedVersionReasons.ContentChanged);
         Assert.True(moved);
+        Assert.Null(authorization.PublishedStatementSignature);
+    }
+
+    /// <summary>A new accepted revision 3 (attachment version 3) becomes the head.</summary>
+    private static void AcceptCommit3(ExportWorld w, ExportWorld.RecordFacts record)
+    {
+        var commit = new RecordManifestCommit
+        {
+            RecordManifestCommitId = Guid.CreateVersion7(), OrganizationId = w.Org, FormRecordId = record.FormRecordId, CommittedOperationId = Guid.CreateVersion7(),
+            CommittedContentRevision = 3, ManifestRootDigest = RandomNumberGenerator.GetBytes(32), ManifestLeafCount = 2,
+        };
+        w.Store.Commits.Add(commit);
+        AddLeaf(w, commit, ManifestItemKind.RecordHeader, record.FormRecordId, null, 0);
+        AddLeaf(w, commit, ManifestItemKind.Attachment, record.AttachmentId!.Value, 3, 1);
+        var head = w.Store.Heads.Single(h => h.FormRecordId == record.FormRecordId);
+        (head.CommittedContentRevision, head.CommittedOperationId, head.CurrentRecordManifestCommitId) = (3, commit.CommittedOperationId, commit.RecordManifestCommitId);
+    }
+
+    // ---- owner decision C-255 item 3: the inventory is computed outside the organization lock and re-validated under it -------------
+
+    [Fact]
+    public async Task TheInventoryIsComputedBeforeTheOrganizationLockAndUsedOnceUnderIt()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        w.AddRecord(w.FormA);
+        w.AddRecord(w.FormB);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var reads = new List<int>();
+        w.Store.AttachmentLeafRowsHook = rows =>
+        {
+            reads.Add(w.Store.OrganizationLocksHeld);
+            return rows;
+        };
+
+        await BindAsync(w, authorization, manifest);
+
+        // One read per record (two records), every one without the lock held, and none repeated under the lock.
+        Assert.Equal([0, 0], reads);
+        Assert.NotNull(authorization.PublishedStatementSignature);
+        Assert.Equal(4, authorization.PublishedIncludedCurrentDocumentCount + authorization.PublishedIncludedRetainedDocumentCount);
+    }
+
+    [Fact]
+    public async Task AContentCommitBetweenTheInventoryAndTheLockedRecheckIsRefusedAndNothingIsSigned()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var (authorization, grant) = await SubmitAsync(world);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var service = w.Service;
+        service.AfterInventoryPrecomputeForTests = _ =>
+        {
+            AcceptCommit3(w, record);
+            return Task.CompletedTask;
+        };
+
+        await RejectedWithAsync(service, w, authorization, manifest, RetainedVersionReasons.ContentChanged);
+        Assert.Null(authorization.PublishedStatementSignature);
+    }
+
+    [Fact]
+    public async Task ADisposalBetweenTheInventoryAndTheLockedRecheckIsRefusedAsStaleAndNothingIsSigned()
+    {
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        var (authorization, grant) = await SubmitAsync(world);
+        // Version 1 is in the manifest (retained) and the precomputed inventory; it is disposed after the inventory was computed.
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        var service = w.Service;
+        service.AfterInventoryPrecomputeForTests = _ =>
+        {
+            Dispose(w, record, 1, DateTimeOffset.UtcNow);
+            return Task.CompletedTask;
+        };
+
+        await RejectedWithAsync(service, w, authorization, manifest, RetainedVersionReasons.Stale);
         Assert.Null(authorization.PublishedStatementSignature);
     }
 

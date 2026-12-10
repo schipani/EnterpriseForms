@@ -73,6 +73,13 @@ public sealed partial class ExportAuthorizationService
         var manifestSha256 = SHA256.HashData(manifestBytes);
         var requestDigest = CanonicalJson.Digest(CanonicalJson.SerializeBytes(new BindDigestBody(Hex(manifestSha256), partsDigest, request.ContentSha256Hex)));
 
+        // Owner decision C-255 (item 3): the retained-version inventories are computed in a scope of their own, before the organization lock.
+        var precomputed = await PrecomputeInventoriesAsync(actor, exportAuthorizationId, request.OrganizationId, manifestBytes, cancellationToken).ConfigureAwait(false);
+        if (AfterInventoryPrecomputeForTests is { } hook)
+        {
+            await hook(cancellationToken).ConfigureAwait(false);
+        }
+
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var (state, bound, authorization) = await RequireOwnAsync(scope, request.OrganizationId, exportAuthorizationId, actor, cancellationToken, lockOrganization: true).ConfigureAwait(false);
         var session = await RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, cancellationToken).ConfigureAwait(false);
@@ -114,7 +121,7 @@ public sealed partial class ExportAuthorizationService
         }
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        var (failure, manifest, inventory) = await ValidateManifestAsync(scope, state, bound, authorization, manifestBytes, request.ContentSha256Hex, now, correlationId, cancellationToken).ConfigureAwait(false);
+        var (failure, manifest, inventory) = await ValidateManifestAsync(scope, state, bound, authorization, manifestBytes, request.ContentSha256Hex, now, correlationId, precomputed, cancellationToken).ConfigureAwait(false);
         if (failure == ScopeChangedFailure)
         {
             // C12 review finding 9: the caller's readable projection is no longer the one resolved at submission or resume (narrowed or
@@ -211,6 +218,68 @@ public sealed partial class ExportAuthorizationService
         return ToPublication(authorization)!;
     }
 
+    /// <summary>Test seam: runs between the pre-lock inventory computation and the organization lock (concurrency tests).</summary>
+    internal Func<CancellationToken, Task>? AfterInventoryPrecomputeForTests { get; set; }
+
+    /// <summary>
+    /// Owner decision C-255 (item 3): the retained-version inventories of every record of a governance manifest that carries documents, in a
+    /// scope of their own and before the organization lock. Best effort: any condition that is not plainly the expected one (not governance,
+    /// no documents, unreadable manifest, a head that is not the exported one, an authority failure) yields no (or a partial) precomputation, and
+    /// the locked validation computes whatever is missing and reports the real failure. The dispositions are counted before the history is read.
+    /// </summary>
+    private async Task<PrecomputedInventories?> PrecomputeInventoriesAsync(VerifiedActor actor, Guid exportAuthorizationId, Guid organizationId, byte[] manifestBytes, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            var (_, _, authorization) = await RequireOwnAsync(scope, organizationId, exportAuthorizationId, actor, cancellationToken).ConfigureAwait(false);
+            if (!authorization.IsGovernance || !authorization.DocumentsIncluded || authorization.PublishedOn is not null || authorization.AuthorizationRevokedOn is not null)
+            {
+                return null;
+            }
+
+            ExportManifestV1 manifest;
+            try
+            {
+                manifest = ExportManifestJsonV1.Parse(manifestBytes);
+            }
+            catch (IntegrityFormatException)
+            {
+                return null;
+            }
+
+            var recordIds = manifest.Records.Select(r => r.FormRecordId).Distinct().ToList();
+            if (recordIds.Count == 0 || recordIds.Count != manifest.Records.Count || recordIds.Count > options.MaximumGovernanceRecords)
+            {
+                return null;
+            }
+
+            var counts = await scope.Retention.GetAttachmentDispositionCountsAsync(organizationId, recordIds, cancellationToken).ConfigureAwait(false);
+            var precomputed = new PrecomputedInventories(RetainedVersionBudget.From(options), counts);
+            var heads = (await scope.GetContentHeadsAsync(organizationId, recordIds, cancellationToken).ConfigureAwait(false)).GroupBy(h => h.FormRecordId).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var record in manifest.Records)
+            {
+                if (!heads.TryGetValue(record.FormRecordId, out var found) || found.Count != 1 || found[0].ContentHeadQuarantined || found[0].CommittedOperationId != record.CommittedOperationId
+                    || found[0].CommittedContentRevision != record.ContentRevision || found[0].CurrentRecordManifestCommitId is not { } headCommit)
+                {
+                    continue;
+                }
+
+                var leaves = await scope.GetManifestLeavesAsync(headCommit, cancellationToken).ConfigureAwait(false);
+                var current = leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).GroupBy(l => l.ManifestItemId).ToDictionary(g => g.Key, g => g.First().AttachmentVersionNumber);
+                var result = await RetainedVersionInventory.ComputeAsync(scope, organizationId, record.FormRecordId, record.CommittedOperationId, record.ContentRevision, current, strict: true,
+                    options.MaximumRetainedVersionHistoryCommits, precomputed.Budget, cancellationToken).ConfigureAwait(false);
+                precomputed.Add(record.FormRecordId, record.CommittedOperationId, record.ContentRevision, current, result);
+            }
+
+            return precomputed;
+        }
+        catch (AuthorityException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>WP-D round-2 N7: whether any exported record's accepted head differs now from the exported operation and revision.</summary>
     private static async Task<bool> ExportedHeadsMovedAsync(IAuthorityScope scope, Guid organizationId, ExportManifestV1 manifest, CancellationToken cancellationToken)
     {
@@ -225,7 +294,7 @@ public sealed partial class ExportAuthorizationService
     /// included or withheld version). Transient conditions throw (503/423) and revoke nothing.
     /// </summary>
     private async Task<(string? Failure, ExportManifestV1? Manifest, List<ExportDocumentInventoryV1.Line>? Inventory)> ValidateManifestAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, ExportAuthorization authorization,
-        byte[] manifestBytes, string? contentSha256Hex, DateTimeOffset now, Guid correlationId, CancellationToken cancellationToken)
+        byte[] manifestBytes, string? contentSha256Hex, DateTimeOffset now, Guid correlationId, PrecomputedInventories? precomputed, CancellationToken cancellationToken)
     {
         ExportManifestV1 manifest;
         try
@@ -425,6 +494,15 @@ public sealed partial class ExportAuthorizationService
             failure = ScopeChangedFailure;
         }
 
+        // Owner decision C-255 (item 3): the inventories were computed before the lock; under the lock every record's accepted attachment-version
+        // disposals are counted again (one grouped query; dispositions are insert-only and every disposal takes this lock): any difference means
+        // the inventory is stale and nothing is signed. Heads are re-checked above (pass 1) and again before signing (N7).
+        if (failure is null && precomputed is { RecordIds.Count: > 0 }
+            && precomputed.DispositionsChanged(await scope.Retention.GetAttachmentDispositionCountsAsync(state.OrganizationId, [.. precomputed.RecordIds], cancellationToken).ConfigureAwait(false)))
+        {
+            failure = RetainedVersionReasons.Stale;
+        }
+
         // BL-DOCSEC-01 DS-2a: every included and withheld document's level through the one resolver, so a withheld claim is re-verified (a
         // hostile business database cannot withhold a releasable document) and an included document is still releasable (Secured).
         var withheldByRecord = (manifest.WithheldDocuments ?? []).ToLookup(w => w.FormRecordId);
@@ -432,7 +510,7 @@ public sealed partial class ExportAuthorizationService
         var levels = failure is null && levelIds.Count > 0 ? await ContentService.AttachmentLevelsAsync(scope, state.OrganizationId, levelIds, cancellationToken).ConfigureAwait(false) : [];
         var listedDocuments = failure is null ? manifest.Documents.ToDictionary(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)) : [];
         var inventory = new List<ExportDocumentInventoryV1.Line>();
-        var documentRules = new DocumentVersionRules(governance, options.MaximumRetainedVersionHistoryCommits, authorization.AuthorizedOn, RetainedVersionBudget.From(options));
+        var documentRules = new DocumentVersionRules(governance, options.MaximumRetainedVersionHistoryCommits, authorization.AuthorizedOn, precomputed?.Budget ?? RetainedVersionBudget.From(options), precomputed);
 
         // Pass 2: the manifest's claims against those facts.
         foreach (var record in failure is null ? manifest.Records : [])
@@ -496,7 +574,7 @@ public sealed partial class ExportAuthorizationService
     /// raced the export (stale) from one that preceded it. <paramref name="Budget"/>: the publication's aggregate retained-version work
     /// budget (review M3), shared by every record of the manifest.
     /// </summary>
-    private sealed record DocumentVersionRules(bool Completeness, int MaximumHistoryCommits, DateTimeOffset AuthorizedOn, RetainedVersionBudget Budget);
+    private sealed record DocumentVersionRules(bool Completeness, int MaximumHistoryCommits, DateTimeOffset AuthorizedOn, RetainedVersionBudget Budget, PrecomputedInventories? Precomputed = null);
 
     /// <summary>
     /// WP-D: a manifest the strict parser refuses is classified when the refusal is the same document version both included and withheld,
@@ -576,9 +654,24 @@ public sealed partial class ExportAuthorizationService
 
         // The Authority's expected versions of the record's expected attachments (WP-D): computed once, strictly with completeness (before
         // any claim is checked, so missing version evidence is reported as such) and lazily otherwise (only when a retained version is listed).
-        async Task<RetainedVersionInventoryResult> ExpectedAsync() => expected ??= await RetainedVersionInventory.ComputeAsync(scope, organizationId, record.FormRecordId, record.CommittedOperationId,
-            record.ContentRevision, projection.DocumentFields.Keys.ToDictionary(id => id, id => attachments.TryGetValue(id, out var leaf) ? leaf.AttachmentVersionNumber : null),
-            rules.Completeness, rules.MaximumHistoryCommits, rules.Budget, cancellationToken).ConfigureAwait(false);
+        async Task<RetainedVersionInventoryResult> ExpectedAsync()
+        {
+            if (expected is not null)
+            {
+                return expected;
+            }
+
+            var currentMap = projection.DocumentFields.Keys.ToDictionary(id => id, id => attachments.TryGetValue(id, out var leaf) ? leaf.AttachmentVersionNumber : null);
+            // Owner decision (C-255 item 3): the inventory was computed before the organization lock; it is used only when it was computed for
+            // exactly this head operation, revision and attachment set (the dispositions were re-validated under the lock before this pass).
+            if (rules.Completeness && rules.Precomputed?.TryTake(record.FormRecordId, record.CommittedOperationId, record.ContentRevision, currentMap) is { } precomputed)
+            {
+                return expected = precomputed;
+            }
+
+            return expected = await RetainedVersionInventory.ComputeAsync(scope, organizationId, record.FormRecordId, record.CommittedOperationId,
+                record.ContentRevision, currentMap, rules.Completeness, rules.MaximumHistoryCommits, rules.Budget, cancellationToken).ConfigureAwait(false);
+        }
 
         // Review M1: with completeness, the inventory is computed for every record (an attachment removed from the head still has versions
         // the package must carry, even when no attachment is on the head any more).

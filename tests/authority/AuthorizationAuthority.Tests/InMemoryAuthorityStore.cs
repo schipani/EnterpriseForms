@@ -53,6 +53,12 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
     /// <summary>WP-D test hook: rewrites the rows the attachment-leaf query returns (simulates a store returning a foreign or inconsistent row).</summary>
     public Func<List<RecordAttachmentLeaf>, List<RecordAttachmentLeaf>>? AttachmentLeafRowsHook { get; set; }
 
+    /// <summary>WP-D: set while a scope holds the organization lock (cleared when it is disposed); lets a test assert that work ran outside the lock.</summary>
+    public int OrganizationLocksHeld { get; set; }
+
+    /// <summary>WP-D: runs when the locked publication re-counts the accepted attachment-version dispositions (under the organization lock).</summary>
+    public Action? DispositionCountsHook { get; set; }
+
     public List<ContentItemIdentity> ItemIdentities { get; } = [];
 
     /// <summary>E3-M2e: the data-key ledger. Emulates the global unique identifier and the P-1 binding guard (the real behaviour is PostgreSQL-only, gate E3-M2e-1).</summary>
@@ -232,6 +238,14 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.FormRecordId == formRecordId).ToList());
 
         public void AddDisposition(AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition disposition) => owner.RecordContentDispositions.Add(disposition);
+
+        public Task<Dictionary<Guid, int>> GetAttachmentDispositionCountsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken)
+        {
+            owner.DispositionCountsHook?.Invoke();
+            return Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && formRecordIds.Contains(d.FormRecordId)
+                && d.DispositionKindName == AuthorizationAuthority.Domain.Features.Retention.RecordContentDispositionKinds.AttachmentVersionDisposed)
+                .GroupBy(d => d.FormRecordId).ToDictionary(g => g.Key, g => g.Count()));
+        }
 
         public Task<List<AuthorizationAuthority.Domain.Features.Retention.RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken) =>
             Task.FromResult(owner.RecordContentDispositions.Where(d => d.OrganizationId == organizationId && d.DispositionKindName == dispositionKindName).ToList());
@@ -848,6 +862,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
+        private bool lockHeld;
+
         protected InMemoryAuthorityStore Store => s;
 
         // Phase C16 (SD-1, PG-057): the same filters, order and limits as the PostgreSQL store.
@@ -900,7 +916,16 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IRetentionAuthorityStore Retention => s.RetentionStore;
         public IOrganizationOffboardingStore OrganizationOffboarding => s.OffboardingStore;
 
-        public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
+        public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            if (!lockHeld)
+            {
+                lockHeld = true;
+                s.OrganizationLocksHeld++;
+            }
+
+            return Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
+        }
 
         public Task RequireContentAcceptanceFloorAsync(CancellationToken cancellationToken)
         {
@@ -1613,6 +1638,15 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
             return Task.CompletedTask;
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            if (lockHeld)
+            {
+                lockHeld = false;
+                s.OrganizationLocksHeld--;
+            }
+
+            return ValueTask.CompletedTask;
+        }
     }
 }

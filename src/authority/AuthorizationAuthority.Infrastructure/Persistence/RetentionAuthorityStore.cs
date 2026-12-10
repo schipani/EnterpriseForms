@@ -25,6 +25,15 @@ internal sealed class RetentionAuthorityStore(AuthorityDbContext context) : IRet
 
     public void AddDisposition(RecordContentDisposition disposition) => context.RecordContentDispositions.Add(disposition);
 
+    public async Task<Dictionary<Guid, int>> GetAttachmentDispositionCountsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken)
+    {
+        var ids = formRecordIds.ToList();
+        var stored = await context.RecordContentDispositions.AsNoTracking()
+            .Where(d => d.OrganizationId == organizationId && ids.Contains(d.FormRecordId) && d.DispositionKindName == RecordContentDispositionKinds.AttachmentVersionDisposed)
+            .GroupBy(d => d.FormRecordId).Select(g => new { FormRecordId = g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return stored.ToDictionary(s => s.FormRecordId, s => s.Count);
+    }
+
     public async Task<List<RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken)
     {
         var stored = await context.RecordContentDispositions.AsNoTracking()

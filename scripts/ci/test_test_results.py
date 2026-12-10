@@ -291,8 +291,9 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 16, "secbl01_stores": 217, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
-        self.assertEqual(237, len(allowed))
+        # BL-DOCSEC-01 DS-2a WP-D (C-255 item 3): the grouped disposition-count test on PostgreSQL, 217 -> 218 store skips, 237 -> 238 in total.
+        self.assertEqual({"vault": 16, "secbl01_stores": 218, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(238, len(allowed))
 
 
 if __name__ == "__main__":

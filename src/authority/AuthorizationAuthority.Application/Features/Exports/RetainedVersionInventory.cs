@@ -146,6 +146,35 @@ public sealed class RetainedVersionBudget(long commits, long leaves)
 }
 
 /// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (owner decision C-255, item 3): the retained-version inventories of a governance publication's records,
+/// computed in their own scope <em>before</em> the organization lock is taken (no lock is held while the history is read). Each entry is
+/// bound to the head it was computed for (record, committed operation, revision, attachment set); the per-record count of accepted
+/// attachment-version dispositions is read first, so any disposal accepted after that read is detected by the locked re-validation.
+/// Content commits and manifest leaves at or below the exported revision are append-only and immutable, so they need no re-read.
+/// </summary>
+internal sealed class PrecomputedInventories(RetainedVersionBudget budget, IReadOnlyDictionary<Guid, int> dispositionCounts)
+{
+    private readonly Dictionary<Guid, (Guid Operation, long Revision, Dictionary<Guid, int?> Current, RetainedVersionInventoryResult Result)> entries = [];
+
+    /// <summary>The publication's shared work budget (precomputed records consumed it in manifest order; any record computed later continues it).</summary>
+    public RetainedVersionBudget Budget { get; } = budget;
+
+    public IReadOnlyCollection<Guid> RecordIds => entries.Keys;
+
+    public void Add(Guid formRecordId, Guid operation, long revision, Dictionary<Guid, int?> current, RetainedVersionInventoryResult result) =>
+        entries[formRecordId] = (operation, revision, current, result);
+
+    /// <summary>The precomputed inventory when it was computed for exactly this head operation, revision and attachment set; otherwise null (computed under the lock).</summary>
+    public RetainedVersionInventoryResult? TryTake(Guid formRecordId, Guid operation, long revision, IReadOnlyDictionary<Guid, int?> current) =>
+        entries.TryGetValue(formRecordId, out var entry) && entry.Operation == operation && entry.Revision == revision
+            && entry.Current.Count == current.Count && entry.Current.All(c => current.TryGetValue(c.Key, out var version) && version == c.Value)
+            ? entry.Result : null;
+
+    /// <summary>True when any record's count of accepted attachment-version dispositions differs from the one read before its inventory was computed.</summary>
+    public bool DispositionsChanged(IReadOnlyDictionary<Guid, int> countsNow) =>
+        entries.Keys.Any(id => countsNow.GetValueOrDefault(id) != dispositionCounts.GetValueOrDefault(id));
+}
+/// <summary>
 /// BL-DOCSEC-01 DS-2a WP-D (C-255, format <c>C17_MIGRATION_PACKAGE_FORMAT.md</c> §4.2, §4.3): the retained-version inventory, computed
 /// from Authority state only (accepted manifest commits and their attachment leaves, accepted retention dispositions; never BusinessDb).
 /// Review M3: one indexed query per record reads only the attachment leaves of the record's commits at or below the exported revision R
