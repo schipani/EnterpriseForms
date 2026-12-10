@@ -44,7 +44,7 @@ public sealed record ExportManifestV1(
 
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-254; proposal §5.5, §10.3, OD-DS-11b, OD-DS-11c): one document version the export withholds. Its content is not in
-/// the archive (never decrypted, never read from storage); its identity, its level and registration revision as the Authority's
+/// the archive (never decrypted; WP-D review M2: its stored ciphertext is only checked against its verified row); its identity, its level and registration revision as the Authority's
 /// content-release decision reported them, and the reason are listed so the package is honestly partial. The Authority re-verifies every
 /// listed item at publication (refused-as-withheld by its release decision, its level and registration revision unchanged) and checks that
 /// the included and withheld documents together are exactly the authorized document set. A <c>MigrationPackage</c> keeps the level here

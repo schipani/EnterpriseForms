@@ -15,7 +15,7 @@ namespace EnterpriseForms.Api.ContractTests;
 /// <summary>
 /// BL-DOCSEC-01 DS-2a (C-254; proposal §5.5, §10.3, OD-DS-11b, OD-DS-11c): export generation withholds a document the Authority's release
 /// decision refuses as withheld (a registered Protected document). The document is listed with its level and registration revision in the
-/// signed manifest, never opened (never decrypted, never read from storage), and the export is labelled partial; every other refusal still
+/// signed manifest, never opened (never decrypted; review M2: its stored ciphertext is only checked against its verified row), and the export is labelled partial; every other refusal still
 /// invalidates the export. The job response exposes the withheld count, the withheld identifiers and reason, and the full-fidelity flag.
 /// </summary>
 public sealed class BlDocSec01ExportWithholdingTests
@@ -37,6 +37,8 @@ public sealed class BlDocSec01ExportWithholdingTests
         Assert.Equal(ExportJobStates.Ready, ready.ExportJobState);
         // Only the Secured document was decrypted; the Protected one never reached the source's open (decrypt) call.
         Assert.Equal([(secured.FileAttachmentId, secured.VersionNumber)], world.Source.Opened);
+        // WP-D review M2: the withheld version's stored ciphertext was checked (without decryption); the released one was not.
+        Assert.Equal([(protectedDocument.FileAttachmentId, protectedDocument.VersionNumber)], world.Source.WithheldContentChecks);
         Assert.Equal(1, ready.ExportedDocumentCount);
         Assert.Equal(1, ready.WithheldDocumentCount);
         // Review m7: step and list responses carry the count only; the single-job read carries the (capped) list.

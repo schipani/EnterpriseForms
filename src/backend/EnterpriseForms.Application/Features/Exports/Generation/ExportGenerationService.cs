@@ -298,6 +298,9 @@ public sealed class ExportGenerationService(
 
                 if (!release.Released && ExportDocumentWithholding.Withholds(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
                 {
+                    // WP-D review M2: a withheld version's stored ciphertext must exist and match its Authority-verified row (checked without
+                    // decryption); otherwise the record fails as an integrity failure with an incident, never listed as withheld.
+                    await source.VerifyWithheldContentAsync(context, document.Handle, cancellationToken).ConfigureAwait(false);
                     withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber) with
                     {
                         HeadDisposition = document.RemovedFromHead ? ExportManifestJsonV1.HeadDispositionRemovedFromHead : null,

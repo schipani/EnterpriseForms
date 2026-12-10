@@ -649,8 +649,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "0b93971fb58534e9e7dda461a465af0e2167df2d60c797376e0015dbbb44b543",
-      "bytes": 24948
+      "sha256": "976af7973df02ae998f49baba87ebc14bf97249bf4714e4332b6568bcf893c6f",
+      "bytes": 25327
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",

@@ -32,7 +32,13 @@ public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinit
 
 /// <summary>How to stream one admitted document version (used within the same step only; never persisted).</summary>
 /// <param name="RetainedVersion">True for a retained earlier version (its release decision names its version number).</param>
-public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope, bool RetainedVersion = false);
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a WP-D review M2: <paramref name="CiphertextSizeBytes"/> and <paramref name="CiphertextSha256"/> are the stored
+/// ciphertext's size and SHA-256 from the Authority-verified attachment-version row (signed, in the accepted manifest); a withheld version's
+/// stored object is checked against them without decryption.
+/// </remarks>
+public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope, bool RetainedVersion = false,
+    long CiphertextSizeBytes = 0, byte[]? CiphertextSha256 = null);
 
 /// <summary>BL-DOCSEC-01 DS-1: what one export content-release decision names (recorded values only for <c>ExportDownload</c>).</summary>
 public sealed record ExportDocumentReleaseRequest(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, bool RetainedVersion, string ReleasePurpose, Guid ExportAuthorizationId,
@@ -151,6 +157,13 @@ public interface IExportRecordSource
     /// a released decision of the Authority for exactly that document (<paramref name="release"/>); anything else is refused before any byte.
     /// </summary>
     Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D review M2: before a version is listed as withheld, its stored ciphertext object must exist and match the
+    /// size and SHA-256 of its Authority-verified row (read and hashed, never decrypted). A missing object or a mismatch is an integrity
+    /// failure with a security incident (<see cref="ExportRecordException"/>, <see cref="ExportRecordFailures.Integrity"/>), never a withholding.
+    /// </summary>
+    Task VerifyWithheldContentAsync(RequestContext context, ExportDocumentHandle document, CancellationToken cancellationToken);
 
     /// <summary>Re-verifies records at their exported operations; returns one failure code per record that no longer holds (empty when all hold).</summary>
     Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken);
@@ -417,6 +430,58 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             // tampering, never a 500: the job fails as an integrity failure and a security incident is recorded.
             await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_DOCUMENT_DECRYPTION_FAILED"), CancellationToken.None).ConfigureAwait(false);
             throw new ExportRecordException(ExportRecordFailures.Integrity, "DOCUMENT_DECRYPTION_FAILED", document.FormRecordId, ex);
+        }
+    }
+
+    public async Task VerifyWithheldContentAsync(RequestContext context, ExportDocumentHandle document, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.CiphertextSha256 is not { Length: 32 } expectedDigest || document.CiphertextSizeBytes <= 0)
+        {
+            // The verified row carries no usable ciphertext evidence: the withheld version cannot be shown intact.
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_WITHHELD_DOCUMENT_EVIDENCE_MISSING"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "WITHHELD_DOCUMENT_EVIDENCE_MISSING", document.FormRecordId);
+        }
+
+        Stream opened;
+        try
+        {
+            opened = await storage.OpenReadAsync(StorageArea.Documents, document.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (StoredObjectMissingException ex)
+        {
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISSING"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "WITHHELD_DOCUMENT_CONTENT_MISSING", document.FormRecordId, ex);
+        }
+
+        // Hashed in bounded chunks; reading stops as soon as the object is longer than the accepted size. Nothing is decrypted and no
+        // key is used. A transient storage failure (IOException) propagates as for every other document read.
+        bool intact;
+        await using (var ciphertext = opened)
+        {
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await ciphertext.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > document.CiphertextSizeBytes)
+                {
+                    break;
+                }
+
+                hash.AppendData(buffer, 0, read);
+            }
+
+            intact = total == document.CiphertextSizeBytes && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), expectedDigest);
+        }
+
+        if (!intact)
+        {
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "WITHHELD_DOCUMENT_CONTENT_MISMATCH", document.FormRecordId);
         }
     }
 
@@ -901,7 +966,8 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
 
     private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained, bool removedFromHead = false) =>
         new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
-            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained),
+            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version), retained,
+                version.CiphertextSizeBytes, version.CiphertextSha256),
             removedFromHead);
 }
 

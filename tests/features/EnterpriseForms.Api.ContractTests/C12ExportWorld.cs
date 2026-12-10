@@ -852,6 +852,17 @@ internal sealed class C12ExportWorld
         /// <summary>Every document version the source decrypted (streamed).</summary>
         public List<(Guid FileAttachmentId, int VersionNumber)> Opened { get; } = [];
 
+        /// <summary>BL-DOCSEC-01 DS-2a WP-D review M2: every withheld version whose stored ciphertext was checked, and an injected failure.</summary>
+        public List<(Guid Attachment, int Version)> WithheldContentChecks { get; } = [];
+
+        public Func<ExportDocumentHandle, Exception?>? WithheldContentFailure { get; set; }
+
+        public Task VerifyWithheldContentAsync(RequestContext context, ExportDocumentHandle document, CancellationToken cancellationToken)
+        {
+            WithheldContentChecks.Add((document.FileAttachmentId, document.VersionNumber));
+            return WithheldContentFailure?.Invoke(document) is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        }
+
         public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken)
         {
             if (!release.Released)

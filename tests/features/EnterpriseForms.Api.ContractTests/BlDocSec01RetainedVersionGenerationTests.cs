@@ -1,5 +1,6 @@
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
+using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.Exports.Generation;
 using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Domain.Features.Documents;
@@ -134,6 +135,67 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
         }
 
         Assert.Contains(world.Incidents.Observations, o => o.VerificationErrorCode == "EXPORT_RETAINED_VERSION_INVENTORY_INCONSISTENT");
+    }
+
+    /// <summary>An ordinary export of one record whose only document is Protected (withheld), through the real verified source.</summary>
+    private static (C12ExportWorld World, C12VerifiedSourceFixture.Record Record, FileAttachmentVersion Version) WithheldWorld()
+    {
+        C12VerifiedSourceFixture? fixture = null;
+        var world = new C12ExportWorld(records: 0, recordSource: w => (fixture = new C12VerifiedSourceFixture(w)).Source(w));
+        world.ResolvedRecords = fixture!.Resolved;
+        fixture.DocumentSecurity.Level = (DocumentSecurityLevels.Protected, 2);
+        var record = fixture.AddRecord(attachment: true);
+        return (world, record, record.Staged[record.Head.OperationId].Rows.OfType<FileAttachmentVersion>().Single());
+    }
+
+    [Fact]
+    public async Task AnIntactWithheldVersionIsListedWithoutDecryption()
+    {
+        var (world, _, _) = WithheldWorld();
+        var job = await world.SubmitAsync(documents: true);
+
+        var ready = await world.RunToEndAsync(As(Owner), job.ExportJobId);
+
+        Assert.Equal((ExportJobStates.Ready, 0, 1), (ready.ExportJobState, ready.ExportedDocumentCount, ready.WithheldDocumentCount));
+        Assert.DoesNotContain(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch);
+    }
+
+    [Theory]
+    [InlineData("missing", "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISSING")]
+    [InlineData("tampered", "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH")]
+    [InlineData("truncated", "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH")]
+    [InlineData("extended", "EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH")]
+    public async Task AWithheldVersionWhoseStoredCiphertextIsMissingOrAlteredIsAnIntegrityFailureNeverAWithholding(string damage, string incident)
+    {
+        // WP-D review M2: the stored object of a withheld version is checked against its Authority-verified row (size and SHA-256), never
+        // decrypted; a missing or altered object fails the job closed with an incident and is never listed as withheld.
+        var (world, record, version) = WithheldWorld();
+        var key = (StorageArea.Documents, version.StorageObjectKey);
+        var stored = world.Storage.Objects[key];
+        switch (damage)
+        {
+            case "missing":
+                Assert.True(world.Storage.Objects.Remove(key));
+                break;
+            case "tampered":
+                world.Storage.Objects[key] = stored.Select((b, i) => i == 100 ? (byte)(b ^ 0x01) : b).ToArray();
+                break;
+            case "truncated":
+                world.Storage.Objects[key] = stored[..^1];
+                break;
+            default:
+                world.Storage.Objects[key] = [.. stored, 0x00];
+                break;
+        }
+
+        var job = await world.SubmitAsync(documents: true);
+        var error = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
+
+        Assert.Equal("INTEGRITY_VERIFICATION_FAILED", error.ErrorCode);
+        var failed = world.Store.Jobs.Single();
+        Assert.Equal((ExportJobStates.Failed, 0), (failed.ExportJobState, failed.WithheldDocumentCount));
+        Assert.Empty(world.Authority.BoundManifests);
+        Assert.Contains(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch && o.VerificationErrorCode == incident && o.FormRecordId == record.FormRecordId);
     }
 
     /// <summary>A submitted export whose job is made a governance job (the generation path under test; publication is not reached).</summary>

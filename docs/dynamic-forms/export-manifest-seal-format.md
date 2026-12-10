@@ -90,8 +90,10 @@ Authority signs `manifestSha256` over the exact bytes.
 **Withheld documents (BL-DOCSEC-01 DS-2a, C-254; proposal §10.3, OD-DS-11b, OD-DS-11c).** Generation asks the Authority's
 content-release decision for every document before any byte is decrypted. A document the decision refuses as withheld
 (`DOCUMENT_SECURITY_WITHHELD`: a registered Protected document; ordinary exports exclude every Protected document whatever its unlock
-state, and governance and migration packages withhold its content) is **not** included and not opened (never decrypted, never read from
-storage): it is listed in `withheldDocuments[]` with the level and registration revision the decision reported, and the manifest carries
+state, and governance and migration packages withhold its content) is **not** included and never decrypted. Its stored ciphertext object is read only to check, without decryption, that it exists and
+matches the size and SHA-256 of its Authority-verified version row (WP-D review M2); a missing or altered object fails the export closed
+as an integrity failure with a security incident (`EXPORT_WITHHELD_DOCUMENT_CONTENT_MISSING`, `EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH`)
+and is never listed as withheld. A withheld document is listed in `withheldDocuments[]` with the level and registration revision the decision reported, and the manifest carries
 `fidelity: PartialDocumentsWithheld`. Every other refusal (registration missing, Sealed, a PIN or permission refusal) still invalidates the
 export. The rules:
 
