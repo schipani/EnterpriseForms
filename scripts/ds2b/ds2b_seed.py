@@ -154,9 +154,44 @@ def import_partial(base: str, form_id: str, export_job_id: str) -> dict:
     return {"E2E_DS2B_IMPORT_JOB_ID": job_id, "E2E_DS2B_IMPORT_PERSONA": "clerk", "state": final.get("importJobState"), "withheld": final.get("sourceWithheldDocumentCount")}
 
 
+def migration_package(base: str) -> dict:
+    """Second organization only (acc-* personas): a MigrationPackage export under an independently approved governance grant, then a migration import of it with the identity mapping saved."""
+    designer, owner1, owner2, clerk, security = (login(base, k) for k in ("acc-designer", "acc-owner-1", "acc-owner-2", "acc-clerk", "acc-security"))
+    users = {u["displayName"].split(" ")[0]: u["userId"] for u in designer.get("/api/v1/users")}
+    form_id, _title, files_field = publish_documents_form(designer, f"DS2b Migration cases {uuid.uuid4().hex[:5]}", [users["Emery"], users["Alex"], users["Drew"]])
+    security.put(f"/api/v1/form-definitions/{form_id}/record-exporters", {"grantUserIds": [users["Alex"], users["Emery"]], "revokeUserIds": [], "useDevelopmentStepUp": True})
+    record = clerk.post(f"/api/v1/form-definitions/{form_id}/records", {"values": {"case_title": "DS2b migration case"}, "ownerTeamId": None, "groups": []})["formRecordId"]
+    upload_protected(clerk, record, files_field, "protected.pdf")
+    grant = owner1.post("/api/v1/data-governance-grants", {"exportIntent": "MigrationPackage", "grantScopeKind": "Form", "formDefinitionId": form_id, "targetOrganizationId": None, "recordHistoryIncluded": False,
+                                                           "grantRequestReason": "DS-2b acceptance of a partial migration package (synthetic).", "useDevelopmentStepUp": True})
+    gid = grant["dataGovernanceGrantId"]
+    owner2.post(f"/api/v1/data-governance-grants/{gid}/approve", {"useDevelopmentStepUp": True})
+    job = owner1.post("/api/v1/exports", {"exportIntent": "MigrationPackage", "exportFormat": "JsonArchive", "scopeKind": "Form", "formDefinitionId": form_id, "formRecordIds": None, "documentsIncluded": True,
+                                          "relatedRecordsIncluded": True, "selectedFieldDefinitionIds": None, "presentationIanaTimeZoneId": "America/Toronto", "useDevelopmentStepUp": True,
+                                          "dataGovernanceGrantId": gid, "recordHistoryIncluded": False})
+    job_id = job["exportJobId"]
+
+    def advance():
+        current = owner1.post(f"/api/v1/exports/{job_id}/advance", {"resumeInThisSession": False, "useDevelopmentStepUp": False})
+        return current if current["exportJobState"] in ("Ready", "Failed", "Invalidated") else None
+
+    ready = wait(advance, 300, "migration export Ready")
+    auth = owner1.post(f"/api/v1/exports/{job_id}/download-authorizations", {"useDevelopmentStepUp": True})
+    package = owner1.raw("GET", f"/api/v1/exports/{job_id}/content?downloadAuthorizationId={auth.get('exportDownloadAuthorizationId') or auth.get('downloadAuthorizationId')}", None, "application/json")
+    mig = owner1.post("/api/v1/migration-imports", {})
+    mid = mig["migrationImportJobId"]
+    owner1.raw("PUT", f"/api/v1/migration-imports/{mid}/package/chunks/1", package, "application/octet-stream")
+    mig = owner1.post(f"/api/v1/migration-imports/{mid}/package/complete", {"chunkCount": 1, "packageBytes": len(package)})
+    mapping = owner1.get(f"/api/v1/migration-imports/{mid}/identity-mapping")
+    entries = [{"principalKind": c["principalKind"], "sourcePrincipalId": c["sourcePrincipalId"], "targetPrincipalId": users["Alex"] if c["principalKind"] == "User" else None} for c in mapping["claims"]]
+    owner1.raw("PUT", f"/api/v1/migration-imports/{mid}/identity-mapping", json.dumps({"entries": entries}).encode(), "application/json", {"If-Match": mapping["eTag"] if "eTag" in mapping else mapping["ETag"]})
+    final = owner1.get(f"/api/v1/migration-imports/{mid}")
+    return {"E2E_DS2B_MIGRATION_JOB_ID": mid, "persona": "acc-owner-1 (organization 01a26013..)", "export_state": ready["exportJobState"], "state": final.get("migrationImportJobState") or final.get("jobState"), "keys": sorted(final.keys())[:30]}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["export-import", "import"])
+    parser.add_argument("stage", choices=["export-import", "import", "migration"])
     parser.add_argument("--form")
     parser.add_argument("--export")
     parser.add_argument("--api", default="http://127.0.0.1:5381")
@@ -164,6 +199,8 @@ def main() -> None:
     guard(args.api)
     if args.stage == "export-import":
         print(json.dumps(export_import(args.api), indent=2))
+    elif args.stage == "migration":
+        print(json.dumps(migration_package(args.api), indent=2))
     elif args.stage == "import":
         print(json.dumps(import_partial(args.api, args.form, args.export), indent=2))
 
