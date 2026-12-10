@@ -182,4 +182,5 @@ export const fr = {
   "documents.security.doneChanged": "Le NIP a été modifié.",
   "documents.security.doneRemoved": "La protection par NIP a été retirée. Le document est sécurisé.",
   "documents.security.doneReadmitted": "La personne a été réadmise.",
+  "documents.actions.unlockAgain": "Déverrouiller de nouveau",
 } as const satisfies Translation<typeof en>;

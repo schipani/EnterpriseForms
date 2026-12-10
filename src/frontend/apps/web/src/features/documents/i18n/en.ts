@@ -182,4 +182,5 @@ export const en = {
   "documents.security.doneChanged": "The PIN was changed.",
   "documents.security.doneRemoved": "The PIN protection was removed. The document is Secured.",
   "documents.security.doneReadmitted": "The person was readmitted.",
+  "documents.actions.unlockAgain": "Unlock again",
 } as const satisfies Catalog;

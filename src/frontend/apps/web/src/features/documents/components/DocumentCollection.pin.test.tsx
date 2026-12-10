@@ -14,9 +14,10 @@ globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {
 
 const enqueue = vi.fn();
 const pinApi = { state: vi.fn(), verify: vi.fn() };
+const detail = vi.fn();
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
-  useApi: () => ({ documents: { remove: vi.fn(), get: vi.fn() } }),
+  useApi: () => ({ documents: { remove: vi.fn(), get: detail } }),
   useRuntime: () => ({ uploads: { enqueue, retry: vi.fn(), pause: vi.fn(), cancel: vi.fn(), dismiss: vi.fn() } }),
 }));
 vi.mock("../../jobs", () => ({ useUploadItems: () => [], phaseTone: () => "neutral" }));
@@ -69,5 +70,50 @@ describe("DocumentCollection document security", () => {
     await userEvent.upload(await screen.findByLabelText("Choose files for Evidence"), new File(["x"], "new.pdf", { type: "application/pdf" }));
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  const lockedState = { documentSecurityLevel: "Protected", pinProtectionState: "Active", registrationRevision: 1, canManagePin: false, callerBlocked: false, callerUnlockExpiresOn: null, callerLockedOutUntil: null };
+  const unlockedState = { ...lockedState, callerUnlockExpiresOn: new Date(Date.now() + 600_000).toISOString() };
+
+  it("replacing a locked Protected document unlocks first, then enqueues with no level and no PIN", async () => {
+    pinApi.state.mockResolvedValue(lockedState);
+    pinApi.verify.mockResolvedValue({ unlockExpiresOn: new Date(Date.now() + 600_000).toISOString() });
+    renderCollection([document("a1", "locked.pdf", "Protected")], true);
+    const row = (await screen.findByText("locked.pdf")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: /More actions/ }));
+    await userEvent.click(await screen.findByText("Replace"));
+    await userEvent.upload(screen.getByLabelText("Choose the replacement file for locked.pdf"), new File(["x"], "new.pdf", { type: "application/pdf" }));
+    expect(enqueue).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", { name: "Unlock locked.pdf" });
+    await userEvent.type(within(dialog).getByLabelText(/^PIN/), "482915");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unlock" }));
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(enqueue.mock.calls[0]![1]).toMatchObject({ replacesFileAttachmentId: "a1" });
+    expect(enqueue.mock.calls[0]![2]).toBeUndefined();
+    expect(JSON.stringify(enqueue.mock.calls)).not.toContain("482915");
+  });
+
+  it("replacing an unlocked Protected document enqueues at once, with no level chooser", async () => {
+    pinApi.state.mockResolvedValue(unlockedState);
+    renderCollection([document("a1", "open.pdf", "Protected")], true, { permittedDocumentSecurityLevels: ["Secured", "Protected"], minimumDocumentSecurityLevel: "Secured", defaultDocumentSecurityLevel: "Secured" });
+    const row = (await screen.findByText("open.pdf")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: /More actions/ }));
+    await userEvent.click(await screen.findByText("Replace"));
+    await userEvent.upload(screen.getByLabelText("Choose the replacement file for open.pdf"), new File(["x"], "new.pdf", { type: "application/pdf" }));
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(enqueue.mock.calls[0]![2]).toBeUndefined();
+  });
+
+  it("a version download of a locked Protected document asks for the unlock first", async () => {
+    pinApi.state.mockResolvedValue(lockedState);
+    detail.mockResolvedValue({ result: { document: document("a1", "locked.pdf", "Protected"), versions: [{ fileAttachmentVersionId: "v1", versionNumber: 1, originalFileName: "locked.pdf", detectedContentType: "application/pdf", plaintextSizeBytes: 2048, scanVerdict: "Clean", scannerName: "ClamAV", versionState: "Current", uploadedOn: "2026-11-30T12:00:00Z", isDisposedByRetention: false }] } });
+    renderCollection([document("a1", "locked.pdf", "Protected")]);
+    const row = (await screen.findByText("locked.pdf")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: /More actions/ }));
+    await userEvent.click(await screen.findByText("Versions"));
+    expect(screen.queryByRole("link", { name: "Download v1" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Download v1" }));
+    expect(await screen.findByRole("dialog", { name: "Unlock locked.pdf" })).toBeInTheDocument();
   });
 });
