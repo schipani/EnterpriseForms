@@ -51,6 +51,19 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
   const queryClient = useQueryClient();
   const items = useUploadItems().filter((item) => item.formRecordId === formRecordId && item.fieldDefinitionId === fieldDefinitionId);
   const replaceInput = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // The remove dialogue stays mounted; remember whose row opened it, since the target is cleared before focus is restored.
+  const lastRemoveTarget = useRef<string | null>(null);
+  // A dialogue opened from a row's menu returns focus to that row (WCAG 2.4.3): the menu item that opened it no longer exists, so the
+  // shared Dialog's remembered opener cannot be used. "primary" prefers the row's Unlock or Download button, falling back to its menu.
+  const rowControl = (fileAttachmentId: string, prefer: "menu" | "primary") => (): HTMLElement | null => {
+    const row = listRef.current?.querySelector<HTMLElement>(`li[data-document-id="${CSS.escape(fileAttachmentId)}"]`);
+    const menu = row?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null;
+    if (prefer === "primary") {
+      return row?.querySelector<HTMLElement>('[data-row-actions] > button:not([aria-haspopup="menu"])') ?? menu;
+    }
+    return menu;
+  };
   const [replaceTarget, setReplaceTarget] = useState<DocumentSummaryResponse | null>(null);
   const [rejections, setRejections] = useState<ClientRejection[]>([]);
   const [removeTarget, setRemoveTarget] = useState<DocumentSummaryResponse | null>(null);
@@ -287,7 +300,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
               </Button>
             </div>
           ) : null}
-          <ul aria-label={label} className="flex flex-col divide-y divide-[var(--ui-border)]">
+          <ul ref={listRef} aria-label={label} className="flex flex-col divide-y divide-[var(--ui-border)]">
             {shown.map((row) => {
               const security = securityOf(row, stateOf(row.fileAttachmentId));
               const ready = row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest;
@@ -310,7 +323,12 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
                         : undefined,
                     onHistory: () => setHistoryTarget(row),
                     onSecurity: () => setSecurityTarget(row),
-                    onRemove: canEdit ? () => setRemoveTarget(row) : undefined,
+                    onRemove: canEdit
+                      ? () => {
+                          lastRemoveTarget.current = row.fileAttachmentId;
+                          setRemoveTarget(row);
+                        }
+                      : undefined,
                   }}
                 />
               );
@@ -338,6 +356,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
       <Dialog
         open={removeTarget !== null}
         onOpenChange={(open) => (open ? undefined : setRemoveTarget(null))}
+        returnFocusTo={() => (lastRemoveTarget.current ? rowControl(lastRemoveTarget.current, "menu")() : null)}
         title={removeTarget ? t("documents.remove.title", { fileName: removeTarget.originalFileName }) : t("documents.remove.titleGeneric")}
         description={t("documents.remove.description")}
         locked={remove.isPending}
@@ -372,6 +391,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
           formRecordId={formRecordId}
           fileAttachmentId={securityTarget.fileAttachmentId}
           fileName={securityTarget.originalFileName}
+          returnFocusTo={rowControl(securityTarget.fileAttachmentId, "menu")}
           onClose={() => {
             setSecurityTarget(null);
             refreshAfterUnlock();
@@ -383,6 +403,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
           formRecordId={formRecordId}
           fileAttachmentId={unlockTarget.document.fileAttachmentId}
           fileName={unlockTarget.document.originalFileName}
+          returnFocusTo={historyTarget ? undefined : rowControl(unlockTarget.document.fileAttachmentId, "primary")}
           onClose={() => setUnlockTarget(null)}
           onUnlocked={() => {
             refreshAfterUnlock();
@@ -403,6 +424,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
           security={securityOf(historyTarget, stateOf(historyTarget.fileAttachmentId))}
           onClose={() => setHistoryTarget(null)}
           onDownloadVersion={downloadVersion}
+          returnFocusTo={rowControl(historyTarget.fileAttachmentId, "menu")}
           onUnlock={() => setUnlockTarget({ document: historyTarget, then: "none" })}
         />
       ) : null}

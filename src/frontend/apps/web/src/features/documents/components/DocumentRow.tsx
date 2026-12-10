@@ -117,7 +117,7 @@ export function DocumentRow({ document, security, actions, onUnlockExpired }: { 
   const notReady = document.attachmentLifecycleState !== "Ready";
   const scanProblem = document.scanVerdict !== "Clean" && document.scanVerdict !== "Pending";
   return (
-    <li className="flex items-start gap-3 py-4">
+    <li data-document-id={document.fileAttachmentId} className="flex items-start gap-3 py-4">
       <Glyph icon={icon} className="mt-0.5 h-6 w-6 text-muted" />
       <div className="min-w-0 flex-1">
         <FileName name={name} />
@@ -138,7 +138,7 @@ export function DocumentRow({ document, security, actions, onUnlockExpired }: { 
           </p>
         ) : null}
       </div>
-      <div className="-me-2 -mt-2 flex shrink-0 flex-col items-center sm:me-0 sm:mt-0 sm:flex-row sm:gap-1">
+      <div data-row-actions className="-me-2 -mt-2 flex shrink-0 flex-col items-center sm:me-0 sm:mt-0 sm:flex-row sm:gap-1">
         {actions.onUnlock ? (
           <IconButton label={t("documents.actions.unlockFile", { fileName: name })} onClick={actions.onUnlock}>
             <Glyph icon={LockKeyholeOpen} />

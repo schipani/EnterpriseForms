@@ -14,7 +14,7 @@ import { UnlockDocumentDialog } from "./UnlockDocumentDialog";
  * The state is read through the document's PIN-state endpoint; every command carries its registration revision. Remaining attempts are
  * never shown: the server never discloses them.
  */
-export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileName, onClose }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void }) {
+export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileName, onClose, returnFocusTo }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void; returnFocusTo?: (() => HTMLElement | null) | undefined }) {
   useFormatter();
   const t = useText();
   const pinApi = useDocumentPinApi();
@@ -52,7 +52,7 @@ export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileNam
     </li>
   );
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} title={data && !isProtected ? t("documents.security.dialogTitleSecured") : t("documents.security.dialogTitle")} description={fileName} footer={<Button variant="secondary" onClick={onClose}>{t("documents.security.close")}</Button>}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} returnFocusTo={returnFocusTo} title={data && !isProtected ? t("documents.security.dialogTitleSecured") : t("documents.security.dialogTitle")} description={fileName} footer={<Button variant="secondary" onClick={onClose}>{t("documents.security.close")}</Button>}>
       {state.isPending ? <LoadingBlock label={t("documents.security.loading")} /> : null}
       {state.isError ? <ErrorPanel error={state.error} onRetry={() => void state.refetch()} /> : null}
       {done ? <StatusMessage tone="success" title={done} /> : null}
