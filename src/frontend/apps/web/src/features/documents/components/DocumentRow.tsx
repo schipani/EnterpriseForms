@@ -47,7 +47,9 @@ export function FileName({ name, className = "" }: { name: string; className?: s
         {name}
       </span>
       {clamped || expanded ? (
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-0.5 text-sm underline underline-offset-4">
+        // A standalone control, so at least 24 px high (WCAG 2.5.8); its name carries the file name so each row's toggle is distinct and
+        // starts with the visible words (2.5.3).
+        <button type="button" aria-expanded={expanded} aria-label={expanded ? t("documents.name.showLessFile", { fileName: name }) : t("documents.name.showFullFile", { fileName: name })} onClick={() => setExpanded((value) => !value)} className="mt-0.5 inline-flex min-h-6 items-center text-sm underline underline-offset-4">
           {expanded ? t("documents.name.showLess") : t("documents.name.showFull")}
         </button>
       ) : null}

@@ -1,6 +1,6 @@
 import { uploadFailureText, type UploadItem } from "@enterpriseforms/upload-manager";
 import { Button, FileTypeIcons, IconButton, ProgressBar, fileKindOf, useFormatter } from "@enterpriseforms/ui";
-import { CircleCheck, KeyRound, LoaderCircle, LockKeyholeOpen, Pause, Play, RefreshCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { CircleCheck, FolderOpen, KeyRound, LoaderCircle, LockKeyholeOpen, Pause, Play, RefreshCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useReducer, useRef } from "react";
 import { useText } from "../i18n";
 import { DOCUMENT_PIN_CHANGED, DOCUMENT_PIN_REQUIRED, DOCUMENT_PIN_RULE_CODES } from "../model/documentSecurity";
@@ -19,11 +19,15 @@ export interface ClientRejection {
 /** How a failed upload can be recovered; decided from its stable code and whether this tab still holds its bytes. */
 export type UploadRecovery = "anotherPin" | "pinAgain" | "unlockAgain" | "retry" | "chooseAgain" | "none";
 
+/** Error codes the upload manager records when the server session itself ended, as opposed to a transfer that can be resumed. */
+const TERMINAL_SESSION_CODES = new Set(["Expired", "Cancelled", "Failed"]);
+
 export function recoveryOf(item: UploadItem, canUnlockTarget: boolean): UploadRecovery {
   if (item.phase !== "Failed") {
     return "none";
   }
-  if (!item.hasBytes) {
+  // A session the server ended (expired, cancelled, failed in processing) cannot be resumed: a retry would read the same ended session.
+  if (!item.hasBytes || TERMINAL_SESSION_CODES.has(item.errorCode ?? "")) {
     return "chooseAgain";
   }
   if (item.replacesFileAttachmentId && (item.errorCode === DOCUMENT_PIN_REQUIRED || item.errorCode === DOCUMENT_PIN_CHANGED)) {
@@ -61,6 +65,11 @@ function useTransferEstimates(items: readonly UploadItem[]) {
   const trackers = useRef(new Map<string, TransferTracker>());
   const [, tick] = useReducer((value: number) => value + 1, 0);
   const now = Date.now();
+  for (const id of trackers.current.keys()) {
+    if (!items.some((item) => item.clientUploadId === id)) {
+      trackers.current.delete(id);
+    }
+  }
   for (const item of items) {
     trackers.current.set(item.clientUploadId, observeTransfer(trackers.current.get(item.clientUploadId), item, item.phase === "Transferring" ? Math.max(item.updatedAt, 0) || now : now));
   }
@@ -85,39 +94,47 @@ export function UploadList({ items, rejections, waitingLong, canUnlockTarget, ha
   useFormatter();
   const t = useText();
   const estimate = useTransferEstimates(items);
-  if (items.length === 0 && rejections.length === 0) {
-    return null;
-  }
   const active = items.filter((item) => activePhases.has(item.phase)).length;
-  const failed = items.filter((item) => failedPhases.has(item.phase)).length + rejections.length;
+  const failedNames = [...rejections.map((rejection) => rejection.fileName), ...items.filter((item) => failedPhases.has(item.phase)).map((item) => item.fileName)];
+  const failed = failedNames.length;
   const summary = [active > 0 ? t("documents.uploads.summaryActive", { count: active }) : null, failed > 0 ? t("documents.uploads.summaryFailed", { count: failed }) : null].filter(Boolean).join(" · ");
+  // One polite live region, mounted even while there are no uploads and always the first node, so React keeps it and the first change is
+  // announced (WCAG 4.1.3). It says the counts and which files failed; the visible counts are hidden from screen readers so they are read once.
+  const announcement = [summary, failed > 0 ? t("documents.uploads.failedNames", { fileNames: failedNames.join(", ") }) : null].filter(Boolean).join(". ");
+  const status = (
+    <p role="status" className="sr-only">
+      {announcement}
+    </p>
+  );
+  if (items.length === 0 && rejections.length === 0) {
+    return <>{status}</>;
+  }
   return (
-    <section aria-label={t("documents.uploads.heading")} className="flex flex-col gap-2">
-      <h3 className="flex flex-wrap items-baseline gap-x-2 font-semibold">
-        {t("documents.uploads.heading")}
-        {summary ? (
-          <span aria-hidden="true" className="text-sm font-normal text-muted">
-            {summary}
-          </span>
-        ) : null}
-      </h3>
-      {/* One polite announcement of the counts instead of every row's progress (the visible copy above is hidden from screen readers so it is read once). */}
-      <p role="status" className="sr-only">
-        {summary}
-      </p>
-      <ul className="flex flex-col gap-2">
-        {rejections.map((rejection) => (
-          <FailedCard key={rejection.id} fileName={rejection.fileName} message={rejection.message} onDismiss={() => handlers.onDismissRejection(rejection)} />
-        ))}
-        {items.map((item) =>
-          failedPhases.has(item.phase) ? (
-            <FailedCard key={item.clientUploadId} fileName={item.fileName} size={item.sizeBytes} protectedUpload={item.requestedDocumentSecurityLevel === "Protected"} newVersion={Boolean(item.replacesFileAttachmentId)} message={uploadFailureText(item.errorCode ?? "UPLOAD_FAILED", item.scanVerdict)} recovery={recoveryOf(item, canUnlockTarget(item))} onRecover={(recovery) => handlers.onRecover(item, recovery)} onDismiss={() => handlers.onDismiss(item)} />
-          ) : (
-            <UploadRow key={item.clientUploadId} item={item} estimate={estimate(item)} waitingLong={waitingLong.has(item.clientUploadId)} handlers={handlers} />
-          ),
-        )}
-      </ul>
-    </section>
+    <>
+      {status}
+      <section aria-label={t("documents.uploads.heading")} className="flex flex-col gap-2">
+        <h3 className="flex flex-wrap items-baseline gap-x-2 font-semibold">
+          {t("documents.uploads.heading")}
+          {summary ? (
+            <span aria-hidden="true" className="text-sm font-normal text-muted">
+              {summary}
+            </span>
+          ) : null}
+        </h3>
+        <ul className="flex flex-col gap-2">
+          {rejections.map((rejection) => (
+            <FailedCard key={rejection.id} fileName={rejection.fileName} message={rejection.message} onDismiss={() => handlers.onDismissRejection(rejection)} />
+          ))}
+          {items.map((item) =>
+            failedPhases.has(item.phase) ? (
+              <FailedCard key={item.clientUploadId} fileName={item.fileName} size={item.sizeBytes} protectedUpload={item.requestedDocumentSecurityLevel === "Protected"} newVersion={Boolean(item.replacesFileAttachmentId)} message={uploadFailureText(item.errorCode ?? "UPLOAD_FAILED", item.scanVerdict)} recovery={recoveryOf(item, canUnlockTarget(item))} onRecover={(recovery) => handlers.onRecover(item, recovery)} onDismiss={() => handlers.onDismiss(item)} />
+            ) : (
+              <UploadRow key={item.clientUploadId} item={item} estimate={estimate(item)} waitingLong={waitingLong.has(item.clientUploadId)} handlers={handlers} />
+            ),
+          )}
+        </ul>
+      </section>
+    </>
   );
 }
 
@@ -216,9 +233,12 @@ function UploadRow({ item, estimate, waitingLong, handlers }: { item: UploadItem
         </div>
       ) : null}
       {item.phase === "Ready" && waitingLong ? (
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <Button variant="secondary" size="sm" icon={RefreshCw} onClick={handlers.onRefreshList}>
             {t("documents.uploads.refreshList")}
+          </Button>
+          <Button variant="ghost" size="sm" aria-label={t("documents.uploads.removeFromListFile", { fileName: name })} onClick={() => handlers.onDismiss(item)}>
+            {t("documents.uploads.removeFromList")}
           </Button>
         </div>
       ) : null}
@@ -230,7 +250,7 @@ function UploadRow({ item, estimate, waitingLong, handlers }: { item: UploadItem
 function FailedCard({ fileName, size, message, protectedUpload, newVersion, recovery = "none", onRecover, onDismiss }: { fileName: string; size?: number; message: string; protectedUpload?: boolean; newVersion?: boolean; recovery?: UploadRecovery; onRecover?: (recovery: UploadRecovery) => void; onDismiss: () => void }) {
   const t = useText();
   const recoveryButton =
-    recovery === "anotherPin" ? { label: t("documents.uploads.choosePin"), icon: KeyRound } : recovery === "pinAgain" ? { label: t("documents.uploads.enterPin"), icon: KeyRound } : recovery === "unlockAgain" ? { label: t("documents.actions.unlockAgain"), icon: LockKeyholeOpen } : recovery === "retry" ? { label: t("documents.uploads.tryAgain"), icon: RefreshCw } : null;
+    recovery === "anotherPin" ? { label: t("documents.uploads.choosePin"), icon: KeyRound } : recovery === "pinAgain" ? { label: t("documents.uploads.enterPin"), icon: KeyRound } : recovery === "unlockAgain" ? { label: t("documents.actions.unlockAgain"), icon: LockKeyholeOpen } : recovery === "retry" ? { label: t("documents.uploads.tryAgain"), icon: RefreshCw } : recovery === "chooseAgain" ? { label: t("documents.uploads.chooseFile"), icon: FolderOpen } : null;
   return (
     <li className="rounded-control border border-line bg-surface p-3">
       <div className="flex items-start gap-3">

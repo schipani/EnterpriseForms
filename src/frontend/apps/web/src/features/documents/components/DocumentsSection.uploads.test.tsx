@@ -115,4 +115,20 @@ describe("Documents section uploads", () => {
     expect(list).not.toHaveTextContent("plain.pdf");
     expect(screen.getByRole("button", { name: "Filter: Protected" })).toBeInTheDocument();
   });
+  it("an upload whose server session ended offers to choose the file again, not a retry that would read the same session", async () => {
+    items = [item({ phase: "Failed", errorCode: "Expired", errorDetail: "x" })];
+    renderSection([]);
+    const card = (await screen.findByText("report.pdf")).closest("li")!;
+    expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Choose the file again" }));
+    expect(uploads.dismiss).toHaveBeenCalledWith("c1");
+    expect(uploads.retry).not.toHaveBeenCalled();
+  });
+
+  it("announces which files failed in the single live region", async () => {
+    items = [item({ phase: "Failed", errorCode: "UPLOAD_FAILED", errorDetail: "x" })];
+    renderSection([]);
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("1 failed. Upload failed: report.pdf");
+  });
 });

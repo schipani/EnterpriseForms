@@ -10,10 +10,15 @@ import type { UploadItem } from "@enterpriseforms/upload-manager";
  *   speed and the estimate starts again after the transfer resumes.
  * - A restart (fewer acknowledged bytes than before, as after a new session) also starts again.
  * - Nothing is shown until there is enough evidence: two acknowledgements and at least `MINIMUM_EVIDENCE_MS` of active transfer.
- * - A transfer with no acknowledgement for `STALL_MS` is reported as stalled instead of showing a stale estimate.
+ * - A transfer is reported as stalled instead of showing a stale estimate when no acknowledgement arrives for `STALL_MS`, or for three
+ *   times the time one chunk takes at the measured speed when that is longer (a slow link with 4 MB chunks is slow, not stalled); before
+ *   the first acknowledgement, after `FIRST_ACK_STALL_MS`.
+ * - Acknowledgements closer together than `MINIMUM_SAMPLE_MS` are merged into the next sample, so one burst cannot show an absurd speed.
  */
 export const MINIMUM_EVIDENCE_MS = 2_000;
 export const STALL_MS = 15_000;
+export const FIRST_ACK_STALL_MS = 60_000;
+export const MINIMUM_SAMPLE_MS = 250;
 const SMOOTHING_WINDOW_MS = 5_000;
 
 export interface TransferTracker {
@@ -40,7 +45,10 @@ export function observeTransfer(previous: TransferTracker | undefined, item: Pic
   if (item.transferredBytes === previous.lastBytes) {
     return previous;
   }
-  const elapsed = Math.max(1, at - previous.lastAt);
+  if (at - previous.lastAt < MINIMUM_SAMPLE_MS) {
+    return previous;
+  }
+  const elapsed = at - previous.lastAt;
   const instant = ((item.transferredBytes - previous.lastBytes) * 1000) / elapsed;
   const weight = 1 - Math.exp(-elapsed / SMOOTHING_WINDOW_MS);
   return {
@@ -53,12 +61,20 @@ export function observeTransfer(previous: TransferTracker | undefined, item: Pic
   };
 }
 
-export function estimateOf(tracker: TransferTracker | undefined, item: Pick<UploadItem, "phase" | "transferredBytes" | "sizeBytes">, now: number): TransferEstimate {
+export function estimateOf(tracker: TransferTracker | undefined, item: Pick<UploadItem, "phase" | "transferredBytes" | "sizeBytes" | "chunkCount">, now: number): TransferEstimate {
   if (!tracker || item.phase !== "Transferring") {
     return { kind: "none" };
   }
-  if (tracker.samples > 0 && now - tracker.lastAt > STALL_MS) {
-    return { kind: "stalled" };
+  const quiet = now - tracker.lastAt;
+  if (tracker.samples === 0 || !tracker.bytesPerSecond || tracker.bytesPerSecond <= 0) {
+    if (quiet > FIRST_ACK_STALL_MS) {
+      return { kind: "stalled" };
+    }
+  } else {
+    const chunkBytes = item.chunkCount && item.chunkCount > 0 ? item.sizeBytes / item.chunkCount : item.sizeBytes;
+    if (quiet > Math.max(STALL_MS, (3 * chunkBytes * 1000) / tracker.bytesPerSecond)) {
+      return { kind: "stalled" };
+    }
   }
   if (tracker.samples < 2 || tracker.activeMs < MINIMUM_EVIDENCE_MS || !tracker.bytesPerSecond || tracker.bytesPerSecond <= 0) {
     return { kind: "none" };

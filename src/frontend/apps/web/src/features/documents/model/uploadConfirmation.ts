@@ -18,6 +18,17 @@ export function confirmedInRecord(item: UploadItem, documents: readonly Document
   return Number(document.currentVersionNumber) >= Number(item.versionNumber ?? 1);
 }
 
+/**
+ * Whether a finished upload no longer needs its row: confirmed in the record, or its document is listed but was removed since (by this
+ * person or someone else). Without the second case a remount would bring back a row waiting forever for a document that is gone.
+ */
+export function settledInRecord(item: UploadItem, documents: readonly DocumentSummaryResponse[]): boolean {
+  if (confirmedInRecord(item, documents)) {
+    return true;
+  }
+  return item.phase === "Ready" && Boolean(item.fileAttachmentId) && documents.some((candidate) => candidate.fileAttachmentId === item.fileAttachmentId && candidate.attachmentLifecycleState === "Removed");
+}
+
 /** The delay before the next projection re-read while a finished upload is not listed yet: 1, 2, 4, 8, then every 15 seconds. */
 export function confirmationBackoffMs(attempt: number): number {
   return Math.min(15_000, 1_000 * 2 ** Math.max(0, attempt));
