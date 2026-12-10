@@ -33,10 +33,10 @@ export function DocumentSecuritySection({ settings, canDesign, onChange }: { set
   const update = (next: DocumentSecuritySettings) => onChange(normalizeDocumentSecurity(next));
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm font-semibold">{t("designerDocSec.title")}</p>
-      <p className="text-sm text-muted">{t("designerDocSec.intro")}</p>
+      <p className="text-sm font-semibold">{t("designerDocSec.settings.title")}</p>
+      <p className="text-sm text-muted">{t("designerDocSec.settings.intro")}</p>
       <CheckboxGroup
-        legend={t("designerDocSec.permitted")}
+        legend={t("designerDocSec.settings.permitted")}
         columns={1}
         options={DOCUMENT_SECURITY_LEVELS.map((level) => {
           const permitted = current.permittedDocumentSecurityLevels.includes(level);
@@ -46,7 +46,7 @@ export function DocumentSecuritySection({ settings, canDesign, onChange }: { set
             label: t(`designerDocSec.level.${level}`),
             checked: permitted,
             disabled: !canDesign || (!offered && !permitted) || rank(level) < rank(current.minimumDocumentSecurityLevel),
-            helpText: !offered && !permitted ? t("designerDocSec.protectedUnavailable") : t(`designerDocSec.levelHelp.${level}`),
+            helpText: !offered ? t("designerDocSec.settings.protectedUnavailable") : t(`designerDocSec.levelHelp.${level}`),
           };
         })}
         onCheckedChange={(value, checked) => {
@@ -56,23 +56,23 @@ export function DocumentSecuritySection({ settings, canDesign, onChange }: { set
         }}
       />
       <Select
-        label={t("designerDocSec.minimum")}
+        label={t("designerDocSec.settings.minimum")}
         value={current.minimumDocumentSecurityLevel}
         disabled={!canDesign}
         options={DOCUMENT_SECURITY_LEVELS.filter((level) => available.includes(level) || level === current.minimumDocumentSecurityLevel).map((level) => ({ value: level, label: t(`designerDocSec.level.${level}`) }))}
         onValueChange={(value) => update({ ...current, minimumDocumentSecurityLevel: value as DocumentSecurityLevel })}
-        helpText={t("designerDocSec.minimumHelp")}
+        helpText={t("designerDocSec.settings.minimumHelp")}
       />
       <Select
-        label={t("designerDocSec.default")}
+        label={t("designerDocSec.settings.default")}
         value={current.defaultDocumentSecurityLevel}
         disabled={!canDesign}
         options={current.permittedDocumentSecurityLevels.map((level) => ({ value: level, label: t(`designerDocSec.level.${level}`) }))}
         onValueChange={(value) => update({ ...current, defaultDocumentSecurityLevel: value as DocumentSecurityLevel })}
-        helpText={t("designerDocSec.defaultHelp")}
+        helpText={t("designerDocSec.settings.defaultHelp")}
       />
-      <StatusMessage tone="info" announce={false} title={t("designerDocSec.existingNote")}>
-        <p className="text-sm">{t("designerDocSec.looseningNote")}</p>
+      <StatusMessage tone="info" announce={false} title={t("designerDocSec.settings.existingNote")}>
+        <p className="text-sm">{t("designerDocSec.settings.looseningNote")}</p>
       </StatusMessage>
     </div>
   );
