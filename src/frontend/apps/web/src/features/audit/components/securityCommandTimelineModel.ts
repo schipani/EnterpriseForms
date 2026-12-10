@@ -32,6 +32,11 @@ export const TIMELINE_COMMAND_KINDS = [
   "UpdateMandatoryPolicy",
   // BL-DOCSEC-01 DS-1: the organization document security policy (previous and new levels; never the step-up evidence).
   "UpdateDocumentSecurityPolicy",
+  // BL-DOCSEC-01 DS-2a: the owner's document PIN commands (the document, its level and revisions; never the PIN or step-up evidence).
+  "ProtectDocument",
+  "ChangeDocumentPin",
+  "UnprotectDocument",
+  "ReadmitDocumentPinUser",
   "ReclassifyField",
   "PublishFormSecurityRevision",
   "ApproveFieldSearch",

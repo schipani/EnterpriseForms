@@ -167,6 +167,9 @@
       "path": "docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md"
     },
     {
+      "path": "docs/delivery/PB11_DEPENDENCY_REVIEW_NOBLE_HASHES_2_4_0.md"
+    },
+    {
       "path": "src/frontend/packages/i18n/GLOSSARY.md",
       "skipEmphasis": true,
       "tableColumns": [
