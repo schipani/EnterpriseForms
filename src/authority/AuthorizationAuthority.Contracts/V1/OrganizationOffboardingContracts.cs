@@ -105,7 +105,9 @@ public sealed record OffboardingApprovalView(Guid ApprovalId, string Stage, Guid
 /// and that evidence is verified. <c>RetainedVersionEvidence</c> is <c>AuthorityVerified</c>, <c>NotVerified</c> (a disposition is refused
 /// with <c>OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED</c>) or <c>NotEvaluatedInPreview</c>. <c>Stored</c> false means the Authority
 /// computed it for display only. <c>RecordValueHistory*</c> count the superseded content revisions destroyed without transfer (an export
-/// carries no record history). <c>InventoryJson</c> is the canonical JSON the digest covers.
+/// carries no record history). <c>InventoryJson</c> is the canonical JSON the digest covers. <c>FullFidelityPreservation</c> (re-review N2) is
+/// true only when <c>ExportFidelity</c> is <c>Full</c> and <c>DestroyedWithoutTransferCount</c> is zero: a <c>Full</c> export whose
+/// disposition destroys value history or deleted-record content without transfer is not a full-fidelity preservation.
 /// </summary>
 public sealed record OffboardingExclusionInventoryView(
     string InventoryKind,
@@ -127,7 +129,8 @@ public sealed record OffboardingExclusionInventoryView(
     int? IncludedRetainedVersionCount = null,
     int? WithheldRetainedVersionCount = null,
     int RecordValueHistoryRecordCount = 0,
-    int RecordValueHistoryRevisionCount = 0);
+    int RecordValueHistoryRevisionCount = 0,
+    bool FullFidelityPreservation = false);
 
 /// <remarks>
 /// BL-DOCSEC-01 DS-2a (C-255, review B2): <c>OpenStageInventory</c> is the inventory the approvers of the open stage review before approving:
@@ -190,6 +193,11 @@ public sealed record OffboardingDecisionRequest(
     bool? AcknowledgeDestructionWithoutTransfer = null,
     string? AcknowledgedExclusionInventorySha256 = null);
 
+/// <remarks>
+/// BL-DOCSEC-01 DS-2a re-review N1: <c>InvalidatedApprovalIds</c> lists the open approvals this decision invalidated because the statement they
+/// signed no longer holds (for Verify and Freeze, another verification preview: the organization changed between two approvals). Their
+/// operators can approve the current statement. Empty or absent when none.
+/// </remarks>
 public sealed record OffboardingDecisionResponse(
     bool DryRun,
     bool Eligible,
@@ -205,7 +213,8 @@ public sealed record OffboardingDecisionResponse(
     OffboardingCaseDetail? Case,
     string? ArchiveState,
     Guid CorrelationId,
-    OffboardingExclusionInventoryView? StageInventory = null);
+    OffboardingExclusionInventoryView? StageInventory = null,
+    IReadOnlyList<Guid>? InvalidatedApprovalIds = null);
 
 public static class OffboardingDecisions
 {

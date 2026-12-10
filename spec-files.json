@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md",
-      "sha256": "c2ed6480677a6050f7b9d80d89bd587afa047c1ef7c72a55aa94be7ea1486950",
-      "bytes": 21835
+      "sha256": "94646d77e61ecdf7bc4ed42f0ee8f6d8a101d6dbc01828cd9116dbf9a86cc7e7",
+      "bytes": 23201
     },
     {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
@@ -454,8 +454,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "e781c46fdd6aa3e32c3c17f092a28055651fd32b1c7dedd5b07049368c22c145",
-      "bytes": 223753
+      "sha256": "46cc5b0fc5c03e547b5c138f5a171a493248cf02ed1a3bdd258442af5a690de0",
+      "bytes": 224367
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",

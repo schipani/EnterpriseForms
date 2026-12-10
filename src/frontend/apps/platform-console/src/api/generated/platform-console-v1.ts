@@ -919,6 +919,7 @@ export interface components {
             /** Format: uuid */
             correlationId: string;
             stageInventory?: null | components["schemas"]["OffboardingExclusionInventoryView"];
+            invalidatedApprovalIds?: null | string[];
         };
         OffboardingExclusionInventoryView: {
             inventoryKind: string;
@@ -960,6 +961,8 @@ export interface components {
              * @default 0
              */
             recordValueHistoryRevisionCount: number | string;
+            /** @default false */
+            fullFidelityPreservation: boolean;
         };
         OffboardingListItem: {
             /** Format: uuid */

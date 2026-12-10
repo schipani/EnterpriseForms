@@ -501,7 +501,11 @@ public static class OffboardingExclusionInventory
     }
 }
 
-/// <summary>BL-DOCSEC-01 DS-2a: the counts and classifications of an exclusion inventory (no identifiers).</summary>
+/// <summary>
+/// BL-DOCSEC-01 DS-2a: the counts and classifications of an exclusion inventory (no identifiers). Re-review N2: <see cref="FullFidelityPreservation"/>
+/// is true only when the export fidelity is <c>Full</c> and nothing is destroyed without transfer (value history or deleted-record content
+/// destroyed makes it false); every place that claims preservation (receipt, statements, view) uses it.
+/// </summary>
 public sealed record OffboardingInventorySummary(
     string InventoryKind,
     string ExportFidelity,
@@ -520,4 +524,11 @@ public sealed record OffboardingInventorySummary(
     int? IncludedRetainedVersionCount = null,
     int? WithheldRetainedVersionCount = null,
     int RecordValueHistoryRecordCount = 0,
-    int RecordValueHistoryRevisionCount = 0);
+    int RecordValueHistoryRevisionCount = 0)
+{
+    public bool FullFidelityPreservation => IsFullFidelityPreservation(ExportFidelity, DestroyedWithoutTransferCount);
+
+    /// <summary>The coordinator's rule (re-review N2): <c>Full</c> fidelity and zero items destroyed without transfer.</summary>
+    public static bool IsFullFidelityPreservation(string? exportFidelity, int destroyedWithoutTransferCount) =>
+        exportFidelity == OffboardingExclusionInventory.FullFidelity && destroyedWithoutTransferCount == 0;
+}

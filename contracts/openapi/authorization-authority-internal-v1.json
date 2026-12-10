@@ -14159,6 +14159,16 @@
                 "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
               }
             ]
+          },
+          "invalidated_approval_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -14474,6 +14484,10 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "full_fidelity_preservation": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

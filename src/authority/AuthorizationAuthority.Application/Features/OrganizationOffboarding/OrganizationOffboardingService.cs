@@ -677,6 +677,7 @@ public sealed partial class OrganizationOffboardingService(
                 evidence_sha256 = Convert.ToHexStringLower(evidence.EvidenceSha256),
                 approval_assurance = platformPolicy.Assurance,
                 detail = outcome.Detail,
+                invalidated_approvals = outcome.InvalidatedIds,
                 correlation_id = correlationId,
             }, PlatformStateDelta.Offboarding([offboardingCase], outcome.Approvals, [use]), c.Now);
             AuditJournal.Append(scope, state, outcome.EventKind, new
@@ -688,6 +689,7 @@ public sealed partial class OrganizationOffboardingService(
                 outcome = outcome.Outcome,
                 state = offboardingCase.OffboardingStateName,
                 detail = outcome.Detail,
+                invalidated_approvals = outcome.InvalidatedIds,
                 correlation_id = correlationId,
             }, clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -696,7 +698,7 @@ public sealed partial class OrganizationOffboardingService(
             var reuse = stage is not null && NextStage(offboardingCase) == stage ? c.StageInventory : null;
             var detail = await DetailAsync(scope, state, offboardingCase, me, correlationId, cancellationToken, input.ExportJobId, reuse).ConfigureAwait(false);
             response = new OffboardingDecisionResponse(false, true, null, null, caseId, offboardingCase.OrganizationId, decision, stage, plan.StatementJson, plan.StatementSha256, outcome.Outcome, detail, null, correlationId,
-                c.StageInventory);
+                c.StageInventory, outcome.InvalidatedIds);
         }
 
         if (alert is not null)
@@ -1057,6 +1059,8 @@ public sealed partial class OrganizationOffboardingService(
                 record_value_history_revision_count = inventory?.RecordValueHistoryRevisionCount,
                 organization_deleted_record_count = inventory?.OrganizationDeletedRecordCount,
                 destroyed_without_transfer_count = inventory?.DestroyedWithoutTransferCount,
+                // Re-review N2: a full-fidelity preservation only when the fidelity is Full and nothing is destroyed without transfer.
+                full_fidelity_preservation = inventory?.FullFidelityPreservation,
                 destruction_acknowledgement_required = acknowledgementRequired,
             },
             // BL-DOCSEC-01 DS-2a (C-255, review B2): Verify and Freeze bind the preview the approvers reviewed (digest and counts), labelled as a
@@ -1127,7 +1131,11 @@ public sealed partial class OrganizationOffboardingService(
         return export;
     }
 
-    private sealed record Applied(string Outcome, string EventKind, object Detail, List<OrganizationOffboardingApproval> Approvals, SecurityAlert? Alert);
+    /// <param name="Invalidated">Re-review N1: the open approvals this decision invalidated because their statement no longer holds (reported in the response, the journal and the audit).</param>
+    private sealed record Applied(string Outcome, string EventKind, object Detail, List<OrganizationOffboardingApproval> Approvals, SecurityAlert? Alert, List<OrganizationOffboardingApproval>? Invalidated = null)
+    {
+        public List<Guid> InvalidatedIds => [.. (Invalidated ?? []).Select(a => a.OrganizationOffboardingApprovalId)];
+    }
 
     private async Task<Applied> ApplyAsync(DecisionContext c, Plan plan, VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
     {
@@ -1138,10 +1146,10 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingDecisions.Approve:
             {
                 var stage = c.Stage!;
-                var (recorded, valid, touched) = await RecordApprovalAsync(c, stage, plan, evidence, cancellationToken).ConfigureAwait(false);
+                var (recorded, valid, touched, superseded) = await RecordApprovalAsync(c, stage, plan, evidence, cancellationToken).ConfigureAwait(false);
                 if (!recorded)
                 {
-                    return new Applied("ApprovalRecorded", "OffboardingApprovalRecorded", new { stage, valid_approvals = valid.Count, required_approvals = OffboardingStages.RequiredApprovals(stage) }, touched, null);
+                    return new Applied("ApprovalRecorded", "OffboardingApprovalRecorded", new { stage, valid_approvals = valid.Count, required_approvals = OffboardingStages.RequiredApprovals(stage) }, touched, null, superseded);
                 }
 
                 var effect = await CompleteStageAsync(c, stage, plan, valid, cancellationToken).ConfigureAwait(false);
@@ -1162,7 +1170,7 @@ public sealed partial class OrganizationOffboardingService(
                 return new Applied("StageCompleted", "Offboarding" + stage + "Completed", effect, touched,
                     new SecurityAlert("Offboarding" + stage + "Completed", stage is OffboardingStages.Freeze or OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition ? "Critical" : "High",
                         offboardingCase.OrganizationId, offboardingCase.OrganizationOffboardingCaseId, offboardingCase.RevocationSecurityCommandId,
-                        $"offboarding stage {stage} completed for organization {offboardingCase.OrganizationId} (state {offboardingCase.OffboardingStateName}, {platformPolicy.Assurance})", c.CorrelationId));
+                        $"offboarding stage {stage} completed for organization {offboardingCase.OrganizationId} (state {offboardingCase.OffboardingStateName}, {platformPolicy.Assurance})", c.CorrelationId), superseded);
             }
 
             case OffboardingDecisions.Withdraw:
@@ -1206,10 +1214,10 @@ public sealed partial class OrganizationOffboardingService(
                 if (offboardingCase.OffboardingFrozenOn is not null)
                 {
                     // C17 review m1: releasing a tenant-wide fence needs two distinct operators over the same statement.
-                    var (recorded, valid, touched) = await RecordApprovalAsync(c, OffboardingStages.Cancel, plan, evidence, cancellationToken).ConfigureAwait(false);
+                    var (recorded, valid, touched, superseded) = await RecordApprovalAsync(c, OffboardingStages.Cancel, plan, evidence, cancellationToken).ConfigureAwait(false);
                     if (!recorded)
                     {
-                        return new Applied("CancelApprovalRecorded", "OffboardingCancelApprovalRecorded", new { valid_approvals = valid.Count, required_approvals = 2 }, touched, null);
+                        return new Applied("CancelApprovalRecorded", "OffboardingCancelApprovalRecorded", new { valid_approvals = valid.Count, required_approvals = 2 }, touched, null, superseded);
                     }
 
                     cancelApprovals = valid;
@@ -1245,8 +1253,8 @@ public sealed partial class OrganizationOffboardingService(
     /// Records the operator's approval of <paramref name="stage"/> (stale approvals of suspended operators invalidated). Complete when the
     /// required number of distinct active operators approved this exact statement; those approvals are then consumed.
     /// </summary>
-    private static async Task<(bool Complete, List<OrganizationOffboardingApproval> Valid, List<OrganizationOffboardingApproval> Touched)> RecordApprovalAsync(DecisionContext c, string stage, Plan plan,
-        VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
+    private static async Task<(bool Complete, List<OrganizationOffboardingApproval> Valid, List<OrganizationOffboardingApproval> Touched, List<OrganizationOffboardingApproval> Superseded)> RecordApprovalAsync(
+        DecisionContext c, string stage, Plan plan, VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
     {
         var now = c.Now;
         var active = await ActiveOperatorIdsAsync(c.Scope, cancellationToken).ConfigureAwait(false);
@@ -1259,10 +1267,19 @@ public sealed partial class OrganizationOffboardingService(
 
         // BL-DOCSEC-01 DS-2a (C-255): an approval given before C-255 (statement schema 1) never counts again, and an open AuthorizeDisposition
         // approval bound to other disposition evidence was given against evidence that no longer holds: both are invalidated.
-        foreach (var stale in c.Approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid && !touched.Contains(a)
-                     && (a.ApprovalStatementSchemaVersion != OffboardingStatementSchemas.Current
-                         || (stage == OffboardingStages.AuthorizeDisposition && a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && plan.DispositionEvidenceSha256 is not null
-                             && (a.BoundDispositionEvidenceSha256 is null || !a.BoundDispositionEvidenceSha256.AsSpan().SequenceEqual(plan.DispositionEvidenceSha256))))))
+        // Re-review N1: an open Verify or Freeze approval whose statement differs from this one was given against another verification preview
+        // (the organization is still live before the freeze, so an edit between two approvals changes the preview). It can never combine with
+        // this approval, and it would keep its operator from approving the current preview ("already approved"), so it is invalidated too; its
+        // operator can approve the current preview.
+        var statementSha = Convert.FromHexString(plan.StatementSha256);
+        var superseded = c.Approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid && !touched.Contains(a)
+                && (a.ApprovalStatementSchemaVersion != OffboardingStatementSchemas.Current
+                    || (stage == OffboardingStages.AuthorizeDisposition && a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && plan.DispositionEvidenceSha256 is not null
+                        && (a.BoundDispositionEvidenceSha256 is null || !a.BoundDispositionEvidenceSha256.AsSpan().SequenceEqual(plan.DispositionEvidenceSha256)))
+                    || (stage is OffboardingStages.Verify or OffboardingStages.Freeze && plan.Preview is not null && a.OffboardingStageName == stage
+                        && !a.ApprovalStatementSha256.AsSpan().SequenceEqual(statementSha))))
+            .ToList();
+        foreach (var stale in superseded)
         {
             Close(stale, OnboardingApprovalStates.Invalidated, PlatformApprovalClosureReasons.RequestChanged, now);
             touched.Add(stale);
@@ -1293,7 +1310,7 @@ public sealed partial class OrganizationOffboardingService(
             .Append(approval).ToList();
         if (valid.Select(a => a.PlatformOperatorId).Distinct().Count() < OffboardingStages.RequiredApprovals(stage))
         {
-            return (false, valid, touched);
+            return (false, valid, touched, superseded);
         }
 
         foreach (var consumed in valid)
@@ -1305,7 +1322,7 @@ public sealed partial class OrganizationOffboardingService(
             }
         }
 
-        return (true, valid, touched);
+        return (true, valid, touched, superseded);
     }
 
     private static async Task<object> CompleteStageAsync(DecisionContext c, string stage, Plan plan, List<OrganizationOffboardingApproval> approvals, CancellationToken cancellationToken)
@@ -1589,7 +1606,8 @@ public sealed partial class OrganizationOffboardingService(
         var exportBlock = new { export_job_id = c.ExportJobId, manifest_sha256 = c.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.ExportManifestSha256), exported_on = c.OffboardingExportedOn };
 
         // BL-DOCSEC-01 DS-2a (OD-DS-11c, C-255): a case with a bound exclusion inventory states the export's fidelity from it (Full only when
-        // nothing was withheld or excluded and the retained-version evidence was verified; never "full fidelity preservation" otherwise), its
+        // nothing was withheld or excluded and the retained-version evidence was verified), whether it is a full-fidelity preservation (re-review
+        // N2: Full and nothing destroyed without transfer, so value history or deleted-record content destroyed makes it false), its
         // retained-version evidence state, the withheld document versions (identifiers, level, registration revision and reason), the counts
         // of what was destroyed without transfer, the inventory digest and how the destruction was acknowledged (by both AuthorizeDisposition
         // operators, or not required). A case disposed before C-255 keeps the earlier form: a partial package is labelled Partial with the
@@ -1601,7 +1619,7 @@ public sealed partial class OrganizationOffboardingService(
                 exportBlock.manifest_sha256,
                 exportBlock.exported_on,
                 export_fidelity = exported.Fidelity,
-                full_fidelity_preservation = exported.Fidelity == OffboardingExclusionInventory.FullFidelity,
+                full_fidelity_preservation = OffboardingInventorySummary.IsFullFidelityPreservation(exported.Fidelity, exported.DestroyedWithoutTransferCount),
                 retained_version_evidence = exported.RetainedVersionEvidence,
                 document_fidelity = exported.WithheldDocuments.Count > 0 ? ExportManifestJsonV1.PartialFidelity : null,
                 withheld_document_count = exported.WithheldDocuments.Count,
@@ -2156,7 +2174,7 @@ public sealed partial class OrganizationOffboardingService(
         return new OffboardingExclusionInventoryView(s.InventoryKind, Convert.ToHexStringLower(sha256), stored, s.ExportFidelity, s.IncludedRecordCount, s.IncludedDocumentVersionCount,
             s.WithheldProtectedDocumentCount, s.WithheldProtectedDocumentVersionCount, s.ExcludedChallengedRecordCount, s.QuarantinedRecordCount, s.UnexportableDocumentVersionCount,
             s.OrganizationDeletedRecordCount, s.DestroyedWithoutTransferCount, s.DestructionAcknowledgementRequired, s.RetainedVersionEvidence, json,
-            s.IncludedRetainedVersionCount, s.WithheldRetainedVersionCount, s.RecordValueHistoryRecordCount, s.RecordValueHistoryRevisionCount);
+            s.IncludedRetainedVersionCount, s.WithheldRetainedVersionCount, s.RecordValueHistoryRecordCount, s.RecordValueHistoryRevisionCount, s.FullFidelityPreservation);
     }
 
     private static List<OrganizationOffboardingApproval> CloseOpenApprovals(List<OrganizationOffboardingApproval> approvals, string reason, DateTimeOffset now)

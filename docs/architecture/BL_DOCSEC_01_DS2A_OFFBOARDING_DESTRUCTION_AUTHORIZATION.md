@@ -20,7 +20,18 @@ without anyone acknowledging that it was never transferred. C-255 closes that ga
    in the review (dry run) response (`stageInventory`). The Verify and Freeze statements bind the preview's digest and counts, labelled as
    a preview (`verification_preview`): it authorizes no destruction, and a statement signed against one preview is refused once the
    preview changes. The Export statement binds the binding inventory.
-2. A partial export is never presented as full fidelity: the inventory, the operator statements and the receipt say `Partial`. While the
+
+   **Freeze on a live organization (re-review N1).** Before the freeze the organization still accepts edits, so the preview can change
+   between the two Freeze approvals. When an approval is recorded against a different statement (another preview) than an open approval of
+   the same stage, the open approval is invalidated (`Invalidated`, `RequestChanged`); the decision response lists it
+   (`invalidatedApprovalIds`) and the platform journal and organization audit bodies name it (`invalidated_approvals`). Its operator can then
+   approve the current preview. Operators may ask the organization to pause edits while they verify and freeze, so that both approvals
+   review the same preview; nothing enforces that before the freeze.
+2. A partial export is never presented as full fidelity: the inventory, the operator statements and the receipt say `Partial`. A
+   **full-fidelity preservation** (re-review N2) is claimed only when the fidelity is `Full` **and** nothing is destroyed without transfer
+   (`full_fidelity_preservation` = `Full` and `destroyed_without_transfer` = 0): value history or deleted-record content destroyed without
+   transfer makes it false. The receipt, the Export, AuthorizeDisposition and Complete statements (`exclusion_inventory`) and the inventory
+   view (`fullFidelityPreservation`) apply the same rule. While the
    Authority has not verified the export's retained-version evidence (review B1), the fidelity is `Unverified`, never `Full`, and nothing
    is bound or destroyed: Export and AuthorizeDisposition are refused with `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED` (the review
    still shows the inventory) and the execution-time revalidation refuses every case-backed disposition.
@@ -158,7 +169,7 @@ detail or the inventory.
 
 For a case with a stored binding inventory, the receipt's `export` block is derived from that inventory and the bound approvals, never from
 the export row (review minor 2): `export_fidelity` (`Full`, `Partial` or `Unverified`), `full_fidelity_preservation` (true only for
-`Full`), `retained_version_evidence`, the withheld documents and counts, `excluded_challenged_record_count`,
+`Full` with nothing destroyed without transfer, re-review N2), `retained_version_evidence`, the withheld documents and counts, `excluded_challenged_record_count`,
 `record_value_history_revision_count`, `organization_deleted_record_count`, `destroyed_without_transfer_count`,
 `exclusion_inventory_sha256` and `destruction_acknowledgement`: `AcknowledgedByTwoOperators` when at least two distinct bound approvals
 acknowledged the stored digest, `NotRequired` when nothing was destroyed without transfer. Before Complete the Authority verifies the stored
@@ -204,7 +215,8 @@ Error codes (en-CA and fr-CA catalogue entries, `be-text-codes.md`): `OFFBOARDIN
 `OFFBOARDING_EXCLUSION_INVENTORY_CHANGED`, `OFFBOARDING_EXCLUSION_EVIDENCE_UNAVAILABLE`, `OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED`,
 `OFFBOARDING_ACKNOWLEDGED_INVENTORY_MISMATCH`, `OFFBOARDING_INVENTORY_LIMIT_EXCEEDED`. Invalidation codes: `LEGAL_HOLDS_REEVALUATED`,
 `DISPOSITION_EVIDENCE_MISSING`, `DISPOSITION_EVIDENCE_MISMATCH`. Evidence states: `NotBound`, `Current`, `Invalidated`,
-`RequiresReauthorization`. Fidelity: `Full`, `Partial`, `Unverified`. Retained-version evidence: `AuthorityVerified`, `NotVerified`,
+`RequiresReauthorization`. Fidelity: `Full`, `Partial`, `Unverified`. Preservation (from the boolean `fullFidelityPreservation`):
+`FullFidelity`, `NotFullFidelity`. Retained-version evidence: `AuthorityVerified`, `NotVerified`,
 `NotEvaluatedInPreview`. Receipt acknowledgement: `AcknowledgedByTwoOperators`, `NotRequired`, `NotRecordedBeforeC255`.
 
 ## 8. Not in scope
