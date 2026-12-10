@@ -70,6 +70,9 @@ export interface FileDropZoneProps {
   browseLabel: string;
   /** The browse button's accessible name when the visible label alone is ambiguous on the page (for example "Browse files for Evidence"). */
   browseAccessibleLabel?: string | undefined;
+  /** A name for the native file input. The input is `hidden` (out of the accessibility tree), so this is not announced; it keeps the
+   * input addressable by automation, for example "Choose files for Evidence". */
+  inputLabel?: string | undefined;
   /** Accepted types, size and count, in plain words. */
   limits?: ReactNode;
   accept?: string | undefined;
@@ -82,7 +85,7 @@ export interface FileDropZoneProps {
  * opens it, so there is no second, invisible tab stop. Dropping is handled by the surrounding area through {@link useFileDrop}, so the
  * zone is a visual target and the whole section accepts files. It never uploads anything itself: the files go to `onFiles`.
  */
-export function FileDropZone({ size, dragging = false, title, draggingTitle, subtitle, browseLabel, browseAccessibleLabel, limits, accept, multiple = true, onFiles }: FileDropZoneProps) {
+export function FileDropZone({ size, dragging = false, title, draggingTitle, subtitle, browseLabel, browseAccessibleLabel, inputLabel, limits, accept, multiple = true, onFiles }: FileDropZoneProps) {
   const input = useRef<HTMLInputElement>(null);
   const frame = `rounded-panel border-2 border-dashed transition-colors ${dragging ? "border-primary bg-page" : "border-input"}`;
   const picker = (
@@ -91,6 +94,7 @@ export function FileDropZone({ size, dragging = false, title, draggingTitle, sub
       type="file"
       hidden
       tabIndex={-1}
+      aria-label={inputLabel}
       multiple={multiple}
       accept={accept || undefined}
       onChange={(event) => {

@@ -305,6 +305,7 @@ function RecordDocumentCollection({ formRecordId, fieldDefinitionId, label, labe
             subtitle={t("documents.drop.subtitle")}
             browseLabel={t("documents.drop.browse")}
             browseAccessibleLabel={t("documents.drop.browseFor", { label })}
+            inputLabel={t("documents.upload.chooseFor", { label })}
             limits={limits}
             accept={allowed.join(",")}
             onFiles={accept}

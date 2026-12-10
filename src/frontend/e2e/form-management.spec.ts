@@ -53,8 +53,8 @@ test.describe.serial("Form management: edit fields and form permissions", () => 
     clerkRecordUrl = page.url();
     await page.getByRole("tab", { name: "Documents" }).click();
     await page.getByLabel(/Choose files for Case documents/).setInputFiles({ name: "exhibit-a.txt", mimeType: "text/plain", buffer: Buffer.from(`synthetic exhibit ${run}`) });
-    const row = page.getByRole("row", { name: /exhibit-a\.txt/ });
-    await expect(row.getByText("Ready")).toBeVisible({ timeout: 120_000 });
+    // Download is offered only once the document is Ready and clean (the redesigned section hides those states on normal rows).
+    await expect(page.getByRole("button", { name: "Download exhibit-a.txt" })).toBeVisible({ timeout: 120_000 });
     await signOut(page);
   });
 
@@ -130,14 +130,13 @@ test.describe.serial("Form management: edit fields and form permissions", () => 
     await expect(page.getByText("Forename", { exact: true })).toBeVisible();
     await expect(page.getByText("Casey", { exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Documents" }).click();
-    await expect(page.getByRole("heading", { name: /Evidence \(1 of 5\)/ })).toBeVisible();
-    const original = page.getByRole("row", { name: /exhibit-a\.txt/ });
-    await expect(original.getByText("Ready")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Evidence" })).toBeVisible();
+    await expect(page.getByText("1 of 5 documents")).toBeVisible();
     const download = page.waitForEvent("download");
-    await original.getByRole("link", { name: "Download" }).click();
+    await page.getByRole("button", { name: "Download exhibit-a.txt" }).click();
     expect((await download).suggestedFilename()).toBe("exhibit-a.txt");
     await page.getByLabel(/Choose files for Evidence/).setInputFiles({ name: "exhibit-b.txt", mimeType: "text/plain", buffer: Buffer.from(`second exhibit ${run}`) });
-    await expect(page.getByRole("heading", { name: /Evidence \(2 of 5\)/ })).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByText("2 of 5 documents")).toBeVisible({ timeout: 120_000 });
     await signOut(page);
   });
 
