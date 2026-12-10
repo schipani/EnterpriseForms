@@ -1473,6 +1473,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's view of a document's PIN protection (404 unless the caller may download or replace it). ETag carries the registration revision. */
+        get: operations["GetDocumentPinState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verifies the PIN of a Protected document and opens a session-bound unlock (the PIN is never kept; remaining attempts are never disclosed). */
+        post: operations["VerifyDocumentPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/protect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Secured to Protected (ProtectDocument security command; Idempotency-Key; If-Match with the registration revision; step-up). */
+        post: operations["ProtectDocumentWithPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes the PIN of a Protected document (ChangeDocumentPin security command; Idempotency-Key; If-Match; step-up). */
+        post: operations["ChangeDocumentPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Protected to Secured (UnprotectDocument security command; Idempotency-Key; If-Match; step-up). */
+        post: operations["RemoveDocumentPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/readmit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Readmits a user blocked from a Protected document (ReadmitDocumentPinUser security command; Idempotency-Key; If-Match; step-up). */
+        post: operations["ReadmitDocumentPinUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-records/{formRecordId}/shares": {
         parameters: {
             query?: never;
@@ -4506,6 +4608,7 @@ export interface components {
             /** Format: uuid */
             expectedLayoutVersionId?: null | string;
             requestedDocumentSecurityLevel?: null | string;
+            documentPin?: null | string;
         };
         BindUploadContentRequest: {
             documentIntentToken: string;
@@ -5180,6 +5283,18 @@ export interface components {
             document: components["schemas"]["DocumentSummaryResponse"];
             versions: components["schemas"]["DocumentVersionResponse"][];
         };
+        DocumentPinStateResponse: {
+            documentSecurityLevel: string;
+            pinProtectionState: null | string;
+            /** Format: int64 */
+            registrationRevision: number | string;
+            canManagePin: boolean;
+            /** Format: date-time */
+            callerUnlockExpiresOn: null | string;
+            /** Format: date-time */
+            callerLockedOutUntil: null | string;
+            callerBlocked: boolean;
+        };
         DocumentSecurityPolicyImpactResponse: {
             /** Format: int32 */
             fieldsWithChangedEffectiveSettings: number | string;
@@ -5220,6 +5335,10 @@ export interface components {
             inAcceptedManifest: boolean;
             documentSecurityLevel?: null | string;
             isDisposedByRetention?: boolean;
+        };
+        DocumentUnlockResponse: {
+            /** Format: date-time */
+            unlockExpiresOn: string;
         };
         DocumentVersionResponse: {
             /** Format: uuid */
@@ -7129,6 +7248,13 @@ export interface components {
             /** @default COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE */
             scopeStatementCode: string;
         };
+        ReadmitDocumentPinUserRequest: {
+            /** Format: uuid */
+            userId: string;
+            changeReason?: null | string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         ReassignedRecordResponse: {
             /** Format: uuid */
             formRecordId: string;
@@ -7592,6 +7718,11 @@ export interface components {
             /** Format: int64 */
             expectedHoldRevision: number | string;
             useDevelopmentStepUp?: null | boolean;
+        };
+        RemoveDocumentPinRequest: {
+            changeReason?: null | string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         RemoveDocumentRequest: {
             /** Format: int64 */
@@ -8295,6 +8426,12 @@ export interface components {
             expiresOn: null | string;
             identityProviderKind: string;
         };
+        SetDocumentPinRequest: {
+            documentPin: null | string;
+            changeReason?: null | string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         SetFieldConceptRequest: {
             /** Format: uuid */
             fieldConceptId: null | string;
@@ -8870,6 +9007,11 @@ export interface components {
             identitySubject: string;
             isCurrentUser: boolean;
             canEdit: boolean;
+        };
+        VerifyDocumentPinBody: {
+            documentPin: null | string;
+            /** Format: int32 */
+            unlockLifetimeMinutes?: null | number | string;
         };
         VerifyRecordChallengeRequest: {
             challengeSecret: string;
@@ -11674,6 +11816,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormRecordResponse"];
+                };
+            };
+        };
+    };
+    GetDocumentPinState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPinStateResponse"];
+                };
+            };
+        };
+    };
+    VerifyDocumentPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyDocumentPinBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentUnlockResponse"];
+                };
+            };
+        };
+    };
+    ProtectDocumentWithPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDocumentPinRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPinStateResponse"];
+                };
+            };
+        };
+    };
+    ChangeDocumentPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDocumentPinRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPinStateResponse"];
+                };
+            };
+        };
+    };
+    RemoveDocumentPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveDocumentPinRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPinStateResponse"];
+                };
+            };
+        };
+    };
+    ReadmitDocumentPinUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                fileAttachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadmitDocumentPinUserRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPinStateResponse"];
                 };
             };
         };

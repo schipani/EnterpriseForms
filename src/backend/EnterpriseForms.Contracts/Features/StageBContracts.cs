@@ -529,7 +529,15 @@ public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<Aud
 /// <remarks>BL-DOCSEC-01 DS-1: <c>RequestedDocumentSecurityLevel</c> (optional) is the level asked for; null means the field's effective
 /// default (new documents) or the document's current level (replacements). Only Secured is available in DS-1; the Authority refuses
 /// Protected and Sealed with DOCUMENT_SECURITY_LEVEL_UNAVAILABLE.</remarks>
-public sealed record BeginUploadRequest(Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long SizeBytes, Guid? ReplacesFileAttachmentId = null, Guid? ExpectedLayoutVersionId = null, string? RequestedDocumentSecurityLevel = null);
+public sealed record BeginUploadRequest(Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long SizeBytes, Guid? ReplacesFileAttachmentId = null, Guid? ExpectedLayoutVersionId = null, string? RequestedDocumentSecurityLevel = null, string? DocumentPin = null)
+{
+    // BL-DOCSEC-01 DS-2b: the PIN of a new Protected document; never part of ToString, never persisted by the business runtime.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormRecordId = ").Append(FormRecordId).Append(", FieldDefinitionId = ").Append(FieldDefinitionId).Append(", RequestedDocumentSecurityLevel = ").Append(RequestedDocumentSecurityLevel).Append(", DocumentPin = ").Append(DocumentPin is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record UploadSessionResponse(Guid UploadSessionId, Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, long DeclaredSizeBytes, int ChunkSizeBytes, int ExpectedChunkCount, IReadOnlyList<int> ReceivedChunkIndexes, long ReceivedBytes, string SessionState, string? FailureReasonCode, string ProcessingStage, DateTimeOffset SessionExpiresOn, Guid? FileAttachmentId, int? VersionNumber, string? ScanVerdict)
 {

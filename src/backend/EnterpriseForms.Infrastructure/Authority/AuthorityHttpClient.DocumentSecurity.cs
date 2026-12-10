@@ -49,4 +49,16 @@ public sealed partial class AuthorityHttpClient
         ArgumentNullException.ThrowIfNull(request);
         return SendAsync<DocumentSecurityPolicyImpactPreview>(HttpMethod.Post, $"internal/v1/document-security/{organizationId:D}/policy/impact-preview", user, request, null, cancellationToken);
     }
+    public Task<DocumentUnlockResult> VerifyDocumentPinAsync(DelegatedUserContext user, VerifyDocumentPinRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync<DocumentUnlockResult>(HttpMethod.Post, "internal/v1/document-security/pin-verifications", user, request, null, cancellationToken);
+    }
+
+    public Task<DocumentPinState> GetDocumentPinStateAsync(DelegatedUserContext user, Guid organizationId, Guid formRecordId, Guid fileAttachmentId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return SendAsync<DocumentPinState>(HttpMethod.Get, $"internal/v1/document-security/{organizationId:D}/records/{formRecordId:D}/documents/{fileAttachmentId:D}/pin-state", user, null, null, cancellationToken);
+    }
 }

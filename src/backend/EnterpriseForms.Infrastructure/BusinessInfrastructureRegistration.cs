@@ -108,6 +108,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<FormAccessHandlers>();
         services.AddSingleton<SecurityPolicyHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Organizations.DocumentSecurityPolicyHandlers>(); // BL-DOCSEC-01 DS-1
+        services.AddSingleton<EnterpriseForms.Application.Features.Documents.Pins.DocumentPinHandlers>(); // BL-DOCSEC-01 DS-2b
         services.AddSingleton<SecurityAdministratorsHandlers>();
         services.AddSingleton<SecurityAuditorsHandlers>();
         services.AddSingleton<OwnerRecoveryNoticeHandlers>();

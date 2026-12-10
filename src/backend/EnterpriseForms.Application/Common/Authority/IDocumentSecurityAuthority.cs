@@ -107,7 +107,17 @@ public sealed record RegisterDocumentIntentRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentRestoreSource? RestoreSource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentImportBinding? ImportBinding = null,
     bool RestoreIntoNewAttachment = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentCurrentAttachmentRow? CurrentAttachmentRow = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentCurrentAttachmentRow? CurrentAttachmentRow = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DocumentPin = null)
+{
+    // BL-DOCSEC-01 DS-2b: the PIN of a new Protected document travels once, in this body, to the Authority; it is never printed.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormRecordId = ").Append(FormRecordId).Append(", FieldDefinitionId = ").Append(FieldDefinitionId).Append(", IntentKind = ").Append(IntentKind)
+            .Append(", RequestedDocumentSecurityLevel = ").Append(RequestedDocumentSecurityLevel).Append(", DocumentPin = ").Append(DocumentPin is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>The registered intent. <c>IntentTokenBase64</c> is returned once for interactive intents; it is never persisted or logged.</summary>
 public sealed record DocumentAttachmentIntentResult(
@@ -211,6 +221,23 @@ public sealed record DocumentSecurityPolicyImpactRequest(IReadOnlyList<string> P
 /// <summary>Counts only; no field, record or document identity.</summary>
 public sealed record DocumentSecurityPolicyImpactPreview(int FieldsWithChangedEffectiveSettings, int FieldsAcceptingNoNewDocuments, int DocumentsBelowNewMinimum, long DocumentSecurityPolicyRevision, string? ProposalRefusalReasonCode);
 
+/// <summary>BL-DOCSEC-01 DS-2b: PIN verification request. The PIN appears only in this body and never in <c>ToString</c>.</summary>
+public sealed record VerifyDocumentPinRequest(Guid OrganizationId, Guid FormRecordId, Guid FileAttachmentId, string? DocumentPin, int? UnlockLifetimeMinutes = null)
+{
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormRecordId = ").Append(FormRecordId).Append(", FileAttachmentId = ").Append(FileAttachmentId).Append(", DocumentPin = [redacted]");
+        return true;
+    }
+}
+
+/// <summary>The issued unlock: identity (audit correlation only) and expiry.</summary>
+public sealed record DocumentUnlockResult(Guid DocumentAccessUnlockId, DateTimeOffset UnlockExpiresOn, long AuthorizationRevision);
+
+/// <summary>A document's PIN protection as the caller may see it; counts are never shown.</summary>
+public sealed record DocumentPinState(Guid OrganizationId, Guid FormRecordId, Guid FileAttachmentId, string DocumentSecurityLevel, string? PinProtectionState, long RegistrationRevision, bool CanManagePin,
+    DateTimeOffset? CallerUnlockExpiresOn, DateTimeOffset? CallerLockedOutUntil, bool CallerBlocked, long AuthorizationRevision);
+
 /// <summary>BL-DOCSEC-01 DS-1: the Authority's document-security routes (business workload credential plus the delegated user assertion).</summary>
 public interface IDocumentSecurityAuthority
 {
@@ -221,6 +248,12 @@ public interface IDocumentSecurityAuthority
     Task<DocumentAttachmentIntentState> AbandonDocumentIntentAsync(DelegatedUserContext user, AbandonDocumentIntentRequest request, CancellationToken cancellationToken);
 
     Task<DocumentContentReleaseDecision> AuthorizeDocumentContentReleaseAsync(DelegatedUserContext user, AuthorizeDocumentContentReleaseRequest request, CancellationToken cancellationToken);
+
+    /// <summary>BL-DOCSEC-01 DS-2b: verify the PIN of one Protected document; the Authority issues a session-bound unlock (the PIN is never kept).</summary>
+    Task<DocumentUnlockResult> VerifyDocumentPinAsync(DelegatedUserContext user, VerifyDocumentPinRequest request, CancellationToken cancellationToken);
+
+    /// <summary>BL-DOCSEC-01 DS-2b: the caller's view of one document's PIN protection (404 unless the caller may download or replace it).</summary>
+    Task<DocumentPinState> GetDocumentPinStateAsync(DelegatedUserContext user, Guid organizationId, Guid formRecordId, Guid fileAttachmentId, CancellationToken cancellationToken);
 
     Task<DocumentSecurityPolicyView> GetDocumentSecurityPolicyAsync(DelegatedUserContext user, Guid organizationId, CancellationToken cancellationToken);
 

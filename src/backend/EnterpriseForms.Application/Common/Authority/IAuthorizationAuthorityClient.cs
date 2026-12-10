@@ -114,6 +114,18 @@ public enum SecurityCommandKind
 
     /// <summary>BL-DOCSEC-01 DS-1 (§9.4): change the organization's document security policy (organization owner, step-up, If-Match).</summary>
     UpdateDocumentSecurityPolicy,
+
+    /// <summary>BL-DOCSEC-01 DS-2a/2b: protect a Secured document with a PIN (record owner or manager, step-up).</summary>
+    ProtectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a/2b: change the PIN of a Protected document.</summary>
+    ChangeDocumentPin,
+
+    /// <summary>BL-DOCSEC-01 DS-2a/2b: remove PIN protection (Protected becomes Secured).</summary>
+    UnprotectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a/2b: readmit a user blocked from a Protected document.</summary>
+    ReadmitDocumentPinUser,
 }
 
 public enum SecurityCommandStatus

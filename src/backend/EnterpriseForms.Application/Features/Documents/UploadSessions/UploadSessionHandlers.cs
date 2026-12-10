@@ -226,7 +226,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         {
             intent = await documentSecurity.RegisterDocumentIntentAsync(user, new RegisterDocumentIntentRequest(context.OrganizationId, request.FormRecordId, request.FieldDefinitionId, kind, request.SizeBytes,
                 "upload-session:" + sessionId.ToString("N"), request.RequestedDocumentSecurityLevel, request.ReplacesFileAttachmentId,
-                ImportBinding: import ? serverBinding!.ImportBinding : null, CurrentAttachmentRow: request.ReplacesFileAttachmentId is null ? null : currentRow), cancellationToken).ConfigureAwait(false);
+                ImportBinding: import ? serverBinding!.ImportBinding : null, CurrentAttachmentRow: request.ReplacesFileAttachmentId is null ? null : currentRow, DocumentPin: request.DocumentPin), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
