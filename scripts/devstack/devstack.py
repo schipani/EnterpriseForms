@@ -281,10 +281,14 @@ class Stack:
         Authority's token can still read that key but can no longer change its configuration or rotate it."""
         if not key_name.startswith("org-") or not all(c.isalnum() or c == "-" for c in key_name):
             raise DevStackError(f"unexpected key name {key_name!r}")
+        # DS-2b: the same organization's Protected-document PIN verifier key (document-pin-verifier-v1) gets exactly the same
+        # three capabilities on its own exact paths (read, HMAC, verify); it is never created, rotated or reconfigured by the Authority.
+        pin_key = key_name.removesuffix("-row-integrity-v1") + "-document-pin-verifier-v1"
         policy = "\n".join((
-            f'path "transit/keys/{key_name}" {{ capabilities = ["read"] }}',
-            f'path "transit/hmac/{key_name}/sha2-256" {{ capabilities = ["update"] }}',
-            f'path "transit/verify/{key_name}/sha2-256" {{ capabilities = ["update"] }}',
+            *(line for name in (key_name, pin_key) for line in (
+                f'path "transit/keys/{name}" {{ capabilities = ["read"] }}',
+                f'path "transit/hmac/{name}/sha2-256" {{ capabilities = ["update"] }}',
+                f'path "transit/verify/{name}/sha2-256" {{ capabilities = ["update"] }}')),
             'path "auth/token/lookup-self" { capabilities = ["read"] }',
         ))
         self.vault("vault policy write authority-transit - <<'POLICY'\n" + policy + "\nPOLICY\n", token=self.custody["vault_root_token"])
