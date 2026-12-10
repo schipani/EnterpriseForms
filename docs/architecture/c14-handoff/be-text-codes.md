@@ -1537,15 +1537,19 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | Value | Kind | English meaning | Owner lane |
 |---|---|---|---|
 | `ArchiveFormDefinition` | timelineKind | Archive Form Definition | L-BE-TEXT |
+| `ChangeDocumentPin` | timelineKind | Change Document Pin | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `ImportOperatorApprovalApproved` | timelineKind | Import operator approval approved | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalCompleted` | timelineKind | Import operator approval executed | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalRejected` | timelineKind | Import operator approval rejected | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalRequested` | timelineKind | Import operator approval requested | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalWithdrawn` | timelineKind | Import operator approval withdrawn | L-IMPREC (C16 Imports) |
+| `ProtectDocument` | timelineKind | Protect Document | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `ReadmitDocumentPinUser` | timelineKind | Readmit Document Pin User | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `RecordRegistrationAbandoned` | timelineKind | Record registration abandoned | L-IMPREC (C16 Imports) |
 | `RetentionLegalHoldPlaced` | timelineKind | Retention legal hold placed | L-RET (C16-AIR-01) |
 | `RetentionLegalHoldReleased` | timelineKind | Retention legal hold released | L-RET (C16-AIR-01) |
 | `UnarchiveFormDefinition` | timelineKind | Unarchive Form Definition | L-BE-TEXT |
+| `UnprotectDocument` | timelineKind | Unprotect Document | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `UpdateDocumentSecurityPolicy` | timelineKind | Organization document security policy updated | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `abandonment_reason` | timelineDetailKey | Abandonment reason | L-IMPREC (C16 Imports) |
 | `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
@@ -1589,6 +1593,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `discovery_mode_name` | timelineDetailKey | Discovery mode | L-BE-TEXT |
 | `document_count` | timelineDetailKey | Document count | L-BE-TEXT |
 | `document_entry_count` | timelineDetailKey | Document entry count | L-BE-TEXT |
+| `document_security_level` | timelineDetailKey | Document security level | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `document_security_policy_revision` | timelineDetailKey | Document security policy revision | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `documents_included` | timelineDetailKey | Documents included | L-BE-TEXT |
 | `download_authorization_expires_on` | timelineDetailKey | Download authorization expires on | L-BE-TEXT |
@@ -1616,6 +1621,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `field_item_count` | timelineDetailKey | Field item count | L-BE-TEXT |
 | `field_items_added` | timelineDetailKey | Field items added | L-BE-TEXT |
 | `field_items_removed` | timelineDetailKey | Field items removed | L-BE-TEXT |
+| `file_attachment_id` | timelineDetailKey | File attachment id | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `filter_digest` | timelineDetailKey | Filter digest | L-BE-TEXT |
 | `first_content_committed_item_count` | timelineDetailKey | First content committed item count | L-BE-TEXT |
 | `form_count` | timelineDetailKey | Form count | L-BE-TEXT |
@@ -1649,8 +1655,13 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `migration_import_job_id` | timelineDetailKey | Migration import job id | L-MIGI (C17) |
 | `minimum_document_security_level` | timelineDetailKey | Minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `permitted_document_security_levels` | timelineDetailKey | Permitted document security levels | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `pin_credential_revision` | timelineDetailKey | Pin credential revision | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `pin_protection_state_name` | timelineDetailKey | Pin protection state name | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `previous_document_security_level` | timelineDetailKey | Previous document security level | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `previous_minimum_document_security_level` | timelineDetailKey | Previous minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `previous_permitted_document_security_levels` | timelineDetailKey | Previous permitted document security levels | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `readmitted_user_id` | timelineDetailKey | Readmitted user id | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `registration_revision` | timelineDetailKey | Registration revision | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `source_principal_id` | timelineDetailKey | Source principal id | L-MIGI (C17 review C17-M7) |
 | `source_principal_kind` | timelineDetailKey | Source principal kind | L-MIGI (C17 review C17-M7) |
 | `minimum_field_classification` | timelineDetailKey | Minimum field classification | L-BE-TEXT |
