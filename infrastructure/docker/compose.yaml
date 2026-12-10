@@ -238,6 +238,8 @@ services:
     environment: &authority-environment
       ASPNETCORE_ENVIRONMENT: ${AUTHORITY_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://0.0.0.0:8080
+      # BL-DOCSEC-01 DS-2b: the Protected activation safeguard (off by default; Dev/Test opts in per stack).
+      DocumentSecurity__ProtectedActivationEnabled: ${DOCUMENT_SECURITY_PROTECTED_ACTIVATION_ENABLED:-false}
       # SEC-BL-01 WP-5a.1: D+ records its findings durably in the separate journal-verification store (required; generated key file).
       JournalVerificationCheckpointStore__Provider: Blob
       JournalVerificationCheckpointStore__BlobServiceUri: http://journal-verification-store:10000/${JOURNAL_VERIFICATION_ACCOUNT_NAME:-efjournalverification}

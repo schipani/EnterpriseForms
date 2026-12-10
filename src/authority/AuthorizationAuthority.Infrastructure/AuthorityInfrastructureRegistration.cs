@@ -111,9 +111,15 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.RecordSecurityHistoryService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.MyAccessService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.OwnedRecordsService>();
-        // BL-DOCSEC-01 DS-2a: Secured and Protected in this deployment (Sealed unavailable); a fixed value, never configuration. Protected is
-        // offered to an organization only once its document-pin-verifier-v1 key is proven (DocumentPinKeys.AvailabilityAsync).
-        services.TryAddSingleton(AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.ProtectedDeployment);
+        // BL-DOCSEC-01 DS-2b: the Protected activation safeguard. Protected documents are OFFERED (new Protected documents, PIN protection and a
+        // policy that permits them) only where this deployment is explicitly configured with DocumentSecurity:ProtectedActivationEnabled=true;
+        // the default is off in every environment and the setting is independent of the cloud provider. Turning it off never relaxes anything that
+        // already exists: a document registered as Protected is still resolved from its registration, still requires a valid unlock for every
+        // release, and PIN verification is unaffected (the flag narrows availability for NEW protection only). Sealed is unavailable in either case.
+        // Even when on, Protected is offered to an organization only once its document-pin-verifier-v1 key is proven (DocumentPinKeys.AvailabilityAsync).
+        services.TryAddSingleton(configuration.GetValue<bool>("DocumentSecurity:ProtectedActivationEnabled")
+            ? AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.ProtectedDeployment
+            : AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.SecuredOnly);
         services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityEnforcementService>();
         services.AddSingleton<ContentService>();
         services.AddSingleton<ProjectionProcessor>();
