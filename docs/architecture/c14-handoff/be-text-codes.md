@@ -1538,6 +1538,11 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 |---|---|---|---|
 | `ArchiveFormDefinition` | timelineKind | Archive Form Definition | L-BE-TEXT |
 | `ChangeDocumentPin` | timelineKind | Change Document Pin | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `DocumentPinKeyProven` | timelineKind | Document Pin Key Proven | L-BE-TEXT |
+| `DocumentPinKeyProvisioned` | timelineKind | Document Pin Key Provisioned | L-BE-TEXT |
+| `DocumentPinProtectionPurged` | timelineKind | Document Pin Protection Purged | L-BE-TEXT |
+| `DocumentPinUserBlocked` | timelineKind | Document Pin User Blocked | L-BE-TEXT |
+| `DocumentUnlocksRevokedByRunbook` | timelineKind | Document Unlocks Revoked By Runbook | L-BE-TEXT |
 | `ImportOperatorApprovalApproved` | timelineKind | Import operator approval approved | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalCompleted` | timelineKind | Import operator approval executed | L-IMPREC (C16 Imports) |
 | `ImportOperatorApprovalRejected` | timelineKind | Import operator approval rejected | L-IMPREC (C16 Imports) |
@@ -1586,6 +1591,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `content_integrity_revision` | timelineDetailKey | Content integrity revision | L-BE-TEXT |
 | `content_sha256` | timelineDetailKey | Content sha256 | L-BE-TEXT |
 | `correlation_id` | timelineDetailKey | Correlation id | L-BE-TEXT |
+| `current_signing_key_version` | timelineDetailKey | Current signing key version | L-BE-TEXT |
 | `decided_by_authority_user_id` | timelineDetailKey | Decided by authority user ID | L-IMPREC (C16 Imports) |
 | `declared_unavailable_user_ids` | timelineDetailKey | Declared unavailable user ids | L-BE-TEXT |
 | `delivery` | timelineDetailKey | Delivery | L-BE-TEXT |
@@ -1644,6 +1650,8 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `is_challenge_enabled` | timelineDetailKey | Is challenge enabled | L-BE-TEXT |
 | `item_count` | timelineDetailKey | Item count | L-BE-TEXT |
 | `job_seed_digest` | timelineDetailKey | Job seed digest | L-BE-TEXT |
+| `key_check_key_version` | timelineDetailKey | Key check key version | L-BE-TEXT |
+| `key_purpose_name` | timelineDetailKey | Key purpose name | L-BE-TEXT |
 | `locked_out_until` | timelineDetailKey | Locked out until | L-BE-TEXT |
 | `lockout_in_effect` | timelineDetailKey | Lockout in effect | L-BE-TEXT |
 | `lockout_scope` | timelineDetailKey | Lockout scope | L-BE-TEXT |
@@ -1654,8 +1662,11 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `membership_request_id` | timelineDetailKey | Membership request id | L-BE-TEXT |
 | `migration_import_job_id` | timelineDetailKey | Migration import job id | L-MIGI (C17) |
 | `minimum_document_security_level` | timelineDetailKey | Minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
+| `minimum_verification_key_version` | timelineDetailKey | Minimum verification key version | L-BE-TEXT |
+| `organization_id` | timelineDetailKey | Organization id | L-BE-TEXT |
 | `permitted_document_security_levels` | timelineDetailKey | Permitted document security levels | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
 | `pin_credential_revision` | timelineDetailKey | Pin credential revision | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
+| `pin_protection_lineage_id` | timelineDetailKey | Pin protection lineage id | L-BE-TEXT |
 | `pin_protection_state_name` | timelineDetailKey | Pin protection state name | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `previous_document_security_level` | timelineDetailKey | Previous document security level | L-BE-TEXT (BL-DOCSEC-01 DS-2a) |
 | `previous_minimum_document_security_level` | timelineDetailKey | Previous minimum document security level | L-BE-TEXT (BL-DOCSEC-01 DS-1) |
@@ -1754,7 +1765,9 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `team_id` | timelineDetailKey | Team id | L-BE-TEXT |
 | `unlock_expires_on` | timelineDetailKey | Unlock expires on | L-BE-TEXT |
 | `unlock_lifetime_minutes` | timelineDetailKey | Unlock lifetime minutes | L-BE-TEXT |
+| `unlock_revocation_reason` | timelineDetailKey | Unlock revocation reason | L-BE-TEXT |
 | `upstream_record_share_id` | timelineDetailKey | Upstream record share id | L-BE-TEXT |
+| `user_document_blocked_on` | timelineDetailKey | User document blocked on | L-BE-TEXT |
 | `waiting_period_ends_on` | timelineDetailKey | Waiting period ends on | L-BE-TEXT |
 | `withheld_document_count` | timelineDetailKey | Withheld document count | L-BE-TEXT |
 | `workload_name` | timelineDetailKey | Workload name | L-BE-TEXT |
