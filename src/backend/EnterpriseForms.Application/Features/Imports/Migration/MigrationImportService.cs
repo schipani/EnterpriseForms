@@ -900,12 +900,20 @@ public sealed class MigrationImportService(
         Guid? replaces = null;
         if (versionNumber > 1)
         {
-            if (!progress.Attachments.TryGetValue(sourceAttachmentId, out var existing))
+            if (progress.Attachments.TryGetValue(sourceAttachmentId, out var existing))
             {
+                replaces = existing;
+            }
+            else if (run.Package.Documents.Keys.Any(k => k.Item1 == sourceAttachmentId && k.Item2 < versionNumber)
+                || run.Package.WithheldDocuments?.Any(w => w.FileAttachmentId == sourceAttachmentId && w.VersionNumber < versionNumber) == true)
+            {
+                // An earlier version is in the package but was not imported (refused or skipped): its later versions are reported, never
+                // attached to a document that does not hold it.
                 return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
             }
 
-            replaces = existing;
+            // WP-D review minor 7: no earlier version is in the Authority-certified package inventory (each was disposed under retention
+            // before the export, or never accepted), so the gap is the source's own: the first present version starts the imported document.
         }
 
         if (!progress.Fields.TryGetValue(document.FieldDefinitionId, out var targetField))

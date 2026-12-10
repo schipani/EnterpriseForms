@@ -286,6 +286,40 @@ public sealed class ExportRetainedVersionTests
         }
     }
 
+    [Theory]
+    [InlineData("disposed-in-place-of-a-retained-version")]
+    [InlineData("out-of-range-in-place-of-a-removed-version")]
+    public async Task DisposalAndRangeAreClassifiedBeforeTheCountBasedRenumbering(string shape)
+    {
+        // Review minor 3: a listed version that replaces an expected one keeps the count equal, yet a disposed version is
+        // RETAINED_VERSION_DISPOSED and a version beyond every known version is RETAINED_VERSION_UNEXPECTED, never RENUMBERED.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        Guid? removed = null;
+        if (shape == "disposed-in-place-of-a-retained-version")
+        {
+            Lengthen(w, record, 3);
+            SetLeafVersion(w, record, 3, 3); // versions 1, 2 retained, 3 current
+            Dispose(w, record, 2, DateTimeOffset.UtcNow.AddDays(-1));
+        }
+        else
+        {
+            removed = RemoveAttachmentFromHead(w, record); // versions 1 and 2 of an attachment no longer on the head
+        }
+
+        var (authorization, grant) = await SubmitAsync(world);
+        var baseline = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver);
+        if (removed is null)
+        {
+            Assert.Equal([1, 3], baseline.Records.Single().Documents.Select(d => d.VersionNumber));
+            await RejectedAsync(w, authorization, WithVersions(baseline, record, 2, 3), RetainedVersionReasons.Disposed);
+            return;
+        }
+
+        await RejectedAsync(w, authorization, WithRemoved(w, baseline, record, removed.Value, [1, 5]), RetainedVersionReasons.Unexpected);
+    }
+
     [Fact]
     public async Task ADisposalTheAuthorityCannotPlaceInTheHistoryIsInvalid()
     {
@@ -811,7 +845,7 @@ public sealed class ExportRetainedVersionTests
     [Fact]
     public async Task TheRecordHistoryMustBeExact()
     {
-        foreach (var shape in new[] { "missing-record", "missing-revision", "extra-revision", "head-revision", "renumbered" })
+        foreach (var shape in new[] { "missing-record", "missing-revision", "extra-revision", "head-revision", "head-only", "duplicated", "reordered", "renumbered" })
         {
             using var world = new DataGovernanceExportTests.World();
             var w = world.W;
@@ -828,17 +862,51 @@ public sealed class ExportRetainedVersionTests
                 "missing-revision" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, revisions.Skip(1).ToList())] },
                 "extra-revision" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [.. revisions, revisions[^1] with { ContentRevision = 4, CommittedOperationId = head.CommittedOperationId }])] },
                 "head-revision" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [.. revisions.Skip(1), revisions[^1] with { ContentRevision = 4, CommittedOperationId = head.CommittedOperationId }])] },
+                "head-only" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [revisions[^1] with { ContentRevision = 4, CommittedOperationId = head.CommittedOperationId }])] },
+                "duplicated" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [revisions[0], revisions[1], revisions[1]])] },
+                "reordered" => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [revisions[0], revisions[2], revisions[1]])] },
                 _ => manifest with { Histories = [new ExportManifestHistoryV3(record.FormRecordId, [revisions[0], revisions[2] with { ContentRevision = 2 }, revisions[1] with { ContentRevision = 3 }])] },
             };
             tampered = tampered with { Entries = [.. manifest.Entries, .. (tampered.Histories ?? []).SelectMany(h => h.Revisions).Select(r => new ExportManifestEntryV1(r.EntryName, new string('d', 64), 10)).Where(e => manifest.Entries.All(m => m.EntryName != e.EntryName)).DistinctBy(e => e.EntryName)] };
 
             await RejectedAsync(w, authorization, tampered, shape switch
             {
-                "extra-revision" => "HISTORY_MISMATCH",
+                // Review minor 3: the exported head (or any revision outside the newest N below it), a duplicate or a wrong order is an extra
+                // or mismatched revision, classified before the count-based classification (head-only carries fewer than N, still a mismatch).
+                "extra-revision" or "head-revision" or "head-only" or "duplicated" or "reordered" => "HISTORY_MISMATCH",
                 "renumbered" => "HISTORY_REVISION_UNCONFIRMED", // the revision numbers match, the accepted operations do not
                 _ => "HISTORY_INCOMPLETE",
             });
         }
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("head")]
+    public async Task AHistoryEntryForARecordWithNoEarlierRevisionIsAMismatch(string shape)
+    {
+        // Review minor 2: a record exported at revision 1 has no earlier revision (expected count 0); any history entry for it, even an
+        // empty one, is an extra entry.
+        using var world = new DataGovernanceExportTests.World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA, withAttachment: false);
+        var earlier = w.Store.Commits.Single(c => c.FormRecordId == record.FormRecordId && c.CommittedContentRevision == 1);
+        w.Store.Commits.Remove(earlier);
+        w.Store.ManifestLeaves.RemoveAll(l => l.RecordManifestCommitId == earlier.RecordManifestCommitId);
+        record.Head!.CommittedContentRevision = 1;
+        w.Store.Heads.Single(h => h.FormRecordId == record.FormRecordId).CommittedContentRevision = 1;
+        var (authorization, grant) = await SubmitAsync(world, ExportIntents.MigrationPackage, history: true);
+        var manifest = DataGovernanceExportTests.GovernanceManifest(w, authorization, grant, world.Approver, record);
+        Assert.Empty(manifest.Histories!);
+        var head = record.Head;
+        IReadOnlyList<ExportManifestHistoryRevisionV3> revisions = shape == "empty" ? [] : [new ExportManifestHistoryRevisionV3(1, head.CommittedOperationId, $"history/{record.FormRecordId:D}/1.json", head.ManifestLeafCount, [])];
+        var tampered = manifest with
+        {
+            Histories = [new ExportManifestHistoryV3(record.FormRecordId, revisions)],
+            Entries = [.. manifest.Entries, .. revisions.Select(r => new ExportManifestEntryV1(r.EntryName, new string('d', 64), 10))],
+        };
+
+        await RejectedAsync(w, authorization, tampered, "HISTORY_MISMATCH");
     }
 
     // ---- the inventory route -------------------------------------------------------------------------------------------------------

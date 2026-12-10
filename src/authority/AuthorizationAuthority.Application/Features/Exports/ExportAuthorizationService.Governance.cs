@@ -323,12 +323,21 @@ public sealed partial class ExportAuthorizationService
                 continue;
             }
 
+            // WP-D review minors 2 and 3: an entry for a record that has no earlier revision to carry (R = 1, expected count 0) is an extra
+            // entry, and a revision outside [first, R - 1] (the exported head itself, or one older than the newest N) or listed twice is an
+            // extra revision: both are HISTORY_MISMATCH, classified before the count-based classification.
+            var first = record.ContentRevision - expectedCount;
+            if (expectedCount == 0 || history.Revisions.Any(r => r.ContentRevision < first || r.ContentRevision >= record.ContentRevision)
+                || history.Revisions.Select(r => r.ContentRevision).Distinct().Count() != history.Revisions.Count)
+            {
+                return "HISTORY_MISMATCH";
+            }
+
             if (history.Revisions.Count != expectedCount)
             {
                 return history.Revisions.Count < expectedCount ? "HISTORY_INCOMPLETE" : "HISTORY_MISMATCH";
             }
 
-            var first = record.ContentRevision - expectedCount;
             var accepted = await scope.GetManifestCommitsAsync(organizationId, history.FormRecordId, first - 1, expectedCount, cancellationToken).ConfigureAwait(false);
             if (accepted.Count != expectedCount || accepted.Select((c, i) => c.CommittedContentRevision != first + i || c.OrganizationId != organizationId || c.FormRecordId != history.FormRecordId).Any(bad => bad))
             {
@@ -342,8 +351,8 @@ public sealed partial class ExportAuthorizationService
                 var commit = accepted[i];
                 if (revision.ContentRevision != commit.CommittedContentRevision)
                 {
-                    // In ascending order, exactly the expected revision numbers (a skipped or out-of-range revision is a subset or an extra).
-                    return revision.ContentRevision < first || revision.ContentRevision >= record.ContentRevision ? "HISTORY_MISMATCH" : "HISTORY_INCOMPLETE";
+                    // Distinct, in range and complete (checked above): only the ascending order can differ.
+                    return "HISTORY_MISMATCH";
                 }
 
                 if (commit.CommittedOperationId != revision.CommittedOperationId)

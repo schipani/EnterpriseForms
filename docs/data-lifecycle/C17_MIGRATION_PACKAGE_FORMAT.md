@@ -145,8 +145,10 @@ inventory, not any subset of accepted revisions:
 - per record the revisions are exactly R − min(N, R − 1) … R − 1, ascending, each the operation the Authority accepted at that revision.
 
 Refusals (reason codes of `422 EXPORT_MANIFEST_REJECTED`, which also revokes the authorization): `HISTORY_INCOMPLETE` (a record of the
-inventory is missing, a record lists fewer revisions than expected, or an expected revision is skipped), `HISTORY_MISMATCH` (a record
-lists more revisions than expected, a record outside the export or listed twice, or a revision outside R − min(N, R − 1) … R − 1),
+inventory is missing, or a record lists fewer revisions than expected, all of them in range), `HISTORY_MISMATCH` (an entry for a record
+exported at R = 1, even an empty one; a record that lists more revisions than expected; a record outside the export or listed twice; a
+revision outside R − min(N, R − 1) … R − 1, such as the exported head itself; a revision listed twice; or the revisions out of ascending
+order; checked before the count is compared),
 `HISTORY_REVISION_UNCONFIRMED` (a listed revision whose operation or content is not the one the Authority accepted, or the Authority's
 own history below R is not contiguous). The business generator asks the Authority for the same inventory
 (§4.3) and fails the export as an integrity failure (`HISTORY_INVENTORY_MISMATCH`, security incident
@@ -171,7 +173,11 @@ carries `headDisposition: "RemovedFromHead"` and no other document carries the m
 (`content_item_identities.bound_field_definition_id`) and must be a listed field of the record's form. The published inventory counts
 and digest carry the head disposition (`export-manifest-seal-format.md`, "Published document inventory"). A migration import never makes
 a removed-from-head version a live document of the imported record (reported per document as
-`MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD`). For governance intents (FullTenantAuthorized, MigrationPackage) the included versions (`documents[]`) and the
+`MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD`; a record entry's flag that the signed manifest does not carry refuses the package).
+When no earlier version of an attachment is in the package (each was disposed under retention before the export, or never accepted;
+neither included nor withheld), the importer starts the imported document at the first present version; when an earlier version is in
+the package but was not imported, its later versions are reported (`MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING`), never attached to a
+document that does not hold it (WP-D review minor 7). For governance intents (FullTenantAuthorized, MigrationPackage) the included versions (`documents[]`) and the
 withheld versions (`withheldDocuments[]`, DS-2a) together must equal that set **exactly**, each version once. Refusals (reason codes of
 `422 EXPORT_MANIFEST_REJECTED`):
 
@@ -181,7 +187,7 @@ withheld versions (`withheldDocuments[]`, DS-2a) together must equal that set **
 | `RETAINED_VERSION_MISSING` | an expected retained version is neither included nor withheld (also a version left out as if it were disposed when the Authority has no disposal of it) |
 | `DOCUMENT_VERSION_DUPLICATE` | a version is included twice or withheld twice |
 | `RETAINED_VERSION_UNEXPECTED` | a listed version is not an accepted version of the attachment at or below the exported revision (also a version newer than the head) |
-| `RETAINED_VERSION_RENUMBERED` | an attachment lists as many versions as expected but with other numbers |
+| `RETAINED_VERSION_RENUMBERED` | an attachment lists as many versions as expected but with other numbers, none disposed and none above its highest known version (a disposed one is classified `RETAINED_VERSION_DISPOSED` or `RETAINED_VERSION_INVENTORY_STALE`, one above every known version `RETAINED_VERSION_UNEXPECTED`, before the count is compared) |
 | `DOCUMENT_VERSION_INCLUDED_AND_WITHHELD` | the same version is both included and withheld |
 | `RETAINED_VERSION_DISPOSED` | a listed version was disposed before the export was authorized |
 | `RETAINED_VERSION_INVENTORY_STALE` | a listed version was disposed after the export was authorized (a disposal raced the export) |
@@ -214,7 +220,10 @@ Authority for the record's inventory (§4.3) and reads each required version fro
 verified is an **integrity failure** of the job (`RETAINED_VERSION_STAGED_ROW_MISSING`, `RETAINED_VERSION_INVENTORY_INCONSISTENT`,
 `INTEGRITY_VERIFICATION_FAILED`, with a security incident) — never skipped and never withheld. A version is withheld only on the
 Authority's `DOCUMENT_SECURITY_WITHHELD` release refusal (DS-2a); authorized exclusions (withheld Protected documents, excluded challenged
-records) are reported separately from integrity and availability failures.
+records) are reported separately from integrity and availability failures. Before a version is listed as withheld, its stored ciphertext
+object is checked without decryption against the size and SHA-256 of its Authority-verified version row (WP-D review M2); a missing or
+altered object is an integrity failure with a security incident (`EXPORT_WITHHELD_DOCUMENT_CONTENT_MISSING`,
+`EXPORT_WITHHELD_DOCUMENT_CONTENT_MISMATCH`), never a withholding.
 
 ### 4.3 Inventory route, complexity and bounds
 

@@ -385,6 +385,25 @@ public sealed class C17MigrationImportTests
     }
 
     [Fact]
+    public async Task BlDocSec01ALaterVersionIsImportedWhenEveryEarlierVersionIsAbsentFromTheCertifiedPackage()
+    {
+        // WP-D review minor 7: version 1 was disposed under retention before the export (the Authority-certified package does not carry it);
+        // version 2 starts the imported document instead of being skipped as missing bytes.
+        using var package = new Package { FirstVersionDisposed = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        var session = Assert.Single(world.Documents.Sessions);
+        Assert.Equal(package.DocumentV2, DocumentWriter.Bytes(session));
+        Assert.Null(session.Replaces);
+        // The history revision that referenced the disposed version still reports its absence (never filled in).
+        Assert.Equal(1, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.Attachment && i.Code == MigrationImportErrorCodes.DocumentBytesMissing);
+    }
+
+    [Fact]
     public async Task BlDocSec01AWithheldListChangedWithoutTheSealOrADisagreeingRecordCountIsRefused()
     {
         using var stripped = new Package { WithheldVersions = 1, ManifestAfterSigning = bytes =>
@@ -454,6 +473,9 @@ public sealed class C17MigrationImportTests
         public bool RemovedDispositionUnsigned { get; set; }
 
         public Guid RemovedAttachment { get; } = Guid.CreateVersion7();
+
+        /// <summary>WP-D review minor 7: version 1 of the evidence was disposed under retention before the export (absent from the package).</summary>
+        public bool FirstVersionDisposed { get; set; }
 
         public byte[] RemovedDocumentBytes { get; } = Encoding.UTF8.GetBytes("%PDF-1.7 a document removed from the record");
 
@@ -546,7 +568,7 @@ public sealed class C17MigrationImportTests
             var removedDoc = new { fileAttachmentId = RemovedAttachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + RemovedAttachment.ToString("D") + "/1/removed.pdf", contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes), retainedVersion = true, removedFromHead = true };
             var childValues = new object[] { Value(Street, null, "String", "1 rue Principale") };
             var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
-                documents: RemovedDocument ? [doc1, doc2, removedDoc] : [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
+                documents: (FirstVersionDisposed ? new object[] { doc2 } : [doc1, doc2]).Concat(RemovedDocument ? [removedDoc] : Array.Empty<object>()).ToArray(), status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
             if ((RecordWithheldCountOverride ?? WithheldVersions) is > 0 and var recordWithheld)
             {
                 rootEntry["withheldDocumentCount"] = recordWithheld;
@@ -564,7 +586,11 @@ public sealed class C17MigrationImportTests
 
             Add(ExportEntryNames.Record(Root), rootEntry);
             Add(ExportEntryNames.Record(Child), childEntry);
-            Add(doc1.entryName, DocumentV1);
+            if (!FirstVersionDisposed)
+            {
+                Add(doc1.entryName, DocumentV1);
+            }
+
             Add(doc2.entryName, DocumentV2);
             if (RemovedDocument)
             {
@@ -624,14 +650,14 @@ public sealed class C17MigrationImportTests
                 {
                     formRecordId = r.Id, formDefinitionId = r.Form, formVersionId = r.Version, contentRevision = r.Revision, committedOperationId = r.Op, merkleRoot = new string('a', 64), leafCount = 3L,
                     items = r.Values.Select(v => JsonSerializer.SerializeToNode(v)!).Select(v => new { itemKind = (string)v["itemKind"]!, itemId = (Guid)v["itemId"]!, fieldDefinitionId = (Guid)v["fieldDefinitionId"]!, formRecordGroupId = (Guid?)v["formRecordGroupId"] }).ToArray(),
-                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } }
+                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } }.Skip(FirstVersionDisposed ? 1 : 0)
                         .Concat(RemovedDocument ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1 }] : Array.Empty<object>()).ToArray() : Array.Empty<object>(), childFormRecordIds = r.Children,
                 }).ToArray(),
                 documents = new object[]
                 {
                     new { fileAttachmentId = Attachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1) },
                     new { fileAttachmentId = Attachment, versionNumber = 2, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2) },
-                }.Concat(RemovedDocument
+                }.Skip(FirstVersionDisposed ? 1 : 0).Concat(RemovedDocument
                     ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes),
                         headDisposition = RemovedDispositionUnsigned ? null : ExportManifestJsonV1.HeadDispositionRemovedFromHead }]
                     : Array.Empty<object>()).ToArray(),

@@ -852,6 +852,12 @@ internal sealed class C12ExportWorld
         /// <summary>Every document version the source decrypted (streamed).</summary>
         public List<(Guid FileAttachmentId, int VersionNumber)> Opened { get; } = [];
 
+        /// <summary>WP-D review minor 5: the earlier revisions the source reads for record history (unset: not available, as the interface default).</summary>
+        public Func<Guid, long, int, IReadOnlyList<ExportHistoricRevision>>? History { get; set; }
+
+        public Task<IReadOnlyList<ExportHistoricRevision>> ReadHistoryAsync(RequestContext context, Guid formRecordId, long exportedRevision, int maximum, CancellationToken cancellationToken) =>
+            History is { } history ? Task.FromResult(history(formRecordId, exportedRevision, maximum)) : throw new NotSupportedException("record history is not available from this source");
+
         /// <summary>BL-DOCSEC-01 DS-2a WP-D review M2: every withheld version whose stored ciphertext was checked, and an injected failure.</summary>
         public List<(Guid Attachment, int Version)> WithheldContentChecks { get; } = [];
 

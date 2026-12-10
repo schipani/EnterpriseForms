@@ -271,6 +271,61 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
         }
     }
 
+    [Theory]
+    [InlineData("other-operation")]
+    [InlineData("subset")]
+    [InlineData("extra")]
+    public async Task AHistoryTheSourceReadsThatDiffersFromTheAuthorityInventoryIsAnIntegrityFailure(string shape)
+    {
+        // Review minor 5: generation writes exactly the Authority's history revisions; a different operation, a subset or an extra revision
+        // read from the source is never published (HISTORY_INVENTORY_MISMATCH, incident EXPORT_HISTORY_INVENTORY_MISMATCH).
+        var (world, jobId) = await GovernanceJobAsync();
+        world.Store.Jobs.Single().RecordHistoryIncluded = true;
+        var record = world.Source.Records.Values.Single();
+        var authorityOps = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
+        world.Authority.RetainedInventory = request => new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, record.ContentRevision, [],
+            [new AuthorityExportHistoryRevisionReference(record.ContentRevision - 2, authorityOps[0]), new AuthorityExportHistoryRevisionReference(record.ContentRevision - 1, authorityOps[1])], Guid.CreateVersion7());
+        ExportHistoricRevision Revision(long revision, Guid operation) => new(revision, operation, DateTimeOffset.UnixEpoch, "User", Owner, FormVersion, "Submitted", null, [], []);
+        world.Source.History = (_, exported, _) => shape switch
+        {
+            "other-operation" => [Revision(exported - 2, authorityOps[0]), Revision(exported - 1, Guid.CreateVersion7())],
+            "subset" => [Revision(exported - 1, authorityOps[1])],
+            _ => [Revision(exported - 3, Guid.CreateVersion7()), Revision(exported - 2, authorityOps[0]), Revision(exported - 1, authorityOps[1])],
+        };
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), jobId));
+
+        Assert.Equal("INTEGRITY_VERIFICATION_FAILED", error.ErrorCode);
+        Assert.Equal(ExportJobStates.Failed, world.Store.Jobs.Single().ExportJobState);
+        Assert.Contains(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch && o.VerificationErrorCode == "EXPORT_HISTORY_INVENTORY_MISMATCH");
+    }
+
+    [Fact]
+    public async Task AMissingStagedRowOfAProtectedRetainedVersionFailsClosedAndIsNeverWithheld()
+    {
+        // Review minor 5: a required retained version whose staged row is gone is an integrity failure even when its document is Protected
+        // (it would otherwise be withheld): the staged row is checked before any release decision, so nothing is listed as withheld.
+        C12VerifiedSourceFixture? fixture = null;
+        var world = new C12ExportWorld(records: 0, recordSource: w => (fixture = new C12VerifiedSourceFixture(w)).Source(w));
+        world.ResolvedRecords = fixture!.Resolved;
+        fixture.DocumentSecurity.Level = (DocumentSecurityLevels.Protected, 2);
+        var record = fixture.AddRecord(replaced: true);
+        var (attachment, operation) = FirstVersion(record);
+        record.Staged[operation].Rows.RemoveAll(r => r is FileAttachmentVersion);
+        var job = await world.SubmitAsync(documents: true);
+        world.Store.Jobs.Single().DataGovernanceGrantId = Guid.CreateVersion7();
+        world.Authority.RetainedInventory = request => new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, record.Head.Revision,
+            [new AuthorityExportRetainedDocumentVersion(attachment, 1, operation, 1)], [], Guid.CreateVersion7());
+
+        var error = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
+
+        Assert.Equal("INTEGRITY_VERIFICATION_FAILED", error.ErrorCode);
+        var failed = world.Store.Jobs.Single();
+        Assert.Equal((ExportJobStates.Failed, 0), (failed.ExportJobState, failed.WithheldDocumentCount));
+        Assert.Empty(fixture.DocumentSecurity.Releases); // no release decision was asked for, so nothing could be withheld
+        Assert.Contains(world.Incidents.Observations, o => o.VerificationErrorCode == "EXPORT_RETAINED_VERSION_STAGED_ROW_MISSING");
+    }
+
     [Fact]
     public async Task AnInconsistentAuthorityHistoryIsAnIntegrityFailure()
     {
