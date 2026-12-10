@@ -10592,7 +10592,7 @@
         "tags": [
           "Exports"
         ],
-        "summary": "One of the caller's exports (ETag \"{id}:{revision}\"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND.",
+        "summary": "One of the caller's exports (ETag \"{id}:{revision}\"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. withheldDocumentCount, withheldDocuments (at most 500, withheldDocumentsTruncated when there are more) and fullFidelity are non-authoritative display hints of the business runtime: the signed manifest (withheldDocuments, fidelity; re-verified by the Authority before signing) is authoritative, and a download refuses a job whose hint differs from it.",
         "operationId": "GetExport",
         "parameters": [
           {
@@ -11087,7 +11087,7 @@
         "tags": [
           "Exports"
         ],
-        "summary": "The caller's own exports, newest first (keyset, 25 per page).",
+        "summary": "The caller's own exports, newest first (keyset, 25 per page). Each carries withheldDocumentCount and fullFidelity (non-authoritative display hints; the signed manifest is authoritative), never the withheld list (GET /api/v1/exports/{id} returns it).",
         "operationId": "ListMyExportJobs",
         "parameters": [
           {
@@ -14399,6 +14399,12 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          },
+          "acknowledgedPartialSourceManifestSha256Hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14408,6 +14414,12 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          },
+          "acknowledgedPartialPackageManifestSha256Hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18281,6 +18293,32 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "withheldDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "withheldDocuments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExportWithheldDocumentResponse"
+            }
+          },
+          "fullFidelity": {
+            "type": "boolean",
+            "default": false
+          },
+          "withheldDocumentsTruncated": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -18668,6 +18706,36 @@
             "items": {
               "$ref": "#/components/schemas/ExportSigningKeyResponse"
             }
+          }
+        }
+      },
+      "ExportWithheldDocumentResponse": {
+        "required": [
+          "formRecordId",
+          "fileAttachmentId",
+          "versionNumber",
+          "withheldReasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "formRecordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileAttachmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheldReasonCode": {
+            "type": "string"
           }
         }
       },
@@ -21420,6 +21488,25 @@
           "outcomesCorrectionStopped": {
             "type": "boolean",
             "default": false
+          },
+          "sourceWithheldDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "partialSource": {
+            "type": "boolean",
+            "default": false
+          },
+          "sourceManifestSha256Hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23149,6 +23236,25 @@
             "items": {
               "$ref": "#/components/schemas/MigrationImportIssueResponse"
             }
+          },
+          "withheldDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "partialPackage": {
+            "type": "boolean",
+            "default": false
+          },
+          "packageManifestSha256Hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

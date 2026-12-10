@@ -7684,6 +7684,12 @@
               "null",
               "string"
             ]
+          },
+          "acknowledged_partial_package_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7745,6 +7751,25 @@
             }
           },
           "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "source_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acknowledged_partial_source_manifest_sha256_hex": {
             "type": [
               "null",
               "string"
@@ -10592,6 +10617,15 @@
           "artifact_expires_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -11740,6 +11774,30 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "acknowledged_partial_source_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -12009,6 +12067,24 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -12121,6 +12197,30 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "acknowledged_partial_package_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },

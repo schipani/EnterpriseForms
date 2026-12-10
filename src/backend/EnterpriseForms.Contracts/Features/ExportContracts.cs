@@ -60,6 +60,12 @@ public sealed record ExportPreviewResponse(
 /// <summary>
 /// One export job of the caller. Progress totals are the caller's own authorized set. <c>Paused</c> is not stored: the page shows it when
 /// no session advances the job. <c>ManifestSha256</c> and <c>OrganizationId</c> are shown beside the signing-key fingerprint (§3.8.1).
+/// BL-DOCSEC-01 DS-2a: <c>WithheldDocumentCount</c>, <c>WithheldDocuments</c> and <c>FullFidelity</c> are display hints the business
+/// runtime keeps for the job card; they are <b>not authoritative</b>. The signed manifest (its <c>withheldDocuments</c> and
+/// <c>fidelity</c>, re-verified by the Authority before it signed) is the evidence, and a download refuses a job whose hint differs from
+/// it. The Authority checks its published withheld count against the job at publication. <c>WithheldDocuments</c> is returned only by the
+/// single-export read (<c>GET /api/v1/exports/{id}</c>), at most <see cref="MaximumWithheldDocumentsInResponse"/> entries with
+/// <c>WithheldDocumentsTruncated</c> set when there are more; list, page and command responses carry the count only.
 /// </summary>
 public sealed record ExportJobResponse(
     Guid ExportJobId,
@@ -92,7 +98,21 @@ public sealed record ExportJobResponse(
     bool Lossy,
     Guid? DataGovernanceGrantId = null,
     bool RecordHistoryIncluded = false,
-    int ExcludedChallengedRecordCount = 0);
+    int ExcludedChallengedRecordCount = 0,
+    int WithheldDocumentCount = 0,
+    IReadOnlyList<ExportWithheldDocumentResponse>? WithheldDocuments = null,
+    bool FullFidelity = false,
+    bool WithheldDocumentsTruncated = false)
+{
+    /// <summary>The most withheld document versions a single-export read returns (the count is always complete).</summary>
+    public const int MaximumWithheldDocumentsInResponse = 500;
+}
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a: one document version the export withheld (identifiers and the reason code only; never a file name, label or value).
+/// The signed manifest is the evidence; this list is the requester's view of it. <c>WithheldReasonCode</c> is <c>DOCUMENT_PIN_REQUIRED</c>.
+/// </summary>
+public sealed record ExportWithheldDocumentResponse(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string WithheldReasonCode);
 
 public sealed record ExportJobPageResponse(IReadOnlyList<ExportJobResponse> Items, string? NextCursor);
 

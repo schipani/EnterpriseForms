@@ -3482,7 +3482,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of the caller's exports (ETag "{id}:{revision}"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. */
+        /** One of the caller's exports (ETag "{id}:{revision}"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. withheldDocumentCount, withheldDocuments (at most 500, withheldDocumentsTruncated when there are more) and fullFidelity are non-authoritative display hints of the business runtime: the signed manifest (withheldDocuments, fidelity; re-verified by the Authority before signing) is authoritative, and a download refuses a job whose hint differs from it. */
         get: operations["GetExport"];
         put?: never;
         post?: never;
@@ -3618,7 +3618,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The caller's own exports, newest first (keyset, 25 per page). */
+        /** The caller's own exports, newest first (keyset, 25 per page). Each carries withheldDocumentCount and fullFidelity (non-authoritative display hints; the signed manifest is authoritative), never the withheld list (GET /api/v1/exports/{id} returns it). */
         get: operations["ListMyExportJobs"];
         put?: never;
         post?: never;
@@ -4369,10 +4369,12 @@ export interface components {
         ApproveImportRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
+            acknowledgedPartialSourceManifestSha256Hex?: null | string;
         };
         ApproveMigrationImportRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
+            acknowledgedPartialPackageManifestSha256Hex?: null | string;
         };
         AuditAccessEvidenceResponse: {
             /** Format: int64 */
@@ -5312,6 +5314,16 @@ export interface components {
              * @default 0
              */
             excludedChallengedRecordCount: number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            withheldDocumentCount: number | string;
+            withheldDocuments?: null | components["schemas"]["ExportWithheldDocumentResponse"][];
+            /** @default false */
+            fullFidelity: boolean;
+            /** @default false */
+            withheldDocumentsTruncated: boolean;
         };
         ExportManifestSignatureDocument: {
             statementBase64: string;
@@ -5410,6 +5422,15 @@ export interface components {
             domain: string;
             signingAvailable: boolean;
             keys: components["schemas"]["ExportSigningKeyResponse"][];
+        };
+        ExportWithheldDocumentResponse: {
+            /** Format: uuid */
+            formRecordId: string;
+            /** Format: uuid */
+            fileAttachmentId: string;
+            /** Format: int32 */
+            versionNumber: number | string;
+            withheldReasonCode: string;
         };
         FieldConceptCatalogueResponse: {
             concepts: components["schemas"]["FieldConceptResponse"][];
@@ -6105,6 +6126,14 @@ export interface components {
             outcomesProvisional: boolean;
             /** @default false */
             outcomesCorrectionStopped: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            sourceWithheldDocumentCount: number | string;
+            /** @default false */
+            partialSource: boolean;
+            sourceManifestSha256Hex?: null | string;
         };
         ImportMacKeyVersionResponse: {
             /** Format: int32 */
@@ -6523,6 +6552,14 @@ export interface components {
             /** Format: date-time */
             terminalOn: null | string;
             issues: components["schemas"]["MigrationImportIssueResponse"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            withheldDocumentCount: number | string;
+            /** @default false */
+            partialPackage: boolean;
+            packageManifestSha256Hex?: null | string;
         };
         MigrationPackageChunkReceiptResponse: {
             /** Format: uuid */

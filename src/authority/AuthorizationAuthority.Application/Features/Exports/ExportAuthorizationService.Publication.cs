@@ -165,9 +165,14 @@ public sealed partial class ExportAuthorizationService
         authorization.ArtifactExpiresOn = publishedOn.AddHours(options.ReadyLifetimeHours);
         authorization.PublishedRecordCount = manifest!.Records.Count;
         authorization.PublishedDocumentCount = manifest.Documents.Count;
+        // BL-DOCSEC-01 DS-2a: the withheld document versions the Authority re-verified (identifiers, level revision and reason only).
+        authorization.PublishedWithheldDocumentCount = manifest.WithheldDocuments?.Count ?? 0;
+        authorization.PublishedWithheldDocumentsJson = manifest.WithheldDocuments is { } withheldDocuments
+            ? CanonicalJson.Serialize(withheldDocuments.OrderBy(w => w.FormRecordId).ThenBy(w => w.FileAttachmentId).ThenBy(w => w.VersionNumber).ToList())
+            : null;
         AuditJournal.Append(scope, state, ExportJournalKinds.Published, new PublishedBody(authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, authorization.ExportFormatName,
             Hex(manifestSha256), Hex(authorization.RecordSetDigest), partsDigest, request.ContentSha256Hex, request.Parts.Count, manifest.Records.Count, manifest.Documents.Count, seal.KeyName, seal.KeyVersion,
-            publishedOn, authorization.ArtifactExpiresOn.Value, state.AuthorizationRevision, correlationId), clock);
+            publishedOn, authorization.ArtifactExpiresOn.Value, state.AuthorizationRevision, correlationId, authorization.PublishedWithheldDocumentCount), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToPublication(authorization)!;
     }
@@ -244,7 +249,7 @@ public sealed partial class ExportAuthorizationService
         var listed = manifest.Documents.Select(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)).ToList();
         if (references.Distinct().Count() != references.Count || listed.Distinct().Count() != listed.Count || !references.ToHashSet().SetEquals(listed)
             || manifest.Documents.Any(d => !ExportManifestSealV1.IsDigestHex(d.Sha256) || d.ByteLength < 0 || d.VersionNumber < 1 || string.IsNullOrWhiteSpace(d.ContentType) || d.ContentType.Length > 255)
-            || (!authorization.DocumentsIncluded && references.Count > 0)
+            || (!authorization.DocumentsIncluded && (references.Count > 0 || manifest.WithheldDocuments is not null))
             || (!authorization.RelatedRecordsIncluded && manifest.Records.Any(r => r.ChildFormRecordIds.Count > 0)))
         {
             return ("DOCUMENTS_INCONSISTENT", manifest);
@@ -368,6 +373,13 @@ public sealed partial class ExportAuthorizationService
             failure = ScopeChangedFailure;
         }
 
+        // BL-DOCSEC-01 DS-2a: every included and withheld document's level through the one resolver, so a withheld claim is re-verified (a
+        // hostile business database cannot withhold a releasable document) and an included document is still releasable (Secured).
+        var withheldByRecord = (manifest.WithheldDocuments ?? []).ToLookup(w => w.FormRecordId);
+        var levelIds = manifest.Documents.Select(d => d.FileAttachmentId).Concat((manifest.WithheldDocuments ?? []).Select(w => w.FileAttachmentId)).Distinct().ToList();
+        var levels = failure is null && levelIds.Count > 0 ? await ContentService.AttachmentLevelsAsync(scope, state.OrganizationId, levelIds, cancellationToken).ConfigureAwait(false) : [];
+        var listedDocuments = failure is null ? manifest.Documents.ToDictionary(d => (d.FormRecordId, d.FileAttachmentId, d.VersionNumber)) : [];
+
         // Pass 2: the manifest's claims against those facts.
         foreach (var record in failure is null ? manifest.Records : [])
         {
@@ -398,7 +410,7 @@ public sealed partial class ExportAuthorizationService
             }
 
             // (5) Items and documents: exactly the caller's readable projection (nothing hidden listed, nothing readable omitted).
-            failure = await CheckItemsAsync(scope, state.OrganizationId, record, projection, leaves, identities, fieldsById, cancellationToken).ConfigureAwait(false);
+            failure = await CheckItemsAsync(scope, state.OrganizationId, record, projection, leaves, identities, fieldsById, [.. withheldByRecord[record.FormRecordId]], levels, listedDocuments, cancellationToken).ConfigureAwait(false);
             if (failure is not null)
             {
                 break;
@@ -426,10 +438,16 @@ public sealed partial class ExportAuthorizationService
     /// Check (5): the listed items equal the expected projection (an extra item is <c>ITEM_NOT_AUTHORIZED</c>, a readable item left out is
     /// <c>ITEMS_INCOMPLETE</c>, finding 3), each with its permanent binding; the listed documents are exactly the expected downloadable
     /// attachments of the selected file fields (finding 7), at their current version or, for full readers, a retained version confirmed by
-    /// an earlier accepted commit of the record; and each document's file field is a listed field.
+    /// an earlier accepted commit of the record; and each document's file field is a listed field. BL-DOCSEC-01 DS-2a: the expected
+    /// attachments are the included documents and the withheld ones together (disjoint; a withheld attachment is never also included);
+    /// each withheld document is confirmed Protected at the registration revision it claims (<c>WITHHELD_DOCUMENT_UNCONFIRMED</c>
+    /// otherwise), and each included document is still Secured and, when its manifest entry records a level, at that level and
+    /// registration revision (<c>DOCUMENT_SECURITY_CHANGED</c> otherwise).
     /// </summary>
     private static async Task<string?> CheckItemsAsync(IAuthorityScope scope, Guid organizationId, ExportManifestRecordV1 record, ExpectedProjection projection,
-        List<RecordManifestLeaf> leaves, Dictionary<Guid, ContentItemIdentity> identities, Dictionary<Guid, ExportManifestFieldV1> fieldsById, CancellationToken cancellationToken)
+        List<RecordManifestLeaf> leaves, Dictionary<Guid, ContentItemIdentity> identities, Dictionary<Guid, ExportManifestFieldV1> fieldsById,
+        List<ExportManifestWithheldDocumentV1> withheld, Dictionary<Guid, AttachmentDocumentSecurity> levels, Dictionary<(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber), ExportManifestDocumentV1> listedDocuments,
+        CancellationToken cancellationToken)
     {
         var listed = new HashSet<(byte Kind, Guid ItemId)>();
         foreach (var item in record.Items)
@@ -458,9 +476,12 @@ public sealed partial class ExportAuthorizationService
         var attachments = leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).ToDictionary(l => l.ManifestItemId);
         List<RecordManifestCommit>? history = null;
         var historicLeaves = new Dictionary<Guid, List<RecordManifestLeaf>>();
-        foreach (var document in record.Documents)
+
+        // One document version (included or withheld): an expected attachment of a listed file field, at its current version or a
+        // confirmed retained version (full readers only).
+        async Task<string?> CheckDocumentAsync(Guid fileAttachmentId, int versionNumber)
         {
-            if (!attachments.TryGetValue(document.FileAttachmentId, out var current) || !projection.DocumentFields.TryGetValue(document.FileAttachmentId, out var fileField))
+            if (!attachments.TryGetValue(fileAttachmentId, out var current) || !projection.DocumentFields.TryGetValue(fileAttachmentId, out var fileField))
             {
                 return "DOCUMENT_NOT_AUTHORIZED";
             }
@@ -477,12 +498,12 @@ public sealed partial class ExportAuthorizationService
                 return "DOCUMENT_VERSION_UNCONFIRMED";
             }
 
-            if (document.VersionNumber == currentVersion)
+            if (versionNumber == currentVersion)
             {
-                continue;
+                return null;
             }
 
-            if (!projection.Complete || document.VersionNumber > currentVersion)
+            if (!projection.Complete || versionNumber > currentVersion)
             {
                 // Partial readers get the released version only (D-3); no version newer than the head exists.
                 return "DOCUMENT_NOT_AUTHORIZED";
@@ -490,7 +511,6 @@ public sealed partial class ExportAuthorizationService
 
             // A retained version (full readers): confirmed only by an earlier accepted commit of the same record carrying that version.
             history ??= await scope.GetManifestCommitsAsync(organizationId, record.FormRecordId, 0, 10_000, cancellationToken).ConfigureAwait(false);
-            var confirmed = false;
             foreach (var commit in history.Where(c => c.CommittedContentRevision < record.ContentRevision))
             {
                 if (!historicLeaves.TryGetValue(commit.RecordManifestCommitId, out var older))
@@ -499,22 +519,61 @@ public sealed partial class ExportAuthorizationService
                     historicLeaves[commit.RecordManifestCommitId] = older;
                 }
 
-                if (older.Any(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && l.ManifestItemId == document.FileAttachmentId && l.AttachmentVersionNumber == document.VersionNumber))
+                if (older.Any(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment && l.ManifestItemId == fileAttachmentId && l.AttachmentVersionNumber == versionNumber))
                 {
-                    confirmed = true;
-                    break;
+                    return null;
                 }
             }
 
-            if (!confirmed)
+            return "DOCUMENT_VERSION_UNCONFIRMED";
+        }
+
+        foreach (var document in record.Documents)
+        {
+            if (await CheckDocumentAsync(document.FileAttachmentId, document.VersionNumber).ConfigureAwait(false) is { } documentFailure)
             {
-                return "DOCUMENT_VERSION_UNCONFIRMED";
+                return documentFailure;
+            }
+
+            // DS-2a: an included document is releasable now (Secured, registered or legacy) and, when its entry records the level the
+            // release decision reported, still at that level and registration revision.
+            if (!levels.TryGetValue(document.FileAttachmentId, out var level) || level.RegistrationMissing || level.DocumentSecurityLevel != DocumentSecurityLevels.Secured
+                || !listedDocuments.TryGetValue((record.FormRecordId, document.FileAttachmentId, document.VersionNumber), out var entry)
+                || (entry.DocumentSecurityLevel is not null && (entry.DocumentSecurityLevel != level.DocumentSecurityLevel || entry.RegistrationRevision != level.RegistrationRevision)))
+            {
+                return "DOCUMENT_SECURITY_CHANGED";
             }
         }
 
-        // Every expected document is listed at its current version (a retained version never stands in for the current one).
+        var withheldAttachments = new HashSet<Guid>();
+        foreach (var item in withheld)
+        {
+            if (await CheckDocumentAsync(item.FileAttachmentId, item.VersionNumber).ConfigureAwait(false) is { } documentFailure)
+            {
+                return documentFailure;
+            }
+
+            // DS-2a: re-verified as withheld by the release decision's level rule: registered Protected at exactly the claimed revision.
+            if (!levels.TryGetValue(item.FileAttachmentId, out var level) || level.RegistrationMissing || level.DocumentSecurityLevel != DocumentSecurityLevels.Protected
+                || item.DocumentSecurityLevel != DocumentSecurityLevels.Protected || item.RegistrationRevision != level.RegistrationRevision
+                || item.WithheldReasonCode != ExportManifestJsonV1.WithheldReasonPinRequired)
+            {
+                return "WITHHELD_DOCUMENT_UNCONFIRMED";
+            }
+
+            withheldAttachments.Add(item.FileAttachmentId);
+        }
+
+        // Every expected document is listed at its current version, included or withheld, never both (a retained version never stands
+        // in for the current one; an omission that is not listed as withheld is incomplete).
         var currentListed = record.Documents.Where(d => attachments.TryGetValue(d.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == d.VersionNumber).Select(d => d.FileAttachmentId).ToHashSet();
-        return currentListed.SetEquals(projection.DocumentFields.Keys) ? null : "DOCUMENTS_INCOMPLETE";
+        var currentWithheld = withheld.Where(w => attachments.TryGetValue(w.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == w.VersionNumber).Select(w => w.FileAttachmentId).ToHashSet();
+        if (record.Documents.Any(d => withheldAttachments.Contains(d.FileAttachmentId)) || currentListed.Overlaps(currentWithheld))
+        {
+            return "DOCUMENTS_INCONSISTENT";
+        }
+
+        return currentListed.Union(currentWithheld).ToHashSet().SetEquals(projection.DocumentFields.Keys) ? null : "DOCUMENTS_INCOMPLETE";
     }
 
     // C12 review findings 3, 7, 9: the readable projection (pinned decisions of the caller's pin; see ExportAuthorizationService.Projection.cs).
@@ -651,5 +710,5 @@ public sealed partial class ExportAuthorizationService
 
     private sealed record PublishedBody(Guid ExportAuthorizationId, Guid ExportJobId, Guid AuthorityUserId, string ExportFormat, string ManifestSha256, string RecordSetDigest, string ArtifactPartsDigest,
         string? ContentSha256, int PartCount, int RecordCount, int DocumentCount, string SigningKeyName, int SigningKeyVersion, DateTimeOffset PublishedOn, DateTimeOffset ArtifactExpiresOn,
-        long AuthorizationRevision, Guid CorrelationId);
+        long AuthorizationRevision, Guid CorrelationId, int WithheldDocumentCount);
 }

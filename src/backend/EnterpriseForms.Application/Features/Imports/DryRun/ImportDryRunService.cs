@@ -197,6 +197,8 @@ public sealed class ImportDryRunService(
             tracked.ExcludedItemCount = plan.Items.Count(i => i.DuplicateExcluded);
             tracked.ErrorItemCount = plan.Items.Count(i => !i.DuplicateExcluded && !i.IsApprovable);
             tracked.DocumentEntryCount = result.ApprovedItems.Sum(i => i.Documents.Count);
+            tracked.SourceWithheldDocumentCount = result.Archive?.WithheldDocumentCount ?? 0;
+            tracked.SourceManifestSha256Hex = result.Archive?.ManifestSha256;
             tracked.DuplicateResolutionJson = ImportJobHandlers.SerializeCollisionGroups(result.CollisionGroups);
             tracked.DryRunDigestHex = result.DryRunDigestHex;
             tracked.SourceKeyedDigestHex = result.SourceKeyedDigestHex;
@@ -231,6 +233,7 @@ public sealed class ImportDryRunService(
                 {
                     importJobId = tracked.ImportJobId, itemCount = tracked.ItemCount, validItemCount = tracked.ValidItemCount, errorItemCount = tracked.ErrorItemCount, excludedItemCount = tracked.ExcludedItemCount,
                     documentEntryCount = tracked.DocumentEntryCount, dryRunDigest = tracked.DryRunDigestHex, reviewRequired = result.ReviewRequired,
+                    withheldDocumentCount = tracked.SourceWithheldDocumentCount,
                 });
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return await ImportJobHandlers.ToResponseAsync(scope, tracked, cancellationToken).ConfigureAwait(false);

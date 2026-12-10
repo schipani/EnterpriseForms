@@ -77,4 +77,11 @@ public static class ImportErrorCodes
 
     /// <summary>Phase C16: 422: the approval request is malformed (unknown action, missing job or key version, reason not 10..500 characters).</summary>
     public const string OperatorApprovalInvalid = "IMPORT_OPERATOR_APPROVAL_INVALID";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (owner decision, review M1): 422: the source is a partial package (its export withheld Protected document versions,
+    /// as the Authority published them) and the approval does not carry the importer's acknowledgement of exactly its manifest digest
+    /// (missing, or another digest). C13 ApproveImport and C17 ApproveImportIdentityMapping.
+    /// </summary>
+    public const string PartialSourceNotAcknowledged = "IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED";
 }

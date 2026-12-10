@@ -45,8 +45,13 @@ public sealed record ImportDuplicateChoice(int CollisionGroup, string Choice);
 
 public sealed record ResolveImportDuplicatesRequest(IReadOnlyList<ImportDuplicateChoice> Choices);
 
-/// <summary>Approve the dry run (step-up; If-Match).</summary>
-public sealed record ApproveImportRequest(bool UseDevelopmentStepUp = false);
+/// <summary>
+/// Approve the dry run (step-up; If-Match). BL-DOCSEC-01 DS-2a (owner decision, review M1): a partial package
+/// (<c>SourceWithheldDocumentCount</c> above zero) is approved only with <c>AcknowledgedPartialSourceManifestSha256Hex</c> equal to its
+/// <c>SourceManifestSha256Hex</c> (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>); the Authority keeps the acknowledgement with the
+/// approval and every execution step requires it. Ignored for a complete source.
+/// </summary>
+public sealed record ApproveImportRequest(bool UseDevelopmentStepUp = false, string? AcknowledgedPartialSourceManifestSha256Hex = null);
 
 /// <summary>Rebind the approval to this session after a new sign-in (step-up).</summary>
 public sealed record RebindImportRequest(bool UseDevelopmentStepUp = false);
@@ -68,6 +73,10 @@ public sealed record ImportCollisionGroupResponse(int CollisionGroup, string Col
 /// the evidence and corrects them; false once they come from the evidence, and for every job that has not ended or was never approved.
 /// <c>OutcomesCorrectionStopped</c> (third AI review minor 4) is true for a provisional import whose evidence failed an integrity verification
 /// (a security incident was recorded): its outcomes are not corrected automatically. False otherwise.
+/// <c>SourceWithheldDocumentCount</c>, <c>PartialSource</c> and <c>SourceManifestSha256Hex</c> (BL-DOCSEC-01 DS-2a review M1): the document
+/// versions the archive's signed manifest withheld (Protected documents), whether the source is therefore a partial package, and the
+/// manifest digest an approval must acknowledge. Display hints read from the dry run; the approval and every execution step decide from the
+/// verified archive and the Authority's own publication, never from these values. A partial package's import is never complete.
 /// </summary>
 public sealed record ImportJobResponse(
     Guid ImportJobId,
@@ -109,7 +118,10 @@ public sealed record ImportJobResponse(
     ImportSavedMappingResponse? SavedMapping = null,
     int? RetryAfterMilliseconds = null,
     bool OutcomesProvisional = false,
-    bool OutcomesCorrectionStopped = false);
+    bool OutcomesCorrectionStopped = false,
+    int SourceWithheldDocumentCount = 0,
+    bool PartialSource = false,
+    string? SourceManifestSha256Hex = null);
 
 /// <summary>
 /// The job's saved mapping, returned to the importer only (a job of another user answers 404), so PG-076 can reopen the mapping step where it

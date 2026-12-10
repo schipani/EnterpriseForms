@@ -178,6 +178,15 @@ public sealed class ImportJob
     public DateTimeOffset? EvidenceReconciliationStoppedOn { get; set; }
 
     public DateTimeOffset JobModifiedOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the document versions the archive's signed manifest withheld, read at the dry run (0 for CSV, JSON and
+    /// complete archives). A display hint: the approval and execution decide from the verified archive and the Authority.
+    /// </summary>
+    public int SourceWithheldDocumentCount { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a review M1: the archive's signed manifest digest (the value a partial package's approval acknowledges); a display hint.</summary>
+    public string? SourceManifestSha256Hex { get; set; }
 }
 
 /// <summary>

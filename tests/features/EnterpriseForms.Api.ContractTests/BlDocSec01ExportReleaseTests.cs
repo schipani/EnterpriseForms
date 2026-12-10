@@ -48,17 +48,22 @@ public sealed class BlDocSec01ExportReleaseTests
         Assert.All(download, r => Assert.Equal((DocumentSecurityLevels.Secured, (long?)7, authorizationId), (r.RecordedDocumentSecurityLevel, r.RecordedRegistrationRevision, r.ExportAuthorizationId)));
     }
 
-    [Fact]
-    public async Task ARefusedDocumentFailsTheExportClosedBeforeAnyByteIsDecrypted()
+    [Theory]
+    [InlineData(DocumentSecurityErrorCodes.RegistrationMissing)]
+    [InlineData(DocumentSecurityErrorCodes.LevelUnavailable)]
+    [InlineData(DocumentSecurityErrorCodes.PinRequired)]
+    public async Task ARefusedDocumentFailsTheExportClosedBeforeAnyByteIsDecrypted(string refusal)
     {
+        // DS-2a: only the Authority's withheld refusal of a Protected document withholds (BlDocSec01ExportWithholdingTests); every other
+        // refusal still invalidates the export.
         var world = new C12ExportWorld(records: 1, documents: true);
         var attachment = world.Source.Records.Values.Single().Documents.Single().FileAttachmentId;
-        world.Source.DocumentSecurity.ReleaseRefusals[attachment] = DocumentSecurityErrorCodes.WithheldFromExport;
+        world.Source.DocumentSecurity.ReleaseRefusals[attachment] = refusal;
         var job = await world.SubmitAsync(documents: true);
 
-        var refusal = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
+        var thrown = await Assert.ThrowsAsync<BusinessException>(() => world.RunToEndAsync(As(Owner), job.ExportJobId));
 
-        Assert.Equal(409, refusal.HttpStatusCode);
+        Assert.Equal(409, thrown.HttpStatusCode);
         Assert.Equal(ExportJobStates.Invalidated, world.Store.Jobs.Single().ExportJobState);
         Assert.Empty(world.Source.Opened);
     }
@@ -82,7 +87,7 @@ public sealed class BlDocSec01ExportReleaseTests
         // A refused decision is still an authorization change.
         var refused = new C12ExportWorld(records: 1, documents: true);
         var refusedAttachment = refused.Source.Records.Values.Single().Documents.Single().FileAttachmentId;
-        refused.Source.DocumentSecurity.ReleaseRefusals[refusedAttachment] = DocumentSecurityErrorCodes.WithheldFromExport;
+        refused.Source.DocumentSecurity.ReleaseRefusals[refusedAttachment] = DocumentSecurityErrorCodes.RegistrationMissing;
         var refusedJob = await refused.SubmitAsync(documents: true);
         await Assert.ThrowsAsync<BusinessException>(() => refused.RunToEndAsync(As(Owner), refusedJob.ExportJobId));
         Assert.Equal(ExportInvalidationReasons.AuthorizationChanged, refused.Store.Jobs.Single().InvalidationReasonCode);

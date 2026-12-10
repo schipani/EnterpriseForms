@@ -262,6 +262,10 @@ class AllowlistFile(unittest.TestCase):
         # correction is authorized: evidence of the open vulnerability, never a recorded pass.
         # BL-DOCSEC-01 DS-2a re-review N2: one more DocSecPin store test (the PIN-creation quota counts the organization only within
         # each user's cap), same helper and reason (222 -> 223 store skips, 244 -> 245 in total).
+        # BL-DOCSEC-01 DS-2a review m8 (C-254): two more DocSec database tests (withheld list, import source and acknowledgement),
+        # 212 -> 214 store skips, 232 -> 234 in total.
+        # BL-DOCSEC-01 DS-2a (C-255): one more DocSec database test (mapping approval partial acknowledgement),
+        # 214 -> 215 store skips, 234 -> 235 in total.
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)

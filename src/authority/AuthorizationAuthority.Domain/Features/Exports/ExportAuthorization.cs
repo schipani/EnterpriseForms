@@ -127,6 +127,15 @@ public sealed class ExportAuthorization
     public int PublishedRecordCount { get; set; }
 
     public int PublishedDocumentCount { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: the document versions the published manifest withholds, each re-verified at publication as Protected at its
+    /// registration revision. Zero with a null list when nothing is withheld; a non-zero count marks the package partial (never full fidelity).
+    /// </summary>
+    public int PublishedWithheldDocumentCount { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the withheld document versions as canonical JSON (identifiers, level, registration revision, reason), or null.</summary>
+    public string? PublishedWithheldDocumentsJson { get; set; }
 }
 
 /// <summary>Phase C12 WP1 (WP-0 §3.4, §3.9): a single-use, session-bound download authorization (5 minutes by default).</summary>

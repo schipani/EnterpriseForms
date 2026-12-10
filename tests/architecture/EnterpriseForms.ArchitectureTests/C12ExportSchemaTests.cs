@@ -29,7 +29,9 @@ public sealed class C12ExportSchemaTests
         var job = Model.FindEntityType(typeof(ExportJob))!;
         Assert.Equal(
             ["export_format_name", "export_intent_name", "export_job_state", "export_scope_kind_name", "idempotency_key_text", "invalidation_reason_code", "job_lease_owner_text", "last_error_code",
-                "manifest_sha256_hex", "presentation_iana_time_zone_id", "record_set_digest_hex", "request_digest_hex", "requested_form_record_ids", "scope_digest_hex", "selected_field_definition_ids"],
+                "manifest_sha256_hex", "presentation_iana_time_zone_id", "record_set_digest_hex", "request_digest_hex", "requested_form_record_ids", "scope_digest_hex", "selected_field_definition_ids",
+                // BL-DOCSEC-01 DS-2a: the withheld-document hint holds identifiers and the reason code only (never a file name).
+                "withheld_documents_json"],
             job.GetProperties().Where(p => p.ClrType == typeof(string)).Select(p => p.GetColumnName()).Order(StringComparer.Ordinal).ToList());
         var part = Model.FindEntityType(typeof(ExportJobPart))!;
         Assert.Equal(["ciphertext_sha256_hex", "encryption_key_reference", "part_content_kind_name", "plaintext_sha256_hex", "storage_object_key"],

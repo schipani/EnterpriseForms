@@ -67,6 +67,9 @@ never field values (those are in `records/*.json` and the CSV).
 | `lossy` | `true` exactly for `Csv` |
 | `csvContentSha256` | the CSV content digest for `Csv` (equal to the bind request's), `null` otherwise |
 | `formVersions[]` | schema 2 only: `formDefinitionId`, `formVersionId`, `labelLanguage` — every form version of `records[]` exactly once |
+| `documents[].documentSecurityLevel`, `documents[].registrationRevision` | BL-DOCSEC-01 DS-1: the level and registration revision the Authority's release decision reported at generation (both or neither) |
+| `withheldDocuments[]` | BL-DOCSEC-01 DS-2a: `formRecordId`, `fileAttachmentId`, `versionNumber`, `documentSecurityLevel` (`Protected`), `registrationRevision` (≥ 1), `withheldReasonCode` (`DOCUMENT_PIN_REQUIRED`); absent when nothing is withheld |
+| `fidelity` | BL-DOCSEC-01 DS-2a: `PartialDocumentsWithheld` exactly when `withheldDocuments` is present; absent otherwise |
 
 **Schema versions (C14, OD-C14-8 A, AC-C14-13).** Labels (field labels in `fields[]`, CSV headers, `layouts/*.json`) are always the
 invariant **source** labels of the exported version, whatever the requester's interface or form display language. Schema 2 records their
@@ -83,6 +86,46 @@ Authority signs `manifestSha256` over the exact bytes.
   `records[]` or repeats one, a value that is not a language tag, and any other `schemaVersion`.
 - The Authority's Bind publication and the archive import reader accept both versions; the statement format (`ExportManifestSealV1`) is
   unchanged.
+
+**Withheld documents (BL-DOCSEC-01 DS-2a, C-254; proposal §10.3, OD-DS-11b, OD-DS-11c).** Generation asks the Authority's
+content-release decision for every document before any byte is decrypted. A document the decision refuses as withheld
+(`DOCUMENT_SECURITY_WITHHELD`: a registered Protected document; ordinary exports exclude every Protected document whatever its unlock
+state, and governance and migration packages withhold its content) is **not** included and not opened (never decrypted, never read from
+storage): it is listed in `withheldDocuments[]` with the level and registration revision the decision reported, and the manifest carries
+`fidelity: PartialDocumentsWithheld`. Every other refusal (registration missing, Sealed, a PIN or permission refusal) still invalidates the
+export. The rules:
+
+- `withheldDocuments` and `fidelity` are both absent (a manifest without them serializes to exactly its earlier bytes) or both present
+  (a non-empty list and the partial label). Each entry belongs to a listed record, is listed once, is Protected at a registration
+  revision ≥ 1 with the one reason code, and its attachment is not also an included document (the level is per attachment). What each
+  reader does with them: the strict parser (`ExportManifestJsonV1.Parse`: the Authority's publication, the business download and the C13
+  archive import reader) binds them and refuses any other shape; the C17 migration package reader binds them with the same shape rule
+  (`ExportManifestJsonV1.RequireWithheldShape`) although it otherwise tolerates unknown members. A strict reader built before DS-2a
+  refuses the unknown members; a C17 migration reader built before DS-2a tolerates unknown members and would **not** notice them, so
+  only a DS-2a or later reader identifies a partial migration package.
+- Each record entry (`records/{formRecordId}.json`) whose documents were withheld carries `withheldDocumentCount` (the number of its
+  versions in `withheldDocuments[]`); the member is absent when nothing of that record is withheld, so a record entry without withheld
+  documents keeps exactly its earlier bytes. Its `projection` stays `Complete` (the field projection); `withheldDocumentCount` says its
+  documents are not complete. Both import readers refuse a record entry whose count differs from the manifest's list.
+- The withheld list is part of the signed manifest bytes, so dropping an entry, moving an item between the included and withheld lists or
+  changing a level breaks the seal (`manifestSha256`) and is refused at download as any other tampering.
+- An export that withholds anything is never full fidelity. The signed manifest is the evidence; the job response's `fullFidelity`,
+  `withheldDocumentCount` and `withheldDocuments` (identifiers and the reason code only) are non-authoritative display hints. The
+  Authority's publication returns its re-verified withheld count and generation refuses a different count
+  (`PUBLICATION_WITHHELD_MISMATCH`); a download refuses a job whose hint differs from the signed manifest
+  (`MANIFEST_WITHHELD_HINT_MISMATCH`). Only the single-export read returns `withheldDocuments` (at most 500 entries, with
+  `withheldDocumentsTruncated`); list and page responses carry the count only.
+- Importing a partial archive (C13) is accepted only with an explicit acknowledgement: the dry run reports the withheld count, the
+  manifest digest and `IMPORT_DOCUMENTS_WITHHELD` on each affected record; the approval must acknowledge exactly that manifest digest
+  (`acknowledgedPartialSourceManifestSha256Hex`), and the Authority's ApproveImport compares it with its own publication of the export
+  (organization, published manifest digest, published withheld count) and keeps the count and the acknowledgement with the
+  authorization (`IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` otherwise, a journaled refusal). Every execution step re-reads the sealed
+  archive and requires the Authority-held acknowledgement; the import ends `PartiallyCompleted` and reports the withheld count, never
+  complete. Owner decision C-255: an export that left challenged records out is partial for the importer too. The Authority checks the same
+  acknowledgement against its own excluded challenged record count of the export and stores that count beside the withheld count; a
+  C13 archive reader refuses a governance package, so a C13 source cannot carry exclusions, and the check is defence in depth there.
+- A withheld document that becomes releasable after generation stays withheld: the delivered package does not change, and an export
+  download re-evaluates only the included documents (`EXPORT_DOCUMENT_SECURITY_CHANGED` when one of them changed level or registration).
 
 **What the Authority checks before signing** (§3.8.1 checks 1–7): its authorization row (user, organization, job, not revoked or expired,
 current session binding); the record set, Authority-bound forms and committed operations; Merkle roots and leaf counts against the
@@ -102,7 +145,14 @@ only) and revokes the authorization. Bind is once per job: an identical retry re
 - **Documents follow the selection.** A document is exported when documents are requested and its file field is selected (or "all
   readable fields"); its file field is listed in `fields[]` with its classification (`DOCUMENT_FIELD_NOT_LISTED` otherwise). Every
   downloadable current attachment of a selected file field is listed at its current version (`DOCUMENTS_INCOMPLETE` otherwise); full
-  readers may add retained versions. Layouts of complete projections are projected to the selected fields (and, with documents, the
+  readers may add retained versions. BL-DOCSEC-01 DS-2a: a document listed in `withheldDocuments[]` counts as listed, so the included
+  and withheld documents together are exactly that set, disjoint (an omission that is not listed as withheld is `DOCUMENTS_INCOMPLETE`).
+  Each withheld entry is re-verified through the Authority's own level resolver: registered Protected at exactly the claimed registration
+  revision, else `WITHHELD_DOCUMENT_UNCONFIRMED` (a hostile business database cannot withhold a releasable document); each included
+  document must still be Secured and, when its entry records a level, at that level and registration revision, else
+  `DOCUMENT_SECURITY_CHANGED`. Withheld entries without documents in the scope are `DOCUMENTS_INCONSISTENT`. The Authority records the
+  re-verified list with the publication (`published_withheld_document_count`, `published_withheld_documents_json`, bound once) and counts
+  it in the `ExportPublished` journal entry. Layouts of complete projections are projected to the selected fields (and, with documents, the
   selected file fields); repeating sections are kept for complete projections.
 - **Narrowing or widening is a scope change.** At submission and resume the Authority stores `readable_projection_digest`, a SHA-256
   over every resolved record's projection (complete or partial, its readable field items in the selection, its downloadable documents

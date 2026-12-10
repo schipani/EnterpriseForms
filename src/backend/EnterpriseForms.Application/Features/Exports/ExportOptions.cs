@@ -352,16 +352,66 @@ public static class ExportJobLifecycle
         }
     }
 
-    public static ExportJobResponse ToResponse(ExportJob job)
+    /// <param name="includeWithheldDocuments">
+    /// BL-DOCSEC-01 DS-2a review m7: only the single-export read lists the withheld document versions (capped, with a truncation flag); every
+    /// other response carries the count only.
+    /// </param>
+    public static ExportJobResponse ToResponse(ExportJob job) => ToResponse(job, includeWithheldDocuments: false);
+
+    public static ExportJobResponse ToResponse(ExportJob job, bool includeWithheldDocuments)
     {
         ArgumentNullException.ThrowIfNull(job);
+        var withheld = includeWithheldDocuments ? Withheld(job.WithheldDocumentsJson) : null;
         return new ExportJobResponse(job.ExportJobId, job.TenantId, job.ExportIntentName, job.ExportFormatName, job.ExportScopeKindName, job.ScopeFormDefinitionId, job.DocumentsIncluded,
             job.RelatedRecordsIncluded, job.PresentationIanaTimeZoneId, job.ExportJobState, job.JobRevisionNumber, job.TotalRecordCount, job.ProcessedRecordCount, job.PublicationCursorNumber,
             job.CommittedPartCount, job.ExportedDocumentCount, job.ArtifactPlaintextBytes, job.ManifestSha256Hex, job.LastErrorCode,
             job.ExportJobState == ExportJobStates.Failed ? ExportErrorCodes.IsRetryable(job.LastErrorCode) && job.AuthorityExportAuthorizationId is not null : ExportErrorCodes.IsRetryable(job.LastErrorCode),
             job.InvalidationReasonCode, job.CreatedOn, job.GenerationDeadlineOn, job.ScopeExpiresOn, job.ReadyOn, job.ExpiresOn, job.TerminalOn, job.ExportFormatName == ExportFormats.Csv,
-            job.DataGovernanceGrantId, job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount);
+            job.DataGovernanceGrantId, job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount, job.WithheldDocumentCount,
+            withheld?.Take(ExportJobResponse.MaximumWithheldDocumentsInResponse).ToList(), IsFullFidelity(job),
+            withheld is { Count: > ExportJobResponse.MaximumWithheldDocumentsInResponse });
     }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: a ready, lossless export with no withheld document and no excluded challenged record. A partial export is never
+    /// labelled full fidelity; anything not yet ready is not labelled full fidelity either. A display hint from the job row (review m1): the
+    /// Authority checked its published withheld count against this job at publication, and a download refuses a job whose withheld hint
+    /// differs from the signed manifest (<see cref="WithheldHintMatches"/>); the signed manifest is authoritative.
+    /// </summary>
+    public static bool IsFullFidelity(ExportJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return job.ExportJobState == ExportJobStates.Ready && job.ExportFormatName != ExportFormats.Csv && job.WithheldDocumentCount == 0 && job.ExcludedChallengedRecordCount == 0;
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: appends one step's withheld document versions to the job's hint list (identifiers and reason only).</summary>
+    public static string AppendWithheld(string? existingJson, IReadOnlyList<ExportManifestWithheldDocumentV1> withheld)
+    {
+        ArgumentNullException.ThrowIfNull(withheld);
+        var list = existingJson is null ? [] : JsonSerializer.Deserialize<List<ExportWithheldDocumentResponse>>(existingJson, WithheldJsonOptions) ?? [];
+        list.AddRange(withheld.Select(w => new ExportWithheldDocumentResponse(w.FormRecordId, w.FileAttachmentId, w.VersionNumber, w.WithheldReasonCode)));
+        return JsonSerializer.Serialize(list, WithheldJsonOptions);
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review m1: whether the job's withheld hint (count and list) is exactly the signed manifest's withheld list. A
+    /// hostile business database that edits the hint cannot make a partial export look complete or change what it lists: the download
+    /// refuses the mismatch.
+    /// </summary>
+    public static bool WithheldHintMatches(ExportJob job, IReadOnlyList<ExportManifestWithheldDocumentV1>? signedWithheld)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        var listed = signedWithheld ?? [];
+        var hinted = Withheld(job.WithheldDocumentsJson) ?? [];
+        return job.WithheldDocumentCount == listed.Count && hinted.Count == listed.Count
+            && hinted.Select(h => (h.FormRecordId, h.FileAttachmentId, h.VersionNumber, h.WithheldReasonCode)).ToHashSet()
+                .SetEquals(listed.Select(w => (w.FormRecordId, w.FileAttachmentId, w.VersionNumber, w.WithheldReasonCode)));
+    }
+
+    private static List<ExportWithheldDocumentResponse>? Withheld(string? json) =>
+        json is null ? null : JsonSerializer.Deserialize<List<ExportWithheldDocumentResponse>>(json, WithheldJsonOptions);
+
+    private static readonly JsonSerializerOptions WithheldJsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>The record-set digest (§3.8.1) recomputed from the job's record rows (hints): a remapped, added or deleted row changes it.</summary>
     public static string RecordSetDigest(IEnumerable<ExportJobRecord> records) =>

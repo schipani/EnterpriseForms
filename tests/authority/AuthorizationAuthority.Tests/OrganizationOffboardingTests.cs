@@ -685,6 +685,50 @@ public sealed class OrganizationOffboardingTests : IDisposable
         Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 2, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"), (excluded.Status, excluded.RetainedCount!.Value, excluded.NoteCode));
     }
 
+    [Fact]
+    public async Task DS2aProtectedDocumentsTheGovernanceExportWithheldAreListedAndTheReceiptIsNeverFullFidelity()
+    {
+        // BL-DOCSEC-01 DS-2a (OD-DS-11c): the export the Authority published withheld two Protected document versions.
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        var withheld = new List<EnterpriseForms.Integrity.Exports.ExportManifestWithheldDocumentV1>
+        {
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Protected", 2, "DOCUMENT_PIN_REQUIRED"),
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), 3, "Protected", 1, "DOCUMENT_PIN_REQUIRED"),
+        };
+        var authorization = store.ExportAuthorizations.Single(a => a.ExportJobId == exportJob);
+        authorization.PublishedWithheldDocumentCount = withheld.Count;
+        authorization.PublishedWithheldDocumentsJson = CanonicalJson.Serialize(withheld);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        await StageAsync(caseId, OffboardingStages.Complete);
+
+        var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
+        var listed = receipt.Classes.Single(c => c.ClassName == "GovernanceExportWithheldProtectedDocuments");
+        Assert.Equal((OffboardingReceiptStatuses.ExceptionRequiresManualReview, 2, "PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT"), (listed.Status, listed.RetainedCount!.Value, listed.NoteCode));
+        using var json = System.Text.Json.JsonDocument.Parse(receipt.ReceiptJson);
+        var export = json.RootElement.GetProperty("export");
+        Assert.Equal("PartialDocumentsWithheld", export.GetProperty("document_fidelity").GetString());
+        Assert.Equal(2, export.GetProperty("withheld_document_count").GetInt32());
+        var documents = export.GetProperty("withheld_documents").EnumerateArray().ToList();
+        Assert.Equal(withheld.Select(w => w.FileAttachmentId), documents.Select(d => d.GetProperty("file_attachment_id").GetGuid()));
+        Assert.All(documents, d => Assert.Equal("Protected", d.GetProperty("document_security_level").GetString()));
+        Assert.DoesNotContain("FullFidelity", receipt.ReceiptJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DS2aAReceiptWithoutWithheldDocumentsKeepsItsExportBlockUnchanged()
+    {
+        var caseId = await AdvanceToAsync(OffboardingStates.Revoked);
+        await StageAsync(caseId, OffboardingStages.AuthorizeDisposition);
+        await Service.ReportDispositionAsync(caseId, new OffboardingDispositionReportInput(org, true, Report()), Guid.CreateVersion7(), Ct);
+        await StageAsync(caseId, OffboardingStages.Complete);
+
+        var receipt = await Service.GetReceiptAsync(UserActor(owner), new OffboardingReceiptQuery(org, caseId), Guid.CreateVersion7(), Ct);
+        using var json = System.Text.Json.JsonDocument.Parse(receipt.ReceiptJson);
+        Assert.Equal(["export_job_id", "manifest_sha256", "exported_on"], json.RootElement.GetProperty("export").EnumerateObject().Select(p => p.Name));
+        Assert.DoesNotContain(receipt.Classes, c => c.ClassName == "GovernanceExportWithheldProtectedDocuments");
+    }
+
     // ---- C17 fix round 2: M3, M5 ----
 
     private RetentionLegalHold Hold(string scope, Guid? form = null, Guid? recordId = null) => new()

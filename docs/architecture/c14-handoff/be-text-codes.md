@@ -156,6 +156,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING` | — | — | A document version of the package has no file content in the package and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_REFUSED` | — | — | A document version of the package was refused by the upload steps and was not imported | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_DOCUMENT_REJECTED` | — | — | A document version of the package was rejected by the malware scan or the content check and was not imported | L-MIGI (C17 Imports) |
+| `MIGRATION_IMPORT_DOCUMENTS_WITHHELD` | — | — | The package withheld Protected document versions of this record; the record was imported without them | L-MIGI (C17 Imports, BL-DOCSEC-01 DS-2a) |
 | `MIGRATION_IMPORT_FORM_REFUSED` | — | — | A form of the migration package could not be created | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_LIFECYCLE_REFUSED` | — | — | The record was imported, but its status from the package could not be applied | L-MIGI (C17 Imports) |
 | `MIGRATION_IMPORT_MAPPING_INCOMPLETE` | — | — | Map or ignore every person and team of the package, then approve the mapping | L-MIGI (C17 Imports) |
@@ -344,6 +345,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_DOCUMENT_EVIDENCE_MISMATCH` | — | — | Import document evidence mismatch | L-BE-TEXT (Imports) |
 | `IMPORT_DOCUMENT_PROCESSING_FAILED` | — | — | A document of the import could not be processed; the import stopped and reports what was committed | L-BE-TEXT (Imports) |
 | `IMPORT_DOCUMENT_TAMPERED` | — | — | Import document tampered | L-BE-TEXT (Imports) |
+| `IMPORT_DOCUMENTS_WITHHELD` | — | — | The archive withheld Protected document versions of this record; they cannot be imported | L-BE-TEXT (Imports, BL-DOCSEC-01 DS-2a) |
 | `IMPORT_DRY_RUN_STALE` | — | — | Import dry run stale | L-BE-TEXT (Imports) |
 | `IMPORT_DUPLICATES_UNRESOLVED` | — | — | Choose how each duplicate collision is handled before approving | L-BE-TEXT (Imports) |
 | `IMPORT_DUPLICATE_DETECTED` | — | — | Import duplicate detected | L-BE-TEXT (Imports) |
@@ -371,6 +373,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `IMPORT_OWNER_NOT_AVAILABLE` | — | — | The owner team is not a team of which the importer is an active member | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
 | `IMPORT_PARENT_MISSING` | — | — | Import parent missing | L-BE-TEXT (Imports) |
 | `IMPORT_PARENT_NOT_REGISTERED` | — | — | A child's parent item is not registered under this import authorization yet | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
+| `IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED` | — | — | The package is partial: confirm that you accept the withheld documents and the excluded records before approving | L-BE-TEXT (Imports, BL-DOCSEC-01 DS-2a); Authority pass-through (ImportErrorCodes) |
 | `IMPORT_PARTS_TAMPERED` | — | — | Import parts tampered | L-BE-TEXT (Imports) |
 | `IMPORT_PART_MISSING` | — | — | Import part missing | L-BE-TEXT (Imports) |
 | `IMPORT_PERMISSION_REQUIRED` | — | — | Import_records and create_record are required on every form of the import | L-BE-TEXT (Imports); Authority pass-through (ImportErrorCodes) |
@@ -505,6 +508,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `LOOKUP_INVALID` | — | — | Enter a record reference such as REC-1A2B3C4D or a full record ID | L-BE-TEXT (FormRecords) |
 | `MANAGER_AT_MAXIMUM_DEPTH` | — | — | Manager shares cannot be granted at depth three | Authority pass-through (AuthorityErrorCodes) |
 | `MANIFEST_MISSING` | — | — | Manifest missing | L-BE-TEXT (Exports) |
+| `MANIFEST_WITHHELD_HINT_MISMATCH` | — | — | Manifest withheld hint mismatch | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a) |
 | `MAPPING_INCOMPLETE` | — | — | Every source column must be mapped to a field or marked Do not import | L-BE-TEXT (Imports) |
 | `MEMBERSHIP_REQUEST_CHANGED` | — | — | This request changed since you opened it | Authority pass-through (AuthorityErrorCodes) |
 | `MEMBERSHIP_REQUEST_EXISTS` | — | — | A request for this person is already waiting for approval | Authority pass-through (AuthorityErrorCodes) |
@@ -597,6 +601,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `PROPOSAL_NOT_PENDING` | — | — | This proposal was already used | Authority pass-through (AuthorityErrorCodes) |
 | `PUBLICATION_BINDING_MISMATCH` | — | — | Publication binding mismatch | L-BE-TEXT (Exports) |
 | `PUBLICATION_REVERIFICATION_FAILED` | — | — | Publication reverification failed | L-BE-TEXT (Exports) |
+| `PUBLICATION_WITHHELD_MISMATCH` | — | — | Publication withheld mismatch | L-BE-TEXT (Exports, BL-DOCSEC-01 DS-2a) |
 | `RATE_LIMITED` | — | — | Too many requests; wait a moment and try again (429) | L-BE-TEXT (framework); L-BE-TEXT (Audit); Authority pass-through (AuthorityErrorCodes) |
 | `REASON_NOTE_NOT_ACCEPTED` | — | — | Plaintext Security Auditor reason notes are never accepted (D8-72); notes must be sealed by the business API | Authority pass-through (AuthorityErrorCodes) |
 | `REASON_REQUIRED` | — | — | A reason is required | L-BE-TEXT (FormRecords) |
@@ -1296,6 +1301,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `versionCount` | — | Count | Versions | L-MIGI (C17 Audit) |
 | `versionNumber` | — | Count | Version | L-BE-TEXT (Audit) |
 | `viewedContentRevision` | — | Count | Viewed revision | L-BE-TEXT (Audit) |
+| `withheldDocumentCount` | — | Count | Documents withheld | L-BE-TEXT (Audit) |
 | `categoryCount` | — | Count | Categories | L-RET (Audit) |
 | `deletedCount` | — | Count | Deleted | L-RET (Audit) |
 | `estimatedItemCount` | — | Count | Eligible items | L-RET (Audit) |
@@ -1557,6 +1563,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `entry_point` | timelineDetailKey | Entry point | L-BE-TEXT |
 | `evaluated_on` | timelineDetailKey | Evaluated on | L-BE-TEXT |
 | `evidence_database_time_utc` | timelineDetailKey | Evidence database time utc | L-BE-TEXT |
+| `excluded_challenged_record_count` | timelineDetailKey | Excluded challenged record count | L-BE-TEXT |
 | `executed_by_platform_operator_id` | timelineDetailKey | Executed by platform operator id | L-BE-TEXT |
 | `expected_mac_key_version` | timelineDetailKey | Current MAC key version | L-IMPREC (C16 Imports) |
 | `expires_on` | timelineDetailKey | Expires on | L-BE-TEXT |
@@ -1705,6 +1712,7 @@ each `AuditEventResponse` (record activity, dashboard activity, security inciden
 | `unlock_lifetime_minutes` | timelineDetailKey | Unlock lifetime minutes | L-BE-TEXT |
 | `upstream_record_share_id` | timelineDetailKey | Upstream record share id | L-BE-TEXT |
 | `waiting_period_ends_on` | timelineDetailKey | Waiting period ends on | L-BE-TEXT |
+| `withheld_document_count` | timelineDetailKey | Withheld document count | L-BE-TEXT |
 | `workload_name` | timelineDetailKey | Workload name | L-BE-TEXT |
 | `approval_reference` | timelineWithheldField | Approval reference (withheld by policy) | L-BE-TEXT |
 | `change_reason` | timelineWithheldField | Change reason (withheld by policy) | L-BE-TEXT |

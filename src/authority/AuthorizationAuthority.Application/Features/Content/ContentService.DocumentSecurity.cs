@@ -1109,7 +1109,8 @@ public sealed partial class ContentService
 
     /// <summary>
     /// Each attachment's level: its registration; without one, Secured with revision 0 before the cut-over or for a legacy attachment;
-    /// otherwise registration missing (reported as Sealed so a consumer that ignores the flag still releases nothing).
+    /// otherwise registration missing (reported as Sealed so a consumer that ignores the flag still releases nothing). Internal (DS-2a)
+    /// so export publication re-verifies withheld and included documents through this one resolver.
     /// </summary>
     internal static async Task<Dictionary<Guid, AttachmentDocumentSecurity>> AttachmentLevelsAsync(IAuthorityScope scope, Guid organizationId, List<Guid> fileAttachmentIds, CancellationToken cancellationToken)
     {

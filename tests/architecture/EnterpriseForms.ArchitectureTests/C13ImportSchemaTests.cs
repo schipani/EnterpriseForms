@@ -68,7 +68,7 @@ public sealed class C13ImportSchemaTests
     {
         Assert.Equal(
             ["dry_run_digest_hex", "duplicate_resolution_json", "idempotency_key_digest", "import_job_state", "import_source_format", "job_lease_owner_text", "job_seed_digest_hex", "job_seed_key_reference",
-                "last_error_code", "mapping_configuration_json", "owner_subject_kind", "parts_digest_hex", "request_digest_hex", "source_keyed_digest_hex", "state_reason_code"],
+                "last_error_code", "mapping_configuration_json", "owner_subject_kind", "parts_digest_hex", "request_digest_hex", "source_keyed_digest_hex", "source_manifest_sha256_hex", "state_reason_code"],
             StringColumns<ImportJob>());
         Assert.Equal(["ciphertext_sha256_hex", "encryption_key_reference", "part_content_kind_name", "report_kind_name", "storage_object_key"], StringColumns<ImportJobPart>());
         Assert.Equal(["item_candidate_digest_hex", "item_path", "parent_item_path", "row_issue_codes_json", "row_outcome_code", "source_key_mac_hex"], StringColumns<ImportJobRow>());

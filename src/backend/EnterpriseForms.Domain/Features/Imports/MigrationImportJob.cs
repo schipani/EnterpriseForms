@@ -84,6 +84,18 @@ public sealed class MigrationImportJob
 
     public int SkippedDocumentCount { get; set; }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the document versions the verified package's signed manifest withheld (Protected content), set at
+    /// verification. A display hint: approval and every step decide from the verified package and the Authority.
+    /// </summary>
+    public int WithheldDocumentCount { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the partial-package acknowledgement the Authority recorded with the mapping approval (the package manifest
+    /// digest), copied from its answer; cleared when the mapping changes. Every step requires it for a partial package.
+    /// </summary>
+    public string? AcknowledgedPartialPackageManifestSha256Hex { get; set; }
+
     public string? LastErrorCode { get; set; }
 
     public DateTimeOffset CreatedOn { get; set; }

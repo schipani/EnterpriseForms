@@ -257,9 +257,51 @@ public sealed class ExportGenerationService(
 
             var children = job.RelatedRecordsIncluded ? records.Where(r => r.ParentFormRecordId == record.FormRecordId).OrderBy(r => r.RecordSequenceNumber).Select(r => r.FormRecordId).ToList() : [];
             var entries = new List<ExportManifestEntryV1>();
+
+            // BL-DOCSEC-01 (§5.5, §10.3; DS-1 C-253, DS-2a C-254): the Authority's release decision for every document with this export's
+            // purpose before any byte is decrypted. A document the decision withholds (a Protected document: ordinary exports exclude every
+            // one whatever its unlock state, OD-DS-11b; governance and migration packages withhold its content, OD-DS-11c) is listed with its
+            // level and registration revision in the signed manifest and never opened; every other refusal fails the record closed as before.
+            var releases = new Dictionary<(Guid FileAttachmentId, int VersionNumber), DocumentContentReleaseDecision>();
+            var released = new List<ExportDocumentVersion>();
+            var withheld = new List<ExportManifestWithheldDocumentV1>();
+            foreach (var document in content.Documents)
+            {
+                var release = await source.AuthorizeDocumentReleaseAsync(context, new ExportDocumentReleaseRequest(record.FormRecordId, document.FileAttachmentId, document.VersionNumber,
+                    document.RetainedVersion, job.IsGovernance ? DocumentContentReleasePurposes.GovernancePackage : DocumentContentReleasePurposes.ExportGeneration, job.AuthorityExportAuthorizationId!.Value), cancellationToken).ConfigureAwait(false);
+                if (!release.Covers(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion)
+                    && release.FormRecordId == record.FormRecordId && release.FileAttachmentId == document.FileAttachmentId)
+                {
+                    // C-253 N-5, DS-2a review m6: the decision (released or withheld) is about another version of this very document: it was
+                    // replaced after the record was read. That is a content change (the same invalidation; nothing is decrypted), not an
+                    // authorization change, and never a withholding of a version the decision did not cover. Checked before the withhold branch.
+                    throw new ExportRecordException(ExportRecordFailures.ContentChanged, "EXPORT_DOCUMENT_REPLACED", record.FormRecordId);
+                }
+
+                if (!release.Released && ExportDocumentWithholding.Withholds(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion))
+                {
+                    withheld.Add(ExportDocumentWithholding.Entry(release, record.FormRecordId, document.FileAttachmentId, document.VersionNumber));
+                    continue;
+                }
+
+                if (!release.Released)
+                {
+                    throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, record.FormRecordId);
+                }
+
+                releases[(document.FileAttachmentId, document.VersionNumber)] = release;
+                released.Add(document);
+            }
+
+            if (withheld.Count > 0 && released.Any(d => withheld.Any(w => w.FileAttachmentId == d.FileAttachmentId)))
+            {
+                // The level is per attachment: one version released and another withheld means the level changed during this read.
+                throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, DocumentSecurityErrorCodes.ExportDocumentSecurityChanged, record.FormRecordId);
+            }
+
             var entryDocuments = new List<ExportRecordDocumentV1>();
             var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var document in content.Documents)
+            foreach (var document in released)
             {
                 var name = ExportEntryNames.Document(document.FileAttachmentId, document.VersionNumber, document.OriginalFileName);
                 if (!names.Add(name))
@@ -273,7 +315,7 @@ public sealed class ExportGenerationService(
             var principals = new List<ExportPrincipalClaimV1>();
             var entry = new ExportRecordEntryV1(1, content.FormRecordId, content.FormDefinitionId, content.FormVersionId, content.ContentRevision, content.CommittedOperationId,
                 content.CompleteProjection ? "Complete" : "Partial", content.RecordStatus, content.SubmittedOn, job.PresentationIanaTimeZoneId,
-                ExportValues(content.Values, zone), children, entryDocuments);
+                ExportValues(content.Values, zone), children, entryDocuments, WithheldDocumentCount: withheld.Count);
             if (job.IsGovernance)
             {
                 // Phase C17 (format §5): schema 2 with claims; a governance export is always a complete projection.
@@ -319,29 +361,11 @@ public sealed class ExportGenerationService(
                 }
             }
 
-            var releases = new Dictionary<(Guid FileAttachmentId, int VersionNumber), DocumentContentReleaseDecision>();
-            foreach (var (document, item) in content.Documents.Zip(entryDocuments))
+            foreach (var (document, item) in released.Zip(entryDocuments))
             {
-                // BL-DOCSEC-01 DS-1 (§5.5, §10.3): the Authority's release decision for this document and export purpose before any byte is
-                // decrypted; its level and registration revision are recorded in the manifest for the download re-evaluation. A refusal fails
-                // the record closed (DS-1 has no withheld-document listing: the Authority's publication requires every listed document, and
-                // withholding with a listed reason arrives with DS-2a).
-                var release = await source.AuthorizeDocumentReleaseAsync(context, new ExportDocumentReleaseRequest(record.FormRecordId, document.FileAttachmentId, document.VersionNumber,
-                    document.RetainedVersion, job.IsGovernance ? DocumentContentReleasePurposes.GovernancePackage : DocumentContentReleasePurposes.ExportGeneration, job.AuthorityExportAuthorizationId!.Value), cancellationToken).ConfigureAwait(false);
-                if (!release.Released)
-                {
-                    throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? DocumentSecurityErrorCodes.DecisionUnavailable, record.FormRecordId);
-                }
-
-                if (!release.Covers(record.FormRecordId, document.FileAttachmentId, document.VersionNumber, document.RetainedVersion)
-                    && release.FormRecordId == record.FormRecordId && release.FileAttachmentId == document.FileAttachmentId)
-                {
-                    // C-253 N-5: the decision released another version of this very document: it was replaced after the record was read. That
-                    // is a content change (the same invalidation; nothing is decrypted), not an authorization change.
-                    throw new ExportRecordException(ExportRecordFailures.ContentChanged, "EXPORT_DOCUMENT_REPLACED", record.FormRecordId);
-                }
-
-                releases[(document.FileAttachmentId, document.VersionNumber)] = release;
+                // Only a released decision about exactly this document version opens it (OpenDocumentAsync refuses anything else); its level
+                // and registration revision are recorded in the manifest for the download re-evaluation.
+                var release = releases[(document.FileAttachmentId, document.VersionNumber)];
                 var streamed = await writer.WriteStreamAsync(item.EntryName, document.ByteLength, (sink, ct) => source.OpenDocumentAsync(context, document.Handle, release, sink, ct), cancellationToken).ConfigureAwait(false);
                 if (streamed.Sha256 != document.Sha256Hex)
                 {
@@ -360,11 +384,12 @@ public sealed class ExportGenerationService(
             var index = new ExportIndexRecordV1(content.FormRecordId, content.FormDefinitionId, content.FormVersionId, content.ContentRevision, content.CommittedOperationId,
                 content.CompleteProjection, content.MerkleRootHex, content.LeafCount,
                 content.Values.Select(v => new ExportManifestItemV1(v.ItemKind, v.ItemId, v.FieldDefinitionId, v.FormRecordGroupId)).DistinctBy(i => i.ItemId).ToList(),
-                content.Documents.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex,
+                released.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, content.FormRecordId, d.ContentType, d.ByteLength, d.Sha256Hex,
                     releases[(d.FileAttachmentId, d.VersionNumber)].DocumentSecurityLevel, releases[(d.FileAttachmentId, d.VersionNumber)].RegistrationRevision)).ToList(),
                 content.Documents.Select(d => d.FieldDefinitionId).Distinct().ToList(), children, entries,
                 content.FieldLabels.Select(l => new ExportIndexFieldLabelV1(l.Key, l.Value)).OrderBy(l => l.FieldDefinitionId).ToList(),
-                histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null);
+                histories is { Count: > 0 } ? histories : null, principals.Count > 0 ? principals.Distinct().ToList() : null,
+                withheld.Count > 0 ? withheld : null);
             indexRecords.Add(index);
             processed.Add((record, index));
         }
@@ -412,6 +437,13 @@ public sealed class ExportGenerationService(
         current.CommittedPartCount += stepParts.Count;
         current.ArtifactPlaintextBytes += writer.PlaintextBytes;
         current.ExportedDocumentCount += processed.Sum(p => p.Index.Documents.Count);
+        if (processed.SelectMany(p => p.Index.WithheldDocuments ?? []).ToList() is { Count: > 0 } stepWithheld)
+        {
+            // BL-DOCSEC-01 DS-2a: a display hint of the withheld documents (identifiers and reason); the signed manifest is the evidence.
+            current.WithheldDocumentCount += stepWithheld.Count;
+            current.WithheldDocumentsJson = ExportJobLifecycle.AppendWithheld(current.WithheldDocumentsJson, stepWithheld);
+        }
+
         current.ConsecutiveFailureCount = 0;
         current.LastErrorCode = null;
         if (current.ProcessedRecordCount == current.TotalRecordCount)
@@ -555,6 +587,12 @@ public sealed class ExportGenerationService(
                 entries, csv, contentSha256,
                 ordered.Select(r => (r.FormDefinitionId, r.FormVersionId)).Distinct().OrderBy(v => v.FormVersionId)
                     .Select(v => new ExportManifestFormVersionV1(v.FormDefinitionId, v.FormVersionId, labelLanguages[v.FormVersionId])).ToList());
+            if (ordered.SelectMany(r => r.WithheldDocuments ?? []).ToList() is { Count: > 0 } withheldDocuments)
+            {
+                // BL-DOCSEC-01 DS-2a (§10.3): every withheld document is listed in the signed manifest and the package is labelled partial.
+                manifest = manifest with { WithheldDocuments = withheldDocuments, Fidelity = ExportManifestJsonV1.PartialFidelity };
+            }
+
             if (governance is { } governed)
             {
                 // Phase C17 (format §4): schema 3 with the grant, definitions, histories and the identity claims entry.
@@ -622,6 +660,12 @@ public sealed class ExportGenerationService(
             throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while it was published");
         }
 
+        if (publication.WithheldDocumentCount != current.WithheldDocumentCount)
+        {
+            // BL-DOCSEC-01 DS-2a review m1: the job's withheld hint must equal the count the Authority re-verified in the signed manifest.
+            throw new ExportArtifactFormatException("PUBLICATION_WITHHELD_MISMATCH");
+        }
+
         current.ManifestSha256Hex = manifestSha;
         current.ReadyOn = readyOn;
         current.ExpiresOn = expiresOn;
@@ -629,7 +673,7 @@ public sealed class ExportGenerationService(
         current.LastErrorCode = null;
         ExportJobLifecycle.Move(current, ExportJobStates.Ready, readyOn);
         AuditRecorder.Record(commit, context, clock, AuditCategories.Record, AuditActions.ExportGenerated, "export published: manifest bound and signed by the Authority", targetEntityType: "ExportJob", targetEntityId: job.ExportJobId,
-            metadata: new { exportJobId = job.ExportJobId, recordCount = records.Count, documentCount = current.ExportedDocumentCount, partCount = partList.Count, manifestSha256 = manifestSha });
+            metadata: new { exportJobId = job.ExportJobId, recordCount = records.Count, documentCount = current.ExportedDocumentCount, withheldDocumentCount = current.WithheldDocumentCount, partCount = partList.Count, manifestSha256 = manifestSha });
         await NotificationWriter.RecordForExportAsync(commit, job.TenantId, current.RequestedByUserId, NotificationKinds.ExportReady, job.ExportJobId, readyOn, cancellationToken).ConfigureAwait(false);
         await commit.CommitAsync(cancellationToken).ConfigureAwait(false);
     }

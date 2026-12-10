@@ -237,6 +237,53 @@ public sealed class DataGovernanceExportTests
     }
 
     [Fact]
+    public async Task DS2aAMigrationPackageWithholdsAProtectedDocumentKeepsItsLevelAndIsNeverFullFidelity()
+    {
+        // BL-DOCSEC-01 DS-2a (OD-DS-11c): the governance package withholds the Protected document's content and keeps its level in the
+        // signed manifest; the Authority re-verifies the withheld entry with the same rule as an ordinary export (one mechanism).
+        using var world = new World();
+        var w = world.W;
+        var record = w.AddRecord(w.FormA);
+        w.AddRecord(w.FormB, parent: record.FormRecordId);
+        ExportWithholdingPublicationTests.Register(w, record, "Protected", 4);
+        var grant = await world.ApprovedAsync(ExportIntents.MigrationPackage, history: true);
+        await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), world.Scope(ExportResolveModes.Submit, grant.DataGovernanceGrantId, ExportIntents.MigrationPackage, history: true), Guid.CreateVersion7(), Ct);
+        var authorization = w.Store.ExportAuthorizations.Single();
+        var full = GovernanceManifest(w, authorization, grant, world.Approver, record);
+
+        var manifest = ExportWithholdingPublicationTests.Withholding(full, record, revision: 4);
+        Assert.Equal("Protected", manifest.WithheldDocuments!.Single().DocumentSecurityLevel);
+        Assert.NotNull(ExportManifestJsonV1.Parse(ExportManifestJsonV1.Serialize(manifest)).WithheldDocuments);
+        await w.Service.BindPublicationAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, w.Bind(manifest, w.Owner), Guid.CreateVersion7(), Ct);
+
+        Assert.Equal(1, authorization.PublishedWithheldDocumentCount);
+        Assert.Contains("\"document_security_level\":\"Protected\"", authorization.PublishedWithheldDocumentsJson!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DS2aAGovernancePackageThatIncludesOrSilentlyOmitsAProtectedDocumentIsRefused()
+    {
+        foreach (var shape in new[] { "included", "omitted" })
+        {
+            using var world = new World();
+            var w = world.W;
+            var record = w.AddRecord(w.FormA);
+            ExportWithholdingPublicationTests.Register(w, record, "Protected", 1);
+            var grant = await world.ApprovedAsync();
+            await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), world.Scope(ExportResolveModes.Submit, grant.DataGovernanceGrantId), Guid.CreateVersion7(), Ct);
+            var authorization = w.Store.ExportAuthorizations.Single();
+            var full = GovernanceManifest(w, authorization, grant, world.Approver);
+            var manifest = shape == "included" ? full : full with
+            {
+                Records = full.Records.Select(r => r with { Documents = [] }).ToList(),
+                Documents = [],
+            };
+            var refused = await RefusedAsync(() => w.Service.BindPublicationAsync(ExportWorld.Actor(w.Owner), authorization.ExportAuthorizationId, w.Bind(manifest, w.Owner), Guid.CreateVersion7(), Ct), ExportErrorCodes.ManifestRejected);
+            Assert.Equal(shape == "included" ? "DOCUMENT_SECURITY_CHANGED" : "DOCUMENTS_INCOMPLETE", refused.Message);
+        }
+    }
+
+    [Fact]
     public async Task GrantsNeverCrossOrganizations()
     {
         using var world = new World();

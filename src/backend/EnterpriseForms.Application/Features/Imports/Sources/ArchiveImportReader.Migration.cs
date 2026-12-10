@@ -62,7 +62,9 @@ public static partial class ArchiveImportReader
         MigrationManifestGovernance? Governance,
         IReadOnlyList<MigrationManifestDefinition>? Definitions,
         IReadOnlyList<MigrationManifestHistory>? Histories,
-        string? IdentitiesEntryName);
+        string? IdentitiesEntryName,
+        IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null,
+        string? Fidelity = null);
 
     public static async Task<MigrationPackage> ReadMigrationPackageAsync(
         IImportSourceBytes source,
@@ -110,6 +112,21 @@ public static partial class ArchiveImportReader
         {
             throw Invalid("the manifest does not belong to the signed statement", manifestEntry.Index);
         }
+
+        // BL-DOCSEC-01 DS-2a review M1: the withheld document versions (Protected content withheld, its level kept) are read, not ignored, with
+        // the same shape rules as the strict C12 reader (listed once, of a listed record, disjoint from the included documents, labelled partial
+        // exactly when present).
+        try
+        {
+            ExportManifestJsonV1.RequireWithheldShape(manifest.WithheldDocuments, manifest.Fidelity, manifest.Records.Select(r => r.FormRecordId),
+                manifest.Documents.Select(d => (d.FormRecordId, d.FileAttachmentId)));
+        }
+        catch (IntegrityFormatException)
+        {
+            throw Invalid("the manifest's withheld documents are not well formed", manifestEntry.Index);
+        }
+
+        var withheldByRecord = (manifest.WithheldDocuments ?? []).GroupBy(w => w.FormRecordId).ToDictionary(g => g.Key, g => g.Count());
 
         // 4. Organization binding (OD-AI-15).
         var governance = manifest.Governance;
@@ -239,6 +256,12 @@ public static partial class ArchiveImportReader
                 throw Invalid("a record entry does not match its manifest record", rowNumber: rowNumber);
             }
 
+            // BL-DOCSEC-01 DS-2a review m2/M1: the record entry's withheld count is the signed manifest's.
+            if (current.WithheldDocumentCount != withheldByRecord.GetValueOrDefault(recordId))
+            {
+                throw Invalid("a record entry's withheld document count does not match the manifest", rowNumber: rowNumber);
+            }
+
             var history = new List<MigrationRecordEntry>();
             if (histories.TryGetValue(recordId, out var listedHistory))
             {
@@ -357,7 +380,7 @@ public static partial class ArchiveImportReader
         }
 
         return new MigrationPackage(statement, governance.TargetOrganizationId, governance.TargetApprovedByUserId, forms, versions, records, identities, manifest.Documents.Count, documents,
-            governance.ExcludedChallengedRecordCount);
+            governance.ExcludedChallengedRecordCount, manifest.WithheldDocuments ?? []);
     }
 
     private static (EntryKind Kind, Guid? EntityId, int? VersionNumber)? ClassifyMigration(string name)

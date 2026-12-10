@@ -75,6 +75,13 @@ public sealed record ImportApprovedItem(
 /// ApproveImport (step-up): binds the user, the session, the organization and the import job to the dry-run, parts and job-seed digests,
 /// the owner subject, the form versions (checked against the Authority's registered publication and layout digest) and the approved
 /// item set (at most 2,000 items). The order of <c>Items</c> is the approval order (item ordinal).
+/// <para>
+/// BL-DOCSEC-01 DS-2a (owner decision, review M1): an archive source names its export authorization and manifest digest
+/// (<c>SourceExportAuthorizationId</c>, <c>SourceManifestSha256Hex</c>; the Authority checks the published digest). When that export withheld
+/// document versions (its published withheld count) or left challenged records out (its own excluded challenged record count, owner decision
+/// C-255), <c>AcknowledgedPartialSourceManifestSha256Hex</c> must be exactly that digest (422 <c>IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED</c>);
+/// otherwise it must be absent. The authorization keeps both counts and the acknowledgement.
+/// </para>
 /// </summary>
 public sealed record ApproveImportRequest(
     Guid OrganizationId,
@@ -87,7 +94,10 @@ public sealed record ApproveImportRequest(
     Guid? OwnerTeamId,
     IReadOnlyList<ImportApprovedFormVersion> FormVersions,
     IReadOnlyList<ImportApprovedItem> Items,
-    string? StepUpEvidence = null)
+    string? StepUpEvidence = null,
+    Guid? SourceExportAuthorizationId = null,
+    string? SourceManifestSha256Hex = null,
+    string? AcknowledgedPartialSourceManifestSha256Hex = null)
 {
     /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
     private bool PrintMembers(System.Text.StringBuilder builder)
@@ -102,7 +112,10 @@ public sealed record ApproveImportRequest(
             .Append(", OwnerTeamId = ").Append(OwnerTeamId)
             .Append(", FormVersions = ").Append(FormVersions)
             .Append(", Items = ").Append(Items)
-            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", SourceExportAuthorizationId = ").Append(SourceExportAuthorizationId)
+            .Append(", SourceManifestSha256Hex = ").Append(SourceManifestSha256Hex)
+            .Append(", AcknowledgedPartialSourceManifestSha256Hex = ").Append(AcknowledgedPartialSourceManifestSha256Hex);
         return true;
     }
 }
@@ -140,7 +153,10 @@ public sealed record ImportAuthorizationResult(
     int SessionRebindCount,
     long AuthorizationRevision,
     IReadOnlyList<ImportAuthorizedItem> Items,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int SourceWithheldDocumentCount = 0,
+    string? AcknowledgedPartialSourceManifestSha256Hex = null,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>CheckImport: the caller's own live authorization from its bound session; <c>ItemPaths</c> (at most 100) selects the approved items returned.</summary>
 public sealed record CheckImportRequest(Guid OrganizationId, string SessionDigestBase64, IReadOnlyList<string>? ItemPaths = null);
@@ -208,7 +224,9 @@ public sealed record ImportEvidence(
     int? NextOffset,
     long AuthorizationRevision,
     long ContentIntegrityRevision,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    int SourceWithheldDocumentCount = 0,
+    int SourceExcludedChallengedRecordCount = 0);
 
 /// <summary>
 /// One item of a <c>RegisterImportedRecords</c> batch as the business presents it; every field must equal the approved item (the parent

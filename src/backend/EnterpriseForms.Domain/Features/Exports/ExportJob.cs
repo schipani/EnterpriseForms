@@ -74,6 +74,15 @@ public sealed class ExportJob
 
     public int ExportedDocumentCount { get; set; }
 
+    /// <summary>BL-DOCSEC-01 DS-2a: document versions the Authority's release decision withheld (a display hint; the signed manifest is the evidence).</summary>
+    public int WithheldDocumentCount { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: the withheld document versions as a JSON array of identifiers and the reason code (record, attachment, version,
+    /// reason), or null when none. A hint for the requester's job view only; never values, labels or file names.
+    /// </summary>
+    public string? WithheldDocumentsJson { get; set; }
+
     public string? ManifestSha256Hex { get; set; }
 
     public string? LastErrorCode { get; set; }
