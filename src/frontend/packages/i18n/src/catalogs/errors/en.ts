@@ -464,7 +464,7 @@ export const en = {
   "errors.code.RECORD_REGISTRATION_ABANDONED": "This record never received accepted content and its creation was abandoned. Create a new record.",
   "errors.code.RETAINED_VERSION_EVIDENCE_MISSING": "A record has a document accepted before document versions were recorded, so the package cannot prove that it includes every earlier version; the export failed",
   "errors.code.RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED": "A record's accepted history is longer than the earlier-version limit, so the package cannot be completed; the export failed",
-  "errors.code.RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED": "The export's earlier document versions exceed the configured inventory limit, so the package cannot be completed; the export failed",
+  "errors.code.RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED": "The export's earlier document versions exceed the configured inventory limit and the export failed; export fewer records, or ask an administrator to raise the limit",
   "errors.code.RECORD_SET_MOVED": "The set of records changed",
   "errors.code.RECORD_TOO_LARGE": "The record is too large",
   "errors.code.RECOVERY_NOT_APPLICABLE": "The organization has no Security Administrator; use a first appointment",

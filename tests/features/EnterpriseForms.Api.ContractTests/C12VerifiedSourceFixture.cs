@@ -79,7 +79,7 @@ internal sealed class C12VerifiedSourceFixture
         var stager = new RecordCandidateStager(Store, Authority, world.Clock, new NoWriteFaults());
         var fieldEncryption = C12ExportWorld.Create<IFieldEncryptionService>((method, _) => method.Name == "get_ProviderName" ? "Test" : throw new NotSupportedException(method.Name));
         var reader = new VerifiedRecordReader(Store, Authority, stager, fieldEncryption, world.Incidents);
-        return new VerifiedExportRecordSource(reader, stager, Authority, world.Storage, new CopyDecryption(), world.Incidents, DocumentSecurity);
+        return new VerifiedExportRecordSource(reader, stager, Authority, world.Storage, new CopyDecryption(this), world.Incidents, DocumentSecurity);
     }
 
     /// <summary>
@@ -230,7 +230,7 @@ internal sealed class C12VerifiedSourceFixture
     }
 
     /// <summary>Verified decryption stand-in: the stored bytes are the plaintext (the export path, not the document cipher, is under test).</summary>
-    private sealed class CopyDecryption : IFileEncryptionService
+    private sealed class CopyDecryption(C12VerifiedSourceFixture fixture) : IFileEncryptionService
     {
         public Task<EncryptionOutcome> EncryptAsync(Stream plaintext, Stream ciphertextSink, FileEncryptionContext context, CancellationToken cancellationToken) => throw new NotSupportedException();
 
@@ -238,6 +238,11 @@ internal sealed class C12VerifiedSourceFixture
 
         public async Task DecryptVerifiedAsync(Stream ciphertext, Stream plaintextSink, VerifiedDocumentEnvelope envelope, FileEncryptionContext context, CancellationToken cancellationToken)
         {
+            lock (fixture.DecryptedAttachments)
+            {
+                fixture.DecryptedAttachments.Add(context.FileAttachmentId);
+            }
+
             if (TamperedObjects.Contains(context.FileAttachmentId))
             {
                 throw new AuthenticationTagMismatchException("segment does not authenticate");
@@ -246,6 +251,9 @@ internal sealed class C12VerifiedSourceFixture
             await ciphertext.CopyToAsync(plaintextSink, cancellationToken);
         }
     }
+
+    /// <summary>WP-D round-2 minor 7: every attachment whose stored content the source decrypted (one entry per decryption).</summary>
+    public List<Guid> DecryptedAttachments { get; } = [];
 
     /// <summary>Attachments whose stored ciphertext no longer authenticates (verified decryption throws, finding 13).</summary>
     public static HashSet<Guid> TamperedObjects { get; } = [];

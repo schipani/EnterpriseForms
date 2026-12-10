@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using AuthorizationAuthority.Application.Features.Exports;
+using AuthorizationAuthority.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
 
@@ -53,8 +55,9 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             + "decode(repeat('03', 32), 'hex'), CASE WHEN k < @attachments THEN (1 + (c.committed_content_revision - 1) / (k + 1))::int ELSE NULL END "
             + "FROM measured_commits c, generate_series(0, @leaves - 1) k");
         await RunAsync("SET session_replication_role = origin");
-        await RunAsync("ANALYZE authority.record_manifest_commits");
-        await RunAsync("ANALYZE authority.record_manifest_leaves");
+        // VACUUM (not only ANALYZE) sets the visibility map, as autovacuum does on a settled table, so the planner can choose index-only scans.
+        await RunAsync("VACUUM ANALYZE authority.record_manifest_commits");
+        await RunAsync("VACUUM ANALYZE authority.record_manifest_leaves");
 
         var heads = new Dictionary<Guid, MeasuredHead>();
         await using (var command = new NpgsqlCommand(
@@ -81,26 +84,48 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         return heads.Values.ToList();
     }
 
-    private static async Task<string> InventoryPlanAsync(Guid org, Guid formRecordId, long revision)
+    /// <summary>
+    /// Round-2 minor 7: EXPLAIN (ANALYZE, BUFFERS) of exactly the SQL EF Core generates for the store's query (its text from
+    /// <c>ToQueryString</c>, executed through <c>CreateDbCommand</c> with the same bound parameters), never a hand-written copy.
+    /// </summary>
+    private static async Task<(string Sql, string Plan)> EfPlanAsync<T>(Func<AuthorityDbContext, IQueryable<T>> query)
     {
-        await using var connection = new NpgsqlConnection(Admin);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
-            "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) SELECT c.organization_id, c.form_record_id, c.record_manifest_commit_id, c.committed_content_revision, c.committed_operation_id, "
-            + "l.manifest_item_id, l.attachment_version_number FROM authority.record_manifest_commits c JOIN authority.record_manifest_leaves l "
-            + "ON c.record_manifest_commit_id = l.record_manifest_commit_id WHERE c.organization_id = @org AND c.form_record_id = @record AND c.committed_content_revision <= @revision "
-            + "AND l.manifest_item_kind_code = 5 ORDER BY c.committed_content_revision, l.manifest_item_id LIMIT 250001", connection);
-        command.Parameters.AddWithValue("org", org);
-        command.Parameters.AddWithValue("record", formRecordId);
-        command.Parameters.AddWithValue("revision", revision);
+        await using var context = AdminContext();
+        var queryable = query(context);
+        var sql = queryable.ToQueryString();
+        await context.Database.OpenConnectionAsync(Ct);
+        await using var command = queryable.CreateDbCommand();
+        command.CommandText = "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) " + command.CommandText;
         var lines = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-        while (await reader.ReadAsync(Ct))
+        await using (var reader = await command.ExecuteReaderAsync(Ct))
         {
-            lines.Add(reader.GetString(0));
+            while (await reader.ReadAsync(Ct))
+            {
+                lines.Add(reader.GetString(0));
+            }
         }
 
-        return string.Join("\n", lines);
+        return (sql, string.Join("\n", lines));
+    }
+
+    /// <summary>The plans of the inventory's two store queries for one record: the contiguity aggregate and the attachment-leaf read.</summary>
+    private static async Task<Dictionary<string, object?>> InventoryPlansAsync(Guid org, Guid formRecordId, long revision)
+    {
+        var options = new ExportAuthorizationOptions();
+        var (summarySql, summaryPlan) = await EfPlanAsync(c => AuthorityStore.ManifestRevisionSummaryQuery(c, org, formRecordId, revision));
+        var (leavesSql, leavesPlan) = await EfPlanAsync(c => AuthorityStore.AttachmentLeavesUpToRevisionQuery(c, org, formRecordId, revision, options.MaximumRetainedVersionLeavesPerPublication + 1));
+
+        // The contiguity aggregate is answered from the unique (organization, record, revision) index alone; the leaf read joins that index
+        // to the partial attachment-leaf index.
+        Assert.Contains("Index Only Scan using uq_manifest_record_revision", summaryPlan, StringComparison.Ordinal);
+        Assert.DoesNotContain("Seq Scan", summaryPlan, StringComparison.Ordinal);
+        Assert.Contains("uq_manifest_record_revision", leavesPlan, StringComparison.Ordinal);
+        Assert.Contains("ix_manifest_leaf_attachment", leavesPlan, StringComparison.Ordinal);
+        Assert.DoesNotContain("Seq Scan", leavesPlan, StringComparison.Ordinal);
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["revision_summary_sql"] = summarySql, ["revision_summary_plan"] = summaryPlan, ["attachment_leaves_sql"] = leavesSql, ["attachment_leaves_plan"] = leavesPlan,
+        };
     }
 
     /// <summary>One publication's inventories under the organization lock; returns the lock hold and the per-record durations (ms).</summary>
@@ -134,6 +159,45 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
     }
 
     [Fact]
+    public async Task DocSecRetainedInventoryRefusesAGapInTheAcceptedHistoryOnPostgres()
+    {
+        // Round-2 minor 1 on the real store and schema: the contiguity aggregate sees a commit removed below the exported revision (its leaves
+        // gone with it) and the inventory fails closed instead of returning a smaller set.
+        Require();
+        var org = await DocSecOrganizationAsync();
+        var head = (await SeedInventoryDatasetAsync(org, records: 1, revisions: 6, attachments: 1, fields: 1)).Single();
+        async Task<string?> ComputeAsync()
+        {
+            var options = new ExportAuthorizationOptions();
+            await using var scope = await RuntimeStore().BeginScopeAsync(Ct);
+            return (await RetainedVersionInventory.ComputeAsync(scope, org, head.FormRecordId, head.CommittedOperationId, head.ContentRevision, head.Attachments, strict: true,
+                options.MaximumRetainedVersionHistoryCommits, RetainedVersionBudget.From(options), Ct)).Failure;
+        }
+
+        Assert.Null(await ComputeAsync());
+
+        await using (var connection = new NpgsqlConnection(Admin))
+        {
+            await connection.OpenAsync(Ct);
+            foreach (var sql in new[]
+            {
+                "SET session_replication_role = replica",
+                "DELETE FROM authority.record_manifest_leaves WHERE record_manifest_commit_id = (SELECT record_manifest_commit_id FROM authority.record_manifest_commits WHERE organization_id = @org AND form_record_id = @record AND committed_content_revision = 3)",
+                "DELETE FROM authority.record_manifest_commits WHERE organization_id = @org AND form_record_id = @record AND committed_content_revision = 3",
+                "SET session_replication_role = origin",
+            })
+            {
+                await using var command = new NpgsqlCommand(sql, connection);
+                command.Parameters.AddWithValue("org", org);
+                command.Parameters.AddWithValue("record", head.FormRecordId);
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+        }
+
+        Assert.Equal(RetainedVersionReasons.Invalid, await ComputeAsync());
+    }
+
+    [Fact]
     public async Task DocSecRetainedInventoryLockHoldIsMeasuredOnARealisticDataset()
     {
         Require();
@@ -161,7 +225,7 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         {
             ["records"] = heads.Count, ["revisions_per_record"] = 25, ["attachments_per_record"] = 2, ["field_leaves_per_commit"] = 8,
             ["commits"] = heads.Count * 25, ["leaf_rows"] = heads.Count * 25 * 10, ["seed_ms"] = seeding.ElapsedMilliseconds, ["runs"] = runs,
-            ["plan_one_record"] = await InventoryPlanAsync(publication, heads[0].FormRecordId, heads[0].ContentRevision),
+            ["plans_one_record"] = await InventoryPlansAsync(publication, heads[0].FormRecordId, heads[0].ContentRevision),
         };
 
         // Scenario B: one record at the per-record history bound.
@@ -179,7 +243,7 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         report["scenario_b"] = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["records"] = 1, ["revisions"] = 10_000, ["attachments"] = 3, ["field_leaves_per_commit"] = 5, ["leaf_rows"] = 80_000, ["runs"] = single,
-            ["plan"] = await InventoryPlanAsync(bound, longHead.FormRecordId, longHead.ContentRevision),
+            ["plans"] = await InventoryPlansAsync(bound, longHead.FormRecordId, longHead.ContentRevision),
         };
 
         var json = JsonSerializer.Serialize(report, IndentedJson);

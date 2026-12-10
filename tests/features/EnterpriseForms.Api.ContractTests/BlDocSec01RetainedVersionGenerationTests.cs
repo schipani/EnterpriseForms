@@ -140,23 +140,40 @@ public sealed class BlDocSec01RetainedVersionGenerationTests
     /// <summary>An ordinary export of one record whose only document is Protected (withheld), through the real verified source.</summary>
     private static (C12ExportWorld World, C12VerifiedSourceFixture.Record Record, FileAttachmentVersion Version) WithheldWorld()
     {
+        var (world, record, version, _) = WithheldWorldAndFixture();
+        return (world, record, version);
+    }
+
+    private static (C12ExportWorld World, C12VerifiedSourceFixture.Record Record, FileAttachmentVersion Version, C12VerifiedSourceFixture Fixture) WithheldWorldAndFixture(string level = DocumentSecurityLevels.Protected)
+    {
         C12VerifiedSourceFixture? fixture = null;
         var world = new C12ExportWorld(records: 0, recordSource: w => (fixture = new C12VerifiedSourceFixture(w)).Source(w));
         world.ResolvedRecords = fixture!.Resolved;
-        fixture.DocumentSecurity.Level = (DocumentSecurityLevels.Protected, 2);
+        fixture.DocumentSecurity.Level = (level, 2);
         var record = fixture.AddRecord(attachment: true);
-        return (world, record, record.Staged[record.Head.OperationId].Rows.OfType<FileAttachmentVersion>().Single());
+        return (world, record, record.Staged[record.Head.OperationId].Rows.OfType<FileAttachmentVersion>().Single(), fixture);
     }
 
     [Fact]
     public async Task AnIntactWithheldVersionIsListedWithoutDecryption()
     {
-        var (world, _, _) = WithheldWorld();
+        var (world, record, version, fixture) = WithheldWorldAndFixture();
         var job = await world.SubmitAsync(documents: true);
 
         var ready = await world.RunToEndAsync(As(Owner), job.ExportJobId);
 
         Assert.Equal((ExportJobStates.Ready, 0, 1), (ready.ExportJobState, ready.ExportedDocumentCount, ready.WithheldDocumentCount));
+        // Round-2 minor 7: the withheld version's stored ciphertext was only checked, never decrypted (no decryption occurred at all).
+        Assert.DoesNotContain(version.FileAttachmentId, fixture.DecryptedAttachments);
+        Assert.Empty(fixture.DecryptedAttachments);
+        _ = record;
+
+        // Control: the same document at Secured is exported, and its decryption is observed (the assertion above is not vacuous).
+        var (control, _, controlVersion, controlFixture) = WithheldWorldAndFixture(DocumentSecurityLevels.Secured);
+        var controlJob = await control.SubmitAsync(documents: true);
+        var exported = await control.RunToEndAsync(As(Owner), controlJob.ExportJobId);
+        Assert.Equal((ExportJobStates.Ready, 1, 0), (exported.ExportJobState, exported.ExportedDocumentCount, exported.WithheldDocumentCount));
+        Assert.Contains(controlVersion.FileAttachmentId, controlFixture.DecryptedAttachments);
         Assert.DoesNotContain(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch);
     }
 

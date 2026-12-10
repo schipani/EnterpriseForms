@@ -460,7 +460,7 @@ export const fr = {
   "errors.code.RECORD_REGISTRATION_ABANDONED": "Cette fiche n'a jamais reçu de contenu accepté et sa création a été abandonnée. Créez une nouvelle fiche.",
   "errors.code.RETAINED_VERSION_EVIDENCE_MISSING": "Une fiche contient un document accepté avant l'enregistrement des versions de documents, si bien que le paquet ne peut pas prouver qu'il contient toutes les versions antérieures ; l'exportation a échoué",
   "errors.code.RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED": "L'historique accepté d'une fiche dépasse la limite des versions antérieures, si bien que le paquet ne peut pas être complété ; l'exportation a échoué",
-  "errors.code.RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED": "Les versions antérieures des documents de l'exportation dépassent la limite d'inventaire configurée, si bien que le paquet ne peut pas être complété ; l'exportation a échoué",
+  "errors.code.RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED": "Les versions antérieures des documents de l'exportation dépassent la limite d'inventaire configurée et l'exportation a échoué ; exportez moins de fiches ou demandez à un administrateur de relever la limite",
   "errors.code.RECORD_SET_MOVED": "L'ensemble des fiches a changé",
   "errors.code.RECORD_TOO_LARGE": "La fiche est trop volumineuse",
   "errors.code.RECOVERY_NOT_APPLICABLE": "L'organisation n'a aucun administrateur de la sécurité ; procédez à une première nomination",
