@@ -14,6 +14,7 @@ using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Documents;
 using EnterpriseForms.Domain.Features.Imports;
+using EnterpriseForms.Integrity.Exports;
 
 namespace EnterpriseForms.Application.Features.Imports.Migration;
 
@@ -805,20 +806,8 @@ public sealed class MigrationImportService(
         var before = index == 0 ? [] : (revisions[index - 1].Documents ?? []).Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();
         foreach (var reference in (revision.Documents ?? []).Where(d => !before.Contains((d.FileAttachmentId, d.VersionNumber))).OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber))
         {
-            if (reference.RemovedFromHead == true)
-            {
-                // WP-D review M1: a version of a document removed from the source record before the export is never made a live document
-                // of the imported record (reported per document; the package keeps its bytes as evidence).
-                var removedKey = reference.FileAttachmentId.ToString("N") + ":" + reference.VersionNumber.ToString(CultureInfo.InvariantCulture);
-                if (progress.DocumentsDone.TryAdd(removedKey, Guid.Empty))
-                {
-                    progress.SkippedDocumentCount++;
-                    progress.Notes.TryAdd(reference.FileAttachmentId, MigrationImportErrorCodes.DocumentRemovedFromHead);
-                }
-
-                continue;
-            }
-
+            // WP-D review M1 and round-2 N1: a version removed from the source head is refused inside DocumentAsync from the signed manifest's
+            // head disposition, whichever revision (history or current) first references it; the record entry's own flag is not relied on.
             var outcome = await DocumentAsync(run, record, revision, index, reference.FileAttachmentId, reference.VersionNumber, cancellationToken).ConfigureAwait(false);
             if (outcome != Replay.Advanced)
             {
@@ -884,7 +873,18 @@ public sealed class MigrationImportService(
             return Replay.Advanced;
         }
 
-        if (run.Package.WithheldDocuments?.Any(w => w.FileAttachmentId == sourceAttachmentId && w.VersionNumber == versionNumber) == true)
+        // WP-D review M1 and round-2 N1: a version the signed manifest classifies RemovedFromHead (included with its bytes as evidence, or
+        // withheld) is never made a live document of the imported record, even when an earlier history revision references it while it was
+        // still on the source record (added at revision 2, soft-deleted at revision 4, exported at 5: the replay of revision 2 must not attach
+        // it). Reported per document.
+        var withheld = run.Package.WithheldDocuments?.FirstOrDefault(w => w.FileAttachmentId == sourceAttachmentId && w.VersionNumber == versionNumber);
+        run.Package.Documents.TryGetValue((sourceAttachmentId, versionNumber), out var listed);
+        if (listed?.RemovedFromHead == true || withheld?.HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead)
+        {
+            return Skip(MigrationImportErrorCodes.DocumentRemovedFromHead);
+        }
+
+        if (withheld is not null)
         {
             // BL-DOCSEC-01 DS-2a review M1: a withheld version has no bytes by design; its record is reported with DOCUMENTS_WITHHELD, not as
             // missing bytes or a failure.
@@ -892,7 +892,7 @@ public sealed class MigrationImportService(
             return Replay.Advanced;
         }
 
-        if (!run.Package.Documents.TryGetValue((sourceAttachmentId, versionNumber), out var document))
+        if (listed is not { } document)
         {
             return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
         }
@@ -909,6 +909,13 @@ public sealed class MigrationImportService(
             {
                 // An earlier version is in the package but was not imported (refused or skipped): its later versions are reported, never
                 // attached to a document that does not hold it.
+                return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
+            }
+
+            else if (!run.Package.RetainedVersionsComplete)
+            {
+                // WP-D round-2 N3: a package published before WP-D (no signed completeness marker) never proved that its retained versions
+                // are complete; a missing earlier version may be an omission, so the gap is reported, never accepted.
                 return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
             }
 

@@ -920,7 +920,7 @@ public sealed class ExportGenerationService(
                     layoutDigests.GetValueOrDefault(v.FormVersionId))).ToList())).ToList();
         _ = records;
         return (new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, grant.TargetApprovedByUserId,
-            job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount), definitions);
+            job.RecordHistoryIncluded, job.ExcludedChallengedRecordCount, RetainedVersionsComplete: true), definitions);
     }
 
     private async Task<(string Sha256, long Length)> CsvDigestAsync(ExportJob job, IReadOnlyList<ExportJobPart> committed, ExportCsvRenderer renderer, IReadOnlyList<ExportIndexRecordV1> ordered, CancellationToken cancellationToken)

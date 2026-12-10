@@ -262,8 +262,11 @@ public sealed partial class ExportAuthorizationService
         var block = manifest.Governance!;
         if (block.DataGovernanceGrantId != grant.DataGovernanceGrantId || block.GrantScopeKind != grant.GrantScopeKindName || block.ScopeFormDefinitionId != grant.ScopeFormDefinitionId
             || block.ApprovedByUserId != grant.ApprovedByUserId || block.TargetOrganizationId != grant.TargetOrganizationId || block.TargetApprovedByUserId != grant.TargetApprovedByUserId
-            || block.RecordHistoryIncluded != authorization.RecordHistoryIncluded || block.ExcludedChallengedRecordCount != authorization.ExcludedChallengedRecordCount)
+            || block.RecordHistoryIncluded != authorization.RecordHistoryIncluded || block.ExcludedChallengedRecordCount != authorization.ExcludedChallengedRecordCount
+            || block.RetainedVersionsComplete != true)
         {
+            // WP-D round-2 N3: the retained-version completeness marker is required, so a signed governance manifest carries it exactly when
+            // this Authority verified the exact document inventory (an importer relies on it to accept a version gap as a disposal).
             return "GOVERNANCE_MISMATCH";
         }
 

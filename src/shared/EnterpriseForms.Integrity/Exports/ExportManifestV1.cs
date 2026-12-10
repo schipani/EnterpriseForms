@@ -58,6 +58,10 @@ public sealed record ExportManifestWithheldDocumentV1(Guid FormRecordId, Guid Fi
 /// <summary>
 /// Schema 3 (Phase C17, <c>docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md</c> §4): the data-governance grant a
 /// <c>FullTenantAuthorized</c> or <c>MigrationPackage</c> export executed. The Authority checks every member against the grant it holds.
+/// BL-DOCSEC-01 DS-2a WP-D round-2 N3: <paramref name="RetainedVersionsComplete"/> is <c>true</c> in every governance manifest the Authority
+/// publishes since WP-D (C-255): the Authority required the included and withheld document versions to equal its retained-version inventory
+/// exactly before signing. A package without it (published before WP-D) proves nothing about absent versions; the member is absent there,
+/// so such a manifest serializes to exactly its earlier bytes.
 /// </summary>
 public sealed record ExportManifestGovernanceV3(
     Guid DataGovernanceGrantId,
@@ -67,7 +71,8 @@ public sealed record ExportManifestGovernanceV3(
     Guid? TargetOrganizationId,
     Guid? TargetApprovedByUserId,
     bool RecordHistoryIncluded,
-    int ExcludedChallengedRecordCount);
+    int ExcludedChallengedRecordCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RetainedVersionsComplete = null);
 
 /// <summary>Schema 3: one exported form definition entry and its published versions (ascending version number).</summary>
 public sealed record ExportManifestDefinitionV3(Guid FormDefinitionId, string EntryName, IReadOnlyList<ExportManifestDefinitionVersionV3> Versions);

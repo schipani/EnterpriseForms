@@ -99,9 +99,16 @@ public sealed record MigrationPackageRecord(MigrationRecordEntry Current, IReadO
 /// <summary>
 /// One document version whose bytes the package carries, verified against the signed manifest (entry, size, SHA-256). <see cref="FileName"/> is
 /// the sanitized entry segment (customer data, passed only to the document pipeline); <see cref="ContentType"/> is the source's verified type,
-/// passed as the declared type (the Worker's content sniffing decides).
+/// passed as the declared type (the Worker's content sniffing decides). <see cref="HeadDisposition"/> is the signed manifest's head disposition
+/// of the version (null, or <c>RemovedFromHead</c> for a version of an attachment no longer on the source record's exported head; BL-DOCSEC-01
+/// DS-2a WP-D round-2 N1): such a version is never imported as a live document, whichever revision of the history references it.
 /// </summary>
-public sealed record MigrationDocumentVersion(Guid SourceAttachmentId, int VersionNumber, Guid FieldDefinitionId, string FileName, string ContentType, string Sha256Hex, long ByteLength, long DataOffset, int EntryIndex);
+public sealed record MigrationDocumentVersion(Guid SourceAttachmentId, int VersionNumber, Guid FieldDefinitionId, string FileName, string ContentType, string Sha256Hex, long ByteLength, long DataOffset, int EntryIndex,
+    string? HeadDisposition)
+{
+    /// <summary>True when the signed manifest classifies this version <c>RemovedFromHead</c>.</summary>
+    public bool RemovedFromHead => HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead;
+}
 
 /// <summary>The verified package (in memory only; never stored).</summary>
 public sealed record MigrationPackage(
@@ -115,7 +122,8 @@ public sealed record MigrationPackage(
     int DocumentCount,
     IReadOnlyDictionary<(Guid SourceAttachmentId, int VersionNumber), MigrationDocumentVersion> Documents,
     int ExcludedChallengedRecordCount = 0,
-    IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null)
+    IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null,
+    bool RetainedVersionsComplete = false)
 {
     public Guid SourceOrganizationId => Statement.OrganizationId;
 
@@ -126,6 +134,10 @@ public sealed record MigrationPackage(
     public int WithheldDocumentCount => WithheldDocuments?.Count ?? 0;
 
     public int HistoryRevisionCount => Records.Sum(r => r.History.Count);
+
+    // BL-DOCSEC-01 DS-2a WP-D round-2 N3: RetainedVersionsComplete is the signed manifest's governance marker (true only in a package the
+    // Authority published after verifying its exact retained-version inventory, C-255). Without it a missing earlier version is never
+    // accepted as a disposal: the importer reports the gap (MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING).
 }
 
 /// <summary>What a migration package must be bound to: the importing organization and the pinned Authority export keys.</summary>

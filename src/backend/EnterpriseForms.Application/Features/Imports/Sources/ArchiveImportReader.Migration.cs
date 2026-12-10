@@ -36,7 +36,8 @@ public static partial class ArchiveImportReader
         MaxDepth = 64,
     };
 
-    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount);
+    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount,
+        bool? RetainedVersionsComplete = null);
 
     private sealed record MigrationManifestVersion(Guid FormVersionId, int VersionNumber, string EntryName, string? LayoutDigest);
 
@@ -357,7 +358,7 @@ public static partial class ArchiveImportReader
                 }
 
                 var version = new MigrationDocumentVersion(reference.FileAttachmentId, reference.VersionNumber, reference.FieldDefinitionId, reference.EntryName![expectedPrefix.Length..],
-                    listedDocument.ContentType, listedDocument.Sha256, listedDocument.ByteLength, zip.DataOffset, zip.Index);
+                    listedDocument.ContentType, listedDocument.Sha256, listedDocument.ByteLength, zip.DataOffset, zip.Index, listedDocument.HeadDisposition);
                 if (documents.TryGetValue((reference.FileAttachmentId, reference.VersionNumber), out var known) && known.FieldDefinitionId != version.FieldDefinitionId)
                 {
                     throw Invalid("a document version is referenced with two fields", zip.Index);
@@ -391,7 +392,7 @@ public static partial class ArchiveImportReader
         }
 
         return new MigrationPackage(statement, governance.TargetOrganizationId, governance.TargetApprovedByUserId, forms, versions, records, identities, manifest.Documents.Count, documents,
-            governance.ExcludedChallengedRecordCount, manifest.WithheldDocuments ?? []);
+            governance.ExcludedChallengedRecordCount, manifest.WithheldDocuments ?? [], governance.RetainedVersionsComplete == true);
     }
 
     private static (EntryKind Kind, Guid? EntityId, int? VersionNumber)? ClassifyMigration(string name)

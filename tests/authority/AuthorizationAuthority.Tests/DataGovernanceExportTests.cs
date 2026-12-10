@@ -432,7 +432,7 @@ public sealed class DataGovernanceExportTests
             Fields = baseline.Fields.Select(f => f with { LabelLanguage = "en" }).ToList(),
             FormVersions = records.Select(r => (r.FormDefinitionId, r.FormVersionId)).Distinct().Select(x => new ExportManifestFormVersionV1(x.FormDefinitionId, x.FormVersionId, "en")).ToList(),
             Entries = entries,
-            Governance = new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, null, authorization.RecordHistoryIncluded, authorization.ExcludedChallengedRecordCount),
+            Governance = new ExportManifestGovernanceV3(grant.DataGovernanceGrantId, grant.GrantScopeKind, grant.FormDefinitionId, approver, grant.TargetOrganizationId, null, authorization.RecordHistoryIncluded, authorization.ExcludedChallengedRecordCount, RetainedVersionsComplete: true),
             Definitions = definitions,
             Histories = histories,
             IdentitiesEntryName = "identities/principals.json",
