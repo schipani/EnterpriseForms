@@ -158,6 +158,11 @@
       "bytes": 33298
     },
     {
+      "path": "docs/architecture/BL_DOCSEC_01_DS2B_API_CONTRACT.md",
+      "sha256": "0e6d1209344b4d5fbccc1f634516b6bb3e63e7e10b2ec9dd3683454581063a6a",
+      "bytes": 4433
+    },
+    {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
       "sha256": "cc1ecd1f2bbab84621eed19f0e8f8ee22276f24be45112d6df2fc4343dfff0e4",
       "bytes": 6456
