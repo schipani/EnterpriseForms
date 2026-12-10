@@ -1,7 +1,7 @@
 import type { ExportJobResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/app-runtime";
 import { describe, expect, it, vi } from "vitest";
-import { ExportRunner, backoffSeconds, classifyAdvanceFailure, type ExportRunnerApi, type LockManagerLike } from "./exportRunner";
+import { ExportRunner, backoffSeconds, classifyAdvanceFailure, newerJob, type ExportRunnerApi, type LockManagerLike } from "./exportRunner";
 
 /**
  * Phase C12 export runner (WP-0 §3.5, §3.6): one loop per job, backoff min(300, 10·2^n) s on retryable failures, a brief pause (not a
@@ -296,5 +296,14 @@ describe("export runner loop", () => {
     await flush();
     expect(requested).toEqual([`enterpriseforms-export:${ORG}:${JOB}`]);
     expect(runner.entry(JOB)?.phase).toBe("finished");
+  });
+});
+
+describe("newerJob (DS-2b withheld list)", () => {
+  it("at the same revision keeps the single-read withheld-document list that a list item lacks", () => {
+    const listItem = { jobRevision: 4, withheldDocumentCount: 1 } as unknown as ExportJobResponse;
+    const single = { jobRevision: 4, withheldDocumentCount: 1, withheldDocuments: [{ formRecordId: "r", fileAttachmentId: "f", versionNumber: 1, withheldReasonCode: "DOCUMENT_PIN_REQUIRED" }] } as unknown as ExportJobResponse;
+    expect(newerJob(listItem, single)).toBe(single);
+    expect(newerJob(single, listItem)).toBe(single);
   });
 });
