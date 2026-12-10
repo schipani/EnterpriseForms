@@ -242,6 +242,16 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a (owner-approved journal revision-0 fix): one check constraint, journal_stream_revision > 0, on the security journal.
+        // No function, no trigger, no grant, no content acceptance floor.
+        Assert.Equal("20261210053615_AuthorityBlDocSec01Ds2aJournalRevisionPositive", ids[^1]);
+        var journalRevision = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261210053615_AuthorityBlDocSec01Ds2aJournalRevisionPositive.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, journalRevision, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", journalRevision, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", journalRevision, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(journalRevision, "journal_stream_revision > 0"));
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-DOCSEC-01 DS-2a AI review (M-1, M-2, m-1 to m-3): the key check on key registrations, the protection-change journal reference and
         // pending reservation count, the unlock's gate digest and issuing journal entry. Two deferred constraint triggers (a protection change
         // names the journal entry that authorized it; an unlock names the DocumentUnlockIssued entry of its issuance) and the unlock guard is

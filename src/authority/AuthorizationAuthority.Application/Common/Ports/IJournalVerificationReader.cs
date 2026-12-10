@@ -34,10 +34,10 @@ public interface IJournalVerificationSnapshot : IAsyncDisposable
 
 /// <summary>
 /// <see cref="HeadRevisionColumn"/>/<see cref="HeadDigestColumn"/>: the organization row's stream head (authorization, content or audit
-/// revision and latest digest), which AuthorityDb controls. <see cref="MaximumRowRevision"/>: the highest journal row (0 when none). Neither
+/// revision and latest digest), which AuthorityDb controls. <see cref="MaximumRowRevision"/>: the highest journal row (0 when none). <see cref="MinimumRowRevision"/>: the lowest journal row (null when none; a value below 1 is a forged or out-of-range entry, DS-2a M-2 fix). Neither
 /// is trusted; the verifier compares them with each other and with the archive. (No row count: it would scan the whole stream.)
 /// </summary>
-public sealed record JournalStreamHead(Guid OrganizationId, string StreamName, long HeadRevisionColumn, byte[]? HeadDigestColumn, long MaximumRowRevision);
+public sealed record JournalStreamHead(Guid OrganizationId, string StreamName, long HeadRevisionColumn, byte[]? HeadDigestColumn, long MaximumRowRevision, long? MinimumRowRevision = null);
 
 /// <summary>One journal row as stored (body text, digests, delivery metadata). Never logged.</summary>
 public sealed record JournalRowSnapshot(Guid SecurityJournalEntryId, Guid OrganizationId, string StreamName, long StreamRevision, string EventKind, string BodyJson,

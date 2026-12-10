@@ -437,6 +437,9 @@ public static class JournalFailureCodes
     public const string EnvelopeUnsupported = "ENVELOPE_UNSUPPORTED";
     public const string EvidenceUnavailable = "EVIDENCE_UNAVAILABLE";
     public const string LinkNotEvaluable = "LINK_NOT_EVALUABLE";
+
+    /// <summary>A journal row outside the verified 1..head range (revision 0 or below): never genuine, never walked by the sequence check (DS-2a M-2 fix).</summary>
+    public const string RevisionOutOfRange = "REVISION_OUT_OF_RANGE";
 }
 
 public sealed record JournalStorageKey(Guid OrganizationId, string StreamName, long StreamRevision);

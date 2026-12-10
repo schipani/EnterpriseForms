@@ -2927,6 +2927,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_journal_archive_state", "archive_delivery_state IN ('Pending','Anchored','VerificationFailed')");
 
                             t.HasCheckConstraint("ck_journal_digest_length", "octet_length(journal_event_digest) = 32");
+
+                            t.HasCheckConstraint("ck_journal_revision_positive", "journal_stream_revision > 0");
                         });
                 });
 

@@ -244,6 +244,8 @@ public sealed class SecurityJournalEntryConfiguration : IEntityTypeConfiguration
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_journal_digest_length", "octet_length(journal_event_digest) = 32");
+            // DS-2a (M-2 owner-approved fix): a journal entry has a revision from 1; revision 0 is never genuine and would sit outside the verified 1..head range.
+            t.HasCheckConstraint("ck_journal_revision_positive", "journal_stream_revision > 0");
             t.HasCheckConstraint("ck_journal_archive_state", "archive_delivery_state IN ('Pending','Anchored','VerificationFailed')");
         });
     }

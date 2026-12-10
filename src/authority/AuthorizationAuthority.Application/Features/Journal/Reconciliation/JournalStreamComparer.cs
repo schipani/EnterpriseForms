@@ -43,6 +43,13 @@ public static class JournalStreamComparer
                 Math.Max(head.HeadRevisionColumn, databaseHead), [], "the organization head revision column differs from the highest journal row");
         }
 
+        // DS-2a (M-2 owner-approved fix): a row below revision 1 lies outside the walked 1..head range; report it as forged evidence.
+        if (head.MinimumRowRevision is < 1)
+        {
+            result.Add(JournalFindingCodes.ChainIntegrityFailure, JournalFailureCodes.RevisionOutOfRange, head.MinimumRowRevision, head.MinimumRowRevision, [],
+                "a journal row has a revision below 1, outside the verified range");
+        }
+
         // ---- Archive: complete listing (AE-1, AE-2), never probing. WP-4A (A-1): an incremental sweep lists only above the trusted revision. ----
         var trusted = request.TrustedRevision ?? 0;
         var bounded = request.BoundedListing && trusted > 0;

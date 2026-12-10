@@ -443,6 +443,8 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
     /// <summary>
     /// M-2 attack 2b detection on real stores: J1 inserts a forged authorization entry below the stream head (revision 0) with a forged Anchored
     /// delivery state. The gate reads the genuine head and stays Ready; this records whether the journal verification sweeps report the row.
+    /// Since the owner-approved revision-0 fix the database refuses the row (ck_journal_revision_positive); the sweeps' detection of such a row is
+    /// covered by JournalVerifierTests.AJournalEntryAtRevisionZeroIsReportedAsOutOfRange.
     /// </summary>
     [Fact]
     public async Task DocSecM2AForgedEntryBelowTheHeadLeavesTheGateOpenAndIsReportedOnlyBySweeps()
@@ -460,7 +462,9 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
         Assert.Equal(nameof(JournalBaselineOutcome.Clean), (await new JournalBaselineService(reader, rig.Archive, checkpoints, exceptions, TimeProvider.System)
             .RunAsync(JournalVerificationWorld.BaselineRequest(rig.Org, stream, createSentinel: false), Ct)).Outcome);
 
-        Assert.Null(await DocSecM2AsRuntimeAsync(async c =>
+        // Owner-approved journal revision-0 fix (DS-2a): the database now refuses the revision-0 row (ck_journal_revision_positive), so the
+        // forged entry never exists for the gate or the sweeps. Changed from Assert.Null (the insert was accepted) to the refusal below.
+        var refusedAtDatabase = await DocSecM2AsRuntimeAsync(async c =>
         {
             var state = await c.OrganizationStates.AsNoTracking().SingleAsync(s => s.OrganizationId == rig.Org, Ct);
             var entry = JournalChain.Append(state, stream, 0, "SecurityCommandCommitted", new { command_kind = "UnprotectDocument", normalized_payload = new { forged_by = "j1" } },
@@ -470,21 +474,8 @@ public sealed partial class JournalVerificationPostgresIntegrationTests
             entry.ArchiveReceiptDigest = new byte[32];
             entry.JournalArchivedOn = DateTimeOffset.UtcNow;
             c.JournalEntries.Add(entry);
-        }));
-
-        string gate;
-        await using (var scope = await ReceiptStore(rig.Container, rig.Archive).BeginScopeAsync(Ct))
-        {
-            gate = (await OrganizationGate.EvaluateAsync(scope, (await scope.LockOrganizationAsync(rig.Org, Ct))!, Ct)).ToString();
-        }
-
-        var verifier = new JournalVerifier(reader, rig.Archive, checkpoints, rig.Findings, exceptions, new RecordingAlerts(), TimeProvider.System, new JournalVerifierOptions(),
-            Wp2Azurite.NewRecordStore(rig.StoreContainer));
-        var incremental = await verifier.SweepAsync(rig.Org, stream, JournalSweepKind.Incremental, Ct);
-        var full = await verifier.SweepAsync(rig.Org, stream, JournalSweepKind.Full, Ct);
-        var observed = $"gate {gate}; incremental {incremental.Outcome} [{string.Join(",", incremental.Findings.Select(f => f.FindingCode))}]; "
-                       + $"full {full.Outcome} [{string.Join(",", full.Findings.Select(f => f.FindingCode))}]";
-        TestContext.Current.TestOutputHelper?.WriteLine(observed);
-        Assert.True(gate != nameof(ProjectionGateState.Ready), observed);
+        });
+        Assert.NotNull(refusedAtDatabase);
+        Assert.Contains("ck_journal_revision_positive", refusedAtDatabase, StringComparison.Ordinal);
     }
 }
