@@ -393,9 +393,9 @@ public sealed class SearchAccessProjectionStackTests(StageBFixture fixture)
                 "body" => $"UPDATE authority.security_journal_entries SET journal_event_body_json = replace(journal_event_body_json, '#reader@', '#manager@') WHERE {where} AND journal_stream_revision = {head - 1};",
                 "chain" => $"UPDATE authority.security_journal_entries SET journal_previous_digest = decode(repeat('00', 32), 'hex') WHERE {where} AND journal_stream_revision = {head - 1};",
                 "gap" => $"UPDATE authority.security_journal_entries SET journal_stream_revision = journal_stream_revision + 1000000 WHERE {where} AND journal_stream_revision = {head - 1};",
-                _ => $"UPDATE authority.security_journal_entries SET journal_stream_revision = -1 WHERE {where} AND journal_stream_revision = {head}; " +
+                _ => $"UPDATE authority.security_journal_entries SET journal_stream_revision = 2000000000 WHERE {where} AND journal_stream_revision = {head}; " +
                      $"UPDATE authority.security_journal_entries SET journal_stream_revision = {head} WHERE {where} AND journal_stream_revision = {head - 1}; " +
-                     $"UPDATE authority.security_journal_entries SET journal_stream_revision = {head - 1} WHERE {where} AND journal_stream_revision = -1;",
+                     $"UPDATE authority.security_journal_entries SET journal_stream_revision = {head - 1} WHERE {where} AND journal_stream_revision = 2000000000;",
             };
             // SEC-BL-01 G08 (A-7 §27): the journal triggers refuse these rewrites; the tamper is a J2 administrator, which bypasses them explicitly.
             fixture.Stack.AuthorityAdministratorSql("SET session_replication_role = replica; " + sql);
