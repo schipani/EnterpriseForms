@@ -90,8 +90,9 @@ export function RadioGroup({ legend, value, onValueChange, options, helpText, er
 }
 
 /**
- * The option-card look of {@link RadioGroup}: the native radio is visually hidden inside a card-sized label, so the whole card is the hit
- * area and the card shows the focus ring (`has-[:focus-visible]`). The selected card has the primary border and a check mark, so the
+ * The option-card look of {@link RadioGroup}: the native radio is transparent and stretched over its card-sized label, so the whole card is
+ * the hit area of the radio itself (pointer, voice control and automation all reach the input where it is drawn) and the card shows the
+ * focus ring (`has-[:focus-visible]`). The selected card has the primary border and a check mark, so the
  * state never depends on colour alone (and survives forced colours, where the icon keeps its shape). Details of the selected choice follow
  * the cards, full width.
  */
@@ -112,7 +113,7 @@ function OptionCards({ groupName, id, value, onValueChange, options, required }:
               className={`relative flex min-w-0 cursor-pointer items-start gap-3 rounded-control border-2 p-4 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 ${checked ? "border-primary bg-page" : "border-input bg-surface hover:bg-page"}`}
             >
               {/* The card's title names the radio and its description describes it, so the name stays short (screen readers read both). */}
-              <input type="radio" id={optionId} name={groupName} value={option.value} checked={checked} disabled={option.disabled} required={required} aria-labelledby={`${optionId}-title`} aria-describedby={option.description ? `${optionId}-description` : undefined} onChange={() => onValueChange(option.value)} className="sr-only" />
+              <input type="radio" id={optionId} name={groupName} value={option.value} checked={checked} disabled={option.disabled} required={required} aria-labelledby={`${optionId}-title`} aria-describedby={option.description ? `${optionId}-description` : undefined} onChange={() => onValueChange(option.value)} className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none rounded-control opacity-0 disabled:cursor-not-allowed" />
               {Glyph ? <Glyph aria-hidden="true" focusable="false" strokeWidth={1.75} className="mt-0.5 h-5 w-5 shrink-0" /> : null}
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span id={`${optionId}-title`} className="text-label font-semibold text-body">
