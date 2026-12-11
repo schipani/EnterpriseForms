@@ -81,7 +81,7 @@ Variants available: `primary`, `secondary`, `danger`, `ghost`; sizes `md` (40 px
 | `icon=` prop | 73 | Icon-left, text-right. Only 73 of 654 buttons have icons although `ActionIcons` defines 17 keys. |
 | `<Link><Button>` | 54 | Anchor containing a button: invalid HTML, double tab stop. `buttonClass()` exists to avoid this but has 19 uses. |
 | Native `<button>` | 17 (7 files) | Mostly Documents and designer tiles; `eslint.config.js` restricts only select/textarea/input. |
-| Icon-only | `IconButton` 6 files; Dialog close hand-built (`Dialog.tsx:75-80`); designer tile tools (`packages/form-designer/src/DesignerCanvas.tsx`) | | <!-- canadian-spelling: allow: Dialog is the component identifier -->
+| Icon-only | `IconButton` 6 files; `Dialog` close hand-built (`Dialog.tsx:75-80`); designer tile tools (`packages/form-designer/src/DesignerCanvas.tsx`) | |
 
 Distinct "action hierarchy" patterns found in page headers: (a) one primary + one secondary (Forms, Records), (b) only secondary (Jobs, Import Centre), (c) primary inside an `OverflowMenu` trigger (`RecordsPage.tsx:196-199`), (d) `Select` in actions (Dashboard), (e) back `Link` in actions (Record, Sharing), (f) sticky bar (benchmark). Six.
 
@@ -106,10 +106,10 @@ About 111 `rounded-control border` and 20 `rounded-panel` occurrences in total. 
 ## 6. Typography and spacing drift
 
 - Token type scale exists (`text-control` 14 px, `text-label` 13, `text-help` 12; `tokens.css:35-37`) but Tailwind's default `text-sm` (14 px) is used 508 times, against `text-control` 28, `text-label` 11, `text-help` 127. `text-xs` 96, `text-base` 32.
-- Arbitrary values outside tokens: 19 `[Npx|Nrem]` (AppShellLayout, GroupedSideNav, Charts, Dialog, Tabs); 8 `bg-[#..]/text-[#..]/border-[#..]` (Console banner and alert; designer dot). <!-- canadian-spelling: allow: Dialog is the component identifier -->
+- Arbitrary values outside tokens: 19 `[Npx|Nrem]` (AppShellLayout, GroupedSideNav, Charts, `Dialog`, Tabs); 8 `bg-[#..]/text-[#..]/border-[#..]` (Console banner and alert; designer dot).
 - Vertical rhythm: `flex flex-col gap-3` 103 times, `gap-4` 70, `gap-2` 64, `gap-1` 36, `gap-6` 5; ad hoc `mt-1` 47, `mt-2` 42, `mb-4` 21 (PageHeader's own margin), `mt-0` 11. No spacing token or named gap (page, section, stack).
-- Width: `max-w-7xl` or `max-w-[100rem]` main (`AppShellLayout.tsx:130`), `max-w-2xl` login, `max-w-prose` leads. Dialog widths via arbitrary `[1200px]`. <!-- canadian-spelling: allow: Dialog is the component identifier -->
-- Elevation: `shadow-sm` 3, `shadow-lg` 4 (SaveBar), `shadow-xl` 2 (Dialog); z-index `z-10/20/40/50/[60]` with no scale. <!-- canadian-spelling: allow: Dialog is the component identifier -->
+- Width: `max-w-7xl` or `max-w-[100rem]` main (`AppShellLayout.tsx:130`), `max-w-2xl` login, `max-w-prose` leads. `Dialog` widths via arbitrary `[1200px]`.
+- Elevation: `shadow-sm` 3, `shadow-lg` 4 (SaveBar), `shadow-xl` 2 (`Dialog`); z-index `z-10/20/40/50/[60]` with no scale.
 
 ## 7. Dialogue vs side panel
 

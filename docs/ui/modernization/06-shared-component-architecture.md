@@ -1,6 +1,6 @@
 # Proposed shared component architecture
 
-Status: proposal. Builds on `05-shared-component-assessment.md` (Agent 2) and the ADR-ARCH-001 frontend rules (CLAUDE.md §4U.4, §4Z). No new frontend dependency; Tailwind v4 over the `--ui-*` token bridge stays the only styling system; Radix primitives already present (DropdownMenu, Dialog) are reused. <!-- canadian-spelling: allow: Dialog is the component identifier -->
+Status: proposal. Builds on `05-shared-component-assessment.md` (Agent 2) and the ADR-ARCH-001 frontend rules (CLAUDE.md §4U.4, §4Z). No new frontend dependency; Tailwind v4 over the `--ui-*` token bridge stays the only styling system; Radix primitives already present (DropdownMenu, `Dialog`) are reused.
 
 ## 1. Package layout (unchanged packages, new modules)
 
@@ -15,7 +15,7 @@ packages/ui/src/
   Button.tsx          Button (unchanged API) + LinkButton (new) + IconButton (new, thin wrapper)
   Badge.tsx           Badge + SecurityBadge (new; lock/key/unlock glyphs move here from Documents)
   Disclosure.tsx      Disclosure, InfoPopover (new)
-  SidePanel.tsx       SidePanel, Stepper (new; Radix Dialog non-modal mode, bottom sheet < 900 px)
+  SidePanel.tsx       SidePanel, Stepper (new; Radix `Dialog` non-modal mode, bottom sheet < 900 px)
   Toast.tsx           ToastProvider, useToast (new; role=status queue, one at a time)
   Skeleton.tsx        Skeleton (new)
   KeyValueList.tsx    DescriptionList renamed/extended with columns
@@ -66,7 +66,7 @@ packages/ui/src/i18n/  en + fr for every new string (close, dismiss, show more, 
 
 | Risk | Mitigation |
 |---|---|
-| `SidePanel` non-modal dialog semantics vary across NVDA/VoiceOver | Build it first in the gallery; manual screen-reader pass before any feature adopts it | <!-- canadian-spelling: allow: Dialog is the component identifier -->
+| `SidePanel` non-modal dialogue semantics vary across NVDA/VoiceOver | Build it first in the gallery; manual screen-reader pass before any feature adopts it |
 | Toast live region collides with existing `announce` regions in the designer | One global `role=status` queue owned by the app shell; designer announcements route through it |
 | Token additions shift spacing in pages not yet migrated | New tokens are additive; no existing token value changes |
 | Dark theme pairs for the security colour | Validated in `contrast.ts` before merge; branding never overrides them |

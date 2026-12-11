@@ -60,7 +60,7 @@ Missing from the public index although referenced by the ESLint rule: `controlSu
 | Link as button | `buttonClass` (19) vs `<Link><Button>` (54) | accessibility defect |
 | Stepper / wizard header | `ImportCenterPage`, `NewExportPage`, Setup | hand-built |
 | Sticky action bar | `SaveBar` (`CatalogueWorkspaceLayout.tsx:108`), designer toolbars | |
-| Dialog close icon | inline `<svg>` (`Dialog.tsx:77`), not `IconButton`/`ActionIcons` | | <!-- canadian-spelling: allow: Dialog is the component identifier -->
+| `Dialog` close icon | inline `<svg>` (`Dialog.tsx:77`), not `IconButton`/`ActionIcons` | |
 
 ## 3. Props and API inconsistencies
 
