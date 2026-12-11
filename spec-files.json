@@ -1069,8 +1069,8 @@
     },
     {
       "path": "docs/testing/BL_DOCSEC_01_DS2B_BROWSER_ACCEPTANCE_REPORT.md",
-      "sha256": "7277e90e9875482faf88debd2b9a7a77a278c39e41a7a2f212139fe31be8fe35",
-      "bytes": 4697
+      "sha256": "693115357a70dcd5c28488fd5e3db6afd7c6b8a17c8b381ca1a062cdd537eca0",
+      "bytes": 9496
     },
     {
       "path": "docs/testing/C195_HOSTED_BASELINE_EVIDENCE.md",
@@ -1471,6 +1471,16 @@
       "path": "scripts/devstack/devstack.py",
       "sha256": "fa7d0169c592aa5b44f3a618f44755a3f32cf6946427615cc533406202a5f32e",
       "bytes": 130712
+    },
+    {
+      "path": "scripts/ds2b/ds2b_offboarding_seed.py",
+      "sha256": "7dd23d7e5fba9666051019ba778e0f805892ec00a8f0ddbb2a5f6256cb03adfa",
+      "bytes": 12713
+    },
+    {
+      "path": "scripts/ds2b/ds2b_register_console_operators.mjs",
+      "sha256": "c0906d9ed99a18ac2bcc388936f23a21c710bf059addefb2b91a7ae88219ed38",
+      "bytes": 10489
     },
     {
       "path": "scripts/ds2b/ds2b_seed.py",
