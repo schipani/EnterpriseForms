@@ -73,6 +73,25 @@ public sealed class UploadSession
     /// quarantined plaintext may still exist; the staging sweep keeps purging until it is set.
     /// </summary>
     public DateTimeOffset? StagingObjectPurgedOn { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: the document security level the uploader asked for (null = the field's effective default). A hint only: the
+    /// Authority intent holds the level, and a changed value here has no effect on what is accepted.
+    /// </summary>
+    public string? RequestedDocumentSecurityLevel { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: the attachment id the Authority allocated with the document intent (the replaced attachment for a replacement).
+    /// Processing uses it instead of allocating its own. A hint only: a replaced or swapped value is refused at Commit, because no intent
+    /// with a matching bound digest exists for it. Null for sessions opened before the feature.
+    /// </summary>
+    public Guid? AuthorityAllocatedAttachmentId { get; set; }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: the Authority's document intent of this session, used to bind its content and to abandon it on cancellation. A
+    /// hint only (the intent token is never stored here); a hostile value can at most make bind or abandon fail.
+    /// </summary>
+    public Guid? AuthorityDocumentIntentId { get; set; }
 }
 
 public static class AttachmentLifecycleStates

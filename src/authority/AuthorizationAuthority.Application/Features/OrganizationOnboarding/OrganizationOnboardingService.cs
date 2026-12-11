@@ -45,7 +45,8 @@ public sealed partial class OrganizationOnboardingService(
     ISpiceDbProjection spiceDb,
     ISecurityAlertSink alerts,
     TimeProvider clock,
-    AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService? catalogs = null)
+    AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService? catalogs = null,
+    AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
 {
     public const int StatementVersion = 1;
     public const int DefaultPageSize = 15;
@@ -476,6 +477,16 @@ public sealed partial class OrganizationOnboardingService(
             KeyRegisteredOn = now,
             KeyModifiedOn = now,
         });
+
+        // BL-DOCSEC-01 DS-2a, AI review m-9: a deployment that offers Protected documents provisions and proves the organization's
+        // PIN-protection key at onboarding, exactly as the legacy bootstrap (no fallback: a provider failure fails the initialization).
+        IntegrityKeyRegistration? pinKey = null;
+        if (documentSecurityAvailability is { ProtectedAvailable: true })
+        {
+            pinKey = await AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinKeys.ProvisionAndProveAsync(macProvider, organizationId, now, cancellationToken).ConfigureAwait(false);
+            c.Scope.AddKeyRegistration(pinKey);
+        }
+
         c.Scope.AddResource(new AuthorityResource
         {
             AuthorityResourceId = Guid.CreateVersion7(),
@@ -527,6 +538,12 @@ public sealed partial class OrganizationOnboardingService(
             approval_assurance = platformPolicy.Assurance,
             correlation_id = c.CorrelationId,
         }, clock);
+        if (pinKey is not null)
+        {
+            // Deviation 7: the K_pin provisioning enters the G14 key inventory (non-secret body, never key material).
+            AuditJournal.Append(c.Scope, state, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinOperatorService.KeyProvisionedEvent,
+                AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinKeys.InventoryBody(pinKey, "Onboarding", c.CorrelationId), clock);
+        }
 
         // Phase C14b (OD-C14b-8): the organization's catalogue heads from the approved explicit country and derived defaults, in this
         // transaction. Without defaults the organization has no heads and its catalogue lookups fail closed (there is no production bootstrap).

@@ -80,6 +80,9 @@ public static partial class SecurityCommandTimelineCatalog
         Id("requested_by_authority_user_id"), Id("decided_by_authority_user_id"), Code("approval_status"), Time("expires_on"), Count("completed_mac_key_version"), Count("released_ledger_entry_count"),
         Id("correlation_id"));
 
+    private static KindRule DocumentPinRule() => Rule(Id("form_record_id"), Id("file_attachment_id"), Code("previous_document_security_level"), Code("document_security_level"),
+        Code("pin_protection_state_name"), Count("registration_revision"), Count("pin_credential_revision"), Count("revoked_unlock_count"));
+
     /// <summary>Included command kinds and their envelopes (contract §5.2; R-2: UpdateShareScope and PublishFormSecurityRevision).</summary>
     public static IReadOnlyDictionary<string, KindRule> CommandKinds { get; } = new Dictionary<string, KindRule>(StringComparer.Ordinal)
     {
@@ -110,6 +113,15 @@ public static partial class SecurityCommandTimelineCatalog
         // Phase C16 (OD-AI-7): form archive and unarchive (the form only; the step-up evidence is stripped from the payload).
         [nameof(SecurityCommandKind.ArchiveFormDefinition)] = Rule(Id("form_definition_id")),
         [nameof(SecurityCommandKind.UnarchiveFormDefinition)] = Rule(Id("form_definition_id")),
+        // BL-DOCSEC-01 DS-1: the organization document security policy (previous and new values; the step-up evidence is stripped).
+        [nameof(SecurityCommandKind.UpdateDocumentSecurityPolicy)] = Rule(Codes("permitted_document_security_levels"), Code("minimum_document_security_level"),
+            Codes("previous_permitted_document_security_levels"), Code("previous_minimum_document_security_level"), Count("document_security_policy_revision")),
+        // BL-DOCSEC-01 DS-2a: the owner's document PIN commands (the document, its level and revisions; never the PIN, the verifier material
+        // or the step-up evidence, which are not allowlisted). Readmission shows the readmitted user.
+        [nameof(SecurityCommandKind.ProtectDocument)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.ChangeDocumentPin)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.UnprotectDocument)] = DocumentPinRule(),
+        [nameof(SecurityCommandKind.ReadmitDocumentPinUser)] = Rule(Id("form_record_id"), Id("file_attachment_id"), Id("readmitted_user_id", "readmitted_authority_user_id")),
         [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id"), Id("migration_import_job_id"), Code("source_principal_kind"), Id("source_principal_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
@@ -153,6 +165,16 @@ public static partial class SecurityCommandTimelineCatalog
         ["FieldSearchExecuted"] = Rule(Id("search_catalogue_snapshot_id"), Id("search_result_snapshot_id"), Id("form_definition_id"), Id("authority_user_id"), Ids("field_definition_ids"), Codes("operators"), Count("condition_count"), Code("outcome"), Count("authorization_revision"), Id("correlation_id")),
         [Content.CapabilityRefusalEvidence.EventKind] = new KindRule([Code("refusal_code"), Code("workload_name"), Code("entry_point"), Count("client_capability_level"), Time("evidence_database_time_utc")], ReportedByBusinessRuntime: true),
         ["SecurityAlertRaised"] = Rule(Code("alert_kind"), Code("severity"), Id("operation_id"), Id("security_command_id"), Id("correlation_id")),
+        // BL-DOCSEC-01 DS-2a: document PIN security-STATE changes only (the PIN-protection key lifecycle, a user's block, the unlock
+        // revocation runbook and the purge of a record's protections). Authentication attempts (DocumentUnlockIssued,
+        // DocumentPinVerificationFailed) and the guessing/ceiling/key-check/recompute alerts are deliberately not classified here: they
+        // are never shown, and are reported for an owner decision. Provider key names, PIN material, session identifiers and the
+        // free-text change reason are not shown.
+        ["DocumentPinKeyProvisioned"] = Rule(Id("organization_id"), Code("key_purpose_name"), Count("current_signing_key_version"), Count("minimum_verification_key_version"), Count("key_check_key_version"), Id("correlation_id")),
+        ["DocumentPinKeyProven"] = Rule(Id("organization_id"), Code("key_purpose_name"), Count("current_signing_key_version"), Count("minimum_verification_key_version"), Count("key_check_key_version"), Id("correlation_id")),
+        ["DocumentPinUserBlocked"] = Rule(Id("form_record_id"), Id("file_attachment_id"), Id("pin_protection_lineage_id"), Id("authority_user_id"), Time("user_document_blocked_on"), Count("authorization_revision"), Id("correlation_id")),
+        ["DocumentUnlocksRevokedByRunbook"] = Rule(Id("organization_id"), Count("revoked_unlock_count"), Code("unlock_revocation_reason"), Code("operator_workload"), Id("correlation_id")),
+        ["DocumentPinProtectionPurged"] = Rule(Id("form_record_id"), Count("authorization_revision"), Id("correlation_id")),
         ["ProtectionReconciliationAttested"] = Rule(Id("protection_reconciliation_attestation_id"), Id("security_command_id"), Id("form_definition_id"), Id("field_definition_id"), Code("protection_direction"), Flag("attestation_complete"), Code("attestation_incomplete_reason"), Count("authorization_revision"), Count("content_integrity_revision"), Time("attested_on"), Code("workload_name"), Id("correlation_id")),
         ["SecurityAdministratorFirstAppointed"] = Rule(Id("security_command_id"), Id("operation_id"), Id("target_authority_user_id"), Code("role_name"), Code("operator_workload"), Code("approval_assurance"), Count("authorization_revision"), Flag("alert_raised"), Id("correlation_id")),
         ["SecurityAdministratorRecovered"] = Rule(Id("security_command_id"), Id("operation_id"), Id("target_authority_user_id"), Code("role_name"), Code("operator_workload"), Code("approval_assurance"), Count("authorization_revision"), Flag("alert_raised"), Id("correlation_id")),
@@ -198,7 +220,7 @@ public static partial class SecurityCommandTimelineCatalog
             Count("authorization_revision"), Id("correlation_id")),
         ["ExportPublished"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_format"), Digest("manifest_sha256"), Digest("record_set_digest"),
             Digest("artifact_parts_digest"), Digest("content_sha256"), Count("part_count"), Count("record_count"), Count("document_count"), Code("signing_key_name"), Count("signing_key_version"),
-            Time("published_on"), Time("artifact_expires_on"), Count("authorization_revision"), Id("correlation_id")),
+            Time("published_on"), Time("artifact_expires_on"), Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count")),
         ["ExportDownloadAuthorized"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Time("download_authorization_expires_on"),
             Id("correlation_id")),
         ["ExportDownloadStarted"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Digest("manifest_sha256"), Id("correlation_id")),
@@ -210,7 +232,7 @@ public static partial class SecurityCommandTimelineCatalog
         // never item paths, record ids, field values or file names.
         ["ImportAuthorized"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Ids("form_definition_ids"), Count("item_count"), Count("root_item_count"),
             Count("document_entry_count"), Code("owner_subject_kind"), Id("owner_team_id"), Digest("dry_run_digest"), Digest("parts_digest"), Digest("job_seed_digest"), Digest("approved_item_set_digest"),
-            Time("expires_on"), Count("authorization_revision"), Id("correlation_id")),
+            Time("expires_on"), Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count"), Count("excluded_challenged_record_count")),
         ["ImportAuthorizationRebound"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Count("session_rebind_count"), Flag("expiry_extended"), Time("expires_on"),
             Count("authorization_revision"), Id("correlation_id")),
         ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id"),
@@ -219,7 +241,7 @@ public static partial class SecurityCommandTimelineCatalog
             Count("authorization_revision"), Id("correlation_id")),
         // Phase C17 (OD-AI-16): a migration import's identity mapping approval (identifiers, counts and the mapping digest only; no claims).
         ["ImportIdentityMappingApproved"] = Rule(Id("migration_import_job_id"), Id("authority_user_id"), Digest("mapping_digest"), Count("mapped_target_count"), Count("owner_mapping_count"),
-            Count("authorization_revision"), Id("correlation_id")),
+            Count("authorization_revision"), Id("correlation_id"), Count("withheld_document_count"), Count("excluded_challenged_record_count")),
 
         // Phase C16 (C13 WP-0 §18 R4, R14): two-person import operator approvals. Identifiers, codes, counts and times only; never the
         // reason text, a key or a source key.

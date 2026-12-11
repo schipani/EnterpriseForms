@@ -9,11 +9,15 @@ using AuthorizationAuthority.Domain.Features.SecurityCommands;
 namespace AuthorizationAuthority.Application.Features.SecurityCommands;
 
 /// <summary>Authoritative security-commit point (CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md §2 "Command sequence").</summary>
-public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null)
+public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector faultInjector, TimeProvider clock, FieldSearchApprovalGate approvalGate, AuthorizationAuthority.Application.Features.SearchIndex.SearchIndexWriter? searchIndex = null, IOperationTimingObserver? timing = null, FormPublicationAbandonmentVerifier? abandonmentVerifier = null, HumanCommandStepUpGate? humanCommandGate = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null, AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentPinCrypto? documentPinCrypto = null)
 {
     // G27: HumanCommandStepUpGate is optional and defaults to Unavailable, so existing callers and fixtures compile
     // while the host registers the gate from configuration.
     private readonly HumanCommandStepUpGate effectiveHumanGate = humanCommandGate ?? HumanCommandStepUpGate.Unavailable;
+
+    // BL-DOCSEC-01 DS-1: the deployment's document security availability (Secured only in DS-1), one explicit input to the planner.
+    private readonly AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability effectiveDocumentSecurityAvailability = documentSecurityAvailability ?? AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.SecuredOnly;
+
     public async Task<OperationStatus> SubmitAsync(VerifiedActor actor, SecurityCommandRequest request, string idempotencyKey, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -21,7 +25,8 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
 
         // Idempotent identity = (organization, actor, key, canonical body WITHOUT the CAS precondition): a legitimate retry
         // after the original commit observes a newer authorization revision; the precondition is enforced separately below.
-        var requestDigest = CanonicalJson.Digest(CanonicalJson.SerializeBytes(request with { ExpectedAuthorizationRevision = 0 }));
+        // BL-DOCSEC-01 DS-2a: a PIN never enters the digest (an unkeyed SHA-256 of a 6-12 digit PIN would be brute-forced offline from the row).
+        var requestDigest = CanonicalJson.Digest(CanonicalJson.SerializeBytes(request with { ExpectedAuthorizationRevision = 0, CommandPayload = WithoutDocumentPin(request.CommandKind, request.CommandPayload) }));
 
         // C-137 (R-37): phase durations for the optional diagnostics observer (no effect on the command).
         var timer = new LockTiming();
@@ -43,7 +48,38 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                 throw new AuthorityException(AuthorityErrorCodes.IdempotencyConflict, 409, false, "idempotency key reused with a different request or actor");
             }
 
+            var pinReplay = existing.CommandStateName != SecurityCommandStates.Rejected
+                && request.CommandKind is SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin;
+            if (pinReplay)
+            {
+                // Deviation 1 (AI review): the PIN is not in the digest, so a retry with a different PIN would otherwise replay the
+                // original success. The retried PIN is evaluated against the verifier the command committed; a mismatch is a conflict. The
+                // evaluation counts against the PIN-creation quota, committed even when the replay is refused (no free Argon2id oracle).
+                AuthorityException? refusal = null;
+                try
+                {
+                    await RequireReplayedDocumentPinAsync(scope, state, bound, request, existing, cancellationToken).ConfigureAwait(false);
+                }
+                catch (AuthorityException ex)
+                {
+                    refusal = ex;
+                }
+
+                if (refusal is not null)
+                {
+                    Content.ContentService.JournalCreationCeilingAlert(scope, state, refusal, clock);
+                    await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    Report("ReplayRefused");
+                    throw refusal;
+                }
+            }
+
             var replayed = await ToStatusAsync(scope, state, existing, cancellationToken).ConfigureAwait(false);
+            if (pinReplay)
+            {
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             Report("Replayed");
             return replayed;
         }
@@ -61,8 +97,13 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership or SecurityCommandKind.UpdateRecordExporters
                     or SecurityCommandKind.UpdateRecordImporters or SecurityCommandKind.RegisterImportedRecords
                     or SecurityCommandKind.ArchiveFormDefinition or SecurityCommandKind.UnarchiveFormDefinition
+                    or SecurityCommandKind.UpdateDocumentSecurityPolicy
+                    or SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin or SecurityCommandKind.UnprotectDocument or SecurityCommandKind.ReadmitDocumentPinUser
                 ? "{}"
-                : request.CommandPayload.GetRawText(),
+                // BL-DOCSEC-01 DS-1: a publication payload may carry a loosening confirmation's step-up evidence; never stored.
+                : request.CommandKind is SecurityCommandKind.PrepareFormVersionPublication or SecurityCommandKind.RegisterPublishedFormVersion
+                    ? WithoutStepUpEvidence(request.CommandPayload)
+                    : request.CommandPayload.GetRawText(),
             CommandReasonText = request.ChangeReason,
             CorrelationIdentifier = correlationId,
             CommandCreatedOn = clock.GetUtcNow(),
@@ -92,7 +133,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             var graph = new DesiredStateGraph(edges);
             graphMs = timer.ElapsedMilliseconds - graphStarted;
             var planStarted = timer.ElapsedMilliseconds;
-            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate).ConfigureAwait(false);
+            var plan = await CommandPlanner.PlanAsync(scope, state.OrganizationId, bound, request, graph, cancellationToken, approvalGate, command.CommandCreatedOn, abandonmentVerifier, effectiveHumanGate, effectiveDocumentSecurityAvailability, documentPinCrypto).ConfigureAwait(false);
             command.CommandPayloadJson = plan.NormalizedPayloadJson;
             if (plan.CommandReasonOverride is { } reasonOverride)
             {
@@ -156,6 +197,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
                 // C8 M2 (AC-7): refused membership and role commands are archived evidence too (no identities beyond the actor's binding).
                 AuditJournal.Append(scope, state, "MembershipCommandRejected", new { security_command_id = command.SecurityCommandId, command_kind = request.CommandKind.ToString(), actor_identity_binding_id = bound.Binding.IdentityBindingId, rejection_reason = ex.ErrorCode, correlation_id = correlationId }, clock);
             }
+            Content.ContentService.JournalCreationCeilingAlert(scope, state, ex, clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             Report(ex.ErrorCode);
             throw;
@@ -321,6 +363,20 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             metadata.ShareMetadataModifiedOn = now;
         }
 
+        // BL-DOCSEC-01 DS-2a: an owner PIN command's registration change and the document's unlock revocations.
+        plan.DocumentPinChange?.Apply(scope, command.SecurityCommandId, now);
+
+        if (plan.DocumentSecurityPolicy is { } documentSecurityPolicy)
+        {
+            // BL-DOCSEC-01 DS-1: the policy columns change only here, with the command that journals the previous and new values.
+            documentSecurityPolicy.UpdatedBySecurityCommandId = command.SecurityCommandId;
+            documentSecurityPolicy.PolicyUpdatedOn = now;
+            if (plan.DocumentSecurityPolicyIsNew)
+            {
+                scope.DocumentSecurity.AddPolicy(documentSecurityPolicy);
+            }
+        }
+
         if (plan.ProtectionPolicy is { } policy)
         {
             policy.UpdatedBySecurityCommandId = command.SecurityCommandId;
@@ -430,7 +486,14 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             plan.RevokeResources.Select(r => $"{r.ResourceTypeName}:{r.ResourceEntityId}").ToList(),
             command.CommandReasonText,
             command.CorrelationIdentifier);
-        scope.AddJournalEntry(JournalChain.Append(state, JournalStreamNames.Authorization, revision, "SecurityCommandCommitted", body, command.SecurityCommandId, null, TimeProvider.System));
+        var committedEntry = JournalChain.Append(state, JournalStreamNames.Authorization, revision, "SecurityCommandCommitted", body, command.SecurityCommandId, null, TimeProvider.System);
+        scope.AddJournalEntry(committedEntry);
+        if (plan.DocumentPinChange is { } pinChange)
+        {
+            // BL-DOCSEC-01 DS-2a, AI review M-2 (G08): the registration names the entry that authorized this protection change; a deferred
+            // database trigger refuses a protection change (level, state, lineage, verifier material or revisions) without a matching entry.
+            pinChange.Registration.ProtectionChangeSecurityJournalEntryId = committedEntry.SecurityJournalEntryId;
+        }
 
         // C10 M1-WP9: named record-scoped share evidence on the audit stream, in this same transaction (the body above is unchanged).
         ShareLifecycleJournal.Append(scope, state, command, plan, revision);
@@ -563,4 +626,96 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
         IReadOnlyList<string> RevokedResources,
         string? ChangeReason,
         Guid CorrelationId);
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the payload of a PIN command without its <c>document_pin</c> (for the request digest); other kinds unchanged.</summary>
+    /// <summary>
+    /// Deviation 1: the retried PIN of an idempotent ProtectDocument / ChangeDocumentPin replay against the verifier material the original
+    /// command committed (its normalized payload). Missing PIN, unreadable material or a mismatch: 409 <c>IDEMPOTENCY_CONFLICT</c>.
+    /// </summary>
+    internal static readonly TimeSpan ReplayedPinCheckWindow = TimeSpan.FromMinutes(5);
+
+    private async Task RequireReplayedDocumentPinAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, SecurityCommandRequest request, SecurityCommand existing,
+        CancellationToken cancellationToken)
+    {
+        static AuthorityException Conflict() => new(AuthorityErrorCodes.IdempotencyConflict, 409, false, "idempotency key reused with a different request or actor");
+        // DS-2a Minor: a retried PIN is accepted only shortly after the original command; later, the replay is a conflict and the PIN is not checked.
+        if (clock.GetUtcNow() - existing.CommandCreatedOn > ReplayedPinCheckWindow)
+        {
+            throw Conflict();
+        }
+
+        var pin = CanonicalJson.Deserialize<DocumentPinCommandPayload>(request.CommandPayload).DocumentPin;
+        if (pin is not { Length: > 0 and <= Content.ContentService.PinLimits.MaximumInputLength } || ReplayMaterial(existing.CommandPayloadJson) is not { } material)
+        {
+            throw Conflict();
+        }
+
+        var crypto = documentPinCrypto ?? throw DocumentSecurity.DocumentPinCrypto.Unavailable();
+        var key = await DocumentSecurity.DocumentPinKeys.FindProvenAsync(scope, state.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw DocumentSecurity.DocumentPinCrypto.Unavailable();
+        await Content.ContentService.RequirePinCreationQuotaAsync(scope, state.OrganizationId, bound.AuthorityUserId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        bool matched;
+        try
+        {
+            matched = await crypto.MatchesAsync(state.OrganizationId, material, pin, key, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityException ex) when (ex.ErrorCode == DocumentPinErrorCodes.PinResetRequired)
+        {
+            // The committed verifier can no longer be evaluated (its key version is below the minimum): the retry cannot be confirmed.
+            throw Conflict();
+        }
+
+        if (!matched)
+        {
+            throw Conflict();
+        }
+    }
+
+    private static DocumentSecurity.DocumentPinVerifierMaterial? ReplayMaterial(string normalizedPayloadJson)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(normalizedPayloadJson);
+            if (!document.RootElement.TryGetProperty("pin_material", out var material) || material.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            return new DocumentSecurity.DocumentPinVerifierMaterial(
+                material.GetProperty("pin_protection_lineage_id").GetGuid(),
+                Convert.FromBase64String(material.GetProperty("pin_secret_verifier").GetString()!),
+                Convert.FromBase64String(material.GetProperty("pin_hash_salt").GetString()!),
+                material.GetProperty("pin_hash_parameters_version").GetInt32(),
+                material.GetProperty("pin_protection_key_version").GetInt32(),
+                material.TryGetProperty("pin_protection_key_version_reference", out var reference) && reference.ValueKind == System.Text.Json.JsonValueKind.String ? reference.GetString() : null);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or FormatException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static System.Text.Json.JsonElement WithoutDocumentPin(SecurityCommandKind kind, System.Text.Json.JsonElement payload)
+    {
+        if (kind is not (SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin) || payload.ValueKind != System.Text.Json.JsonValueKind.Object || !payload.TryGetProperty("document_pin", out _))
+        {
+            return payload;
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(payload.GetRawText())!.AsObject();
+        node.Remove("document_pin");
+        return System.Text.Json.JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-1: the raw payload without its top-level <c>step_up_evidence</c> (rejected publication commands).</summary>
+    private static string WithoutStepUpEvidence(System.Text.Json.JsonElement payload)
+    {
+        if (payload.ValueKind != System.Text.Json.JsonValueKind.Object || !payload.TryGetProperty("step_up_evidence", out _))
+        {
+            return payload.GetRawText();
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(payload.GetRawText())!.AsObject();
+        node.Remove("step_up_evidence");
+        return node.ToJsonString();
+    }
 }

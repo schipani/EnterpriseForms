@@ -812,7 +812,8 @@ public sealed partial class ExportAuthorizationService(
         ? null
         : new ExportPublication(Hex(a.PublishedManifestSha256!), Hex(a.RecordSetDigest), Hex(a.PublishedPartsDigest!), a.PublishedContentSha256 is null ? null : Hex(a.PublishedContentSha256),
             System.Text.Json.JsonSerializer.Deserialize<List<ExportArtifactPart>>(a.PublishedPartListJson!, CanonicalJson.Options) ?? [], Convert.ToBase64String(a.PublishedStatementBytes!),
-            Convert.ToBase64String(a.PublishedStatementSignature!), ExportManifestSealV1.Algorithm, a.PublicationSigningKeyName!, a.PublicationSigningKeyVersion!.Value, published, a.ArtifactExpiresOn!.Value);
+            Convert.ToBase64String(a.PublishedStatementSignature!), ExportManifestSealV1.Algorithm, a.PublicationSigningKeyName!, a.PublicationSigningKeyVersion!.Value, published, a.ArtifactExpiresOn!.Value,
+            a.PublishedWithheldDocumentCount);
 
     private static string Hex(byte[] bytes) => Convert.ToHexStringLower(bytes);
 

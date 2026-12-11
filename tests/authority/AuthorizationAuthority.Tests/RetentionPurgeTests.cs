@@ -1,6 +1,7 @@
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Application.Features.Authorization;
+using AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 using AuthorizationAuthority.Application.Features.Retention;
 using AuthorizationAuthority.Application.Features.SearchAccess;
 using AuthorizationAuthority.Application.Features.SearchIndex;
@@ -33,7 +34,7 @@ public sealed class RetentionPurgeTests
         h.SpiceDbControl.Allowed.Add(("administer_security", h.Reader.ToString("D")));
         var permissions = new PermissionCheckService(h.Store, TestProjection.Verifier(h.Store, (ISpiceDbProjection)(object)h.SpiceDbControl));
         var gate = HumanCommandStepUpGate.Create(HumanCommandStepUpGate.SyntheticMode, "Testing", "TestIdentityProvider");
-        return (new RetentionPurgeService(h.Store, permissions, gate, ContentRevisionCoordinator.WithoutIndex, h.Service, TimeProvider.System), h);
+        return (new RetentionPurgeService(h.Store, permissions, gate, ContentRevisionCoordinator.WithoutIndex, h.Service, TimeProvider.System, new AuthorityOffboardingExportEvidence(new OrganizationOffboardingTests.TestRetainedVersions(() => false))), h);
     }
 
     private static async Task<ContentHistoryTests.Harness> ArchivedAsync(int revisions)

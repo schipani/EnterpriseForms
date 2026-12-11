@@ -23,6 +23,7 @@ public sealed class ExportAuthorizationConfiguration : IEntityTypeConfiguration<
         builder.Property(e => e.AuthorizationRevocationReasonCode).HasMaxLength(64);
         builder.Property(e => e.AuthorizationRevokedByName).HasMaxLength(40);
         builder.Property(e => e.PublishedPartListJson).HasColumnType("jsonb");
+        builder.Property(e => e.PublishedWithheldDocumentsJson).HasColumnType("jsonb");
         builder.Property(e => e.PublicationSigningKeyName).HasMaxLength(128);
         builder.HasIndex(e => new { e.OrganizationId, e.ExportJobId }).IsUnique().HasDatabaseName("uq_export_authorization_job");
         builder.HasIndex(e => new { e.OrganizationId, e.RequestedByAuthorityUserId }).HasDatabaseName("ix_export_authorization_requester");
@@ -41,6 +42,19 @@ public sealed class ExportAuthorizationConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
             // Phase C17: a governance export may be empty (definitions only) and has its own bound.
             t.HasCheckConstraint("ck_export_authorization_records", "(export_intent_name = 'AuthorizedProjection' AND resolved_record_count BETWEEN 1 AND 500) OR (export_intent_name <> 'AuthorizedProjection' AND resolved_record_count BETWEEN 0 AND 10000)");
+            // BL-DOCSEC-01 DS-2a: a withheld-document list only on a published authorization, with its count.
+            t.HasCheckConstraint("ck_export_authorization_withheld", "published_withheld_document_count >= 0 AND (published_withheld_document_count = 0) = (published_withheld_documents_json IS NULL) AND (published_withheld_documents_json IS NULL OR published_on IS NOT NULL)");
+            // BL-DOCSEC-01 DS-2a WP-D (C-255): the published document inventory only on a published authorization; its counts add up to the
+            // published included and withheld document counts.
+            t.HasCheckConstraint("ck_export_authorization_document_inventory",
+                "published_included_current_document_count >= 0 AND published_included_retained_document_count >= 0 AND published_included_removed_document_count >= 0"
+                + " AND published_withheld_current_document_count >= 0 AND published_withheld_retained_document_count >= 0 AND published_withheld_removed_document_count >= 0"
+                + " AND (published_document_inventory_sha256 IS NULL OR (octet_length(published_document_inventory_sha256) = 32 AND published_on IS NOT NULL"
+                + " AND published_included_current_document_count + published_included_retained_document_count + published_included_removed_document_count = published_document_count"
+                + " AND published_withheld_current_document_count + published_withheld_retained_document_count + published_withheld_removed_document_count = published_withheld_document_count))"
+                + " AND (published_document_inventory_sha256 IS NOT NULL OR (published_included_current_document_count = 0 AND published_included_retained_document_count = 0"
+                + " AND published_included_removed_document_count = 0 AND published_withheld_current_document_count = 0 AND published_withheld_retained_document_count = 0"
+                + " AND published_withheld_removed_document_count = 0))");
             t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
             t.HasCheckConstraint("ck_export_authorization_publication",
                 "(published_on IS NULL) = (published_manifest_sha256 IS NULL) AND (published_on IS NULL) = (published_statement_bytes IS NULL) AND (published_on IS NULL) = (published_statement_signature IS NULL)"

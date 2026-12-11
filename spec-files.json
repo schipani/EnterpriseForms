@@ -143,6 +143,21 @@
       "bytes": 2649
     },
     {
+      "path": "docs/architecture/BL_DOCSEC_01_DOCUMENT_SECURITY_LEVELS_PROPOSAL.md",
+      "sha256": "bad734d3279ee28c555a9ab1d790798ceb1d4bd5f0992ce34686b155e4daba18",
+      "bytes": 222352
+    },
+    {
+      "path": "docs/architecture/BL_DOCSEC_01_DS2A_M2_OBSERVED_FINDING.md",
+      "sha256": "f1c6beb19525674fdbc10ee138185c7b5a28df29ffdf72e963af67781c90ef19",
+      "bytes": 9600
+    },
+    {
+      "path": "docs/architecture/BL_DOCSEC_01_DS2A_OFFBOARDING_DESTRUCTION_AUTHORIZATION.md",
+      "sha256": "0fc281e43e703c15a601ec38f20bafe9a29b0feda382d4be3767fd35f58e956f",
+      "bytes": 33298
+    },
+    {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
       "sha256": "cc1ecd1f2bbab84621eed19f0e8f8ee22276f24be45112d6df2fc4343dfff0e4",
       "bytes": 6456
@@ -164,8 +179,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "7512b12134f14a4d50cbda9f0f82faa1d5a30dad4f4cae55075886387cb8fd0e",
-      "bytes": 23409
+      "sha256": "e60b03d1ec3a85ff007de82c309b45897ef924ab6adbc8d852804803c1611d73",
+      "bytes": 24709
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -439,13 +454,13 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-forms-codes.md",
-      "sha256": "196a0417787389cfb9d4398b0e49ae14a3416759f52a36ed29c9b34081263836",
-      "bytes": 43255
+      "sha256": "0c1d2d14807b7bd7a672d53faa2e522ef48fab98a0f5cb8078bf52d0e63e8e3c",
+      "bytes": 43452
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "78b912cb49610e4a25a116172a44867401d5f6b9634751eb898d6a504ec26273",
-      "bytes": 213197
+      "sha256": "f26b182cb72f23c8c4f90f19a632250027af9ae9ff7ca6262cb957ab039196b7",
+      "bytes": 228452
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -504,13 +519,13 @@
     },
     {
       "path": "docs/data-lifecycle/C17_MIGRATION_PACKAGE_FORMAT.md",
-      "sha256": "3b902c233ce1342d16043adec2dab31ae9398c7b6f799b43fd8beee4b2f86c97",
-      "bytes": 17246
+      "sha256": "351f98d3195bae7ca648360a1ab1ce9ac54a07f69057d42639c976561158719c",
+      "bytes": 45258
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
-      "sha256": "601d3bd714ada33016c5ad2a39b8d2b2711e112813340a247d45aca2b19790c2",
-      "bytes": 6295
+      "sha256": "4efac49b32b5baef567f8a205738da85500aefa88f177861b84d38623f47d550",
+      "bytes": 6766
     },
     {
       "path": "docs/decisions/ADR-AMENDMENT-PB-004-A1-ENCRYPTED-TO-PLAINTEXT-MIGRATION.md",
@@ -599,8 +614,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "708320101185f46587c9eef3b4e27d9d5ccca0374150417ab103fe91eca09daf",
-      "bytes": 459099
+      "sha256": "16a93cb0e481d4fe98955e60819c1f929d1bac101ee5f64065084decddcdb0e0",
+      "bytes": 474494
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -633,6 +648,11 @@
       "bytes": 7297
     },
     {
+      "path": "docs/delivery/PB11_DEPENDENCY_REVIEW_NOBLE_HASHES_2_4_0.md",
+      "sha256": "ff3c888fefb22cecad33810157a1b6f44b4a7f35dd96cd53c1c899a6a1b03064",
+      "bytes": 3670
+    },
+    {
       "path": "docs/dynamic-forms/architecture.md",
       "sha256": "24b2d03fd2b0f7f82f55a11af4cab93f9468b7feb7ccb9889d390a73a25ee52a",
       "bytes": 15010
@@ -644,8 +664,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "9b1cf2f97bf6e61d6b8c29729bbbec2853e9af80d122e19f00afa6f31481bcc4",
-      "bytes": 13535
+      "sha256": "637625580638589f73cdafba1c538b12482c9e735457dce0eb83dd98abf33c6a",
+      "bytes": 26463
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",
@@ -1049,8 +1069,8 @@
     },
     {
       "path": "docs/testing/C19_DEFERRED_VERIFICATION_REGISTER.md",
-      "sha256": "065b2eee571886fd72c9c89ae7f1c4f03b6319f9cca488edc5972ecda59c087b",
-      "bytes": 15874
+      "sha256": "1e4ef6a8d2c0bc586a6f0008f868a2557ea4693020603df56d511f6f698ff971",
+      "bytes": 16148
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
@@ -1239,13 +1259,13 @@
     },
     {
       "path": "scripts/ci/authorized_test_skips.json",
-      "sha256": "7825071da032a1d1aa27e4e7ab893c86f2095f0d3586b9f05f96a566c8cbd10a",
-      "bytes": 240613
+      "sha256": "c32d89904cf5b4c740dabe0b5ad9c46136eb0d59356fe581aac2a4bc21be9998",
+      "bytes": 272211
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "91a091829514f7857e6d9acc7e991f5fd49598a34ec5d62844620083cf0e5e11",
-      "bytes": 5854
+      "sha256": "29ba2911661a281555eb0550b03ad7786481cf45fb2494a6514629cad0051865",
+      "bytes": 6145
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",
@@ -1284,8 +1304,8 @@
     },
     {
       "path": "scripts/ci/test_test_results.py",
-      "sha256": "009cb6ba692ea15e5178179224a8977eaa76ed44ca05136007536f9dec30a3db",
-      "bytes": 16498
+      "sha256": "7919660f70458e0dfc1f7098c1d281f0223ed9180df10ffd9ec76e0f03492a8a",
+      "bytes": 19310
     },
     {
       "path": "scripts/dev/c10-d5-share-only-pg-gate.ps1",
@@ -1379,8 +1399,8 @@
     },
     {
       "path": "scripts/dev/e5-vault-hmac-integration.ps1",
-      "sha256": "bca0403deea56f23f22a2b449c00916357a66eb22c7615978e9744bcd0586762",
-      "bytes": 6703
+      "sha256": "39964427460e46327e0e2f9e43690cbf27c173a48f8eb312d9660bf91f471bb3",
+      "bytes": 7002
     },
     {
       "path": "scripts/dev/g08-mutations.py",

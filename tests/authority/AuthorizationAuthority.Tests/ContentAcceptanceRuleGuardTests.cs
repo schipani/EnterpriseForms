@@ -242,6 +242,200 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // BL-DOCSEC-01 DS-2a (owner-approved journal revision-0 fix): one check constraint, journal_stream_revision > 0, on the security journal.
+        // No function, no trigger, no grant, no content acceptance floor.
+        Assert.Equal("20261210053615_AuthorityBlDocSec01Ds2aJournalRevisionPositive", ids[^1]);
+        var journalRevision = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261210053615_AuthorityBlDocSec01Ds2aJournalRevisionPositive.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, journalRevision, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", journalRevision, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", journalRevision, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(journalRevision, "journal_stream_revision > 0"));
+        ids = ids.Take(ids.Count - 1).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255, owner-approved write-once guard): the bound export job, authorization and manifest digest of an
+        // offboarding case are write-once through one separate guard (search_path pinned, not a definer function, not executable by PUBLIC);
+        // its only SQL is that guard; no content acceptance floor.
+        Assert.Equal("20261206070000_AuthorityBlDocSec01OffboardingExportBindingWriteOnce", ids[^1]);
+        var exportBinding = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206070000_AuthorityBlDocSec01OffboardingExportBindingWriteOnce.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", exportBinding, StringComparison.Ordinal);
+        Assert.DoesNotContain("UPDATE authority.", exportBinding, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", exportBinding, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_case_export_binding_update() FROM PUBLIC;", exportBinding, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-2a WP-D (C-255): a published export records its document inventory (four counts and a digest, one check
+        // constraint) and a separate guard binds them once with the publication (search_path pinned, not a definer function, not
+        // executable by PUBLIC); no content acceptance floor.
+        Assert.Equal("20261206045719_AuthorityBlDocSec01ExportDocumentInventory", ids[^1]);
+        var documentInventory = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206045719_AuthorityBlDocSec01ExportDocumentInventory.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, documentInventory, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", documentInventory, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_document_inventory_update() FROM PUBLIC;", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_document_inventory", documentInventory, StringComparison.Ordinal);
+        Assert.Contains("\"published_document_inventory_sha256\"", documentInventory, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+        // BL-DOCSEC-01 DS-2a (C-255): an offboarding case records its verification preview, binding exclusion inventory and disposition
+        // evidence generations, an approval its statement schema and destruction acknowledgement (columns, check constraints, the relaxed
+        // operator-stage index), and two separate guards bind them (search_path pinned, not definer functions, not executable by PUBLIC);
+        // existing rows are not rewritten; no content acceptance floor.
+        Assert.Equal("20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement", ids[^1]);
+        var destruction = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206045557_AuthorityBlDocSec01OffboardingDestructionAcknowledgement.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", destruction, StringComparison.Ordinal);
+        Assert.DoesNotContain("UPDATE authority.", destruction, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_case_disposition_evidence_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_offboarding_approval_acknowledgement_update() FROM PUBLIC;", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_exclusion_inventory", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_disposition_evidence", destruction, StringComparison.Ordinal);
+        Assert.Contains("ck_offboarding_approval_acknowledgement", destruction, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+        // BL-DOCSEC-01 DS-2a (owner decision C-255): the excluded challenged record count joins the import source binding (two columns, the two
+        // check constraints re-created, the source guard replaced; search_path pinned, not a definer function); no content acceptance floor.
+        Assert.Equal("20261206044404_AuthorityBlDocSec01PartialImportExcludedChallenged", ids[^1]);
+        var excludedImport = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206044404_AuthorityBlDocSec01PartialImportExcludedChallenged.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, excludedImport, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", excludedImport, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", excludedImport, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", excludedImport, StringComparison.Ordinal);
+        Assert.Contains("source_excluded_challenged_record_count", excludedImport, StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", excludedImport, StringComparison.Ordinal);
+        Assert.Contains("ck_import_identity_mapping_approval_partial", excludedImport, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-2a AI review (M-1, M-2, m-1 to m-3): the key check on key registrations, the protection-change journal reference and
+        // pending reservation count, the unlock's gate digest and issuing journal entry. Two deferred constraint triggers (a protection change
+        // names the journal entry that authorized it; an unlock names the DocumentUnlockIssued entry of its issuance) and the unlock guard is
+        // replaced so the two new unlock columns are frozen. Every function pins its search_path, is not a definer function and is not
+        // executable by PUBLIC; no grant (the column-level unlock UPDATE grant is in AuthorityRuntimeGrants), no content acceptance floor.
+        Assert.Equal("20261206032948_AuthorityBlDocSec01Ds2aPinIntegrity", ids[^1]);
+        var pinIntegrity = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206032948_AuthorityBlDocSec01Ds2aPinIntegrity.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, pinIntegrity, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", pinIntegrity, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", pinIntegrity, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE FUNCTION authority.require_document_protection_change_journal() RETURNS trigger"));
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE FUNCTION authority.require_document_unlock_issuance() RETURNS trigger"));
+        Assert.Equal(1, CountOf(pinIntegrity, "CREATE OR REPLACE FUNCTION authority.guard_document_access_unlock_write() RETURNS trigger"));
+        Assert.Equal(3, CountOf(pinIntegrity, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(2, CountOf(pinIntegrity, "DEFERRABLE INITIALLY DEFERRED"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.require_document_protection_change_journal() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.require_document_unlock_issuance() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "REVOKE ALL ON FUNCTION authority.guard_document_access_unlock_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(pinIntegrity, "OR NEW.issued_by_security_journal_entry_id IS DISTINCT FROM OLD.issued_by_security_journal_entry_id"));
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-2a review M1 (owner decision): an import authorization records its archive source and the partial-package
+        // acknowledgement, a mapping approval its acknowledgement (columns and check constraints), and a separate guard freezes the import
+        // source (search_path pinned, not a definer function, not executable by PUBLIC); no content acceptance floor.
+        Assert.Equal("20261206023645_AuthorityBlDocSec01PartialImportAcknowledgement", ids[^1]);
+        var partialImport = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206023645_AuthorityBlDocSec01PartialImportAcknowledgement.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, partialImport, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", partialImport, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", partialImport, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", partialImport, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_import_authorization_source_update() FROM PUBLIC;", partialImport, StringComparison.Ordinal);
+        Assert.Contains("ck_import_authorization_source", partialImport, StringComparison.Ordinal);
+        Assert.Contains("ck_import_identity_mapping_approval_partial", partialImport, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-2a (C-254): Protected documents. PIN columns on registrations, pending-verifier columns on intents, the unlock and
+        // attempt tables; the intent guard is replaced (pending verifier and bound credential revision frozen) and two new guards are added
+        // (registrations, unlocks). Every function pins its search_path, is not a definer function and is not executable by PUBLIC; no grant,
+        // no content acceptance floor.
+        Assert.Equal("20261206014808_AuthorityBlDocSec01Ds2aProtectedPin", ids[^1]);
+        var protectedPin = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206014808_AuthorityBlDocSec01Ds2aProtectedPin.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, protectedPin, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", protectedPin, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT ", protectedPin, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(protectedPin, "CREATE OR REPLACE FUNCTION authority.guard_document_attachment_intent_transition() RETURNS trigger"));
+        Assert.Equal(1, CountOf(protectedPin, "CREATE FUNCTION authority.guard_document_security_registration_write() RETURNS trigger"));
+        Assert.Equal(1, CountOf(protectedPin, "CREATE FUNCTION authority.guard_document_access_unlock_write() RETURNS trigger"));
+        Assert.Equal(4, CountOf(protectedPin, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(1, CountOf(protectedPin, "REVOKE ALL ON FUNCTION authority.guard_document_security_registration_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(protectedPin, "REVOKE ALL ON FUNCTION authority.guard_document_access_unlock_write() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(protectedPin, "OR NEW.bound_pin_credential_revision IS DISTINCT FROM OLD.bound_pin_credential_revision"));
+        Assert.Contains("\"document_access_unlocks\"", protectedPin, StringComparison.Ordinal);
+        Assert.Contains("\"document_pin_attempts\"", protectedPin, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+
+        // BL-DOCSEC-01 DS-2a (C-254): a published export records its re-verified withheld documents (two columns, one check constraint)
+        // and a separate guard binds them once with the publication (search_path pinned, not a definer function, not executable by PUBLIC);
+        // no content acceptance floor.
+        Assert.Equal("20261206013844_AuthorityBlDocSec01ExportWithheldDocuments", ids[^1]);
+        var exportWithheld = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261206013844_AuthorityBlDocSec01ExportWithheldDocuments.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, exportWithheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", exportWithheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_withheld_update() FROM PUBLIC;", exportWithheld, StringComparison.Ordinal);
+        Assert.Contains("ck_export_authorization_withheld", exportWithheld, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-1 AI review items 1 and 2 (C-253): an Import intent records its binding basis (one nullable column, one check
+        // constraint) and the intent guard is replaced so the import document ordinal and the basis are frozen. Its only SQL is that guard:
+        // CREATE OR REPLACE of the same function (search_path pinned, not a definer function, not executable by PUBLIC), in Up and in Down.
+        Assert.Equal("20261205184253_AuthorityBlDocSec01ImportBindingBasis", ids[^1]);
+        var importBindingBasis = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205184253_AuthorityBlDocSec01ImportBindingBasis.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("CREATE TRIGGER", importBindingBasis, StringComparison.Ordinal);
+        Assert.DoesNotContain("DROP ", importBindingBasis, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(importBindingBasis, "migrationBuilder.Sql("));
+        Assert.Equal(2, CountOf(importBindingBasis, "CREATE OR REPLACE FUNCTION authority.guard_document_attachment_intent_transition() RETURNS trigger"));
+        Assert.Equal(2, CountOf(importBindingBasis, "LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp"));
+        Assert.Equal(2, CountOf(importBindingBasis, "REVOKE ALL ON FUNCTION authority.guard_document_attachment_intent_transition() FROM PUBLIC;"));
+        Assert.Equal(1, CountOf(importBindingBasis, "OR NEW.import_attachment_ordinal IS DISTINCT FROM OLD.import_attachment_ordinal"));
+        Assert.Equal(1, CountOf(importBindingBasis, "OR NEW.import_binding_basis_name IS DISTINCT FROM OLD.import_binding_basis_name"));
+        Assert.Contains("import_binding_basis_name IN ('ProducerChain','Phase1Fallback')", importBindingBasis, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-1 AI review N-2 (C-253): an Import intent records its approved manifest document (one nullable column, one partial
+        // unique index, one check constraint; no function, trigger or privilege); no content acceptance floor.
+        Assert.Equal("20261205181000_AuthorityBlDocSec01ImportAttachmentOrdinal", ids[^1]);
+        var importAttachmentOrdinal = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205181000_AuthorityBlDocSec01ImportAttachmentOrdinal.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.DoesNotContain("migrationBuilder.Sql(", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.Contains("\"import_attachment_ordinal\"", importAttachmentOrdinal, StringComparison.Ordinal);
+        Assert.Contains("uq_document_attachment_intent_import_document", importAttachmentOrdinal, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-1 review 2 B-m5 (C-253): the Import intent shape admits a later imported version (check constraint only; no
+        // function, trigger or privilege); no content acceptance floor.
+        Assert.Equal("20261205172525_AuthorityBlDocSec01ImportVersionIntents", ids[^1]);
+        var importVersionIntents = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205172525_AuthorityBlDocSec01ImportVersionIntents.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, importVersionIntents, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", importVersionIntents, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT", importVersionIntents, StringComparison.Ordinal);
+        Assert.Contains("(replaced_attachment_version_number IS NULL OR replaced_attachment_version_number >= 1) AND import_authorization_id IS NOT NULL", importVersionIntents, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-1 review note 7 (C-253): the legacy set cannot grow after the activation (guard trigger only; not SECURITY
+        // DEFINER, not executable by PUBLIC); no content acceptance floor.
+        Assert.Equal("20261205162028_AuthorityBlDocSec01LegacySetGuard", ids[^1]);
+        var legacySetGuard = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205162028_AuthorityBlDocSec01LegacySetGuard.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, legacySetGuard, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", legacySetGuard, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_document_security_legacy_attachment_insert() FROM PUBLIC;", legacySetGuard, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
+        // BL-DOCSEC-01 DS-1 (C-253): document security policy, intents, registrations and legacy set, their guard triggers and the
+        // extended publication guard (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261205151807_AuthorityBlDocSec01DocumentSecurityFoundations", ids[^1]);
+        var documentSecurity = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205151807_AuthorityBlDocSec01DocumentSecurityFoundations.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, documentSecurity, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", documentSecurity, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_document_attachment_intent_transition() FROM PUBLIC;", documentSecurity, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_organization_document_security_policy_write() FROM PUBLIC;", documentSecurity, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // BL-LANG-01 (C-245): the per-organization language entitlement table, its guard trigger and runtime grants (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements", ids[^1]);
         var languageEntitlements = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261205000907_AuthorityBlLang01OrganizationLanguageEntitlements.cs"));
@@ -512,6 +706,17 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Equal(ContentAcceptanceRuleSql.MigrationId, ids[^7]);
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, ContentDataKeyLedgerSql.TriggersSql, StringComparison.Ordinal);
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, ContentDataKeyLedgerSql.LockTimeoutSql + ContentDataKeyLedgerSql.DownGuardSql, StringComparison.Ordinal);
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static string RepositoryRoot(params string[] parts)

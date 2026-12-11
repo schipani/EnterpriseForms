@@ -395,7 +395,7 @@ public static partial class AuditEventCatalog
         Add(AuditActions.ExportRecordIncluded, "Record included in export", "A verified record was written into an export artifact.",
             [Id("exportJobId", "Export job"), Count("attachmentVersionIds", "Document versions"), ContentRevision, OperationId]);
         Add(AuditActions.ExportGenerated, "Export generated", "An export was published: the Authority bound and signed its manifest.",
-            [Id("exportJobId", "Export job"), Count("recordCount", "Records"), Count("documentCount", "Documents"), Count("partCount", "Parts"), Id("manifestSha256", "Manifest SHA-256")]);
+            [Id("exportJobId", "Export job"), Count("recordCount", "Records"), Count("documentCount", "Documents"), Count("withheldDocumentCount", "Documents withheld"), Count("partCount", "Parts"), Id("manifestSha256", "Manifest SHA-256")]);
         Add(AuditActions.ExportInvalidated, "Export invalidated", "An export was invalidated (access, scope or content changed, or the artifact failed verification).",
             [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.ExportCancelled, "Export cancelled", "The requester cancelled an export; the Authority revoked its authorization.", [Id("exportJobId", "Export job")]);

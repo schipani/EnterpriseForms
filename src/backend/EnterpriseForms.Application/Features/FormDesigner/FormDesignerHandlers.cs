@@ -1459,7 +1459,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         // until the publication is resolved. If the Authority refuses or cannot be reached, this throws and nothing is published.
         var registrationFields = RegistrationFields(layout, catalogFields);
         var digestHex = LayoutDigestHex(canonical);
-        await PrepareVersionWithAuthorityAsync(context, formDefinitionId, version, layout, registrationFields, digestHex, cancellationToken).ConfigureAwait(false);
+        await PrepareVersionWithAuthorityAsync(context, formDefinitionId, version, layout, registrationFields, digestHex, cancellationToken, request.UseDevelopmentStepUp).ConfigureAwait(false);
         (faults ?? NoWriteFaults.Instance).Checkpoint(WriteFaultCheckpoints.PublicationPrepared);
         scope.AddFormVersion(version);
         definition.CurrentFormVersionId = version.FormVersionId;

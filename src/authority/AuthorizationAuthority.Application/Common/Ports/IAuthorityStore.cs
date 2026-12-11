@@ -81,6 +81,13 @@ public interface IAuthorityScope : IAsyncDisposable
     IRecordChallengeStore RecordChallenges => throw new NotSupportedException("this scope holds no record access challenges");
 
     /// <summary>
+    /// BL-DOCSEC-01 DS-1: the document security policy, intents, registrations and legacy set, in this scope's transaction. Scopes that hold
+    /// no document security state do not implement it: a commit or content release through such a scope fails closed instead of skipping
+    /// the document security rules.
+    /// </summary>
+    IDocumentSecurityStore DocumentSecurity => throw new NotSupportedException("this scope holds no document security state");
+
+    /// <summary>
     /// Phase C16 (OD-AI-9): retention purge authorizations, legal holds and accepted content dispositions, in this scope's transaction.
     /// Scopes that hold no retention state answer "none" (no disposition excuses anything, so a read stays strict) and refuse every write.
     /// </summary>
@@ -355,6 +362,22 @@ public interface IAuthorityScope : IAsyncDisposable
     /// <summary>AC-1: accepted manifest commits of a record with a revision above <paramref name="afterRevision"/>, ascending, at most <paramref name="limit"/>. Read-only.</summary>
     Task<List<RecordManifestCommit>> GetManifestCommitsAsync(Guid organizationId, Guid formRecordId, long afterRevision, int limit, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D (C-255, review M3): the attachment leaves (<c>ManifestItemKind.Attachment</c>) of the record's accepted
+    /// commits at or below <paramref name="maximumRevision"/>, each with its commit's organization, record, revision and operation,
+    /// ordered by revision then attachment id; at most <paramref name="limit"/> rows. One indexed read-only query (partial index
+    /// <c>ix_manifest_leaf_attachment</c>); a caller that receives <paramref name="limit"/> rows must treat the result as truncated.
+    /// </summary>
+    Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D round-2 minor 1: the number, lowest and highest revision of the record's accepted manifest commits at or below
+    /// <paramref name="maximumRevision"/> (lowest and highest null when there is none). One read-only aggregate answered from the unique index
+    /// <c>uq_manifest_record_revision</c> (organization, record, revision); the retained-version inventory requires count = R, lowest 1 and
+    /// highest R, so the accepted history 1 … R has no gap (revisions are unique per record).
+    /// </summary>
+    Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken cancellationToken);
+
     /// <summary>AC-1: the content operations with the given ids (read-only; actor and reprotection attribution).</summary>
     Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken);
 
@@ -604,3 +627,16 @@ public sealed record OwnerRecoveryQuery(string? Text, string Status, DateTimeOff
 public sealed record OwnerRecoveryStoreRow(OrganizationOwnerRecoveryCase Case, string OrganizationDisplayName, int ValidApprovals);
 
 public sealed record OwnerRecoveryStorePage(IReadOnlyList<OwnerRecoveryStoreRow> Rows, int TotalCount);
+
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (review M3): one accepted attachment leaf with its commit (organization, record, revision, operation).
+/// <see cref="AttachmentVersionNumber"/> is null for a leaf accepted before C10 WP8.
+/// </summary>
+public sealed record RecordAttachmentLeaf(Guid OrganizationId, Guid FormRecordId, Guid RecordManifestCommitId, long CommittedContentRevision, Guid CommittedOperationId,
+    Guid FileAttachmentId, int? AttachmentVersionNumber);
+
+/// <summary>BL-DOCSEC-01 DS-2a WP-D round-2 minor 1: the count and revision range of a record's accepted commits up to a revision.</summary>
+public sealed record ManifestRevisionSummary(long CommitCount, long? MinimumRevision, long? MaximumRevision)
+{
+    public static ManifestRevisionSummary None { get; } = new(0, null, null);
+}

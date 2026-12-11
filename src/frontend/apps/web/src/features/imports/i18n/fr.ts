@@ -403,6 +403,7 @@ export const fr = {
   "imports.issue.AMBIGUOUS_RELATIONSHIP": "La fiche liée ne peut pas être placée sous un seul parent",
   "imports.issue.PARENT_NOT_IMPORTED": "Sa fiche parente n'est pas importée",
   "imports.issue.IMPORT_OWNER_CLAIM_IGNORED": "Une mention de propriétaire, d'équipe, de partage ou de rôle dans le fichier a été ignorée",
+  "imports.issue.IMPORT_DOCUMENTS_WITHHELD": "Des versions de documents protégés sont exclues de l'archive et ne sont pas importées",
   "imports.issue.PartialSource": "L'archive ne contenait qu'une partie de cette fiche ; rien de manquant n'a été inventé",
   "imports.issue.EXCLUDED_BY_MAPPING": "Les valeurs marquées Ne pas importer ont été laissées de côté",
   "imports.issue.DUPLICATE_EXCLUDED": "Laissée de côté comme doublon, selon votre choix",

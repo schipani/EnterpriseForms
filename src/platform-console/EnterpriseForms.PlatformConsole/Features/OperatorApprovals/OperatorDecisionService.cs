@@ -14,9 +14,14 @@ namespace EnterpriseForms.PlatformConsole.Features.OperatorApprovals;
 /// <summary>What the browser may send for a decision: the statement fingerprint the operator reviewed and their justification. Nothing else (unknown members are refused).</summary>
 public sealed record OperatorDecisionInput(string ExpectedStatementSha256, string Justification);
 
-/// <summary>C17: an offboarding decision as the browser may send it (the stage and its inputs are bound into the signed statement).</summary>
+/// <summary>
+/// C17: an offboarding decision as the browser may send it (the stage and its inputs are bound into the signed statement). BL-DOCSEC-01
+/// DS-2a (C-255): AuthorizeDisposition carries the operator's explicit acknowledgement of destroying what the exclusion inventory lists as
+/// not transferred, with the inventory digest acknowledged.
+/// </summary>
 public sealed record OffboardingDecisionInput(string ExpectedStatementSha256, string Justification, string? Stage = null, Guid? ExportJobId = null, string? ExportManifestSha256 = null,
-    string? LegalHoldDetermination = null, string? LegalHoldReference = null, string? PlaceHoldScope = null, Guid? PlaceHoldFormDefinitionId = null, Guid? PlaceHoldFormRecordId = null);
+    string? LegalHoldDetermination = null, string? LegalHoldReference = null, string? PlaceHoldScope = null, Guid? PlaceHoldFormDefinitionId = null, Guid? PlaceHoldFormRecordId = null,
+    bool? AcknowledgeDestructionWithoutTransfer = null, string? AcknowledgedExclusionInventorySha256 = null);
 
 /// <summary>
 /// One operator decision (approve, withdraw, reject) for the signed-in operator only. The console does not decide anything: it
@@ -202,7 +207,7 @@ public sealed partial class OperatorDecisionService(
         var correlation = SessionEndpoints.Correlation(http);
         OffboardingDecisionRequest Request(string? sha, string? evidenceKind, string? evidence, bool dryRun) =>
             new(decision, input.Stage, sha, justification, evidenceKind, evidence, dryRun, input.ExportJobId, input.ExportManifestSha256, input.LegalHoldDetermination, input.LegalHoldReference,
-                input.PlaceHoldScope, input.PlaceHoldFormDefinitionId, input.PlaceHoldFormRecordId);
+                input.PlaceHoldScope, input.PlaceHoldFormDefinitionId, input.PlaceHoldFormRecordId, input.AcknowledgeDestructionWithoutTransfer, input.AcknowledgedExclusionInventorySha256);
         return await OperatorSessionGuard.RunAsync(http, session, store, environment, async () =>
         {
             try

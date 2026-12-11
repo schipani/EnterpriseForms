@@ -483,6 +483,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("upload_session_id");
 
+                    b.Property<Guid?>("AuthorityAllocatedAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_allocated_attachment_id");
+
+                    b.Property<Guid?>("AuthorityDocumentIntentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_document_intent_id");
+
                     b.Property<int>("ChunkSizeBytes")
                         .HasColumnType("integer")
                         .HasColumnName("chunk_size_bytes");
@@ -540,6 +548,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReplacesFileAttachmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("replaces_file_attachment_id");
+
+                    b.Property<string>("RequestedDocumentSecurityLevel")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("requested_document_security_level");
 
                     b.Property<DateTimeOffset?>("SessionCompletedOn")
                         .HasColumnType("timestamp with time zone")
@@ -600,6 +613,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("upload_sessions", null, t =>
                         {
+                            t.HasCheckConstraint("ck_upload_sessions_document_security_level", "requested_document_security_level IS NULL OR requested_document_security_level IN ('Secured','Protected','Sealed')");
+
                             t.HasCheckConstraint("ck_upload_sessions_sizes", "declared_size_bytes >= 1 AND chunk_size_bytes >= 1 AND expected_chunk_count >= 1 AND received_bytes >= 0");
 
                             t.HasCheckConstraint("ck_upload_sessions_state", "session_state IN ('Open','Completed','Processing','Processed','Committed','Rejected','Failed','Cancelled','Expired')");
@@ -798,6 +813,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("total_record_count");
 
+                    b.Property<int>("WithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("withheld_document_count");
+
+                    b.Property<string>("WithheldDocumentsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("withheld_documents_json");
+
                     b.HasKey("ExportJobId");
 
                     b.HasIndex("RequestedByUserId");
@@ -833,6 +856,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_export_jobs_state", "export_job_state IN ('Admitted','Generating','Publishing','Ready','Cancelled','Failed','Invalidated','Expired')");
 
                             t.HasCheckConstraint("ck_export_jobs_terminal", "(export_job_state IN ('Cancelled','Failed','Invalidated','Expired')) = (terminal_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_export_jobs_withheld", "withheld_document_count >= 0 AND (withheld_document_count = 0) = (withheld_documents_json IS NULL)");
                         });
                 });
 
@@ -5756,6 +5781,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnName("source_keyed_digest_hex")
                         .IsFixedLength();
 
+                    b.Property<string>("SourceManifestSha256Hex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_manifest_sha256_hex")
+                        .IsFixedLength();
+
+                    b.Property<int>("SourceWithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_withheld_document_count");
+
                     b.Property<string>("StateReasonCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -5837,6 +5872,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_jobs_seed", "(sealed_job_seed_bytes IS NULL) = (job_seed_wrapped_key_bytes IS NULL) AND (sealed_job_seed_bytes IS NULL OR job_seed_key_reference IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_import_jobs_source_digest", "(source_keyed_digest_hex IS NULL) = (source_digest_mac_key_version IS NULL) AND (source_digest_mac_key_version IS NULL OR source_digest_mac_key_version >= 1)");
+
+                            t.HasCheckConstraint("ck_import_jobs_source_withheld", "source_withheld_document_count >= 0 AND (source_manifest_sha256_hex IS NULL OR source_manifest_sha256_hex ~ '^[0-9a-f]{64}$') AND (source_withheld_document_count = 0 OR source_manifest_sha256_hex IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_import_jobs_state", "import_job_state IN ('Created','Uploaded','ScanPending','Validated','ReviewRequired','Approved','Processing','Paused','Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale')");
 
@@ -6159,6 +6196,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("migration_import_job_id");
 
+                    b.Property<string>("AcknowledgedPartialPackageManifestSha256Hex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("acknowledged_partial_package_manifest_sha256_hex")
+                        .IsFixedLength();
+
                     b.Property<int>("AppliedOwnerCount")
                         .HasColumnType("integer")
                         .HasColumnName("applied_owner_count");
@@ -6315,6 +6358,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("terminal_on");
 
+                    b.Property<int>("WithheldDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("withheld_document_count");
+
                     b.HasKey("MigrationImportJobId");
 
                     b.HasIndex("RequestedByUserId");
@@ -6344,6 +6391,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_migration_import_jobs_terminal", "(migration_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled')) = (terminal_on IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_migration_import_jobs_verified", "migration_job_state IN ('Created','Failed','Cancelled') OR (source_organization_id IS NOT NULL AND package_manifest_sha256 IS NOT NULL AND package_intent_name IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_migration_import_jobs_withheld", "withheld_document_count >= 0 AND (acknowledged_partial_package_manifest_sha256_hex IS NULL OR (withheld_document_count > 0 AND acknowledged_partial_package_manifest_sha256_hex = package_manifest_sha256))");
                         });
                 });
 

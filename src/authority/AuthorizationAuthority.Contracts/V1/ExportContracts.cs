@@ -36,7 +36,30 @@ public sealed record ExportScopeRequest(
     string PresentationIanaTimeZoneId,
     string? StepUpEvidence = null,
     Guid? DataGovernanceGrantId = null,
-    bool RecordHistoryIncluded = false);
+    bool RecordHistoryIncluded = false)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", Mode = ").Append(Mode)
+            .Append(", ExportJobId = ").Append(ExportJobId)
+            .Append(", ExportIntent = ").Append(ExportIntent)
+            .Append(", ExportFormat = ").Append(ExportFormat)
+            .Append(", ScopeKind = ").Append(ScopeKind)
+            .Append(", FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", FormRecordIds = ").Append(FormRecordIds)
+            .Append(", RelatedRecordsIncluded = ").Append(RelatedRecordsIncluded)
+            .Append(", DocumentsIncluded = ").Append(DocumentsIncluded)
+            .Append(", SelectedFieldDefinitionIds = ").Append(SelectedFieldDefinitionIds)
+            .Append(", PresentationIanaTimeZoneId = ").Append(PresentationIanaTimeZoneId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", DataGovernanceGrantId = ").Append(DataGovernanceGrantId)
+            .Append(", RecordHistoryIncluded = ").Append(RecordHistoryIncluded);
+        return true;
+    }
+}
 
 /// <summary>A resolved record: its Authority-bound form, current committed operation and revision, and (children) its Authority parent.</summary>
 public sealed record ExportResolvedRecord(Guid FormRecordId, Guid FormDefinitionId, Guid CommittedOperationId, long CommittedContentRevision, Guid? ParentFormRecordId);
@@ -72,10 +95,43 @@ public sealed record ExportAuthorizationCheckRequest(Guid OrganizationId, string
 /// <summary>Body of the download check route only: the consumed single-use download authorization the re-check is bound to.</summary>
 public sealed record ExportDownloadCheckRequest(Guid OrganizationId, string SessionDigestBase64, Guid ExportDownloadAuthorizationId);
 
+/// <summary>
+/// BL-DOCSEC-01 DS-2a WP-D (C-255): body of the retained-version inventory route of a governance export (generation binding): one
+/// resolved record at its exported committed operation.
+/// </summary>
+public sealed record ExportRetainedVersionInventoryRequest(Guid OrganizationId, string SessionDigestBase64, Guid FormRecordId, Guid CommittedOperationId);
+
+/// <summary>
+/// One retained document version the export must carry (included or, for a Protected document, withheld) and the latest accepted earlier
+/// commit that carries it. <paramref name="RemovedFromHead"/> (review M1): the attachment is no longer on the exported head (soft-deleted
+/// or unlinked); the version is carried and classified <c>RemovedFromHead</c>.
+/// </summary>
+public sealed record ExportRetainedDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid SourceCommittedOperationId, long SourceContentRevision, bool RemovedFromHead = false);
+
+/// <summary>One earlier accepted revision a MigrationPackage with record history must carry.</summary>
+public sealed record ExportHistoryRevisionReference(long ContentRevision, Guid CommittedOperationId);
+
+/// <summary>
+/// WP-D: the Authority's expected inventory of one record of a governance export, from Authority state only: the current version of each
+/// attachment of the exported head, every retained version (accepted on an attachment leaf of an earlier commit, not disposed by an
+/// approved retention purge), every non-disposed accepted version of an attachment no longer on the head (review M1) and, with record history, exactly the earlier revisions the package must carry (newest first kept, ascending).
+/// </summary>
+public sealed record ExportRetainedVersionInventory(
+    Guid FormRecordId,
+    Guid CommittedOperationId,
+    long ContentRevision,
+    IReadOnlyList<ExportRetainedDocumentVersion> RetainedVersions,
+    IReadOnlyList<ExportHistoryRevisionReference> HistoryRevisions,
+    Guid CorrelationId);
+
 /// <summary>One committed artifact part (sequence from 1, attempt id, SHA-256 of its ciphertext, lower-case hex).</summary>
 public sealed record ExportArtifactPart(int PartSequence, Guid PartAttemptId, string CiphertextSha256Hex);
 
-/// <summary>The Authority-held publication: digests, part list, the canonical statement and its ES256 signature.</summary>
+/// <summary>
+/// The Authority-held publication: digests, part list, the canonical statement and its ES256 signature. BL-DOCSEC-01 DS-2a:
+/// <c>WithheldDocumentCount</c> is the number of withheld document versions the Authority re-verified in the signed manifest (zero when
+/// nothing is withheld); the business runtime compares its job hint with it.
+/// </summary>
 public sealed record ExportPublication(
     string ManifestSha256Hex,
     string RecordSetDigestHex,
@@ -88,7 +144,8 @@ public sealed record ExportPublication(
     string SigningKeyName,
     int SigningKeyVersion,
     DateTimeOffset PublishedOn,
-    DateTimeOffset ArtifactExpiresOn);
+    DateTimeOffset ArtifactExpiresOn,
+    int WithheldDocumentCount = 0);
 
 /// <summary>A successful Check (every refusal is an error). <c>Publication</c> is present once bound.</summary>
 public sealed record ExportAuthorizationCheckResult(
@@ -106,7 +163,17 @@ public sealed record ExportAuthorizationCheckResult(
 /// <summary>Bind publication: the exact manifest.json bytes, the committed part list and (CSV only) the CSV content digest.</summary>
 public sealed record BindExportPublicationRequest(Guid OrganizationId, string SessionDigestBase64, string ManifestBase64, IReadOnlyList<ExportArtifactPart> Parts, string? ContentSha256Hex = null);
 
-public sealed record IssueExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null);
+public sealed record IssueExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", SessionDigestBase64 = ").Append(SessionDigestBase64)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record ExportDownloadAuthorizationIssued(Guid ExportDownloadAuthorizationId, Guid ExportAuthorizationId, DateTimeOffset ExpiresOn, Guid CorrelationId);
 
@@ -148,10 +215,35 @@ public sealed record RequestDataGovernanceGrantRequest(
     Guid? TargetOrganizationId,
     bool RecordHistoryIncluded,
     string GrantRequestReason,
-    string? StepUpEvidence = null);
+    string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", ExportIntent = ").Append(ExportIntent)
+            .Append(", GrantScopeKind = ").Append(GrantScopeKind)
+            .Append(", FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", TargetOrganizationId = ").Append(TargetOrganizationId)
+            .Append(", RecordHistoryIncluded = ").Append(RecordHistoryIncluded)
+            .Append(", GrantRequestReason = ").Append(GrantRequestReason)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 /// <summary>Approve, reject, withdraw or revoke: <c>OrganizationId</c> is the caller's organization (the target organization for a target approval).</summary>
-public sealed record DecideDataGovernanceGrantRequest(Guid OrganizationId, string? StepUpEvidence = null, string? ReasonCode = null);
+public sealed record DecideDataGovernanceGrantRequest(Guid OrganizationId, string? StepUpEvidence = null, string? ReasonCode = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ReasonCode = ").Append(ReasonCode);
+        return true;
+    }
+}
 
 /// <summary>One grant as the Authority holds it (no record content; requester and approvers are Authority user ids).</summary>
 public sealed record DataGovernanceGrantState(

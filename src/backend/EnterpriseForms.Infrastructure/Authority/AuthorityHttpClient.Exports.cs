@@ -64,6 +64,9 @@ public sealed partial class AuthorityHttpClient : IExportAuthorizationAuthority
     public Task<AuthorityExportRevocation> RevokeAsWorkloadAsync(AuthorityRevokeExportRequest request, CancellationToken cancellationToken) =>
         SendAsync<AuthorityExportRevocation>(HttpMethod.Post, ExportAuthorizations + "/revoke", null, request, null, cancellationToken);
 
+    public Task<AuthorityExportRetainedVersionInventory> GetRetainedVersionInventoryAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityExportRetainedVersionInventoryRequest request, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityExportRetainedVersionInventory>(HttpMethod.Post, $"{ExportAuthorizations}/{exportAuthorizationId:D}/retained-version-inventory", user, request, null, cancellationToken);
+
     public Task<AuthorityExportSigningKeys> GetSigningKeysAsync(CancellationToken cancellationToken) =>
         SendAsync<AuthorityExportSigningKeys>(HttpMethod.Get, ExportAuthorizations + "/signing-keys", null, null, null, cancellationToken);
 }

@@ -64,7 +64,7 @@ public sealed class C17MigrationImportTests
         Assert.Equal(MigrationImportJobStates.Completed, done.MigrationJobState);
         Assert.Equal((2, 3, 2, 4), (done.ImportedFormCount, done.PublishedVersionCount, done.ImportedRecordCount, done.ImportedRevisionCount));
         Assert.Equal(2, job.DocumentCount);
-        Assert.Equal(2, job.ExcludedChallengedRecordCount); // passphrase-protected records left out by the exporter: reported, not an error
+        Assert.Equal(0, job.ExcludedChallengedRecordCount); // a complete package: nothing left out by the exporter
         Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
 
         // Forms: new ids, the same stable keys; versions published in order with every source id rewritten.
@@ -282,6 +282,259 @@ public sealed class C17MigrationImportTests
 
     // ---------------------------------------------------------------- the package (C17_MIGRATION_PACKAGE_FORMAT.md)
 
+    // ---------------------------------------------------------------- BL-DOCSEC-01 DS-2a review M1: partial packages
+
+    [Fact]
+    public async Task BlDocSec01APartialPackageIsIdentifiedAndNeedsTheAcknowledgementOfItsManifestDigest()
+    {
+        using var package = new Package { WithheldVersions = 2 };
+        var world = new World(package);
+        world.Identity.PublishedWithheldDocumentCount = 2;
+        var job = await world.VerifiedAsync();
+        Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
+        Assert.Equal((2, true, package.ManifestSha256Hex), (job.WithheldDocumentCount, job.PartialPackage, job.PackageManifestSha256Hex));
+        Assert.Contains(job.Issues, i => i.SourceEntityId == package.Root && i.Code == MigrationImportErrorCodes.DocumentsWithheld);
+        Assert.Equal(0, job.ExcludedChallengedRecordCount);
+
+        // Without the acknowledgement, or with the acknowledgement of another digest, the approval is refused before the Authority is asked.
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(job, ignoreAll: true))).ErrorCode);
+        var current = await world.Service.GetAsync(Context(), job.MigrationImportJobId, Ct);
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(current, ignoreAll: true, new string('c', 64)))).ErrorCode);
+        Assert.Empty(world.Identity.Approvals);
+
+        // A modified client that skips the business check: the Authority refuses without the acknowledgement of its own publication.
+        var user = new DelegatedUserContext("https://issuer.test", Importer.ToString("D"), Organization, "assertion");
+        var forged = new AuthorityApproveImportIdentityMappingRequest(Organization, job.MigrationImportJobId, new string('d', 64), [], "step-up", package.ExportAuthorizationId, package.ManifestSha256Hex);
+        Assert.Equal("IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Identity.ApproveAsync(user, forged, Ct))).ErrorCode);
+
+        // Nothing runs before an acknowledged approval.
+        await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct));
+        Assert.Equal(0, world.WriterCalls);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AnAcknowledgedPartialPackageImportsWithoutTheWithheldVersionsAndEndsPartiallyCompleted()
+    {
+        using var package = new Package { WithheldVersions = 2, ExcludedChallengedRecords = 3 };
+        var world = new World(package);
+        world.Identity.PublishedWithheldDocumentCount = 2;
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+        Assert.Equal(package.ManifestSha256Hex, world.Identity.Accepted.Single().Request.AcknowledgedPartialPackageManifestSha256Hex);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Equal(MigrationImportJobStates.PartiallyCompleted, done.MigrationJobState);
+        Assert.Equal((2, true), (done.WithheldDocumentCount, done.PartialPackage));
+        Assert.Equal(3, done.ExcludedChallengedRecordCount);
+        Assert.Equal(2, world.Documents.Sessions.Count); // the two included versions only
+        Assert.Equal(0, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.Root && i.Code == MigrationImportErrorCodes.DocumentsWithheld);
+
+        // The audit evidence keeps both exclusion classifications (withheld Protected documents, excluded challenged records) as counts.
+        var ended = world.Audit.Last();
+        Assert.Contains("\"withheldDocumentCount\":2", ended.EventMetadataJson, StringComparison.Ordinal);
+        Assert.Contains("\"excludedChallengedRecordCount\":3", ended.EventMetadataJson, StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- owner decision C-255: a package that excluded challenged records is partial
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyPartialPackageNeedsTheAcknowledgementOfItsManifestDigest()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 3 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
+        var job = await world.VerifiedAsync();
+        Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
+        Assert.Equal((0, 3, true, package.ManifestSha256Hex), (job.WithheldDocumentCount, job.ExcludedChallengedRecordCount, job.PartialPackage, job.PackageManifestSha256Hex));
+
+        // Without the acknowledgement, or with the acknowledgement of another digest, the approval is refused before the Authority is asked.
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(job, ignoreAll: true))).ErrorCode);
+        var current = await world.Service.GetAsync(Context(), job.MigrationImportJobId, Ct);
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.MapAndApproveAsync(current, ignoreAll: true, new string('c', 64)))).ErrorCode);
+        Assert.Empty(world.Identity.Approvals);
+
+        // A modified client that skips the business check: the Authority refuses without the acknowledgement, or with another digest, of its own publication.
+        var user = new DelegatedUserContext("https://issuer.test", Importer.ToString("D"), Organization, "assertion");
+        var forged = new AuthorityApproveImportIdentityMappingRequest(Organization, job.MigrationImportJobId, new string('d', 64), [], "step-up", package.ExportAuthorizationId, package.ManifestSha256Hex);
+        Assert.Equal("IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Identity.ApproveAsync(user, forged, Ct))).ErrorCode);
+        Assert.Equal("IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Identity.ApproveAsync(user, forged with { AcknowledgedPartialPackageManifestSha256Hex = new string('c', 64) }, Ct))).ErrorCode);
+
+        // Nothing runs before an acknowledged approval.
+        await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct));
+        Assert.Equal(0, world.WriterCalls);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AnAcknowledgedChallengedOnlyPartialPackageImportsAndEndsPartiallyCompletedNeverComplete()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 3 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 3;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+        Assert.Equal(package.ManifestSha256Hex, world.Identity.Accepted.Single().Request.AcknowledgedPartialPackageManifestSha256Hex);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Equal(MigrationImportJobStates.PartiallyCompleted, done.MigrationJobState);
+        Assert.Equal((0, 3, true), (done.WithheldDocumentCount, done.ExcludedChallengedRecordCount, done.PartialPackage));
+        Assert.Equal(0, done.FailedItemCount + done.SkippedDocumentCount + done.SkippedValueCount); // nothing else is incomplete: only the exclusion makes it partial
+
+        // The mapping approval and the end of the import carry the Authority's count and the package's, never a complete outcome.
+        var approved = world.Audit.Single(e => e.EventMetadataJson.Contains("mappingDigest", StringComparison.Ordinal));
+        Assert.Contains("\"excludedChallengedRecordCount\":3", approved.EventMetadataJson, StringComparison.Ordinal);
+        var ended = world.Audit.Last();
+        Assert.Contains("\"withheldDocumentCount\":0", ended.EventMetadataJson, StringComparison.Ordinal);
+        Assert.Contains("\"excludedChallengedRecordCount\":3", ended.EventMetadataJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyStepWithoutTheRecordedAcknowledgementIsRefusedAndTheAuthorityCountMustAgree()
+    {
+        using var package = new Package { ExcludedChallengedRecords = 2 };
+        var world = new World(package);
+        world.Identity.PublishedExcludedChallengedRecordCount = 2;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+
+        // A retry or resume after the acknowledgement was removed from the job (a BusinessDb write) is refused before anything is written.
+        world.StoredJobs.Single().AcknowledgedPartialPackageManifestSha256Hex = null;
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct))).ErrorCode);
+        Assert.Equal(0, world.WriterCalls);
+
+        // The Authority publishing a different count than the sealed package states is not accepted (the approval is refused, not recorded).
+        using var other = new Package { ExcludedChallengedRecords = 2 };
+        var disagreeing = new World(other);
+        disagreeing.Identity.PublishedExcludedChallengedRecordCount = 5;
+        var verified = await disagreeing.VerifiedAsync();
+        Assert.Equal("AUTHORITY_RESPONSE_INVALID", (await Assert.ThrowsAsync<BusinessException>(() => disagreeing.MapAndApproveAsync(verified, ignoreAll: true, other.ManifestSha256Hex))).ErrorCode);
+        Assert.Null(disagreeing.StoredJobs.Single().AcknowledgedPartialPackageManifestSha256Hex);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AStepWithoutTheRecordedAcknowledgementIsRefusedAndACompletePackageNeedsNone()
+    {
+        using var package = new Package { WithheldVersions = 1 };
+        var world = new World(package);
+        world.Identity.PublishedWithheldDocumentCount = 1;
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true, package.ManifestSha256Hex);
+
+        // A retry or resume after the acknowledgement was removed from the job (a BusinessDb write) is refused before anything is written.
+        world.StoredJobs.Single().AcknowledgedPartialPackageManifestSha256Hex = null;
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<BusinessException>(() => world.Service.AdvanceAsync(Context(), job.MigrationImportJobId, Ct))).ErrorCode);
+        Assert.Equal(0, world.WriterCalls);
+
+        using var complete = new Package();
+        var other = new World(complete);
+        var verified = await other.VerifiedAsync();
+        Assert.False(verified.PartialPackage);
+        await other.MapAndApproveAsync(verified, ignoreAll: true);
+        Assert.Null(other.Identity.Accepted.Single().Request.AcknowledgedPartialPackageManifestSha256Hex);
+        Assert.Equal(MigrationImportJobStates.Completed, (await other.RunAsync(verified.MigrationImportJobId)).MigrationJobState);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AVersionRemovedFromTheSourceHeadIsReportedAndNeverMadeALiveDocument()
+    {
+        using var package = new Package { RemovedDocument = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        // WP-D review M1: the package keeps the removed version's bytes as evidence; the import uploads only the two head versions and
+        // reports the removed one per document.
+        Assert.Equal(2, world.Documents.Sessions.Count);
+        Assert.Equal(1, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.RemovedAttachment && i.Code == MigrationImportErrorCodes.DocumentRemovedFromHead);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AVersionRemovedAfterEarlierRevisionsIsNeverMadeLiveThroughHistoryReplay()
+    {
+        // WP-D round-2 N1: the attachment was added at revision 2, soft-deleted at revision 4 and the record exported at revision 5 with
+        // history. Revisions 2 and 3 reference it without any flag (it was on the record then); only the signed manifest's head disposition
+        // says it is removed from the exported head, and the replay of revision 2 must not upload it.
+        using var package = new Package { RemovedDocument = true, RemovedAfterHistory = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        Assert.Equal(4, job.HistoryRevisionCount);
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Equal(2, world.Documents.Sessions.Count);
+        Assert.DoesNotContain(world.Documents.Sessions, s => DocumentWriter.Bytes(s).SequenceEqual(package.RemovedDocumentBytes));
+        Assert.Equal(1, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.RemovedAttachment && i.Code == MigrationImportErrorCodes.DocumentRemovedFromHead);
+        Assert.DoesNotContain(done.Issues, i => i.SourceEntityId == package.RemovedAttachment && i.Code != MigrationImportErrorCodes.DocumentRemovedFromHead);
+    }
+
+    [Fact]
+    public async Task BlDocSec01ARemovedFromHeadFlagTheSignedManifestDoesNotCarryIsRefused()
+    {
+        using var package = new Package { RemovedDocument = true, RemovedDispositionUnsigned = true };
+        var world = new World(package);
+        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await world.RefusedAsync()).ErrorCode);
+        Assert.Equal(0, world.WriterCalls);
+    }
+
+    [Fact]
+    public async Task BlDocSec01ALaterVersionIsImportedWhenEveryEarlierVersionIsAbsentFromTheCertifiedPackage()
+    {
+        // WP-D review minor 7: version 1 was disposed under retention before the export (the Authority-certified package does not carry it);
+        // version 2 starts the imported document instead of being skipped as missing bytes.
+        using var package = new Package { FirstVersionDisposed = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        var session = Assert.Single(world.Documents.Sessions);
+        Assert.Equal(package.DocumentV2, DocumentWriter.Bytes(session));
+        Assert.Null(session.Replaces);
+        // The history revision that referenced the disposed version still reports its absence (never filled in).
+        Assert.Equal(1, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.Attachment && i.Code == MigrationImportErrorCodes.DocumentBytesMissing);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AVersionGapOfAPackagePublishedBeforeWpDIsReportedAsMissingBytes()
+    {
+        // WP-D round-2 N3: without the signed retainedVersionsComplete marker the Authority never verified the retained-version inventory, so
+        // the absent version 1 may be an omission: version 2 is not started as a new document and the gap is reported.
+        using var package = new Package { FirstVersionDisposed = true, PublishedBeforeWpD = true };
+        var world = new World(package);
+        var job = await world.VerifiedAsync();
+        await world.MapAndApproveAsync(job, ignoreAll: true);
+        var done = await world.RunAsync(job.MigrationImportJobId);
+
+        Assert.Empty(world.Documents.Sessions);
+        Assert.Equal(2, done.SkippedDocumentCount);
+        Assert.Contains(done.Issues, i => i.SourceEntityId == package.Attachment && i.Code == MigrationImportErrorCodes.DocumentBytesMissing);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AWithheldListChangedWithoutTheSealOrADisagreeingRecordCountIsRefused()
+    {
+        using var stripped = new Package { WithheldVersions = 1, ManifestAfterSigning = bytes =>
+        {
+            var node = JsonNode.Parse(bytes)!.AsObject();
+            node.Remove("withheldDocuments");
+            node.Remove("fidelity");
+            return Encoding.UTF8.GetBytes(node.ToJsonString());
+        } };
+        var first = new World(stripped);
+        Assert.IsType<BusinessException>(await Record.ExceptionAsync(first.UploadAsync));
+        Assert.Equal(0, first.WriterCalls);
+
+        using var disagreeing = new Package { WithheldVersions = 2, RecordWithheldCountOverride = 1 };
+        var second = new World(disagreeing);
+        Assert.Equal("IMPORT_ARCHIVE_INVALID", (await second.RefusedAsync()).ErrorCode);
+        Assert.Equal(0, second.WriterCalls);
+    }
+
     internal sealed class Package : IDisposable
     {
         public ECDsa Key { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -316,6 +569,47 @@ public sealed class C17MigrationImportTests
         public Guid AddressV1 { get; } = Guid.CreateVersion7();
         public Guid Root { get; } = Guid.CreateVersion7();
         public Guid Child { get; } = Guid.CreateVersion7();
+
+        /// <summary>BL-DOCSEC-01 DS-2a review M1: the number of Protected document versions the signed manifest withholds (a partial package).</summary>
+        public int WithheldVersions { get; set; }
+
+        /// <summary>Owner decision C-255: the challenged records the export left out (the sealed governance block's count). Above zero the package is partial.</summary>
+        public int ExcludedChallengedRecords { get; set; }
+
+        /// <summary>When set, the root record entry states this withheld count instead of the manifest's.</summary>
+        public int? RecordWithheldCountOverride { get; set; }
+
+        public Guid ProtectedAttachment { get; } = Guid.CreateVersion7();
+
+        /// <summary>WP-D review M1: the root record carries a version of a second attachment removed from its head before the export.</summary>
+        public bool RemovedDocument { get; set; }
+
+        /// <summary>When set with <see cref="RemovedDocument"/>, the signed manifest does not classify it RemovedFromHead (an entry/manifest disagreement).</summary>
+        public bool RemovedDispositionUnsigned { get; set; }
+
+        public Guid RemovedAttachment { get; } = Guid.CreateVersion7();
+
+        /// <summary>
+        /// WP-D round-2 N1 (with <see cref="RemovedDocument"/>): the removed attachment was added at revision 2 and soft-deleted at revision 4;
+        /// the record is exported at revision 5 with history 1 … 4, so revisions 2 and 3 reference it while it was still on the record.
+        /// </summary>
+        public bool RemovedAfterHistory { get; set; }
+
+        /// <summary>WP-D round-2 N3: the signed governance block has no <c>retainedVersionsComplete</c> marker (a package published before WP-D).</summary>
+        public bool PublishedBeforeWpD { get; set; }
+
+        /// <summary>WP-D review minor 7: version 1 of the evidence was disposed under retention before the export (absent from the package).</summary>
+        public bool FirstVersionDisposed { get; set; }
+
+        public byte[] RemovedDocumentBytes { get; } = Encoding.UTF8.GetBytes("%PDF-1.7 a document removed from the record");
+
+        /// <summary>The export authorization and manifest digest of the last build (the Authority's publication of it).</summary>
+        public Guid ExportAuthorizationId { get; private set; }
+
+        public string ManifestSha256Hex { get; private set; } = string.Empty;
+
+        /// <summary>Rewrites the manifest after the statement is signed (members added or removed without a valid seal).</summary>
+        public Func<byte[], byte[]>? ManifestAfterSigning { get; set; }
 
         public IReadOnlyList<Guid> SourceIds => [CaseForm, AddressForm, FamilyName, Notes, Status, Open, Closed, Witnesses, Street, Relationship, Phone, Evidence];
 
@@ -390,14 +684,20 @@ public sealed class C17MigrationImportTests
             }
 
             var witnessEntry = Guid.CreateVersion7();
-            var ops = new[] { Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7() };
+            var ops = new[] { Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7() };
+            var rootRevision = RemovedAfterHistory ? 5L : 3L;
             // Phone is placed in version 1 only: its value stays stored (retained) in later revisions and is never sent again.
             var rootValues = new object[] { Value(FamilyName, null, "String", "Roy"), Value(Notes, witnessEntry, "String", "seen at noon"), Value(Phone, null, "String", "555-0100") };
             var doc1 = new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/1/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1), retainedVersion = true };
             var doc2 = new { fileAttachmentId = Attachment, versionNumber = 2, fieldDefinitionId = Evidence, entryName = "documents/" + Attachment.ToString("D") + "/2/evidence.pdf", contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2), retainedVersion = false };
+            var removedDoc = new { fileAttachmentId = RemovedAttachment, versionNumber = 1, fieldDefinitionId = Evidence, entryName = "documents/" + RemovedAttachment.ToString("D") + "/1/removed.pdf", contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes), retainedVersion = true, removedFromHead = true };
             var childValues = new object[] { Value(Street, null, "String", "1 rue Principale") };
-            var rootEntry = RecordEntry(Root, CaseForm, CaseV2, 3, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
-                documents: [doc1, doc2], status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
+            var rootEntry = RecordEntry(Root, CaseForm, CaseV2, rootRevision, ops[2], rootValues, [Child], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+                documents: (FirstVersionDisposed ? new object[] { doc2 } : [doc1, doc2]).Concat(RemovedDocument ? [removedDoc] : Array.Empty<object>()).ToArray(), status: RootStatus, submittedOn: RootStatus == "Draft" ? null : EditedOn.AddDays(1));
+            if ((RecordWithheldCountOverride ?? WithheldVersions) is > 0 and var recordWithheld)
+            {
+                rootEntry["withheldDocumentCount"] = recordWithheld;
+            }
             var childEntry = RecordEntry(Child, AddressForm, AddressV1, 1, ops[3], childValues, [], [], null, Author, parentLink: new { parentFormRecordId = Root, formRelationshipDefinitionId = Relationship, listSortOrder = 1L });
             var caseV1Layout = Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Phone, "Phone"), (Evidence, "Evidence"));
             var caseV2Layout = Layout("Case", (FamilyName, "Family name"), (Status, "Status"), (Notes, "Notes"), (Evidence, "Evidence"));
@@ -406,13 +706,30 @@ public sealed class C17MigrationImportTests
             var history2Values = new object[] { Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0100") };
             var history1 = RecordEntry(Root, CaseForm, CaseV1, 1, ops[0], history1Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
                 new { acceptedOn = EditedOn.AddDays(-1), actorClaim = (object?)null, actorKind = "Unknown" });
+            var attachmentReference = new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence };
+            var removedReference = new { fileAttachmentId = RemovedAttachment, versionNumber = 1, fieldDefinitionId = Evidence };
             var history2 = RecordEntry(Root, CaseForm, CaseV1, 2, ops[1], history2Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
-                new { acceptedOn = EditedOn, actorClaim = Claim(Author), actorKind = "User" }, documents: [new { fileAttachmentId = Attachment, versionNumber = 1, fieldDefinitionId = Evidence }]);
+                new { acceptedOn = EditedOn, actorClaim = Claim(Author), actorKind = "User" }, documents: RemovedAfterHistory ? [attachmentReference, removedReference] : [attachmentReference]);
+            // WP-D round-2 N1: revision 3 still carries the removed attachment; revision 4 soft-deleted it.
+            var history3Values = new object[] { Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0101") };
+            var history4Values = new object[] { Value(FamilyName, null, "String", "Tremblay-Roy"), Value(Status, null, "Option", Open.ToString("D"), Open), Value(Phone, null, "String", "555-0102") };
+            var history3 = RecordEntry(Root, CaseForm, CaseV1, 3, ops[4], history3Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+                new { acceptedOn = EditedOn.AddHours(1), actorClaim = Claim(Author), actorKind = "User" }, documents: [attachmentReference, removedReference]);
+            var history4 = RecordEntry(Root, CaseForm, CaseV1, 4, ops[5], history4Values, [], [], OwnerClaimUser ?? Owner, CreatorClaimUser ?? Author,
+                new { acceptedOn = EditedOn.AddHours(2), actorClaim = Claim(Author), actorKind = "User" }, documents: [attachmentReference]);
 
             Add(ExportEntryNames.Record(Root), rootEntry);
             Add(ExportEntryNames.Record(Child), childEntry);
-            Add(doc1.entryName, DocumentV1);
+            if (!FirstVersionDisposed)
+            {
+                Add(doc1.entryName, DocumentV1);
+            }
+
             Add(doc2.entryName, DocumentV2);
+            if (RemovedDocument)
+            {
+                Add(removedDoc.entryName, RemovedDocumentBytes);
+            }
             Add("layouts/" + CaseV2.ToString("D") + ".json", new { formVersionId = CaseV2 });
             Add("definitions/forms/" + CaseForm.ToString("D") + ".json", new
             {
@@ -448,6 +765,11 @@ public sealed class C17MigrationImportTests
             });
             Add("history/" + Root.ToString("D") + "/1.json", history1);
             Add("history/" + Root.ToString("D") + "/2.json", history2);
+            if (RemovedAfterHistory)
+            {
+                Add("history/" + Root.ToString("D") + "/3.json", history3);
+                Add("history/" + Root.ToString("D") + "/4.json", history4);
+            }
 
             var job = Guid.CreateVersion7();
             var authorization = Guid.CreateVersion7();
@@ -455,7 +777,7 @@ public sealed class C17MigrationImportTests
             var publishedOn = new DateTimeOffset(2026, 12, 3, 10, 30, 0, 123, TimeSpan.Zero);
             var records = new[]
             {
-                (Id: Root, Form: CaseForm, Version: CaseV2, Revision: 3L, Op: ops[2], Values: rootValues, Children: new[] { Child }),
+                (Id: Root, Form: CaseForm, Version: CaseV2, Revision: rootRevision, Op: ops[2], Values: rootValues, Children: new[] { Child }),
                 (Id: Child, Form: AddressForm, Version: AddressV1, Revision: 1L, Op: ops[3], Values: childValues, Children: Array.Empty<Guid>()),
             };
             var recordSetDigest = ExportManifestSealV1.RecordSetDigest(records.Select(r => new ExportRecordLineV1(r.Id, r.Form, r.Op)));
@@ -467,31 +789,48 @@ public sealed class C17MigrationImportTests
                 {
                     formRecordId = r.Id, formDefinitionId = r.Form, formVersionId = r.Version, contentRevision = r.Revision, committedOperationId = r.Op, merkleRoot = new string('a', 64), leafCount = 3L,
                     items = r.Values.Select(v => JsonSerializer.SerializeToNode(v)!).Select(v => new { itemKind = (string)v["itemKind"]!, itemId = (Guid)v["itemId"]!, fieldDefinitionId = (Guid)v["fieldDefinitionId"]!, formRecordGroupId = (Guid?)v["formRecordGroupId"] }).ToArray(),
-                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } } : Array.Empty<object>(), childFormRecordIds = r.Children,
+                    documents = r.Id == Root ? new object[] { new { fileAttachmentId = Attachment, versionNumber = 1 }, new { fileAttachmentId = Attachment, versionNumber = 2 } }.Skip(FirstVersionDisposed ? 1 : 0)
+                        .Concat(RemovedDocument ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1 }] : Array.Empty<object>()).ToArray() : Array.Empty<object>(), childFormRecordIds = r.Children,
                 }).ToArray(),
                 documents = new object[]
                 {
                     new { fileAttachmentId = Attachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV1.Length, sha256 = Sha(DocumentV1) },
                     new { fileAttachmentId = Attachment, versionNumber = 2, formRecordId = Root, contentType = "application/pdf", byteLength = (long)DocumentV2.Length, sha256 = Sha(DocumentV2) },
-                },
+                }.Skip(FirstVersionDisposed ? 1 : 0).Concat(RemovedDocument
+                    ? [new { fileAttachmentId = RemovedAttachment, versionNumber = 1, formRecordId = Root, contentType = "application/pdf", byteLength = (long)RemovedDocumentBytes.Length, sha256 = Sha(RemovedDocumentBytes),
+                        headDisposition = RemovedDispositionUnsigned ? null : ExportManifestJsonV1.HeadDispositionRemovedFromHead }]
+                    : Array.Empty<object>()).ToArray(),
                 entries = listed,
                 lossy = false,
-                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = 2 },
+                governance = new { dataGovernanceGrantId = Guid.CreateVersion7(), grantScopeKind = "Organization", scopeFormDefinitionId = (Guid?)null, approvedByUserId = Guid.CreateVersion7(), targetOrganizationId = TargetOrganization, targetApprovedByUserId = TargetApprovedBy, recordHistoryIncluded = true, excludedChallengedRecordCount = ExcludedChallengedRecords,
+                    retainedVersionsComplete = PublishedBeforeWpD ? (bool?)null : true },
                 definitions = new[]
                 {
                     new { formDefinitionId = CaseForm, entryName = "definitions/forms/" + CaseForm.ToString("D") + ".json", versions = new[] { new { formVersionId = CaseV1, versionNumber = 1, entryName = "definitions/versions/" + CaseV1.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV1Layout) }, new { formVersionId = CaseV2, versionNumber = 2, entryName = "definitions/versions/" + CaseV2.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(caseV2Layout) } } },
                     new { formDefinitionId = AddressForm, entryName = "definitions/forms/" + AddressForm.ToString("D") + ".json", versions = new[] { new { formVersionId = AddressV1, versionNumber = 1, entryName = "definitions/versions/" + AddressV1.ToString("D") + ".json", layoutDigest = FormLayoutDigests.CanonicalDigestHex(addressLayout) } } },
                 },
-                histories = new[] { new { formRecordId = Root, revisions = new[] { new { contentRevision = 1L, committedOperationId = ops[0], entryName = "history/" + Root.ToString("D") + "/1.json", leafCount = 4L, items = ItemsOf(history1Values) }, new { contentRevision = 2L, committedOperationId = ops[1], entryName = "history/" + Root.ToString("D") + "/2.json", leafCount = 5L, items = ItemsOf(history2Values) } } } },
+                histories = new[] { new { formRecordId = Root, revisions = new[] { new { contentRevision = 1L, committedOperationId = ops[0], entryName = "history/" + Root.ToString("D") + "/1.json", leafCount = 4L, items = ItemsOf(history1Values) }, new { contentRevision = 2L, committedOperationId = ops[1], entryName = "history/" + Root.ToString("D") + "/2.json", leafCount = 5L, items = ItemsOf(history2Values) } }
+                    .Concat(RemovedAfterHistory ? [new { contentRevision = 3L, committedOperationId = ops[4], entryName = "history/" + Root.ToString("D") + "/3.json", leafCount = 6L, items = ItemsOf(history3Values) },
+                        new { contentRevision = 4L, committedOperationId = ops[5], entryName = "history/" + Root.ToString("D") + "/4.json", leafCount = 5L, items = ItemsOf(history4Values) }] : []).ToArray() } },
                 identitiesEntryName = "identities/principals.json",
             };
-            var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, Web);
+            var manifestNode = JsonSerializer.SerializeToNode(manifest, Web)!.AsObject();
+            if (WithheldVersions > 0)
+            {
+                manifestNode["withheldDocuments"] = JsonSerializer.SerializeToNode(Enumerable.Range(1, WithheldVersions)
+                    .Select(v => new ExportManifestWithheldDocumentV1(Root, ProtectedAttachment, v, "Protected", 4, ExportManifestJsonV1.WithheldReasonPinRequired)).ToList(), Web);
+                manifestNode["fidelity"] = ExportManifestJsonV1.PartialFidelity;
+            }
+
+            var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifestNode, Web);
+            ExportAuthorizationId = authorization;
+            ManifestSha256Hex = Sha(manifestBytes);
             var statement = new ExportManifestStatementV1(SourceOrganization, job, authorization, requester, recordSetDigest, Sha(manifestBytes), null, new string('b', 64), Intent, "JsonArchive", publishedOn, KeyName, 1);
             var statementBytes = ExportManifestSealV1.Serialize(statement);
             var signature = Key.SignData(statementBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             var publication = new AuthorityExportPublication(statement.ManifestSha256, statement.RecordSetDigest, statement.ArtifactPartsDigest, null, [],
                 Convert.ToBase64String(statementBytes), Convert.ToBase64String(signature), "ES256", KeyName, 1, publishedOn, publishedOn.AddDays(1));
-            entries.Add((ExportEntryNames.Manifest, manifestBytes));
+            entries.Add((ExportEntryNames.Manifest, ManifestAfterSigning?.Invoke(manifestBytes) ?? manifestBytes));
             entries.Add((ExportEntryNames.ManifestSignature, ExportJson.Serialize(ExportSignatureDocuments.Build(publication))));
             using var output = new MemoryStream();
             var zip = new StoredZipWriter(output, publishedOn);
@@ -547,6 +886,9 @@ public sealed class C17MigrationImportTests
         }
 
         public MigrationImportService Service { get; }
+
+        /// <summary>The stored jobs (BusinessDb rows a hostile writer could change).</summary>
+        public IReadOnlyList<MigrationImportJob> StoredJobs => jobs;
 
         public FakeIdentityAuthority Identity { get; }
 
@@ -608,12 +950,12 @@ public sealed class C17MigrationImportTests
 
         public async Task<BusinessException> RefusedAsync() => await Assert.ThrowsAsync<BusinessException>(UploadAsync);
 
-        public async Task MapAndApproveAsync(MigrationImportJobResponse job, bool ignoreAll)
+        public async Task MapAndApproveAsync(MigrationImportJobResponse job, bool ignoreAll, string? acknowledgedPartialPackageManifestSha256Hex = null)
         {
             var mapping = await Service.GetMappingAsync(Context(), job.MigrationImportJobId, Ct);
             var saved = await Service.UpdateMappingAsync(Context(), job.MigrationImportJobId,
                 new UpdateMigrationIdentityMappingRequest(mapping.Claims.Select(c => new MigrationIdentityMappingEntry(c.PrincipalKind, c.SourcePrincipalId, ignoreAll ? null : Colleague)).ToList()), job.ETag, Ct);
-            await Service.ApproveAsync(Context(), job.MigrationImportJobId, new ApproveMigrationImportRequest(true), saved.ETag, Ct);
+            await Service.ApproveAsync(Context(), job.MigrationImportJobId, new ApproveMigrationImportRequest(true, acknowledgedPartialPackageManifestSha256Hex), saved.ETag, Ct);
         }
 
         public async Task<MigrationImportJobResponse> RunAsync(Guid jobId)
@@ -638,6 +980,12 @@ public sealed class C17MigrationImportTests
         public HashSet<Guid> OrganizationOwners { get; } = [Importer];
 
         public List<AuthorityApproveImportIdentityMappingRequest> Approvals { get; } = [];
+
+        /// <summary>BL-DOCSEC-01 DS-2a review M1: the withheld count the Authority holds for the published package (its own publication).</summary>
+        public int PublishedWithheldDocumentCount { get; set; }
+
+        /// <summary>Owner decision C-255: the excluded challenged record count the Authority holds for the published package (its own export row).</summary>
+        public int PublishedExcludedChallengedRecordCount { get; set; }
 
         /// <summary>The approvals the fake Authority persisted (review C17-M7), with their approver.</summary>
         public List<(AuthorityApproveImportIdentityMappingRequest Request, Guid Approver)> Accepted { get; } = [];
@@ -671,10 +1019,19 @@ public sealed class C17MigrationImportTests
                 throw new AuthorityClientException(AuthorityImportIdentityErrorCodes.OwnerApprovalRequired, 403, false);
             }
 
+            // The real ApproveImportIdentityMapping (DS-2a review M1): a partial publication requires the acknowledgement of exactly the published
+            // manifest digest (a journaled 422 refusal otherwise); an acknowledgement of a complete publication is invalid.
+            var partial = PublishedWithheldDocumentCount > 0 || PublishedExcludedChallengedRecordCount > 0;
+            if (partial ? request.AcknowledgedPartialPackageManifestSha256Hex != request.PackageManifestSha256Hex : request.AcknowledgedPartialPackageManifestSha256Hex is not null)
+            {
+                throw new AuthorityClientException(partial ? "IMPORT_PARTIAL_SOURCE_NOT_ACKNOWLEDGED" : "IMPORT_APPROVAL_INVALID", 422, false);
+            }
+
             Accepted.Add((request, approver));
 
             return Task.FromResult(new AuthorityImportIdentityMappingApproval(request.OrganizationId, request.MigrationImportJobId, request.MappingDigestHex, approver, DateTimeOffset.UtcNow,
-                request.Targets.Count, request.Targets.Count(t => t.IsOwnerMapping), 7, Guid.CreateVersion7()));
+                request.Targets.Count, request.Targets.Count(t => t.IsOwnerMapping), 7, Guid.CreateVersion7(), PublishedWithheldDocumentCount,
+                partial ? request.AcknowledgedPartialPackageManifestSha256Hex : null, PublishedExcludedChallengedRecordCount));
         }
 
         private bool Active(DelegatedUserContext user, AuthorityImportIdentityMappingTarget target) => user.OrganizationId == Organization && ActivePrincipals.Contains(target.TargetPrincipalId);
@@ -819,8 +1176,12 @@ public sealed class C17MigrationImportTests
             return Task.FromResult(session?.Response);
         }
 
-        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: the server-side content binding of every Begin (the signed package's document digest).</summary>
+        public List<ServerDocumentContentBinding> Bindings { get; } = [];
+
+        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken)
         {
+            Bindings.Add(binding);
             world.WriterCalls++;
             var response = new UploadSessionResponse(Guid.CreateVersion7(), request.FormRecordId, request.FieldDefinitionId, request.OriginalFileName, request.SizeBytes, IImportDocumentWriter.ChunkSizeBytes,
                 (int)Math.Max(1, (request.SizeBytes + IImportDocumentWriter.ChunkSizeBytes - 1) / IImportDocumentWriter.ChunkSizeBytes), [], 0, UploadSessionStates.Open, null, "Upload", DateTimeOffset.UtcNow.AddHours(1), null, null, null);

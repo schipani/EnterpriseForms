@@ -284,6 +284,8 @@ internal sealed class C12ExportWorld
                 nameof(IBusinessScope.FindFormVersionAsync) => Task.FromResult<Domain.Features.FormDefinitions.FormVersion?>((Guid)args[0]! == FormVersion ? world.Source.Version : null),
                 nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, TenantId = Organization, FormDefinitionName = "Inspection", CurrentFormVersionId = FormVersion }),
                 nameof(IBusinessScope.GetFieldDefinitionsAsync) => Task.FromResult(world.Source.Fields.ToList()),
+                // Governance owner claims (BL-DOCSEC-01 DS-2a WP-D generation tests): no business record projection in this world.
+                nameof(IBusinessScope.GetFormRecordsAsync) => Task.FromResult(new List<Domain.Features.FormRecords.FormRecord>()),
                 nameof(IBusinessScope.CommitAsync) => Commit(),
                 nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
                 _ => throw new NotSupportedException(method.Name),
@@ -644,7 +646,8 @@ internal sealed class C12ExportWorld
                 ExportIntents.AuthorizedProjection, a.Format, published, KeyName, 1);
             var bytes = ExportManifestSealV1.Serialize(statement);
             var signature = seal.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            a.Publication = new AuthorityExportPublication(manifestSha, a.RecordSetDigest, parts, request.ContentSha256Hex, request.Parts, Convert.ToBase64String(bytes), Convert.ToBase64String(signature), "ES256", KeyName, 1, published, published.AddHours(24));
+            a.Publication = new AuthorityExportPublication(manifestSha, a.RecordSetDigest, parts, request.ContentSha256Hex, request.Parts, Convert.ToBase64String(bytes), Convert.ToBase64String(signature), "ES256", KeyName, 1, published, published.AddHours(24),
+                manifest.WithheldDocuments?.Count ?? 0);
             a.BindDigest = bindDigest;
             if (LoseNextBindResponse)
             {
@@ -712,6 +715,22 @@ internal sealed class C12ExportWorld
             a.Revoked = true;
             a.RevokeReason ??= request.ReasonCode;
             return Task.FromResult(new AuthorityExportRevocation(a.AuthorizationId, a.JobId, world.Clock.GetUtcNow(), request.ReasonCode, already, Guid.CreateVersion7()));
+        }
+
+        /// <summary>BL-DOCSEC-01 DS-2a WP-D: the retained-version inventory per record (default: none retained, no history).</summary>
+        public Func<AuthorityExportRetainedVersionInventoryRequest, AuthorityExportRetainedVersionInventory>? RetainedInventory { get; set; }
+
+        public Task<AuthorityExportRetainedVersionInventory> GetRetainedVersionInventoryAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityExportRetainedVersionInventoryRequest request, CancellationToken cancellationToken)
+        {
+            Calls.Add("RetainedInventory");
+            var a = Own(user, exportAuthorizationId, request.OrganizationId);
+            if (a.Revoked)
+            {
+                throw new AuthorityClientException(AuthorityExportErrorCodes.AuthorizationRevoked, 409, false);
+            }
+
+            return Task.FromResult(RetainedInventory?.Invoke(request)
+                ?? new AuthorityExportRetainedVersionInventory(request.FormRecordId, request.CommittedOperationId, world.Source.Records.TryGetValue(request.FormRecordId, out var known) ? known.ContentRevision : 1, [], [], Guid.CreateVersion7()));
         }
 
         public Task<AuthorityExportSigningKeys> GetSigningKeysAsync(CancellationToken cancellationToken)
@@ -792,8 +811,12 @@ internal sealed class C12ExportWorld
                 new Dictionary<Guid, string> { [TextField] = "Notes", [NumberField] = "Count", [OptionField] = "Status", [FileField] = "Files" });
         }
 
+        /// <summary>Every record read request (BL-DOCSEC-01 DS-2a WP-D: the required retained versions it carried).</summary>
+        public List<ExportRecordRequest> Requests { get; } = [];
+
         public Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken)
         {
+            Requests.Add(request);
             BeforeRead?.Invoke(request.FormRecordId);
             var content = Records[request.FormRecordId];
             if (content.CommittedOperationId != request.ExpectedCommittedOperationId)
@@ -805,8 +828,56 @@ internal sealed class C12ExportWorld
             return Task.FromResult(content with { Values = values, Documents = request.DocumentsIncluded ? content.Documents : [] });
         }
 
-        public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: every export release decision asked of the source (the Authority's stand-in below).</summary>
+        public BlDocSec01DocumentSecurityFake DocumentSecurity { get; } = new();
+
+        public List<ExportDocumentReleaseRequest> ReleaseRequests { get; } = [];
+
+        public async Task<DocumentContentReleaseDecision> AuthorizeDocumentReleaseAsync(RequestContext context, ExportDocumentReleaseRequest request, CancellationToken cancellationToken)
         {
+            ReleaseRequests.Add(request);
+            try
+            {
+                return await DocumentSecurity.DecideAsync(context, request.FormRecordId, request.FileAttachmentId, request.ReleasePurpose, cancellationToken,
+                    attachmentVersionNumber: request.RetainedVersion ? request.VersionNumber : null, exportAuthorizationId: request.ExportAuthorizationId,
+                    recordedDocumentSecurityLevel: request.RecordedDocumentSecurityLevel, recordedRegistrationRevision: request.RecordedRegistrationRevision);
+            }
+            catch (BusinessException ex)
+            {
+                // As the verified source: an undecided release is transient, a refused permission an access change.
+                throw new ExportRecordException(ex.HttpStatusCode >= 500 ? ExportRecordFailures.Transient : ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, request.FormRecordId, ex);
+            }
+        }
+
+        /// <summary>Every document version the source decrypted (streamed).</summary>
+        public List<(Guid FileAttachmentId, int VersionNumber)> Opened { get; } = [];
+
+        /// <summary>WP-D review minor 5: the earlier revisions the source reads for record history (unset: not available, as the interface default).</summary>
+        public Func<Guid, long, int, IReadOnlyList<ExportHistoricRevision>>? History { get; set; }
+
+        public Task<IReadOnlyList<ExportHistoricRevision>> ReadHistoryAsync(RequestContext context, Guid formRecordId, long exportedRevision, int maximum, CancellationToken cancellationToken) =>
+            History is { } history ? Task.FromResult(history(formRecordId, exportedRevision, maximum)) : throw new NotSupportedException("record history is not available from this source");
+
+        /// <summary>BL-DOCSEC-01 DS-2a WP-D review M2: every withheld version whose stored ciphertext was checked, and an injected failure.</summary>
+        public List<(Guid Attachment, int Version)> WithheldContentChecks { get; } = [];
+
+        public Func<ExportDocumentHandle, Exception?>? WithheldContentFailure { get; set; }
+
+        public Task VerifyWithheldContentAsync(RequestContext context, ExportDocumentHandle document, CancellationToken cancellationToken)
+        {
+            WithheldContentChecks.Add((document.FileAttachmentId, document.VersionNumber));
+            return WithheldContentFailure?.Invoke(document) is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        }
+
+        public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, DocumentContentReleaseDecision release, Stream sink, CancellationToken cancellationToken)
+        {
+            if (!release.Released)
+            {
+                throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, release.RefusalReasonCode ?? "REFUSED", document.FormRecordId);
+            }
+
+            Opened.Add((document.FileAttachmentId, document.VersionNumber));
+
             var bytes = Documents[(document.FileAttachmentId, document.VersionNumber)];
             // Arbitrary write sizes, as a segmented decryptor produces them.
             for (var offset = 0; offset < bytes.Length; offset += 1000)

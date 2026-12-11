@@ -250,6 +250,29 @@ class AllowlistFile(unittest.TestCase):
         # Changing these numbers is deliberate: every new authorized skip needs review of both files.
         # C17 re-review R-1: the real PostgreSQL replay test, opt-in through a disposable server (one test, its own reason).
         c17_postgres = "C17_PG_ADMIN not set (a disposable PostgreSQL 18 server)"
+        # BL-DOCSEC-01 DS-1 (C-253): eight real PostgreSQL DocSec tests of JournalVerificationPostgresIntegrationTests, skipped through
+        # Wp2Azurite.Require() under the SEC-BL-01 store reason (204 -> 212 store skips, 224 -> 232 in total).
+        # BL-DOCSEC-01 DS-2a (C-254): four more (DocSecPin*: registration, unlock and pending-verifier guards; atomic PIN attempt
+        # reservations), same helper and reason (212 -> 216 store skips, 232 -> 236 in total).
+        # BL-DOCSEC-01 DS-2a AI review (C-255): two more DocSecPin store tests (forged unlock inserts; reservations at the limit stay in
+        # flight), same helper and reason (216 -> 218), and two real-Vault tests of the K_pin purpose (DocumentPinKeyVaultIntegrationTests,
+        # run by scripts/dev/e5-vault-hmac-integration.ps1; 16 -> 18 Vault skips); 236 -> 240 in total.
+        # BL-DOCSEC-01 DS-2a M-2 acceptance gate: four DocSecM2* attack tests (one fact, a two-case theory, one fact), same helper and
+        # reason (218 -> 222 store skips, 240 -> 244 in total). They assert the safe outcome and fail when executed until an M-2
+        # correction is authorized: evidence of the open vulnerability, never a recorded pass.
+        # BL-DOCSEC-01 DS-2a re-review N2: one more DocSecPin store test (the PIN-creation quota counts the organization only within
+        # each user's cap), same helper and reason (222 -> 223 store skips, 244 -> 245 in total).
+        # BL-DOCSEC-01 DS-2a review m8 (C-254): two more DocSec database tests (withheld list, import source and acknowledgement),
+        # 212 -> 214 store skips, 232 -> 234 in total.
+        # BL-DOCSEC-01 DS-2a (C-255): one more DocSec database test (mapping approval partial acknowledgement),
+        # 214 -> 215 store skips, 234 -> 235 in total.
+        # BL-DOCSEC-01 DS-2a WP-D (C-255): one more DocSec database test (the published document inventory), 214 -> 215 store skips,
+        # 234 -> 235 in total.
+        # BL-DOCSEC-01 DS-2a WP-D review M3 (C-255): the retained-inventory lock-hold measurement test, 215 -> 216 store skips,
+        # 235 -> 236 in total.
+        # BL-DOCSEC-01 DS-2a WP-D round-2 minor 1 (C-255): the accepted-history gap test on PostgreSQL, 216 -> 217 store skips, 236 -> 237
+        # in total.
+        # BL-DOCSEC-01 DS-2a WP-C (C-255): the offboarding destruction-authorization database test, 214 -> 215 store skips, 234 -> 235 in total.
         counts = {"vault": 0, "secbl01_stores": 0, "secbl01_obs1": 0, "c17_postgres": 0}
         for (project, test), reason in allowed.items():
             self.assertTrue(test.startswith(project + "."), test)
@@ -281,8 +304,11 @@ class AllowlistFile(unittest.TestCase):
                                 f"{test}: class {test_class} must skip through Wp2Azurite.Require()")
             else:
                 self.fail(f"{test}: unreviewed skip reason {reason!r}")
-        self.assertEqual({"vault": 16, "secbl01_stores": 204, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
-        self.assertEqual(224, len(allowed))
+        # BL-DOCSEC-01 DS-2a WP-D (C-255 item 3): the grouped disposition-count test on PostgreSQL, 217 -> 218 store skips, 237 -> 238 in total.
+        # BL-DOCSEC-01 DS-2a integration (C-255): the five branches merged; counted afresh from the merged allowlist (18 Vault, 232 store, 3 OBS-1,
+        # 1 C17 PostgreSQL, plus the offboarding export-binding write-once test: 254 in total).
+        self.assertEqual({"vault": 18, "secbl01_stores": 232, "secbl01_obs1": 3, "c17_postgres": 1}, counts)
+        self.assertEqual(254, len(allowed))
 
 
 if __name__ == "__main__":

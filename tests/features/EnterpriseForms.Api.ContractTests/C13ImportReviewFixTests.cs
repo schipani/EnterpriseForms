@@ -184,6 +184,8 @@ public sealed class C13ImportReviewFixTests
         Assert.Equal(8, Assert.Single(world.Authority.Authorizations.Single().Items.Single(i => i.Approved.ParentItemPath is null).Attachments).AttachmentVersionNumber);
         Assert.Equal(8, world.Documents.BeginCalls); // one Begin per version: no replay of committed versions
         Assert.Equal(8, world.Documents.Sessions.Count);
+        // C-253 N-2: every version's import binding names the approved manifest document (the archive's only document, ordinal 0).
+        Assert.All(world.Documents.Bindings, b => Assert.Equal(0, b.ImportBinding!.AttachmentOrdinal));
 
         // A step does a bounded number of Authority checks whatever the number of committed versions: the step check, one before a commit and
         // one before a new Begin (plus the record commits of a registration step).

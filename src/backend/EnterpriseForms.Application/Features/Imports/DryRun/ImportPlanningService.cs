@@ -20,7 +20,8 @@ public sealed record ImportPlanResult(
     string? DryRunDigestHex,
     string? SourceKeyedDigestHex,
     int? SourceDigestMacKeyVersion,
-    IReadOnlyList<ImportCatalogForm> BoundForms)
+    IReadOnlyList<ImportCatalogForm> BoundForms,
+    ImportArchiveStatement? Archive = null)
 {
     public bool ReviewRequired => CollisionGroups.Any(g => g.Choice is null);
 }
@@ -41,7 +42,9 @@ public sealed record ImportExecutionBinding(
     string JobSeedDigestHex,
     string OwnerSubjectKind,
     Guid? OwnerTeamId,
-    IReadOnlyList<ImportBoundFormVersion> FormVersions);
+    IReadOnlyList<ImportBoundFormVersion> FormVersions,
+    int SourceWithheldDocumentCount = 0,
+    string? AcknowledgedPartialSourceManifestSha256Hex = null);
 
 /// <summary>
 /// The business catalog (form versions, layouts, fields, options, groups or relationship definitions) no longer reproduces the approval while
@@ -141,6 +144,11 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
         }
 
         var parsed = await parser.ParseAsync(job, parts, scan, cancellationToken).ConfigureAwait(false);
+        if (execution is not null)
+        {
+            RequirePartialSourceAcknowledgement(parsed.Archive, execution);
+        }
+
         var seed = await sources.OpenSeedAsync(job, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -209,11 +217,29 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
                 throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged);
             }
 
-            return new ImportPlanResult(plan, groups, lines, itemSetDigest, dryRunDigest, sourceDigest, sourceVersion, forms);
+            return new ImportPlanResult(plan, groups, lines, itemSetDigest, dryRunDigest, sourceDigest, sourceVersion, forms, parsed.Archive);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(seed);
+        }
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1 (owner decision): every execution step re-reads the sealed archive (its signature verified against the
+    /// pinned Authority keys, its parts bound by the Authority's parts digest). A partial package (the signed manifest withheld document
+    /// versions) runs only under an Authority authorization that holds the importer's acknowledgement of exactly its manifest digest and the
+    /// Authority-published withheld count; anything else is an integrity failure (the approval would have refused it). Retries, resumes and
+    /// later steps cannot skip it: no step runs without this check.
+    /// </summary>
+    private static void RequirePartialSourceAcknowledgement(ImportArchiveStatement? archive, ImportExecutionBinding execution)
+    {
+        var withheld = archive?.WithheldDocumentCount ?? 0;
+        if (withheld != execution.SourceWithheldDocumentCount
+            || (withheld > 0 && (execution.AcknowledgedPartialSourceManifestSha256Hex is null || execution.AcknowledgedPartialSourceManifestSha256Hex != archive!.ManifestSha256))
+            || (withheld == 0 && execution.AcknowledgedPartialSourceManifestSha256Hex is not null))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.PartialSourceNotAcknowledged, quarantine: false);
         }
     }
 

@@ -119,7 +119,8 @@ public sealed class JournalVerificationReader : IJournalVerificationReader, IAsy
             var (revisionColumn, digestColumn) = HeadColumns(streamName);
             await using var command = Command(
                 $"SELECT s.{revisionColumn}, s.{digestColumn}, " +
-                "(SELECT coalesce(max(j.journal_stream_revision), 0) FROM authority.security_journal_entries j WHERE j.organization_id = @org AND j.journal_stream_name = @stream) " +
+                "(SELECT coalesce(max(j.journal_stream_revision), 0) FROM authority.security_journal_entries j WHERE j.organization_id = @org AND j.journal_stream_name = @stream), " +
+                "(SELECT min(j.journal_stream_revision) FROM authority.security_journal_entries j WHERE j.organization_id = @org AND j.journal_stream_name = @stream) " +
                 "FROM authority.organization_authorization_states s WHERE s.organization_id = @org");
             command.Parameters.AddWithValue("org", organizationId);
             command.Parameters.AddWithValue("stream", streamName);
@@ -129,7 +130,7 @@ public sealed class JournalVerificationReader : IJournalVerificationReader, IAsy
                 return null;
             }
 
-            return new JournalStreamHead(organizationId, streamName, reader.GetInt64(0), reader.IsDBNull(1) ? null : (byte[])reader.GetValue(1), reader.GetInt64(2));
+            return new JournalStreamHead(organizationId, streamName, reader.GetInt64(0), reader.IsDBNull(1) ? null : (byte[])reader.GetValue(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetInt64(3));
         }
 
         public async Task<IReadOnlyList<JournalRowSnapshot>> ReadRowsAsync(Guid organizationId, string streamName, long fromRevision, long toRevision, int limit, CancellationToken cancellationToken)

@@ -228,7 +228,10 @@ public sealed class DocumentProcessingService(IBusinessStore store, IFileStorage
             }
             else
             {
-                attachmentId = Guid.CreateVersion7();
+                // BL-DOCSEC-01 DS-1 (§11.1): a new document uses the attachment id the Authority allocated for the session's intent at Begin;
+                // the Authority's Commit matches the staged leaf to that intent by this id. Only a session begun before this release has no
+                // allocation (it commits as before under Phase 1 rules, and is refused under Phase 2).
+                attachmentId = session.AuthorityAllocatedAttachmentId ?? Guid.CreateVersion7();
                 versionNumber = 1;
             }
         }

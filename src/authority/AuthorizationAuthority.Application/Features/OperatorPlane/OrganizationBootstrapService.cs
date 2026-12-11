@@ -21,7 +21,7 @@ namespace AuthorizationAuthority.Application.Features.OperatorPlane;
 /// former false success (OB-F2). An organization id reserved by an onboarding request is refused.
 /// </para>
 /// </summary>
-public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegrityMacProvider macProvider, ISpiceDbProjection spiceDb, OrganizationOnboardingPolicy onboardingPolicy, TimeProvider clock)
+public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegrityMacProvider macProvider, ISpiceDbProjection spiceDb, OrganizationOnboardingPolicy onboardingPolicy, TimeProvider clock, DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null)
 {
     public async Task<BootstrapOrganizationResponse> BootstrapAsync(BootstrapOrganizationRequest request, string operatorName, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -121,6 +121,15 @@ public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegri
             KeyModifiedOn = now,
         });
 
+        IntegrityKeyRegistration? pinKey = null;
+        if (documentSecurityAvailability is { ProtectedAvailable: true })
+        {
+            // BL-DOCSEC-01 DS-2a (§5.9.1): a deployment that offers Protected documents provisions and proves the organization's PIN-protection
+            // key at bootstrap, exactly as the row-integrity key (no fallback: a provider failure fails the bootstrap).
+            pinKey = await DocumentSecurity.DocumentPinKeys.ProvisionAndProveAsync(macProvider, request.OrganizationId, now, cancellationToken).ConfigureAwait(false);
+            scope.AddKeyRegistration(pinKey);
+        }
+
         scope.AddResource(new AuthorityResource
         {
             AuthorityResourceId = Guid.CreateVersion7(),
@@ -163,6 +172,11 @@ public sealed class OrganizationBootstrapService(IAuthorityStore store, IIntegri
         }
 
         SecurityCommandService.ApplyPlan(scope, state, command, plan, actor, commandRequest, cancellationToken);
+        if (pinKey is not null)
+        {
+            // AI review m-9 (deviation 7): the K_pin provisioning enters the G14 key inventory (non-secret body, never key material).
+            Journal.AuditJournal.Append(scope, state, DocumentSecurity.DocumentPinOperatorService.KeyProvisionedEvent, DocumentSecurity.DocumentPinKeys.InventoryBody(pinKey, "Bootstrap", correlationId), clock);
+        }
 
         // SpiceDB cursor marker for step 0 must exist before revision 1 can be projected; idempotent (MUST_NOT_MATCH existing marker).
         try

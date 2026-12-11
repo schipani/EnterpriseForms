@@ -138,6 +138,56 @@ public sealed class ImportIdentityMappingServiceTests
     }
 
     [Fact]
+    public async Task BlDocSec01APartialPackageIsApprovedOnlyWithTheAcknowledgementOfItsPublishedManifestDigest()
+    {
+        world.Store.ExportAuthorizations.Single().PublishedWithheldDocumentCount = 3;
+        var manifest = ImportWorld.Hex(manifestSha256);
+        Task<ImportIdentityMappingApproval> ApproveAsync(string? acknowledged) => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
+            Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)]) with { AcknowledgedPartialPackageManifestSha256Hex = acknowledged }, Guid.CreateVersion7(), ImportWorld.Ct);
+
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(null))).ErrorCode);
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(ImportWorld.RandomHex()))).ErrorCode);
+        Assert.Empty(world.Store.IdentityMappingApprovals);
+
+        var approved = await ApproveAsync(manifest);
+        Assert.Equal((3, manifest), (approved.SourceWithheldDocumentCount, approved.AcknowledgedPartialPackageManifestSha256Hex));
+        var persisted = Assert.Single(world.Store.IdentityMappingApprovals);
+        Assert.Equal((3, manifest), (persisted.SourceWithheldDocumentCount, ImportWorld.Hex(persisted.AcknowledgedPartialPackageManifestSha256!)));
+
+        // A complete package refuses an acknowledgement (only a partial package is acknowledged).
+        world.Store.ExportAuthorizations.Single().PublishedWithheldDocumentCount = 0;
+        Assert.Equal(ImportErrorCodes.ApprovalInvalid, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(manifest))).ErrorCode);
+    }
+
+    [Fact]
+    public async Task BlDocSec01AChallengedOnlyPartialPackageNeedsTheAcknowledgementOfItsPublishedManifestDigest()
+    {
+        // Owner decision C-255: nothing was withheld, but the export left challenged records out (the Authority's own count of the export).
+        var export = world.Store.ExportAuthorizations.Single();
+        export.PublishedWithheldDocumentCount = 0;
+        export.ExcludedChallengedRecordCount = 4;
+        var manifest = ImportWorld.Hex(manifestSha256);
+        Task<ImportIdentityMappingApproval> ApproveAsync(string? acknowledged, string? package = null) => Service.ApproveAsync(ImportWorld.Actor(world.Importer),
+            Approval(Guid.CreateVersion7(), [User(world.Other, source: sourceReader)]) with { AcknowledgedPartialPackageManifestSha256Hex = acknowledged, PackageManifestSha256Hex = package ?? manifest }, Guid.CreateVersion7(), ImportWorld.Ct);
+
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(null))).ErrorCode);
+        // The wrong digest: another acknowledged digest, or the right one acknowledged for a package digest the Authority did not publish.
+        Assert.Equal(ImportErrorCodes.PartialSourceNotAcknowledged, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(ImportWorld.RandomHex()))).ErrorCode);
+        var other = ImportWorld.RandomHex();
+        Assert.Equal(ImportIdentityMappingService.PackageNotRecognized, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(other, package: other))).ErrorCode);
+        Assert.Empty(world.Store.IdentityMappingApprovals);
+
+        var approved = await ApproveAsync(manifest);
+        Assert.Equal((0, 4, manifest), (approved.SourceWithheldDocumentCount, approved.SourceExcludedChallengedRecordCount, approved.AcknowledgedPartialPackageManifestSha256Hex));
+        var persisted = Assert.Single(world.Store.IdentityMappingApprovals);
+        Assert.Equal((0, 4, manifest), (persisted.SourceWithheldDocumentCount, persisted.SourceExcludedChallengedRecordCount, ImportWorld.Hex(persisted.AcknowledgedPartialPackageManifestSha256!)));
+
+        // A complete package (no withheld document, no excluded record) refuses an acknowledgement.
+        export.ExcludedChallengedRecordCount = 0;
+        Assert.Equal(ImportErrorCodes.ApprovalInvalid, (await Assert.ThrowsAsync<AuthorityException>(() => ApproveAsync(manifest))).ErrorCode);
+    }
+
+    [Fact]
     public async Task ApprovalNeedsStepUpAndRefusesForeignTargets()
     {
         var foreignUser = Guid.CreateVersion7();

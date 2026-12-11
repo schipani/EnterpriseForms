@@ -101,6 +101,14 @@ internal sealed class JournalVerificationWorld
         return added;
     }
 
+    /// <summary>Inserts a forged entry at the given revision outside the genuine range (as a hostile writer could) without moving the head.</summary>
+    public SecurityJournalEntry AppendForged(Guid org, string stream, long revision)
+    {
+        var entry = JournalChain.Append(Organizations[org], stream, revision, "TestEvent", new WorldBody("forged", revision), null, null, Clock);
+        Rows.Add(entry);
+        return entry;
+    }
+
     /// <summary>Delivers pending rows up to <paramref name="upTo"/> exactly as the unchanged delivery path would (archive append, then Anchored + receipt).</summary>
     public async Task DeliverAsync(Guid org, string stream, long upTo = long.MaxValue)
     {
@@ -224,8 +232,9 @@ internal sealed class InMemoryJournalVerificationReader(
                 return Task.FromResult<JournalStreamHead?>(null);
             }
 
-            var max = rows.Where(r => r.OrganizationId == organizationId && r.StreamName == streamName).Select(r => r.StreamRevision).DefaultIfEmpty(0).Max();
-            return Task.FromResult<JournalStreamHead?>(new JournalStreamHead(organizationId, streamName, streams[streamName].Revision, streams[streamName].Digest, max));
+            var revisions = rows.Where(r => r.OrganizationId == organizationId && r.StreamName == streamName).Select(r => r.StreamRevision).ToList();
+            var max = revisions.DefaultIfEmpty(0).Max();
+            return Task.FromResult<JournalStreamHead?>(new JournalStreamHead(organizationId, streamName, streams[streamName].Revision, streams[streamName].Digest, max, revisions.Count == 0 ? null : revisions.Min()));
         }
 
         public async Task<IReadOnlyList<JournalRowSnapshot>> ReadRowsAsync(Guid organizationId, string streamName, long fromRevision, long toRevision, int limit, CancellationToken cancellationToken)

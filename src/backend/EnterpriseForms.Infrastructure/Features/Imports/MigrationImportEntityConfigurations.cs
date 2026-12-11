@@ -22,6 +22,7 @@ public sealed class MigrationImportJobConfiguration : IEntityTypeConfiguration<M
         builder.Property(j => j.IdempotencyKeyDigest).HasMaxLength(64).IsFixedLength();
         builder.Property(j => j.PackageIntentName).HasMaxLength(40);
         builder.Property(j => j.PackageManifestSha256).HasMaxLength(64).IsFixedLength();
+        builder.Property(j => j.AcknowledgedPartialPackageManifestSha256Hex).HasMaxLength(64).IsFixedLength();
         builder.Property(j => j.IdentityMappingJson).HasColumnType("jsonb");
         builder.Property(j => j.IdentityMappingDigestHex).HasMaxLength(64).IsFixedLength();
         builder.Property(j => j.MigrationProgressJson).HasColumnType("jsonb");
@@ -42,6 +43,9 @@ public sealed class MigrationImportJobConfiguration : IEntityTypeConfiguration<M
                 + " AND package_record_count >= 0 AND package_history_revision_count >= 0 AND package_document_count >= 0 AND identity_claim_count >= 0"
                 + " AND imported_form_count >= 0 AND published_version_count >= 0 AND imported_record_count >= 0 AND imported_revision_count >= 0"
                 + " AND applied_owner_count >= 0 AND ignored_claim_count >= 0 AND failed_item_count >= 0 AND skipped_document_count >= 0");
+            // BL-DOCSEC-01 DS-2a review M1: a partial package's acknowledgement is its own manifest digest, and only a partial package has one.
+            t.HasCheckConstraint("ck_migration_import_jobs_withheld",
+                "withheld_document_count >= 0 AND (acknowledged_partial_package_manifest_sha256_hex IS NULL OR (withheld_document_count > 0 AND acknowledged_partial_package_manifest_sha256_hex = package_manifest_sha256))");
             t.HasCheckConstraint("ck_migration_import_jobs_code", "last_error_code IS NULL OR last_error_code ~ '^[A-Z0-9_]{1,64}$'");
             t.HasCheckConstraint("ck_migration_import_jobs_verified",
                 "migration_job_state IN ('Created','Failed','Cancelled') OR (source_organization_id IS NOT NULL AND package_manifest_sha256 IS NOT NULL AND package_intent_name IS NOT NULL)");

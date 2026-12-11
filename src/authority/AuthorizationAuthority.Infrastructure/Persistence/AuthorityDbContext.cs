@@ -205,6 +205,24 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     /// <summary>Phase C15 outstanding (OD-AI-1): organization and form record security minimums.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy> RecordSecurityPolicies => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordSecurityPolicy>();
 
+    /// <summary>BL-DOCSEC-01 DS-1: the organization document security policy and cut-over state (one row per organization; absent = default).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy> OrganizationDocumentSecurityPolicies => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy>();
+
+    /// <summary>BL-DOCSEC-01 DS-1: Authority-allocated attachment intents.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent> DocumentAttachmentIntents => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAttachmentIntent>();
+
+    /// <summary>BL-DOCSEC-01 DS-1: explicit document security registrations.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration> DocumentSecurityRegistrations => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityRegistration>();
+
+    /// <summary>BL-DOCSEC-01 DS-1: the legacy set written by the Phase 2 activation.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment> DocumentSecurityLegacyAttachments => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentSecurityLegacyAttachment>();
+
+    /// <summary>BL-DOCSEC-01 DS-2a: session-bound document unlocks (§5.10).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAccessUnlock> DocumentAccessUnlocks => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentAccessUnlock>();
+
+    /// <summary>BL-DOCSEC-01 DS-2a: durable PIN throttle counters (§5.4).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt> DocumentPinAttempts => Set<AuthorizationAuthority.Domain.Features.DocumentSecurity.DocumentPinAttempt>();
+
     /// <summary>Phase C15 outstanding (OD-AI-5): dual-control lost-passphrase recovery requests.</summary>
     public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest> RecordChallengeRecoveryRequests => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeRecoveryRequest>();
 

@@ -36,6 +36,7 @@ public sealed class ImportJobConfiguration : IEntityTypeConfiguration<ImportJob>
         builder.Property(j => j.JobLeaseOwnerText).HasMaxLength(64);
         builder.Property(j => j.LastErrorCode).HasMaxLength(64);
         builder.Property(j => j.StateReasonCode).HasMaxLength(64);
+        builder.Property(j => j.SourceManifestSha256Hex).HasMaxLength(64).IsFixedLength();
         builder.HasIndex(j => new { j.TenantId, j.RequestedByUserId, j.IdempotencyKeyDigest }).IsUnique().HasDatabaseName("uq_import_jobs_idempotency");
         builder.HasIndex(j => new { j.TenantId, j.RequestedByUserId, j.CreatedOn, j.ImportJobId }).IsDescending(false, false, true, true).HasDatabaseName("ix_import_jobs_requester");
         builder.HasIndex(j => new { j.ImportJobState, j.ExpiresOn }).HasDatabaseName("ix_import_jobs_state");
@@ -66,6 +67,9 @@ public sealed class ImportJobConfiguration : IEntityTypeConfiguration<ImportJob>
                 + " AND item_count >= 0 AND valid_item_count >= 0 AND error_item_count >= 0 AND excluded_item_count >= 0 AND document_entry_count >= 0"
                 + " AND committed_item_count >= 0 AND registered_only_item_count >= 0 AND not_started_item_count >= 0 AND rejected_document_count >= 0"
                 + " AND committed_document_version_count >= 0 AND consecutive_failure_count >= 0");
+            // BL-DOCSEC-01 DS-2a review M1: the archive source hints (withheld count and manifest digest; decisions use the verified archive and the Authority).
+            t.HasCheckConstraint("ck_import_jobs_source_withheld",
+                "source_withheld_document_count >= 0 AND (source_manifest_sha256_hex IS NULL OR source_manifest_sha256_hex ~ '^[0-9a-f]{64}$') AND (source_withheld_document_count = 0 OR source_manifest_sha256_hex IS NOT NULL)");
             t.HasCheckConstraint("ck_import_jobs_codes", "(last_error_code IS NULL OR last_error_code ~ '^[A-Z0-9_]{1,64}$') AND (state_reason_code IS NULL OR state_reason_code ~ '^[A-Z0-9_]{1,64}$')");
             // The Authority approval binds the dry-run, parts and seed digests, the mapping and the form version (WP-0 §3.4); the executable
             // and completed states exist only under an approval.

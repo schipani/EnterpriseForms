@@ -54,7 +54,7 @@ public static class ExportEndpoints
                 return TypedResults.Ok(response);
             })
             .WithName("GetExport")
-            .WithSummary("One of the caller's exports (ETag \"{id}:{revision}\"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND.")
+            .WithSummary("One of the caller's exports (ETag \"{id}:{revision}\"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. withheldDocumentCount, withheldDocuments (at most 500, withheldDocumentsTruncated when there are more) and fullFidelity are non-authoritative display hints of the business runtime: the signed manifest (withheldDocuments, fidelity; re-verified by the Authority before signing) is authoritative, and a download refuses a job whose hint differs from it.")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         exports.MapPost("/{exportJobId:guid}/advance", static async Task<Ok<ExportJobResponse>> (Guid exportJobId, AdvanceExportRequest request, HttpContext http, ExportGenerationService service, CancellationToken cancellationToken) =>
@@ -154,7 +154,7 @@ public static class ExportEndpoints
                 return TypedResults.Ok(await handlers.ListAsync(Context(http), cursor, cancellationToken).ConfigureAwait(false));
             })
             .WithName("ListMyExportJobs")
-            .WithSummary("The caller's own exports, newest first (keyset, 25 per page).");
+            .WithSummary("The caller's own exports, newest first (keyset, 25 per page). Each carries withheldDocumentCount and fullFidelity (non-authoritative display hints; the signed manifest is authoritative), never the withheld list (GET /api/v1/exports/{id} returns it).");
 
         // Phase C17 (OD-AI-15): data-governance grants of the FullTenantAuthorized and MigrationPackage intents (decisions are the Authority's).
         var grants = endpoints.MapGroup(ApiVersions.V1Prefix + "/data-governance-grants").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);

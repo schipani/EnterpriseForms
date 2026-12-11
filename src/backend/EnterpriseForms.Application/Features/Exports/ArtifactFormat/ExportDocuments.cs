@@ -17,13 +17,21 @@ public sealed record ExportRecordValueV1(
     Guid? FieldOptionId,
     string? OptionLabel);
 
-/// <summary>An exported document version of a record entry.</summary>
-public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string EntryName, string ContentType, long ByteLength, string Sha256, bool RetainedVersion);
+/// <summary>
+/// An exported document version of a record entry. BL-DOCSEC-01 DS-2a WP-D review M1: <paramref name="RemovedFromHead"/> is true for a
+/// version of an attachment no longer on the record's exported head (governance packages only; written only when true, so every other
+/// entry keeps its earlier bytes). An importer never makes such a version a live attachment of the imported record.
+/// </summary>
+public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string EntryName, string ContentType, long ByteLength, string Sha256, bool RetainedVersion,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? RemovedFromHead = null);
 
 /// <summary>
 /// <c>records/{formRecordId}.json</c> (WP-0 §3.1): the record header, form version, content revision and committed operation, the authorized
 /// typed values keyed by field and group occurrence, option ids with the published labels, the authorized child links and the exported
-/// document versions. A partial projection carries no lifecycle status and no repeating-section values.
+/// document versions. A partial projection carries no lifecycle status and no repeating-section values. BL-DOCSEC-01 DS-2a:
+/// <c>withheldDocumentCount</c> is the number of this record's document versions the export withheld (listed in the manifest's
+/// <c>withheldDocuments</c>); it is written only when non-zero, so a record with nothing withheld keeps its earlier bytes, and a record that
+/// carries it never claims its documents are complete (<c>projection</c> describes the field values only).
 /// </summary>
 public sealed record ExportRecordEntryV1(
     int SchemaVersion,
@@ -41,7 +49,8 @@ public sealed record ExportRecordEntryV1(
     IReadOnlyList<ExportRecordDocumentV1> Documents,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? OwnerClaim = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportPrincipalClaimV1? CreatedByClaim = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportParentLinkV1? ParentLink = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportParentLinkV1? ParentLink = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int WithheldDocumentCount = 0);
 
 /// <summary>Phase C17 (format §5): a principal reference as a <b>claim</b> of the source organization; it confers nothing anywhere.</summary>
 public sealed record ExportPrincipalClaimV1(string PrincipalKind, Guid SourcePrincipalId);
@@ -108,7 +117,10 @@ public sealed record ExportTeamClaimV1(Guid SourceTeamId, string TeamNameClaim);
 /// <summary>A field label as the record's layout shows it (designer metadata, never a value).</summary>
 public sealed record ExportIndexFieldLabelV1(Guid FieldDefinitionId, string FieldLabel);
 
-/// <summary>What one processed record contributes to the manifest and layouts (kept encrypted inside the artifact, never delivered).</summary>
+/// <summary>
+/// What one processed record contributes to the manifest and layouts (kept encrypted inside the artifact, never delivered).
+/// BL-DOCSEC-01 DS-2a: <c>WithheldDocuments</c> lists the record's document versions the Authority's release decision withheld (null when none).
+/// </summary>
 public sealed record ExportIndexRecordV1(
     Guid FormRecordId,
     Guid FormDefinitionId,
@@ -125,7 +137,8 @@ public sealed record ExportIndexRecordV1(
     IReadOnlyList<ExportManifestEntryV1> Entries,
     IReadOnlyList<ExportIndexFieldLabelV1> FieldLabels,
     IReadOnlyList<ExportManifestHistoryRevisionV3>? Histories = null,
-    IReadOnlyList<ExportPrincipalClaimV1>? Principals = null);
+    IReadOnlyList<ExportPrincipalClaimV1>? Principals = null,
+    IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null);
 
 /// <summary>The step index entry (<c>_index/{n}.json</c>) of one advance step.</summary>
 public sealed record ExportStepIndexV1(int SchemaVersion, IReadOnlyList<ExportIndexRecordV1> Records);

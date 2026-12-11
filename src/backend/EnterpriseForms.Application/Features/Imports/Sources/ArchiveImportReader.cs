@@ -153,6 +153,8 @@ public static partial class ArchiveImportReader
             }
         }
 
+        // BL-DOCSEC-01 DS-2a review M1: the signed manifest's withheld document versions (shape checked by the strict parser), per record.
+        var withheldByRecord = (manifest.WithheldDocuments ?? []).GroupBy(w => w.FormRecordId).ToDictionary(g => g.Key, g => g.Count());
         var byName = entries.ToDictionary(e => e.Name, StringComparer.Ordinal);
         var claimedDocuments = new HashSet<string>(StringComparer.Ordinal);
         var rowOf = new Dictionary<Guid, int>();
@@ -175,7 +177,8 @@ public static partial class ArchiveImportReader
                 throw Invalid("a record entry is not a well-formed export record", zip.Index, rowNumber);
             }
 
-            var record = BuildRecord(entry, manifestRecords[recordId], manifestDocuments, byName, listed, claimedDocuments, limits, zip.Index, rowNumber, parentId is { } p ? rowOf[p] : null);
+            var record = BuildRecord(entry, manifestRecords[recordId], manifestDocuments, byName, listed, claimedDocuments, limits, zip.Index, rowNumber, parentId is { } p ? rowOf[p] : null,
+                withheldByRecord.GetValueOrDefault(recordId));
             totalDocuments += record.Documents.Count;
             if (totalDocuments > limits.MaximumDocumentEntries)
             {
@@ -203,7 +206,8 @@ public static partial class ArchiveImportReader
         }
 
         return new ImportParsedSource(ImportSourceFormats.JsonArchive, 0, [], result,
-            new ImportArchiveStatement(statement.OrganizationId, statement.ExportJobId, statement.ExportAuthorizationId, statement.RequestedByUserId, statement.ManifestSha256, statement.PublishedOn));
+            new ImportArchiveStatement(statement.OrganizationId, statement.ExportJobId, statement.ExportAuthorizationId, statement.RequestedByUserId, statement.ManifestSha256, statement.PublishedOn,
+                manifest.WithheldDocuments?.Count ?? 0));
     }
 
     // ---------------------------------------------------------------- container
@@ -747,13 +751,20 @@ public static partial class ArchiveImportReader
         ImportSourceLimits limits,
         int index,
         int rowNumber,
-        int? parentRow)
+        int? parentRow,
+        int withheldDocumentCount)
     {
         if (entry.SchemaVersion != 1 || entry.FormRecordId != listed.FormRecordId || entry.FormDefinitionId != listed.FormDefinitionId || entry.FormVersionId != listed.FormVersionId
             || entry.ContentRevision != listed.ContentRevision || entry.CommittedOperationId != listed.CommittedOperationId || !entry.ChildFormRecordIds.SequenceEqual(listed.ChildFormRecordIds)
             || entry.Projection is not (CompleteProjection or PartialProjection))
         {
             throw Invalid("a record entry does not match its manifest record", index, rowNumber);
+        }
+
+        // BL-DOCSEC-01 DS-2a review m2/M1: the record entry's withheld count is the signed manifest's (both absent when nothing was withheld).
+        if (entry.WithheldDocumentCount != withheldDocumentCount)
+        {
+            throw Invalid("a record entry's withheld document count does not match the manifest", index, rowNumber);
         }
 
         if (!entry.Values.Select(v => v.ItemId).ToHashSet().SetEquals(listed.Items.Select(i => i.ItemId)))
@@ -814,7 +825,8 @@ public static partial class ArchiveImportReader
             throw Invalid("a record's documents do not match the manifest record", index, rowNumber);
         }
 
-        return new ImportSourceRecord(rowNumber, entry.FormRecordId.ToString("D"), entry.FormDefinitionId, parentRow, null, values, groups, documents, [], entry.Projection != CompleteProjection);
+        return new ImportSourceRecord(rowNumber, entry.FormRecordId.ToString("D"), entry.FormDefinitionId, parentRow, null, values, groups, documents, [], entry.Projection != CompleteProjection,
+            withheldDocumentCount);
     }
 
     /// <summary>One value per field in first-appearance order: option rows aggregate into a list of option ids; a scalar appears once.</summary>

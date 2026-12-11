@@ -244,6 +244,8 @@ public sealed class SecurityJournalEntryConfiguration : IEntityTypeConfiguration
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_journal_digest_length", "octet_length(journal_event_digest) = 32");
+            // DS-2a (M-2 owner-approved fix): a journal entry has a revision from 1; revision 0 is never genuine and would sit outside the verified 1..head range.
+            t.HasCheckConstraint("ck_journal_revision_positive", "journal_stream_revision > 0");
             t.HasCheckConstraint("ck_journal_archive_state", "archive_delivery_state IN ('Pending','Anchored','VerificationFailed')");
         });
     }
@@ -391,6 +393,8 @@ public sealed class RecordManifestLeafConfiguration : IEntityTypeConfiguration<R
         builder.HasIndex(e => new { e.RecordManifestCommitId, e.ManifestItemKey }).IsUnique().HasDatabaseName("uq_manifest_leaf_key");
         builder.HasIndex(e => new { e.RecordManifestCommitId, e.ManifestLeafPosition }).IsUnique().HasDatabaseName("uq_manifest_leaf_position");
         builder.HasIndex(e => e.ManifestItemId).HasDatabaseName("ix_manifest_leaf_item"); // R-53: the "accepted before" reuse check
+        // BL-DOCSEC-01 DS-2a WP-D (review M3): the retained-version inventory reads only the attachment leaves of a record's commits.
+        builder.HasIndex(e => e.RecordManifestCommitId).HasFilter("manifest_item_kind_code = 5").HasDatabaseName("ix_manifest_leaf_attachment");
         builder.HasOne<RecordManifestCommit>().WithMany().HasForeignKey(e => e.RecordManifestCommitId).HasConstraintName("fk_manifest_leaf_commit");
         builder.ToTable(t =>
         {
@@ -423,7 +427,11 @@ public sealed class IntegrityKeyRegistrationConfiguration : IEntityTypeConfigura
         builder.Property(e => e.KeyPurposeName).HasMaxLength(60);
         builder.Property(e => e.ProviderName).HasMaxLength(40);
         builder.Property(e => e.ProviderKeyName).HasMaxLength(200);
+        builder.Property(e => e.ProviderKeyVersionReference).HasMaxLength(200); // BL-DOCSEC-01 DS-2a (§5.9.4)
         builder.HasIndex(e => new { e.OrganizationId, e.KeyPurposeName }).IsUnique().HasDatabaseName("uq_integrity_key_org_purpose");
+        // BL-DOCSEC-01 DS-2a AI review m-3: the key check of the proven key version (both or neither).
+        builder.ToTable(t => t.HasCheckConstraint("ck_integrity_key_check",
+            "(key_check_mac IS NULL AND key_check_key_version IS NULL) OR (octet_length(key_check_mac) = 32 AND key_check_key_version >= 1)"));
         builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_integrity_key_org");
     }
 }
@@ -563,6 +571,10 @@ public sealed class FormVersionPublicationConfiguration : IEntityTypeConfigurati
             t.HasCheckConstraint("ck_form_version_publication_number", "form_version_number >= 1");
             t.HasCheckConstraint("ck_form_version_publication_digest", "octet_length(layout_digest) = 32");
             t.HasCheckConstraint("ck_form_version_publication_resolution", "(publication_state_name = 'Pending') = (resolved_by_security_command_id IS NULL AND resolved_on IS NULL)");
+            // BL-DOCSEC-01 DS-1 (§9.2): the loosening confirmation is a 32-byte manifest digest with its baseline version, or neither.
+            t.HasCheckConstraint("ck_form_version_publication_document_security",
+                "(document_security_confirmation_digest IS NULL AND document_security_baseline_version_number IS NULL)"
+                + " OR (octet_length(document_security_confirmation_digest) = 32 AND document_security_baseline_version_number >= 0)");
         });
     }
 }

@@ -128,6 +128,7 @@ public static class OrganizationEndpoints
         // unchanged) and the organization catalogue policies, list dependencies and affinities are mapped by CatalogueEndpoints.
         endpoints.MapCatalogueEndpoints();
         OrganizationRecordSecurityEndpoints.MapOrganizationRecordSecurityEndpoints(endpoints); // Phase C15 outstanding (OD-AI-1)
+        OrganizationDocumentSecurityEndpoints.MapOrganizationDocumentSecurityEndpoints(endpoints); // BL-DOCSEC-01 DS-1 (§9.4)
 
         var policy = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization/security-policy").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
         policy.MapGet("/", static async Task<Ok<OrganizationSecurityPolicyResponse>> (HttpContext http, SecurityPolicyHandlers handlers, CancellationToken cancellationToken) =>

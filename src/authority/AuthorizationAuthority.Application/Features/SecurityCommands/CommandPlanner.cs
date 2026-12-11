@@ -89,6 +89,14 @@ public sealed class CommandPlan
 
     public string NormalizedPayloadJson { get; set; } = "{}";
 
+    /// <summary>BL-DOCSEC-01 DS-1: the organization document security policy row this command writes (stamped with the command when applied).</summary>
+    public Domain.Features.DocumentSecurity.OrganizationDocumentSecurityPolicy? DocumentSecurityPolicy { get; set; }
+
+    public bool DocumentSecurityPolicyIsNew { get; set; }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: an owner PIN command's registration change and unlock revocations (applied in the command's transaction).</summary>
+    public DocumentPinPlanChange? DocumentPinChange { get; set; }
+
     /// <summary>
     /// C8 M4 (AC-8.1): when set, replaces the request's free-text change reason on the journaled command. Security Auditor
     /// commands record only their structured reason code there, whatever the caller sent as <c>change_reason</c>.
@@ -167,12 +175,16 @@ public static partial class CommandPlanner
         FieldSearchApprovalGate? approvalGate = null,
         DateTimeOffset? now = null,
         FormPublicationAbandonmentVerifier? abandonmentVerifier = null,
-        HumanCommandStepUpGate? humanCommandGate = null)
+        HumanCommandStepUpGate? humanCommandGate = null,
+        DocumentSecurity.DocumentSecurityAvailability? documentSecurityAvailability = null,
+        DocumentSecurity.DocumentPinCrypto? documentPinCrypto = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var at = now ?? DateTimeOffset.UtcNow;
         var gate = approvalGate ?? FieldSearchApprovalGate.Unavailable;
         var humanGate = humanCommandGate ?? HumanCommandStepUpGate.Unavailable;
+        // BL-DOCSEC-01 DS-2a: the deployment's availability narrowed to the organization (Protected only once its K_pin is proven).
+        var availability = await DocumentSecurity.DocumentPinKeys.AvailabilityAsync(scope, organizationId, documentSecurityAvailability ?? DocumentSecurity.DocumentSecurityAvailability.SecuredOnly, cancellationToken).ConfigureAwait(false);
         var plan = request.CommandKind switch
         {
             SecurityCommandKind.RegisterTeam => await RegisterTeamAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
@@ -189,9 +201,9 @@ public static partial class CommandPlanner
             SecurityCommandKind.PublishFormSecurityRevision => await PublishFormSecurityRevisionAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateMandatoryPolicy => await UpdateMandatoryPolicyAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.ReclassifyField => await ReclassifyFieldAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
-            SecurityCommandKind.RegisterPublishedFormVersion => await RegisterPublishedFormVersionAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, cancellationToken).ConfigureAwait(false),
-            SecurityCommandKind.PrepareFormVersionPublication => await PrepareFormVersionPublicationAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
-            SecurityCommandKind.ResolveFormVersionPublication => await ResolveFormVersionPublicationAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, abandonmentVerifier ?? FormPublicationAbandonmentVerifier.Unconfigured, at, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.RegisterPublishedFormVersion => await RegisterPublishedFormVersionAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, availability, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.PrepareFormVersionPublication => await PrepareFormVersionPublicationAsync(scope, organizationId, actor, request, graph, gate, availability, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.ResolveFormVersionPublication => await ResolveFormVersionPublicationAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, abandonmentVerifier ?? FormPublicationAbandonmentVerifier.Unconfigured, at, availability, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.ApproveFieldSearch => await ApproveFieldSearchAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.WithdrawFieldSearch => await WithdrawFieldSearchAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateFieldSearchers => await UpdateFieldSearchersAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
@@ -209,6 +221,9 @@ public static partial class CommandPlanner
             SecurityCommandKind.EnableIdentityBinding => await MembershipStateAsync(scope, organizationId, actor, request, graph, gate, at, enable: true, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RequestOrganizationMembership => await RequestMembershipAsync(scope, organizationId, actor, request, graph, gate, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.CancelOrganizationMembershipRequest => await CancelMembershipRequestAsync(scope, organizationId, actor, request, graph, gate, at, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.UpdateDocumentSecurityPolicy => await UpdateDocumentSecurityPolicyAsync(scope, organizationId, actor, request, graph, humanGate, availability, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.ProtectDocument or SecurityCommandKind.ChangeDocumentPin or SecurityCommandKind.UnprotectDocument or SecurityCommandKind.ReadmitDocumentPinUser
+                => await DocumentPinCommandAsync(scope, organizationId, actor, request, graph, humanGate, availability, documentPinCrypto, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.ReplaceOrganizationMembershipRequest => await ReplaceMembershipRequestAsync(scope, organizationId, actor, request, graph, gate, at, cancellationToken).ConfigureAwait(false),
             _ => throw new AuthorityException(AuthorityErrorCodes.CommandKindNotImplemented, 422, false, $"command kind {request.CommandKind} is not implemented in Stage A"),
         };

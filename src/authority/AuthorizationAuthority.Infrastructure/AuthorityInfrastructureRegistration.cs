@@ -111,6 +111,10 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.RecordSecurityHistoryService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.MyAccessService>();
         services.AddSingleton<AuthorizationAuthority.Application.Features.Sharing.OwnedRecordsService>();
+        // BL-DOCSEC-01 DS-2a: Secured and Protected in this deployment (Sealed unavailable); a fixed value, never configuration. Protected is
+        // offered to an organization only once its document-pin-verifier-v1 key is proven (DocumentPinKeys.AvailabilityAsync).
+        services.TryAddSingleton(AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityAvailability.ProtectedDeployment);
+        services.AddSingleton<AuthorizationAuthority.Application.Features.DocumentSecurity.DocumentSecurityEnforcementService>();
         services.AddSingleton<ContentService>();
         services.AddSingleton<ProjectionProcessor>();
         services.AddSingleton<ArchiveProcessor>();
@@ -139,6 +143,10 @@ public static class AuthorityInfrastructureRegistration
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOnboarding.OrganizationDirectoryService>();
         // C17: organization offboarding (Authority-held state machine; deletion deadlines from the API host's configuration, none assumed here).
         services.TryAddSingleton(new AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingOptions());
+        // BL-DOCSEC-01 DS-2a (C-255, review B1): the export evidence port the offboarding service and the retention purge engine share, over the
+        // Authority's published document inventory (WP-D). Both ports are required: no unwired fallback.
+        services.TryAddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingRetainedVersionEvidence, AuthorizationAuthority.Application.Features.OrganizationOffboarding.StoreOffboardingRetainedVersionEvidence>();
+        services.TryAddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingExportEvidence>(sp => new AuthorizationAuthority.Application.Features.OrganizationOffboarding.AuthorityOffboardingExportEvidence(sp.GetRequiredService<AuthorizationAuthority.Application.Features.OrganizationOffboarding.IOffboardingRetainedVersionEvidence>()));
         services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationOffboarding.OrganizationOffboardingService>();
         return services;
     }

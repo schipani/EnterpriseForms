@@ -265,7 +265,9 @@ public sealed record OptionListItemChange(Guid? OptionListItemId, string OptionK
 
 public sealed record SaveDraftRequest(long ExpectedDraftRevision, string LayoutJson);
 
-public sealed record PublishFormRequest(long ExpectedDraftRevision, int ExpectedCurrentVersionNumber, string ChangeReason);
+/// <remarks>BL-DOCSEC-01 DS-1 (§9.2): <c>UseDevelopmentStepUp</c> supplies step-up evidence, which the Authority requires at Prepare when the
+/// version loosens a File field's document-security settings; it is omitted from the Authority payload otherwise.</remarks>
+public sealed record PublishFormRequest(long ExpectedDraftRevision, int ExpectedCurrentVersionNumber, string ChangeReason, bool UseDevelopmentStepUp = false);
 
 public sealed record RestoreVersionRequest(Guid FromFormVersionId);
 
@@ -524,14 +526,48 @@ public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<Aud
 /// different current edit layout is 409 EDIT_LAYOUT_CHANGED. A client that omits it is checked against the current edit layout's policy
 /// without stale-layout detection (compatibility exception).
 /// </summary>
-public sealed record BeginUploadRequest(Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long SizeBytes, Guid? ReplacesFileAttachmentId = null, Guid? ExpectedLayoutVersionId = null);
+/// <remarks>BL-DOCSEC-01 DS-1: <c>RequestedDocumentSecurityLevel</c> (optional) is the level asked for; null means the field's effective
+/// default (new documents) or the document's current level (replacements). Only Secured is available in DS-1; the Authority refuses
+/// Protected and Sealed with DOCUMENT_SECURITY_LEVEL_UNAVAILABLE.</remarks>
+public sealed record BeginUploadRequest(Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long SizeBytes, Guid? ReplacesFileAttachmentId = null, Guid? ExpectedLayoutVersionId = null, string? RequestedDocumentSecurityLevel = null);
 
-public sealed record UploadSessionResponse(Guid UploadSessionId, Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, long DeclaredSizeBytes, int ChunkSizeBytes, int ExpectedChunkCount, IReadOnlyList<int> ReceivedChunkIndexes, long ReceivedBytes, string SessionState, string? FailureReasonCode, string ProcessingStage, DateTimeOffset SessionExpiresOn, Guid? FileAttachmentId, int? VersionNumber, string? ScanVerdict);
+public sealed record UploadSessionResponse(Guid UploadSessionId, Guid FormRecordId, Guid FieldDefinitionId, string OriginalFileName, long DeclaredSizeBytes, int ChunkSizeBytes, int ExpectedChunkCount, IReadOnlyList<int> ReceivedChunkIndexes, long ReceivedBytes, string SessionState, string? FailureReasonCode, string ProcessingStage, DateTimeOffset SessionExpiresOn, Guid? FileAttachmentId, int? VersionNumber, string? ScanVerdict)
+{
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§5.2): the Authority's one-time content token of this session's document intent, present only in the response
+    /// of the Begin call that registered it (never on a replayed Begin or any later read). The browser keeps it in memory only and returns
+    /// it with the SHA-256 of the exact uploaded bytes to <c>/content-binding</c>. It is never stored or logged by the server.
+    /// </summary>
+    public string? DocumentIntentToken { get; init; }
+
+    /// <summary>BL-DOCSEC-01 DS-1: true once the content digest is bound to the session's intent (or the intent was bound at registration).</summary>
+    public bool? DocumentContentBound { get; init; }
+
+    /// <summary>BL-DOCSEC-01 DS-1: the level the Authority recorded for this session's intent (a hint; the Authority is authoritative).</summary>
+    public string? DocumentSecurityLevel { get; init; }
+
+    public override string ToString() => $"UploadSessionResponse {{ UploadSessionId = {UploadSessionId}, SessionState = {SessionState}, DocumentIntentToken = {(DocumentIntentToken is null ? "null" : "[redacted]")} }}";
+}
+
+/// <summary>
+/// BL-DOCSEC-01 DS-1 (§5.2 step 4): binds the SHA-256 of the exact bytes the browser sent to the session's Authority intent, with the
+/// token from Begin. Sent when the last chunk is acknowledged and before Complete. The token is never stored or logged.
+/// </summary>
+public sealed record BindUploadContentRequest(string DocumentIntentToken, string ContentSha256Hex)
+{
+    public override string ToString() => $"BindUploadContentRequest {{ DocumentIntentToken = [redacted], ContentSha256Hex = {ContentSha256Hex} }}";
+}
 
 public sealed record UploadChunkReceiptResponse(Guid UploadSessionId, int ChunkIndex, long ReceivedBytes, IReadOnlyList<int> ReceivedChunkIndexes, bool Complete);
 
 public sealed record DocumentSummaryResponse(Guid FileAttachmentId, Guid FieldDefinitionId, string OriginalFileName, int CurrentVersionNumber, string DetectedContentType, long PlaintextSizeBytes, string ScanVerdict, string AttachmentLifecycleState, DateTimeOffset UploadedOn, Guid UploadedByUserId, bool InAcceptedManifest)
 {
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1: the document security level from the Authority's verified projection, present only for an authorized
+    /// attachment (null when the Authority did not report one).
+    /// </summary>
+    public string? DocumentSecurityLevel { get; init; }
+
     /// <summary>Phase C16 (OD-AI-9): this version's ciphertext was deleted by an approved retention purge (no download; not an integrity failure).</summary>
     public bool IsDisposedByRetention { get; init; }
 }

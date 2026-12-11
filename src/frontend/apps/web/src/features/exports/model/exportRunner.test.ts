@@ -45,6 +45,9 @@ function job(state: string, revision: number, overrides: Partial<ExportJobRespon
     lossy: false,
     recordHistoryIncluded: false,
     excludedChallengedRecordCount: 0,
+    withheldDocumentCount: 0,
+    fullFidelity: false,
+    withheldDocumentsTruncated: false,
     ...overrides,
   };
 }

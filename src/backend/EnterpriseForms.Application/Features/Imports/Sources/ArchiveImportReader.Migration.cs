@@ -36,7 +36,8 @@ public static partial class ArchiveImportReader
         MaxDepth = 64,
     };
 
-    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount);
+    private sealed record MigrationManifestGovernance(Guid? TargetOrganizationId, Guid? TargetApprovedByUserId, bool RecordHistoryIncluded, int ExcludedChallengedRecordCount,
+        bool? RetainedVersionsComplete = null);
 
     private sealed record MigrationManifestVersion(Guid FormVersionId, int VersionNumber, string EntryName, string? LayoutDigest);
 
@@ -62,7 +63,9 @@ public static partial class ArchiveImportReader
         MigrationManifestGovernance? Governance,
         IReadOnlyList<MigrationManifestDefinition>? Definitions,
         IReadOnlyList<MigrationManifestHistory>? Histories,
-        string? IdentitiesEntryName);
+        string? IdentitiesEntryName,
+        IReadOnlyList<ExportManifestWithheldDocumentV1>? WithheldDocuments = null,
+        string? Fidelity = null);
 
     public static async Task<MigrationPackage> ReadMigrationPackageAsync(
         IImportSourceBytes source,
@@ -110,6 +113,28 @@ public static partial class ArchiveImportReader
         {
             throw Invalid("the manifest does not belong to the signed statement", manifestEntry.Index);
         }
+
+        // BL-DOCSEC-01 DS-2a review M1: the withheld document versions (Protected content withheld, its level kept) are read, not ignored, with
+        // the same shape rules as the strict C12 reader (listed once, of a listed record, disjoint from the included documents, labelled partial
+        // exactly when present).
+        try
+        {
+            ExportManifestJsonV1.RequireWithheldShape(manifest.WithheldDocuments, manifest.Fidelity, manifest.Records.Select(r => r.FormRecordId),
+                manifest.Documents.Select(d => (d.FormRecordId, d.FileAttachmentId)));
+        }
+        catch (IntegrityFormatException)
+        {
+            throw Invalid("the manifest's withheld documents are not well formed", manifestEntry.Index);
+        }
+
+        // WP-D review M1: a document head disposition is absent or RemovedFromHead (the only value schema 3 defines).
+        if (manifest.Documents.Select(d => d.HeadDisposition).Concat((manifest.WithheldDocuments ?? []).Select(w => w.HeadDisposition))
+            .Any(h => h is not null && h != ExportManifestJsonV1.HeadDispositionRemovedFromHead))
+        {
+            throw Invalid("the manifest's document head dispositions are not well formed", manifestEntry.Index);
+        }
+
+        var withheldByRecord = (manifest.WithheldDocuments ?? []).GroupBy(w => w.FormRecordId).ToDictionary(g => g.Key, g => g.Count());
 
         // 4. Organization binding (OD-AI-15).
         var governance = manifest.Governance;
@@ -239,6 +264,12 @@ public static partial class ArchiveImportReader
                 throw Invalid("a record entry does not match its manifest record", rowNumber: rowNumber);
             }
 
+            // BL-DOCSEC-01 DS-2a review m2/M1: the record entry's withheld count is the signed manifest's.
+            if (current.WithheldDocumentCount != withheldByRecord.GetValueOrDefault(recordId))
+            {
+                throw Invalid("a record entry's withheld document count does not match the manifest", rowNumber: rowNumber);
+            }
+
             var history = new List<MigrationRecordEntry>();
             if (histories.TryGetValue(recordId, out var listedHistory))
             {
@@ -317,13 +348,17 @@ public static partial class ArchiveImportReader
                 if (zip is null || listedDocument.FormRecordId != record.Current.FormRecordId || !reference.EntryName.StartsWith(expectedPrefix, StringComparison.Ordinal)
                     || zip.Kind != EntryKind.Document || zip.Size != listedDocument.ByteLength
                     || listed[zip.Name].Sha256 != listedDocument.Sha256 || reference.Sha256 != listedDocument.Sha256 || reference.ByteLength != listedDocument.ByteLength
-                    || reference.EntryName is null)
+                    || reference.EntryName is null
+                    || (reference.RemovedFromHead == true) != (listedDocument.HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead)
+                    || reference.RemovedFromHead == false)
                 {
+                    // WP-D review M1: a record entry's removed-from-head flag must equal the signed manifest's head disposition (and is
+                    // written only as true), so an unsigned entry can neither hide a removed version nor make a live one look removed.
                     throw Invalid("a record's document does not match the manifest", zip?.Index, records.IndexOf(record) + 1);
                 }
 
                 var version = new MigrationDocumentVersion(reference.FileAttachmentId, reference.VersionNumber, reference.FieldDefinitionId, reference.EntryName![expectedPrefix.Length..],
-                    listedDocument.ContentType, listedDocument.Sha256, listedDocument.ByteLength, zip.DataOffset, zip.Index);
+                    listedDocument.ContentType, listedDocument.Sha256, listedDocument.ByteLength, zip.DataOffset, zip.Index, listedDocument.HeadDisposition);
                 if (documents.TryGetValue((reference.FileAttachmentId, reference.VersionNumber), out var known) && known.FieldDefinitionId != version.FieldDefinitionId)
                 {
                     throw Invalid("a document version is referenced with two fields", zip.Index);
@@ -357,7 +392,7 @@ public static partial class ArchiveImportReader
         }
 
         return new MigrationPackage(statement, governance.TargetOrganizationId, governance.TargetApprovedByUserId, forms, versions, records, identities, manifest.Documents.Count, documents,
-            governance.ExcludedChallengedRecordCount);
+            governance.ExcludedChallengedRecordCount, manifest.WithheldDocuments ?? [], governance.RetainedVersionsComplete == true);
     }
 
     private static (EntryKind Kind, Guid? EntityId, int? VersionNumber)? ClassifyMigration(string name)

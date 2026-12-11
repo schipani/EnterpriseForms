@@ -14,6 +14,7 @@ using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Documents;
 using EnterpriseForms.Domain.Features.Imports;
+using EnterpriseForms.Integrity.Exports;
 
 namespace EnterpriseForms.Application.Features.Imports.Migration;
 
@@ -37,6 +38,18 @@ public static class MigrationImportErrorCodes
     public const string DocumentRefused = "MIGRATION_IMPORT_DOCUMENT_REFUSED";
     public const string DocumentRejected = "MIGRATION_IMPORT_DOCUMENT_REJECTED";
     public const string LifecycleRefused = "MIGRATION_IMPORT_LIFECYCLE_REFUSED";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a review M1: the package withheld document versions of this record (Protected content; the level is kept in the
+    /// manifest). Reported per record; the record imports without them and its documents are not complete.
+    /// </summary>
+    public const string DocumentsWithheld = "MIGRATION_IMPORT_DOCUMENTS_WITHHELD";
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D review M1: the package carries versions of a document that was removed from the source record (soft-deleted or
+    /// unlinked) before the export; they are kept in the package as evidence and not imported as a live document of the record.
+    /// </summary>
+    public const string DocumentRemovedFromHead = "MIGRATION_IMPORT_DOCUMENT_REMOVED_FROM_HEAD";
 }
 
 /// <summary>
@@ -195,7 +208,12 @@ public sealed class MigrationImportService(
             tracked.PackageDocumentCount = package.Documents.Count;
             var claims = MigrationImportRules.Claims(package);
             tracked.IdentityClaimCount = claims.Count;
-            tracked.MigrationProgressJson = new MigrationImportProgress { ExcludedChallengedRecordCount = package.ExcludedChallengedRecordCount }.Serialize();
+            tracked.WithheldDocumentCount = package.WithheldDocumentCount;
+            tracked.MigrationProgressJson = new MigrationImportProgress
+            {
+                ExcludedChallengedRecordCount = package.ExcludedChallengedRecordCount,
+                WithheldDocumentsByRecord = (package.WithheldDocuments ?? []).GroupBy(w => w.FormRecordId).ToDictionary(g => g.Key, g => g.Count()),
+            }.Serialize();
             if (claims.Count == 0)
             {
                 // Nothing to map: the (empty) mapping is saved and still needs the step-up approval before execution.
@@ -206,7 +224,7 @@ public sealed class MigrationImportService(
 
             Transition(tracked, MigrationImportJobStates.Verified, null);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.MigrationImportVerified, "migration package verified (signature, manifest, entries, organization binding)", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
-                metadata: new { migrationImportJobId = jobId, sourceOrganizationId = package.SourceOrganizationId, crossOrganization = tracked.IsCrossOrganization, packageIntent = package.Statement.Intent, manifestSha256 = package.Statement.ManifestSha256, formCount = package.Forms.Count, recordCount = package.Records.Count });
+                metadata: new { migrationImportJobId = jobId, sourceOrganizationId = package.SourceOrganizationId, crossOrganization = tracked.IsCrossOrganization, packageIntent = package.Statement.Intent, manifestSha256 = package.Statement.ManifestSha256, formCount = package.Forms.Count, recordCount = package.Records.Count, withheldDocumentCount = package.WithheldDocumentCount, excludedChallengedRecordCount = package.ExcludedChallengedRecordCount });
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return await ResponseAsync(tracked, cancellationToken).ConfigureAwait(false);
         }
@@ -280,6 +298,7 @@ public sealed class MigrationImportService(
         tracked.IdentityMappingDigestHex = MigrationImportRules.MappingDigest(jobId, mapping);
         tracked.IdentityMappingApprovedOn = null;
         tracked.IdentityMappingApprovedByUserId = null;
+        tracked.AcknowledgedPartialPackageManifestSha256Hex = null;
         tracked.IgnoredClaimCount = mapping.Count(m => m.TargetPrincipalId is null);
         Transition(tracked, MigrationImportJobStates.Verified, null);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -308,11 +327,31 @@ public sealed class MigrationImportService(
         // Review C17-M7: the Authority persists this per-claim mapping, bound to the package it published (export authorization and manifest
         // digest); a later ownership transfer is accepted only for an owner-type entry of it. Flags this business sets cannot widen anything:
         // an owner claim flagged non-owner can never be used for an ownership transfer, and an owner-type entry needs an Organization Owner.
+        // BL-DOCSEC-01 DS-2a review M1 (owner decision): a partial package (the verified signed manifest withheld document versions) is approved
+        // only with the approver's explicit acknowledgement of exactly its manifest digest. The Authority checks it against its own publication
+        // (withheld count and digest) and keeps it with the approval; every step requires it.
+        // Owner decision C-255: a package that left challenged records out (the sealed governance block's count, which the Authority also holds
+        // for the export) is partial in the same way and needs the same acknowledgement.
+        var withheld = package.WithheldDocumentCount;
+        var excluded = package.ExcludedChallengedRecordCount;
+        var partial = withheld > 0 || excluded > 0;
+        if (partial && request.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256)
+        {
+            throw new BusinessException(ImportErrorCodes.PartialSourceNotAcknowledged, 422,
+                "the package is partial: document versions were withheld or challenged records were excluded; acknowledge exactly its manifest digest to approve the import");
+        }
+
+        var acknowledged = partial ? package.Statement.ManifestSha256 : null;
         var approval = await identities.ApproveAsync(context.ToDelegatedUser(), new AuthorityApproveImportIdentityMappingRequest(context.OrganizationId, jobId, job.IdentityMappingDigestHex, targets,
-            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp), package.Statement.ExportAuthorizationId, package.Statement.ManifestSha256), cancellationToken).ConfigureAwait(false);
+            ImportJobLifecycle.StepUp(request.UseDevelopmentStepUp), package.Statement.ExportAuthorizationId, package.Statement.ManifestSha256, acknowledged), cancellationToken).ConfigureAwait(false);
         if (approval.MappingDigestHex != job.IdentityMappingDigestHex || approval.MigrationImportJobId != jobId)
         {
             throw new BusinessException(MigrationImportErrorCodes.MappingInvalid, 409, "the Authority approved a different mapping; reload and approve again");
+        }
+
+        if (approval.SourceWithheldDocumentCount != withheld || approval.SourceExcludedChallengedRecordCount != excluded || approval.AcknowledgedPartialPackageManifestSha256Hex != acknowledged)
+        {
+            throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's mapping approval did not match the package's withheld documents and excluded records");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -325,9 +364,10 @@ public sealed class MigrationImportService(
         tracked.IdentityMappingApprovedOn = approval.ApprovedOn;
         tracked.IdentityMappingApprovedByUserId = approval.ApprovedByUserId;
         tracked.ApprovalUsedDevelopmentStepUp = request.UseDevelopmentStepUp;
+        tracked.AcknowledgedPartialPackageManifestSha256Hex = acknowledged;
         Transition(tracked, MigrationImportJobStates.MappingApproved, null);
         AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.MigrationImportMappingApproved, "migration identity mapping approved by the Authority", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
-            metadata: new { migrationImportJobId = jobId, mappingDigest = approval.MappingDigestHex, mappedTargetCount = approval.MappedTargetCount, ownerMappingCount = approval.OwnerMappingCount, ignoredClaimCount = tracked.IgnoredClaimCount });
+            metadata: new { migrationImportJobId = jobId, mappingDigest = approval.MappingDigestHex, mappedTargetCount = approval.MappedTargetCount, ownerMappingCount = approval.OwnerMappingCount, ignoredClaimCount = tracked.IgnoredClaimCount, withheldDocumentCount = approval.SourceWithheldDocumentCount, excludedChallengedRecordCount = approval.SourceExcludedChallengedRecordCount });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToResponse(tracked);
     }
@@ -356,6 +396,13 @@ public sealed class MigrationImportService(
         if (package.Statement.ManifestSha256 != job.PackageManifestSha256 || MigrationImportRules.MappingDigest(jobId, MigrationImportRules.ParseMapping(job.IdentityMappingJson)) != job.IdentityMappingDigestHex)
         {
             throw new BusinessException(MigrationImportErrorCodes.PackageChanged, 423, "the staged package or the stored mapping no longer matches what was verified and approved");
+        }
+
+        // BL-DOCSEC-01 DS-2a review M1: every step of a partial package (the verified signed manifest withheld document versions) requires the
+        // acknowledgement of exactly its manifest digest recorded with the Authority's approval (retries and re-runs included).
+        if (package.IsPartial ? job.AcknowledgedPartialPackageManifestSha256Hex != package.Statement.ManifestSha256 : job.AcknowledgedPartialPackageManifestSha256Hex is not null)
+        {
+            throw new BusinessException(ImportErrorCodes.PartialSourceNotAcknowledged, 409, "the package is partial and its approval does not acknowledge it; approve the mapping again with the acknowledgement");
         }
 
         var progress = MigrationImportProgress.Parse(job.MigrationProgressJson);
@@ -395,12 +442,13 @@ public sealed class MigrationImportService(
 
         if (done)
         {
-            var state = progress.Failed.Count == 0 && progress.Notes.Count == 0 && progress.SkippedDocumentCount == 0 && progress.SkippedValueCount == 0
+            // BL-DOCSEC-01 DS-2a review M1: a partial package (the verified package's withheld count, not a stored value) never completes fully.
+            var state = progress.Failed.Count == 0 && progress.Notes.Count == 0 && progress.SkippedDocumentCount == 0 && progress.SkippedValueCount == 0 && !package.IsPartial
                 ? MigrationImportJobStates.Completed : MigrationImportJobStates.PartiallyCompleted;
             Transition(tracked, state, null);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, state == MigrationImportJobStates.Completed ? AuditActions.MigrationImportCompleted : AuditActions.MigrationImportPartiallyCompleted,
                 "migration import ended", targetEntityType: "MigrationImportJob", targetEntityId: jobId,
-                metadata: new { migrationImportJobId = jobId, formCount = tracked.ImportedFormCount, versionCount = tracked.PublishedVersionCount, recordCount = tracked.ImportedRecordCount, revisionCount = tracked.ImportedRevisionCount, ownerCount = tracked.AppliedOwnerCount, failedCount = tracked.FailedItemCount, skippedDocumentCount = tracked.SkippedDocumentCount });
+                metadata: new { migrationImportJobId = jobId, formCount = tracked.ImportedFormCount, versionCount = tracked.PublishedVersionCount, recordCount = tracked.ImportedRecordCount, revisionCount = tracked.ImportedRevisionCount, ownerCount = tracked.AppliedOwnerCount, failedCount = tracked.FailedItemCount, skippedDocumentCount = tracked.SkippedDocumentCount, withheldDocumentCount = package.WithheldDocumentCount, excludedChallengedRecordCount = package.ExcludedChallengedRecordCount });
         }
 
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -762,6 +810,8 @@ public sealed class MigrationImportService(
         var before = index == 0 ? [] : (revisions[index - 1].Documents ?? []).Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();
         foreach (var reference in (revision.Documents ?? []).Where(d => !before.Contains((d.FileAttachmentId, d.VersionNumber))).OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber))
         {
+            // WP-D review M1 and round-2 N1: a version removed from the source head is refused inside DocumentAsync from the signed manifest's
+            // head disposition, whichever revision (history or current) first references it; the record entry's own flag is not relied on.
             var outcome = await DocumentAsync(run, record, revision, index, reference.FileAttachmentId, reference.VersionNumber, cancellationToken).ConfigureAwait(false);
             if (outcome != Replay.Advanced)
             {
@@ -827,7 +877,26 @@ public sealed class MigrationImportService(
             return Replay.Advanced;
         }
 
-        if (!run.Package.Documents.TryGetValue((sourceAttachmentId, versionNumber), out var document))
+        // WP-D review M1 and round-2 N1: a version the signed manifest classifies RemovedFromHead (included with its bytes as evidence, or
+        // withheld) is never made a live document of the imported record, even when an earlier history revision references it while it was
+        // still on the source record (added at revision 2, soft-deleted at revision 4, exported at 5: the replay of revision 2 must not attach
+        // it). Reported per document.
+        var withheld = run.Package.WithheldDocuments?.FirstOrDefault(w => w.FileAttachmentId == sourceAttachmentId && w.VersionNumber == versionNumber);
+        run.Package.Documents.TryGetValue((sourceAttachmentId, versionNumber), out var listed);
+        if (listed?.RemovedFromHead == true || withheld?.HeadDisposition == ExportManifestJsonV1.HeadDispositionRemovedFromHead)
+        {
+            return Skip(MigrationImportErrorCodes.DocumentRemovedFromHead);
+        }
+
+        if (withheld is not null)
+        {
+            // BL-DOCSEC-01 DS-2a review M1: a withheld version has no bytes by design; its record is reported with DOCUMENTS_WITHHELD, not as
+            // missing bytes or a failure.
+            progress.DocumentsDone[documentKey] = Guid.Empty;
+            return Replay.Advanced;
+        }
+
+        if (listed is not { } document)
         {
             return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
         }
@@ -835,12 +904,27 @@ public sealed class MigrationImportService(
         Guid? replaces = null;
         if (versionNumber > 1)
         {
-            if (!progress.Attachments.TryGetValue(sourceAttachmentId, out var existing))
+            if (progress.Attachments.TryGetValue(sourceAttachmentId, out var existing))
             {
+                replaces = existing;
+            }
+            else if (run.Package.Documents.Keys.Any(k => k.Item1 == sourceAttachmentId && k.Item2 < versionNumber)
+                || run.Package.WithheldDocuments?.Any(w => w.FileAttachmentId == sourceAttachmentId && w.VersionNumber < versionNumber) == true)
+            {
+                // An earlier version is in the package but was not imported (refused or skipped): its later versions are reported, never
+                // attached to a document that does not hold it.
                 return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
             }
 
-            replaces = existing;
+            else if (!run.Package.RetainedVersionsComplete)
+            {
+                // WP-D round-2 N3: a package published before WP-D (no signed completeness marker) never proved that its retained versions
+                // are complete; a missing earlier version may be an omission, so the gap is reported, never accepted.
+                return Skip(MigrationImportErrorCodes.DocumentBytesMissing);
+            }
+
+            // WP-D review minor 7: no earlier version is in the Authority-certified package inventory (each was disposed under retention
+            // before the export, or never accepted), so the gap is the source's own: the first present version starts the imported document.
         }
 
         if (!progress.Fields.TryGetValue(document.FieldDefinitionId, out var targetField))
@@ -874,7 +958,11 @@ public sealed class MigrationImportService(
                     continue;
                 }
 
-                upload ??= await documents.BeginAsync(context, new BeginUploadRequest(targetRecord, targetField, document.FileName, document.ContentType, document.ByteLength, replaces), key, cancellationToken).ConfigureAwait(false);
+                // BL-DOCSEC-01 DS-1 (§11.1): a migration has no Authority import authorization, so the intent is a NewDocument or Replacement
+                // intent bound at once to the signed package manifest's digest of these bytes (verified again as they are sent); the Authority
+                // refuses the Commit if the processed bytes differ.
+                upload ??= await documents.BeginAsync(context, new BeginUploadRequest(targetRecord, targetField, document.FileName, document.ContentType, document.ByteLength, replaces), key,
+                    new ServerDocumentContentBinding(document.Sha256Hex), cancellationToken).ConfigureAwait(false);
                 if (upload.FormRecordId != targetRecord || upload.FieldDefinitionId != targetField || upload.DeclaredSizeBytes != document.ByteLength || upload.ChunkSizeBytes != IImportDocumentWriter.ChunkSizeBytes)
                 {
                     throw new BusinessException(ImportErrorCodes.DocumentEvidenceMismatch, 423, "an upload session under this import's key does not belong to this document version");
@@ -1218,7 +1306,9 @@ public sealed class MigrationImportService(
             job.ImportedRecordCount, job.ImportedRevisionCount, job.AppliedOwnerCount, job.IgnoredClaimCount, job.FailedItemCount, job.SkippedDocumentCount, progress.SkippedValueCount,
             progress.ExcludedChallengedRecordCount,
             job.LastErrorCode, job.CreatedOn, job.TerminalOn,
-            progress.Failed.Concat(progress.Notes).Take(200).Select(f => new MigrationImportIssueResponse(f.Key, f.Value)).ToList());
+            progress.Failed.Concat(progress.Notes).Select(f => new MigrationImportIssueResponse(f.Key, f.Value))
+                .Concat(progress.WithheldDocumentsByRecord.Keys.Order().Select(id => new MigrationImportIssueResponse(id, MigrationImportErrorCodes.DocumentsWithheld))).Take(200).ToList(),
+            job.WithheldDocumentCount, job.WithheldDocumentCount > 0 || progress.ExcludedChallengedRecordCount > 0, job.PackageManifestSha256);
     }
 
     /// <summary>The operation and time budget of one step, and the provenance rows the step produced.</summary>

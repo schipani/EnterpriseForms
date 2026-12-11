@@ -177,11 +177,11 @@ internal sealed class C13ImportWorld
     public static byte[] StandardCsv(int rows, string prefix = "row") =>
         Csv([.. Enumerable.Repeat("name,amount,due,status,key", 1), .. Enumerable.Range(1, rows).Select(i => $"{prefix}-{i},{i}.50,2026-01-{(i % 28) + 1:00},open,K{i}")]);
 
-    public async Task<ImportJobResponse> ApproveAsync(Guid importJobId, RequestContext? context = null, bool stepUp = true)
+    public async Task<ImportJobResponse> ApproveAsync(Guid importJobId, RequestContext? context = null, bool stepUp = true, string? acknowledgedPartialSourceManifestSha256Hex = null)
     {
         context ??= ImporterContext;
         var job = await Jobs.GetAsync(context, importJobId, CancellationToken.None);
-        return await Execution.ApproveAsync(context, importJobId, new ApproveImportRequest(stepUp), job.ETag, CancellationToken.None);
+        return await Execution.ApproveAsync(context, importJobId, new ApproveImportRequest(stepUp, acknowledgedPartialSourceManifestSha256Hex), job.ETag, CancellationToken.None);
     }
 
     /// <summary>Advances until terminal, letting the fake Worker process documents between steps (a failing step is rethrown).</summary>
@@ -951,6 +951,12 @@ internal sealed class C13ImportWorld
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
 
+        /// <summary>
+        /// BL-DOCSEC-01 DS-2a review M1: the exports this Authority published (export authorization id to the published manifest digest and
+        /// withheld count). An archive source it does not list is treated as a complete publication of the presented digest (the earlier tests).
+        /// </summary>
+        public Dictionary<Guid, (string ManifestSha256Hex, int WithheldDocumentCount)> PublishedExports { get; } = [];
+
         internal sealed class Authorization
         {
             public Guid Id { get; init; }
@@ -977,6 +983,8 @@ internal sealed class C13ImportWorld
             public string? RevocationReason { get; set; }
 
             public int Rebinds { get; set; }
+
+            public int SourceWithheldDocumentCount { get; set; }
         }
 
         internal sealed class Item
@@ -1086,6 +1094,7 @@ internal sealed class C13ImportWorld
                 throw Refusal(AuthorityImportErrorCodes.PermissionRequired, 403);
             }
 
+            var sourceWithheld = RequirePartialSourceAcknowledgement(request);
             RequireForms(request.FormVersions);
             RequireOwner(userId, request.OwnerSubjectKind, request.OwnerTeamId);
             if (request.Items.Any(i => Authorizations.Any(a => a.Items.Any(x => x.Approved.FormRecordId == i.FormRecordId))))
@@ -1096,11 +1105,37 @@ internal sealed class C13ImportWorld
             var authorization = new Authorization
             {
                 Id = Guid.CreateVersion7(), JobId = request.ImportJobId, UserId = userId, Session = request.SessionDigestBase64, Request = request, ItemSetDigest = digest,
-                ExpiresOn = world.Clock.GetUtcNow().AddHours(24),
+                ExpiresOn = world.Clock.GetUtcNow().AddHours(24), SourceWithheldDocumentCount = sourceWithheld,
             };
             authorization.Items.AddRange(request.Items.Select((i, n) => new Item { Ordinal = n, Approved = i }));
             Authorizations.Add(authorization);
             return Task.FromResult(Result(authorization, []));
+        }
+
+        /// <summary>
+        /// The real ApproveImport (BL-DOCSEC-01 DS-2a review M1): the source must be this organization's published export with this manifest
+        /// digest; a partial publication requires the acknowledgement of exactly that digest (a journaled 422 refusal otherwise); an
+        /// acknowledgement of a complete publication is invalid.
+        /// </summary>
+        private int RequirePartialSourceAcknowledgement(AuthorityApproveImportRequest request)
+        {
+            if (request.SourceExportAuthorizationId is not { } source)
+            {
+                return request.AcknowledgedPartialSourceManifestSha256Hex is null ? 0 : throw Refusal(AuthorityImportErrorCodes.ApprovalInvalid, 422);
+            }
+
+            var (published, withheld) = PublishedExports.TryGetValue(source, out var known) ? known : (request.SourceManifestSha256Hex!, 0);
+            if (published != request.SourceManifestSha256Hex)
+            {
+                throw Refusal(AuthorityImportErrorCodes.ApprovalInvalid, 422);
+            }
+
+            if (withheld > 0)
+            {
+                return request.AcknowledgedPartialSourceManifestSha256Hex == published ? withheld : throw Refusal(AuthorityImportErrorCodes.PartialSourceNotAcknowledged, 422);
+            }
+
+            return request.AcknowledgedPartialSourceManifestSha256Hex is null ? 0 : throw Refusal(AuthorityImportErrorCodes.ApprovalInvalid, 422);
         }
 
         public Task<AuthorityImportAuthorization> CheckAsync(DelegatedUserContext user, Guid importAuthorizationId, AuthorityCheckImportRequest request, CancellationToken cancellationToken)
@@ -1261,7 +1296,7 @@ internal sealed class C13ImportWorld
             var next = request.Offset + page.Count < authorization.Items.Count ? request.Offset + page.Count : (int?)null;
             return Task.FromResult(new AuthorityImportEvidence(EvidenceRepointed ? Guid.CreateVersion7() : authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn,
                 authorization.RevocationReason, authorization.Items.Count + EvidenceApprovedCountSkew, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next,
-                revision, 0, Guid.CreateVersion7()));
+                revision, 0, Guid.CreateVersion7(), authorization.SourceWithheldDocumentCount));
         }
 
         public Task<AuthorityRecordImporters> GetRecordImportersAsync(DelegatedUserContext user, RecordImportersQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -1575,7 +1610,8 @@ internal sealed class C13ImportWorld
         /// <summary>The inputs an identical approval replay must repeat (the real ApprovalRequestDigest; session and step-up excluded).</summary>
         private static string ApprovalDigest(AuthorityApproveImportRequest r, string itemSetDigest) =>
             string.Join('|', r.OrganizationId, r.ImportJobId, r.DryRunDigestHex, r.PartsDigestHex, r.JobSeedDigestHex, r.OwnerSubjectKind, r.OwnerTeamId,
-                string.Join(',', r.FormVersions.OrderBy(f => f.FormDefinitionId).Select(f => f.FormDefinitionId + ":" + f.FormVersionId + ":" + f.LayoutDigestHex)), itemSetDigest);
+                string.Join(',', r.FormVersions.OrderBy(f => f.FormDefinitionId).Select(f => f.FormDefinitionId + ":" + f.FormVersionId + ":" + f.LayoutDigestHex)), itemSetDigest,
+                r.SourceExportAuthorizationId, r.SourceManifestSha256Hex, r.AcknowledgedPartialSourceManifestSha256Hex);
 
         private static readonly System.Text.RegularExpressions.Regex ReasonCodePattern = new("^[A-Z][A-Z0-9_]{0,63}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1607,7 +1643,8 @@ internal sealed class C13ImportWorld
                 a.Items.Count, a.Items.Sum(i => i.Approved.DocumentEntries.Count), world.Clock.GetUtcNow(), a.ExpiresOn, a.Rebinds, revision,
                 a.Items.Where(i => paths.Contains(i.Approved.ItemPath)).Select(i => new AuthorityImportAuthorizedItem(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.ParentItemPath, i.Approved.FormDefinitionId,
                     i.Approved.FormVersionId, i.Approved.FormRecordId, i.Approved.ParentItemPath is { } p ? a.Items.Single(x => x.Approved.ItemPath == p).Approved.FormRecordId : null, i.Approved.FormRelationshipDefinitionId,
-                    i.Approved.ItemCandidateDigestHex, i.Approved.DocumentEntries, i.RegisteredBy is not null)).ToList(), Guid.CreateVersion7());
+                    i.Approved.ItemCandidateDigestHex, i.Approved.DocumentEntries, i.RegisteredBy is not null)).ToList(), Guid.CreateVersion7(),
+                a.SourceWithheldDocumentCount, a.SourceWithheldDocumentCount > 0 ? a.Request.AcknowledgedPartialSourceManifestSha256Hex : null);
     }
 
     // ------------------------------------------------------------------ FormRecords and Documents public ports
@@ -1735,9 +1772,13 @@ internal sealed class C13ImportWorld
             return Task.FromResult(existing is null ? null : Response(existing));
         }
 
-        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
+        /// <summary>BL-DOCSEC-01 DS-1: the server-side content binding of every Begin (the import's verified manifest digest, and the import authorization for version 1).</summary>
+        public List<ServerDocumentContentBinding> Bindings { get; } = [];
+
+        public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, ServerDocumentContentBinding binding, CancellationToken cancellationToken)
         {
             BeginCalls++;
+            Bindings.Add(binding);
             var existing = Sessions.FirstOrDefault(s => s.Key == idempotencyKey);
             if (existing is null)
             {

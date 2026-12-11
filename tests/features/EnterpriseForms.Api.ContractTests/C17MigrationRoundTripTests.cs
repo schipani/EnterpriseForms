@@ -32,7 +32,7 @@ public sealed class C17MigrationRoundTripTests
         var job = await world.VerifiedAsync();
         Assert.Equal(MigrationImportJobStates.Verified, job.MigrationJobState);
         Assert.Equal((2, 3, 2, 2), (job.FormCount, job.VersionCount, job.RecordCount, job.HistoryRevisionCount));
-        Assert.Equal((2, 1), (job.DocumentCount, job.ExcludedChallengedRecordCount));
+        Assert.Equal((2, 0), (job.DocumentCount, job.ExcludedChallengedRecordCount));
 
         await world.MapAndApproveAsync(job, ignoreAll: true);
         var done = await world.RunAsync(job.MigrationImportJobId);
@@ -175,7 +175,7 @@ public sealed class C17MigrationRoundTripTests
             listed, false, null,
             [new(p.CaseForm, p.CaseV2, "en"), new(p.AddressForm, p.AddressV1, "fr")])
         {
-            Governance = new ExportManifestGovernanceV3(Guid.CreateVersion7(), "Organization", null, Guid.CreateVersion7(), p.TargetOrganization, p.TargetApprovedBy, true, 1),
+            Governance = new ExportManifestGovernanceV3(Guid.CreateVersion7(), "Organization", null, Guid.CreateVersion7(), p.TargetOrganization, p.TargetApprovedBy, true, p.ExcludedChallengedRecords, RetainedVersionsComplete: true),
             Definitions = definitions,
             // Review C17-m5: each revision carries the accepted commit's leaf count and its field items.
             Histories = [new ExportManifestHistoryV3(p.Root, [new(1, ops[0], ExportEntryNames.History(p.Root, 1), 4, Items(history1Values)), new(2, ops[1], ExportEntryNames.History(p.Root, 2), 5, Items(history2Values))])],

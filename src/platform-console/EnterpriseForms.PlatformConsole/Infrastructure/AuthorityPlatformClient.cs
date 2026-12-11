@@ -101,8 +101,8 @@ public sealed class AuthorityPlatformClient(HttpClient http, IOptions<PlatformCo
         SendAsync<OffboardingPage>(HttpMethod.Post, "internal/v1/platform/offboarding/search", subject, request, correlationId, cancellationToken);
 
     /// <summary>C17: one offboarding case (recorded on the organization's audit stream by the Authority).</summary>
-    public Task<OffboardingCaseDetail> GetOffboardingAsync(string subject, Guid caseId, Guid correlationId, CancellationToken cancellationToken) =>
-        SendAsync<OffboardingCaseDetail>(HttpMethod.Get, $"internal/v1/platform/offboarding/{caseId:D}", subject, null, correlationId, cancellationToken);
+    public Task<OffboardingCaseDetail> GetOffboardingAsync(string subject, Guid caseId, Guid correlationId, CancellationToken cancellationToken, Guid? exportJobId = null) =>
+        SendAsync<OffboardingCaseDetail>(HttpMethod.Get, exportJobId is { } job ? $"internal/v1/platform/offboarding/{caseId:D}?exportJobId={job:D}" : $"internal/v1/platform/offboarding/{caseId:D}", subject, null, correlationId, cancellationToken);
 
     /// <summary>C17: one decision (or its dry run) on one offboarding case.</summary>
     public Task<OffboardingDecisionResponse> DecideOffboardingAsync(string subject, Guid caseId, OffboardingDecisionRequest request, Guid correlationId, CancellationToken cancellationToken) =>

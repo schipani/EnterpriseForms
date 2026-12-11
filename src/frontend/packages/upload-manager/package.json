@@ -5,7 +5,8 @@
   "type": "module",
   "description": "App-shell owned resumable upload manager (ADR-PB-007): chunked sessions through the request coordinator, progress, resume, user-session commit. Files live in memory for the tab's lifetime; no bytes or tokens are persisted in the browser.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./digest-worker": "./src/contentDigest.worker.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -13,6 +14,7 @@
   "dependencies": {
     "@enterpriseforms/api-client": "0.0.0",
     "@enterpriseforms/i18n": "0.0.0",
-    "@enterpriseforms/work-queue": "0.0.0"
+    "@enterpriseforms/work-queue": "0.0.0",
+    "@noble/hashes": "2.4.0"
   }
 }

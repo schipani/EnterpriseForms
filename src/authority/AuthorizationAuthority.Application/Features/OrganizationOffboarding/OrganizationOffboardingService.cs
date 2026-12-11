@@ -15,6 +15,7 @@ using AuthorizationAuthority.Domain.Features.Organizations;
 using AuthorizationAuthority.Domain.Features.PlatformOperators;
 using AuthorizationAuthority.Domain.Features.SecurityCommands;
 using AuthorizationAuthority.Domain.Features.Sessions;
+using EnterpriseForms.Integrity.Exports;
 
 namespace AuthorizationAuthority.Application.Features.OrganizationOffboarding;
 
@@ -61,9 +62,16 @@ public sealed partial class OrganizationOffboardingService(
     FieldSearchApprovalGate stepUp,
     ISecurityAlertSink alerts,
     OrganizationOffboardingOptions options,
-    TimeProvider clock)
+    TimeProvider clock,
+    IOffboardingExportEvidence exportEvidence)
 {
-    public const string StatementFormat = "DynamicForms/OrganizationOffboardingStatement/v1";
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): v2 statements bind the exclusion inventory (Verify, Freeze, Export, Complete) and, for AuthorizeDisposition, the
+    /// disposition evidence and the destruction acknowledgement. No v2 statement equals a v1 statement, so an approval given before C-255 never
+    /// combines with a new one (and open v1 approvals are invalidated when a decision is recorded).
+    /// </summary>
+    public const string StatementFormat = "DynamicForms/OrganizationOffboardingStatement/v2";
+    private readonly IOffboardingExportEvidence evidencePort = exportEvidence ?? throw new ArgumentNullException(nameof(exportEvidence)); // re-review N8: required, no static fallback
     public const string ReceiptFormat = "DynamicForms/OrganizationOffboardingReceipt/v1";
     public const string RevokeCommandKind = "OffboardOrganizationRevokeAccess";
     public const string FreezeCommandKind = "OffboardOrganizationFreeze";
@@ -283,13 +291,110 @@ public sealed partial class OrganizationOffboardingService(
 
     // ---- business workload: disposition ----
 
+    /// <summary>
+    /// The cases whose disposition the business worker may run now. BL-DOCSEC-01 DS-2a (C-255): every candidate's bound disposition evidence is
+    /// revalidated against the Authority's current state first (<see cref="OffboardingDispositionEvidence.MismatchAsync"/>); a case authorized
+    /// before C-255 or whose evidence no longer matches is moved to Failed (its evidence invalidated, so two operators must authorize the
+    /// disposition again after the cause is resolved) and is not returned.
+    /// </summary>
     public async Task<OffboardingDispositionPending> GetPendingDispositionsAsync(OffboardingDispositionPendingQuery query, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = Math.Clamp(query.Limit ?? 10, 1, 50);
-        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var cases = await scope.OrganizationOffboarding.GetCasesAwaitingDispositionAsync(limit, cancellationToken).ConfigureAwait(false);
-        return new OffboardingDispositionPending(cases.Select(c => new OffboardingDispositionPendingItem(c.OrganizationOffboardingCaseId, c.OrganizationId, c.DispositionAuthorizedOn!.Value, c.ExportJobId)).ToList(), correlationId);
+        List<OrganizationOffboardingCase> cases;
+        var refused = new List<(Guid CaseId, Guid OrganizationId)>();
+        var items = new List<OffboardingDispositionPendingItem>();
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cases = await scope.OrganizationOffboarding.GetCasesAwaitingDispositionAsync(limit, cancellationToken).ConfigureAwait(false);
+            foreach (var c in cases)
+            {
+                if (await OffboardingDispositionEvidence.MismatchAsync(scope, c, evidencePort, cancellationToken).ConfigureAwait(false) is null)
+                {
+                    items.Add(new OffboardingDispositionPendingItem(c.OrganizationOffboardingCaseId, c.OrganizationId, c.DispositionAuthorizedOn!.Value, c.ExportJobId));
+                }
+                else
+                {
+                    refused.Add((c.OrganizationOffboardingCaseId, c.OrganizationId));
+                }
+            }
+        }
+
+        foreach (var (caseId, organizationId) in refused)
+        {
+            await FailOnEvidenceMismatchAsync(caseId, organizationId, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new OffboardingDispositionPending(items, correlationId);
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a: re-checks a case's disposition evidence under the organization lock and, when it does not match (or predates C-255),
+    /// invalidates it and moves the case to Failed for manual review (journal, audit and a critical alert). Nothing is disposed meanwhile: the
+    /// retention engine refuses a case whose evidence is not current.
+    /// </summary>
+    private async Task FailOnEvidenceMismatchAsync(Guid caseId, Guid organizationId, Guid correlationId, CancellationToken cancellationToken)
+    {
+        string? code;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var state = await scope.LockOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false);
+            var offboardingCase = await scope.OrganizationOffboarding.FindCaseAsync(caseId, cancellationToken).ConfigureAwait(false);
+            if (state is null || offboardingCase is null || offboardingCase.OrganizationId != organizationId || offboardingCase.OffboardingStateName != OffboardingStates.Revoked
+                || offboardingCase.DispositionAuthorizedOn is null || offboardingCase.DispositionReportJson is not null)
+            {
+                return;
+            }
+
+            code = await OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, evidencePort, cancellationToken).ConfigureAwait(false);
+            if (code is null)
+            {
+                return;
+            }
+
+            var head = await PlatformJournal.LockHeadAsync(scope, clock, cancellationToken).ConfigureAwait(false);
+            await journal.EnsureCurrentAsync(scope, head, requireAnchored: false, correlationId, cancellationToken).ConfigureAwait(false);
+            var now = Now();
+            InvalidateDispositionEvidence(offboardingCase, code, now);
+            offboardingCase.InterruptedStateName = offboardingCase.OffboardingStateName;
+            offboardingCase.OffboardingStateName = OffboardingStates.Failed;
+            offboardingCase.LastFailureCode = code;
+            offboardingCase.LastFailureOn = now;
+            offboardingCase.CaseRowRevision++;
+            var approvals = await scope.OrganizationOffboarding.GetApprovalsAsync(caseId, cancellationToken).ConfigureAwait(false);
+            var closing = CloseOpenApprovals(approvals, PlatformApprovalClosureReasons.RequestChanged, now);
+            PlatformJournal.Append(scope, head, "OffboardingDispositionEvidenceInvalidated", new
+            {
+                organization_offboarding_case_id = caseId,
+                organization_id = organizationId,
+                invalidation_code = offboardingCase.DispositionEvidenceInvalidationCode,
+                failure_code = code,
+                disposition_evidence_generation = offboardingCase.DispositionEvidenceGeneration,
+                invalidated_approvals = closing.Select(a => a.OrganizationOffboardingApprovalId),
+                correlation_id = correlationId,
+            }, PlatformStateDelta.Offboarding([offboardingCase], closing), now);
+            AuditJournal.Append(scope, state, "OffboardingDispositionEvidenceInvalidated", new
+            {
+                organization_offboarding_case_id = caseId,
+                invalidation_code = offboardingCase.DispositionEvidenceInvalidationCode,
+                failure_code = code,
+                disposition_evidence_generation = offboardingCase.DispositionEvidenceGeneration,
+                correlation_id = correlationId,
+            }, clock);
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        alerts.Raise(new SecurityAlert("OffboardingDispositionEvidenceInvalidated", "Critical", organizationId, caseId, null,
+            "offboarding disposition evidence did not match the Authority's state (" + code + "); the case failed for manual review and nothing is disposed until two operators authorize the disposition again", correlationId));
+        await TryDeliverAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: marks the case's current disposition evidence generation invalidated (a generation-0 legacy authorization included).</summary>
+    private static void InvalidateDispositionEvidence(OrganizationOffboardingCase c, string reason, DateTimeOffset now)
+    {
+        c.DispositionEvidenceInvalidatedGeneration = c.DispositionEvidenceGeneration;
+        c.DispositionEvidenceInvalidatedOn = now;
+        c.DispositionEvidenceInvalidationCode = OffboardingEvidenceInvalidationCodes.InvalidationCodeOf(reason); // the column's admitted codes
     }
 
     /// <summary>
@@ -319,7 +424,8 @@ public sealed partial class OrganizationOffboardingService(
                 : throw new AuthorityException(AuthorityErrorCodes.OffboardingDispositionReportInvalid, 422, false, "a different disposition report was already recorded");
         }
 
-        if (offboardingCase.OffboardingStateName != OffboardingStates.Revoked || offboardingCase.DispositionAuthorizedOn is null)
+        if (offboardingCase.OffboardingStateName != OffboardingStates.Revoked || offboardingCase.DispositionAuthorizedOn is null
+            || (offboardingCase.DispositionEvidenceGeneration > 0 && !OffboardingStages.DispositionAuthorized(offboardingCase)))
         {
             throw new AuthorityException(AuthorityErrorCodes.OffboardingStageNotAvailable, 409, false, "the case does not await a disposition report");
         }
@@ -333,7 +439,9 @@ public sealed partial class OrganizationOffboardingService(
         await journal.EnsureCurrentAsync(scope, head, requireAnchored: false, correlationId, cancellationToken).ConfigureAwait(false);
         var now = Now();
         var categories = input.Categories ?? [];
-        var verification = await VerifyDispositionReportAsync(scope, offboardingCase, categories, cancellationToken).ConfigureAwait(false);
+        // BL-DOCSEC-01 DS-2a (C-255): the disposition evidence two operators bound is revalidated against the Authority's state at the report too.
+        var evidenceMismatch = await OffboardingDispositionEvidence.MismatchAsync(scope, offboardingCase, evidencePort, cancellationToken).ConfigureAwait(false);
+        var verification = await VerifyDispositionReportAsync(scope, offboardingCase, categories, evidenceMismatch, cancellationToken).ConfigureAwait(false);
         offboardingCase.DispositionVerificationJson = verification.Json;
         offboardingCase.CaseRowRevision++;
         if (verification.Mismatches.Count > 0)
@@ -344,6 +452,11 @@ public sealed partial class OrganizationOffboardingService(
             offboardingCase.OffboardingStateName = OffboardingStates.Failed;
             offboardingCase.LastFailureCode = "DISPOSITION_REPORT_MISMATCH";
             offboardingCase.LastFailureOn = now;
+            if (evidenceMismatch is not null)
+            {
+                // The bound evidence no longer holds: two operators authorize the disposition again (fresh acknowledgement) once resolved.
+                InvalidateDispositionEvidence(offboardingCase, evidenceMismatch, now);
+            }
             PlatformJournal.Append(scope, head, "OffboardingDispositionReportRejected", new
             {
                 organization_offboarding_case_id = caseId,
@@ -421,8 +534,13 @@ public sealed partial class OrganizationOffboardingService(
         return new OffboardingPage(items, nextCursor, limit, status, platformPolicy.Assurance, correlationId);
     }
 
-    /// <summary>The case with its approvals, revocation counts and receipt digest. Recorded on the organization's audit stream before it is returned.</summary>
-    public async Task<OffboardingCaseDetail> GetDetailAsync(VerifiedActor actor, Guid caseId, Guid correlationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The case with its approvals, revocation counts and receipt digest. Recorded on the organization's audit stream before it is returned.
+    /// BL-DOCSEC-01 DS-2a (C-255, review B2): while Verify or Freeze is open the detail carries the Authority's current preview; while Export is
+    /// open and the operator names the export (<paramref name="exportJobId"/>), the binding inventory that export would bind. Visible only to an
+    /// active platform operator (the platform plane's operator assertion; never to the organization's users).
+    /// </summary>
+    public async Task<OffboardingCaseDetail> GetDetailAsync(VerifiedActor actor, Guid caseId, Guid correlationId, CancellationToken cancellationToken, Guid? exportJobId = null)
     {
         platformPolicy.RequireOperational();
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -433,14 +551,36 @@ public sealed partial class OrganizationOffboardingService(
         var me = await PlatformOperatorAccess.ResolveActiveAsync(scope, actor, cancellationToken).ConfigureAwait(false);
         AuditJournal.Append(scope, state, "OffboardingCaseViewed", new { organization_offboarding_case_id = caseId, platform_operator_id = me.PlatformOperatorId, correlation_id = correlationId }, clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return await DetailAsync(scope, state, located, me, correlationId, cancellationToken).ConfigureAwait(false);
+        return await DetailAsync(scope, state, located, me, correlationId, cancellationToken, exportJobId).ConfigureAwait(false);
     }
 
     private sealed record DecisionContext(IAuthorityScope Scope, PlatformJournalHead Head, OrganizationAuthorizationState State, PlatformOperator Me, OrganizationOffboardingCase Case,
-        List<OrganizationOffboardingApproval> Approvals, OffboardingDecisionRequest Input, string Decision, string? Stage, string Justification, DateTimeOffset Now, Guid CorrelationId, TimeProvider Clock);
+        List<OrganizationOffboardingApproval> Approvals, OffboardingDecisionRequest Input, string Decision, string? Stage, string Justification, DateTimeOffset Now, Guid CorrelationId, TimeProvider Clock)
+    {
+        /// <summary>
+        /// BL-DOCSEC-01 DS-2a (C-255, review B2): the inventory the approvers of the open stage review (the Verify/Freeze preview, the Export
+        /// binding inventory, the AuthorizeDisposition and Complete binding inventory), set as soon as it is computed so a refused review
+        /// (dry run) still shows it.
+        /// </summary>
+        public OffboardingExclusionInventoryView? StageInventory { get; set; }
+    }
 
     /// <summary>A validated decision: the statement it binds and the inputs it carries (nothing is changed yet).</summary>
-    private sealed record Plan(string StatementJson, string StatementSha256, ExportAuthorization? Export, string? ReceiptJson);
+    /// <remarks>
+    /// BL-DOCSEC-01 DS-2a (C-255): <c>Preview</c> is the Verify/Freeze preview stored when the stage completes; <c>Inventory</c> the binding
+    /// exclusion inventory stored at Export (or at AuthorizeDisposition for a case exported before C-255); <c>InventorySha256</c> and
+    /// <c>AcknowledgementRequired</c> the inventory an AuthorizeDisposition binds; <c>DispositionEvidenceSha256</c> the evidence digest its
+    /// statement binds; <c>DestructionAcknowledged</c> the operator's explicit acknowledgement.
+    /// </remarks>
+    private sealed record Plan(string StatementJson, string StatementSha256, ExportAuthorization? Export, string? ReceiptJson,
+        OffboardingExclusionInventory.Computed? Preview = null, OffboardingExclusionInventory.Computed? Inventory = null, byte[]? InventorySha256 = null,
+        bool? AcknowledgementRequired = null, byte[]? DispositionEvidenceSha256 = null, bool DestructionAcknowledged = false);
+
+    /// <summary>The refusal codes that mean the evidence an open AuthorizeDisposition or Complete approval bound no longer holds.</summary>
+    private static readonly HashSet<string> EvidenceChangedCodes = new(StringComparer.Ordinal)
+    {
+        AuthorityErrorCodes.OffboardingExclusionInventoryChanged, AuthorityErrorCodes.OffboardingExclusionEvidenceUnavailable, AuthorityErrorCodes.OffboardingExportNotVerified,
+    };
 
     public async Task<OffboardingDecisionResponse> DecideAsync(VerifiedActor actor, Guid caseId, OffboardingDecisionRequest input, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -479,17 +619,28 @@ public sealed partial class OrganizationOffboardingService(
             }
             catch (AuthorityException ex) when (input.DryRun)
             {
-                return new OffboardingDecisionResponse(true, false, ex.ErrorCode, ex.Detail, caseId, offboardingCase.OrganizationId, decision, stage, string.Empty, string.Empty, "Refused", null, null, correlationId);
+                return new OffboardingDecisionResponse(true, false, ex.ErrorCode, ex.Detail, caseId, offboardingCase.OrganizationId, decision, stage, string.Empty, string.Empty, "Refused", null, null, correlationId,
+                    c.StageInventory);
             }
             catch (AuthorityException ex)
             {
+                if (decision == OffboardingDecisions.Approve && stage is OffboardingStages.AuthorizeDisposition or OffboardingStages.Complete && EvidenceChangedCodes.Contains(ex.ErrorCode)
+                    && !await BoundEvidenceHoldsAsync(scope, offboardingCase, cancellationToken).ConfigureAwait(false))
+                {
+                    // BL-DOCSEC-01 DS-2a (C-255): the export, its publication evidence or the exclusion inventory changed after an operator
+                    // approved; those approvals were given against evidence that no longer holds, so they are invalidated (fresh approvals needed).
+                    // A refusal caused only by the operator's own input (a wrong acknowledged digest) leaves the other operators' approvals open.
+                    InvalidateEvidenceBoundApprovals(scope, head, state, offboardingCase, approvals, ex.ErrorCode, correlationId, c.Now);
+                }
+
                 await PlatformOperatorRegistryService.RecordRefusalAsync(scope, head, me, decision, PlatformOperationKinds.OrganizationOffboarding, caseId, ex, correlationId, c.Now, cancellationToken).ConfigureAwait(false);
                 throw;
             }
 
             if (input.DryRun)
             {
-                return new OffboardingDecisionResponse(true, true, null, null, caseId, offboardingCase.OrganizationId, decision, stage, plan.StatementJson, plan.StatementSha256, "Eligible", null, null, correlationId);
+                return new OffboardingDecisionResponse(true, true, null, null, caseId, offboardingCase.OrganizationId, decision, stage, plan.StatementJson, plan.StatementSha256, "Eligible", null, null, correlationId,
+                    c.StageInventory);
             }
 
             VerifiedOperatorEvidence evidence;
@@ -528,6 +679,7 @@ public sealed partial class OrganizationOffboardingService(
                 evidence_sha256 = Convert.ToHexStringLower(evidence.EvidenceSha256),
                 approval_assurance = platformPolicy.Assurance,
                 detail = outcome.Detail,
+                invalidated_approvals = outcome.InvalidatedIds,
                 correlation_id = correlationId,
             }, PlatformStateDelta.Offboarding([offboardingCase], outcome.Approvals, [use]), c.Now);
             AuditJournal.Append(scope, state, outcome.EventKind, new
@@ -539,12 +691,16 @@ public sealed partial class OrganizationOffboardingService(
                 outcome = outcome.Outcome,
                 state = offboardingCase.OffboardingStateName,
                 detail = outcome.Detail,
+                invalidated_approvals = outcome.InvalidatedIds,
                 correlation_id = correlationId,
             }, clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             alert = outcome.Alert;
-            var detail = await DetailAsync(scope, state, offboardingCase, me, correlationId, cancellationToken).ConfigureAwait(false);
-            response = new OffboardingDecisionResponse(false, true, null, null, caseId, offboardingCase.OrganizationId, decision, stage, plan.StatementJson, plan.StatementSha256, outcome.Outcome, detail, null, correlationId);
+            // The stage's inventory is reused for the detail while the same stage stays open (no second enumeration under the lock).
+            var reuse = stage is not null && NextStage(offboardingCase) == stage ? c.StageInventory : null;
+            var detail = await DetailAsync(scope, state, offboardingCase, me, correlationId, cancellationToken, input.ExportJobId, reuse).ConfigureAwait(false);
+            response = new OffboardingDecisionResponse(false, true, null, null, caseId, offboardingCase.OrganizationId, decision, stage, plan.StatementJson, plan.StatementSha256, outcome.Outcome, detail, null, correlationId,
+                c.StageInventory, outcome.InvalidatedIds);
         }
 
         if (alert is not null)
@@ -554,6 +710,91 @@ public sealed partial class OrganizationOffboardingService(
 
         var archiveState = await TryDeliverAsync(cancellationToken).ConfigureAwait(false);
         return response with { ArchiveState = archiveState };
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): closes the open AuthorizeDisposition and Complete approvals (their bound evidence changed) and records it on
+    /// the platform journal (replayable) and in the organization's audit stream; the caller's refusal commits it.
+    /// </summary>
+    private void InvalidateEvidenceBoundApprovals(IAuthorityScope scope, PlatformJournalHead head, OrganizationAuthorizationState state, OrganizationOffboardingCase offboardingCase,
+        List<OrganizationOffboardingApproval> approvals, string code, Guid correlationId, DateTimeOffset now)
+    {
+        var stale = approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid && a.OffboardingStageName is OffboardingStages.AuthorizeDisposition or OffboardingStages.Complete).ToList();
+        if (stale.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var approval in stale)
+        {
+            Close(approval, OnboardingApprovalStates.Invalidated, PlatformApprovalClosureReasons.RequestChanged, now);
+        }
+
+        offboardingCase.CaseRowRevision++;
+        var details = new
+        {
+            organization_offboarding_case_id = offboardingCase.OrganizationOffboardingCaseId,
+            organization_id = offboardingCase.OrganizationId,
+            invalidation_code = code,
+            invalidated_approvals = stale.Count,
+            correlation_id = correlationId,
+        };
+        PlatformJournal.Append(scope, head, "OffboardingApprovalsInvalidated", details, PlatformStateDelta.Offboarding([offboardingCase], stale, []), now);
+        AuditJournal.Append(scope, state, "OffboardingApprovalsInvalidated", details, clock);
+    }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255): the case's binding inventory as a decision may use it now: the stored one, verified against its digest, its
+    /// completeness and the bound export's current publication evidence (<c>Computed</c> null); or, for a case exported before C-255 (none
+    /// stored), the one computed now from the bound export's publication evidence (returned in <c>Computed</c>, for AuthorizeDisposition to
+    /// store). Fails closed when the export or its evidence is missing or changed. The caller checks the retained-version evidence.
+    /// </summary>
+    private async Task<(OffboardingInventorySummary Summary, OffboardingExclusionInventory.Computed? Computed)> CurrentBindingInventoryAsync(DecisionContext c, CancellationToken cancellationToken)
+    {
+        if (c.Case.ExclusionInventoryJson is not null)
+        {
+            return (await OffboardingDispositionEvidence.RequireBoundInventoryCurrentAsync(c.Scope, c.Case, evidencePort, cancellationToken).ConfigureAwait(false), null);
+        }
+
+        if (c.Case.ExportJobId is not { } legacyJobId)
+        {
+            throw AuthorityOffboardingExportEvidence.Unavailable("the case has no bound export");
+        }
+
+        var evidence = await evidencePort.GetAsync(c.Scope, c.Case.OrganizationId, legacyJobId, cancellationToken).ConfigureAwait(false);
+        if (c.Case.ExportManifestSha256 is not { } boundManifest || evidence.ExportAuthorizationId != c.Case.ExportAuthorizationId
+            || evidence.ExportManifestSha256 != Convert.ToHexStringLower(boundManifest))
+        {
+            throw OffboardingDispositionEvidence.Changed("the bound export's publication evidence differs from the export the case bound");
+        }
+
+        var computed = await OffboardingExclusionInventory.BindingAsync(c.Scope, c.Case.OrganizationId, c.Case.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
+        return (computed.Summary, computed);
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-2a (C-255): whether the case's export binding and exclusion inventory still match the Authority's state.</summary>
+    private async Task<bool> BoundEvidenceHoldsAsync(IAuthorityScope scope, OrganizationOffboardingCase c, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (c.ExclusionInventoryJson is not null)
+            {
+                await OffboardingDispositionEvidence.RequireBoundInventoryCurrentAsync(scope, c, evidencePort, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+
+            if (c.ExportJobId is not { } jobId || c.ExportManifestSha256 is not { } manifest)
+            {
+                return false;
+            }
+
+            var evidence = await evidencePort.GetAsync(scope, c.OrganizationId, jobId, cancellationToken).ConfigureAwait(false);
+            return evidence.ExportAuthorizationId == c.ExportAuthorizationId && evidence.ExportManifestSha256 == Convert.ToHexStringLower(manifest);
+        }
+        catch (AuthorityException)
+        {
+            return false;
+        }
     }
 
     private async Task<Plan> ValidateAsync(DecisionContext c, CancellationToken cancellationToken)
@@ -572,6 +813,13 @@ public sealed partial class OrganizationOffboardingService(
 
         ExportAuthorization? export = null;
         string? receiptJson = null;
+        OffboardingExclusionInventory.Computed? preview = null;
+        OffboardingExclusionInventory.Computed? inventoryToStore = null;
+        OffboardingInventorySummary? inventory = null;
+        byte[]? inventorySha = null;
+        bool? acknowledgementRequired = null;
+        byte[]? evidenceSha = null;
+        var acknowledged = false;
         switch (c.Decision)
         {
             case OffboardingDecisions.Approve:
@@ -597,9 +845,29 @@ public sealed partial class OrganizationOffboardingService(
                     throw new AuthorityException(AuthorityErrorCodes.OperatorAlreadyApproved, 409, false, "you already approved this stage; a different operator must approve it");
                 }
 
-                if (next == OffboardingStages.Export)
+                if (next is OffboardingStages.Verify or OffboardingStages.Freeze)
+                {
+                    // BL-DOCSEC-01 DS-2a (C-255, review B2): the Authority's preview of what a governance export would withhold or exclude, and what
+                    // the disposition would destroy, now. The approvers see it in the review and in the case detail; its digest and counts are
+                    // bound in the statement, labelled a preview (an approval given against another preview does not combine with this one), and
+                    // it is stored when the stage completes. A preview authorizes no destruction.
+                    preview = await OffboardingExclusionInventory.PreviewAsync(c.Scope, c.State, c.Case.OrganizationOffboardingCaseId, c.Now, cancellationToken).ConfigureAwait(false);
+                    c.StageInventory = InventoryView(preview.Json, preview.Sha256, false);
+                }
+                else if (next == OffboardingStages.Export)
                 {
                     export = await VerifyExportAsync(c, cancellationToken).ConfigureAwait(false);
+                    // BL-DOCSEC-01 DS-2a (C-255): the binding exclusion inventory, from the export's Authority publication evidence, shown to the
+                    // Export approver before approval (review B2). Review B1: an inventory whose retained-version evidence is not Authority-verified
+                    // is never bound (it is written once, and an unverified one could never authorize the disposition: the case would be stranded
+                    // after revocation); the case stays Frozen, where it can still be cancelled, until the evidence is verified.
+                    var evidence = await evidencePort.GetAsync(c.Scope, c.Case.OrganizationId, export.ExportJobId, cancellationToken).ConfigureAwait(false);
+                    inventoryToStore = await OffboardingExclusionInventory.BindingAsync(c.Scope, c.Case.OrganizationId, c.Case.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
+                    c.StageInventory = InventoryView(inventoryToStore.Json, inventoryToStore.Sha256, false);
+                    OffboardingDispositionEvidence.RequireRetainedVersionsVerified(inventoryToStore.Summary);
+                    inventory = inventoryToStore.Summary;
+                    inventorySha = inventoryToStore.Sha256;
+                    acknowledgementRequired = inventory.DestructionAcknowledgementRequired;
                 }
                 else if (next is OffboardingStages.EvaluateHolds or OffboardingStages.ReevaluateHolds)
                 {
@@ -645,18 +913,87 @@ public sealed partial class OrganizationOffboardingService(
                 {
                     // C17 re-review R-4: the holds must still be the evaluated ones when access is revoked (re-evaluate them first otherwise).
                     await RequireHoldSnapshotAsync(c.Scope, c.Case, cancellationToken).ConfigureAwait(false);
+                    // BL-DOCSEC-01 DS-2a round-2 re-review M1 (mirrors review B1 at Export): access is never revoked on evidence that could not
+                    // authorize the disposition. A case past revocation can be neither authorized nor cancelled, so a case whose binding
+                    // inventory (stored, or computed now for a case exported before C-255) is not current, complete and Authority-verified is
+                    // refused here (OFFBOARDING_RETAINED_VERSION_EVIDENCE_UNVERIFIED, or the evidence code) and stays cancellable.
+                    var (current, _) = await CurrentBindingInventoryAsync(c, cancellationToken).ConfigureAwait(false);
+                    OffboardingDispositionEvidence.RequireRetainedVersionsVerified(current);
                 }
                 else if (next == OffboardingStages.AuthorizeDisposition)
                 {
                     await RequireHoldSnapshotAsync(c.Scope, c.Case, cancellationToken).ConfigureAwait(false);
+                    // BL-DOCSEC-01 DS-2a (C-255): the binding inventory (stored at Export, re-verified against the export's current publication
+                    // evidence; computed now for a case exported before C-255), then the explicit acknowledgement of destruction without transfer.
+                    (inventory, inventoryToStore) = await CurrentBindingInventoryAsync(c, cancellationToken).ConfigureAwait(false);
+                    if (inventoryToStore is not null)
+                    {
+                        inventorySha = inventoryToStore.Sha256;
+                        c.StageInventory = InventoryView(inventoryToStore.Json, inventoryToStore.Sha256, false);
+                    }
+                    else
+                    {
+                        inventorySha = c.Case.ExclusionInventorySha256;
+                        c.StageInventory = InventoryView(c.Case.ExclusionInventoryJson!, c.Case.ExclusionInventorySha256!, true);
+                    }
+
+                    // Review B1: never authorized while the retained-version evidence is not Authority-verified (fidelity Unverified).
+                    OffboardingDispositionEvidence.RequireRetainedVersionsVerified(inventory);
+                    acknowledgementRequired = inventory.DestructionAcknowledgementRequired;
+                    var acknowledgedDigest = c.Input.AcknowledgedExclusionInventorySha256?.Trim().ToLowerInvariant();
+                    if (acknowledgementRequired == true)
+                    {
+                        if (c.Input.AcknowledgeDestructionWithoutTransfer != true || string.IsNullOrEmpty(acknowledgedDigest))
+                        {
+                            throw new AuthorityException(AuthorityErrorCodes.OffboardingDestructionAcknowledgementRequired, 409, false,
+                                "the exclusion inventory destroys content without transfer: acknowledge it explicitly (acknowledge_destruction_without_transfer and the inventory digest)");
+                        }
+
+                        if (!string.Equals(acknowledgedDigest, Convert.ToHexStringLower(inventorySha!), StringComparison.Ordinal))
+                        {
+                            // Review minor 4: the operator's own input, not an evidence change (other operators' approvals stay open).
+                            throw new AuthorityException(AuthorityErrorCodes.OffboardingAcknowledgedInventoryMismatch, 409, false,
+                                "the acknowledged exclusion inventory digest is not the case's binding exclusion inventory digest; review the inventory again");
+                        }
+
+                        acknowledged = true;
+                    }
+                    else if (c.Input.AcknowledgeDestructionWithoutTransfer is not null || acknowledgedDigest is not null)
+                    {
+                        throw AuthorityException.Invalid("the exclusion inventory destroys nothing without transfer; no acknowledgement is given");
+                    }
+
+                    evidenceSha = OffboardingDispositionEvidence.Digest(c.Case, inventorySha!, acknowledgementRequired.Value, c.Case.DispositionEvidenceGeneration + 1);
                 }
                 else if (next == OffboardingStages.Complete)
                 {
                     // C17 integration: records the governance export excluded because a passphrase challenge locked them are listed for manual review.
-                    var excluded = c.Case.ExportJobId is { } exportJobId
-                        ? (await c.Scope.Exports.FindByJobAsync(c.Case.OrganizationId, exportJobId, cancellationToken).ConfigureAwait(false))?.ExcludedChallengedRecordCount ?? 0
-                        : 0;
-                    receiptJson = ReceiptJsonFor(c.Case, c.State, excluded);
+                    // BL-DOCSEC-01 DS-2a: so are the Protected documents it withheld (re-verified by the Authority at publication).
+                    if (c.Case.ExclusionInventoryJson is { } stored)
+                    {
+                        // C-255 (review minors 2 and 3): the receipt is derived from the bound inventory (its digest verified; the inventory is
+                        // write-once) and the bound, acknowledged approvals; the Complete statement binds its fidelity and counts.
+                        if (c.Case.ExclusionInventorySha256 is not { Length: 32 } storedSha || !CanonicalJson.Digest(stored).AsSpan().SequenceEqual(storedSha))
+                        {
+                            throw OffboardingDispositionEvidence.Changed("the stored exclusion inventory does not match its digest");
+                        }
+
+                        inventorySha = storedSha;
+                        inventory = OffboardingExclusionInventory.Summarize(stored);
+                        OffboardingExclusionInventory.RequireComplete(inventory); // round-2 re-review m1: never a receipt from an incomplete inventory
+                        acknowledgementRequired = inventory.DestructionAcknowledgementRequired;
+                        c.StageInventory = InventoryView(stored, storedSha, true);
+                        var acknowledgement = await ReceiptAcknowledgementAsync(c.Scope, c.Case, inventory, cancellationToken).ConfigureAwait(false);
+                        receiptJson = ReceiptJsonFor(c.Case, c.State, ReceiptExport.FromInventory(stored, inventory, acknowledgement));
+                    }
+                    else
+                    {
+                        // A case disposed before C-255 (no bound inventory): the export row's publication evidence, "not recorded" acknowledgement.
+                        var exportAuthorization = c.Case.ExportJobId is { } exportJobId
+                            ? await c.Scope.Exports.FindByJobAsync(c.Case.OrganizationId, exportJobId, cancellationToken).ConfigureAwait(false)
+                            : null;
+                        receiptJson = ReceiptJsonFor(c.Case, c.State, ReceiptExport.Legacy(exportAuthorization?.ExcludedChallengedRecordCount ?? 0, WithheldDocumentsOf(exportAuthorization)));
+                    }
                 }
 
                 break;
@@ -730,9 +1067,57 @@ public sealed partial class OrganizationOffboardingService(
             bound_legal_hold_snapshot_digest_hex = c.Decision is OffboardingDecisions.Approve or OffboardingDecisions.Withdraw
                 && c.Stage is OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition or OffboardingStages.Complete ? c.Case.LegalHoldSnapshotDigestHex : null,
             receipt_sha256 = receiptJson is null ? null : Convert.ToHexStringLower(CanonicalJson.Digest(receiptJson)),
+            // BL-DOCSEC-01 DS-2a (C-255): Export, AuthorizeDisposition and Complete bind the exclusion inventory (digest, fidelity, what is destroyed
+            // without transfer); AuthorizeDisposition also binds the export, the revocation, the generation, the disposition evidence digest
+            // and the operator's explicit acknowledgement, so both approvers acknowledge the same digest.
+            exclusion_inventory = inventorySha is null ? null : new
+            {
+                inventory_kind = OffboardingExclusionInventory.BindingKind,
+                exclusion_inventory_sha256 = Convert.ToHexStringLower(inventorySha),
+                export_fidelity = inventory?.ExportFidelity,
+                retained_version_evidence = inventory?.RetainedVersionEvidence,
+                included_retained_version_count = inventory?.IncludedRetainedVersionCount,
+                withheld_protected_document_version_count = inventory?.WithheldProtectedDocumentVersionCount,
+                withheld_retained_version_count = inventory?.WithheldRetainedVersionCount,
+                excluded_challenged_record_count = inventory?.ExcludedChallengedRecordCount,
+                record_value_history_revision_count = inventory?.RecordValueHistoryRevisionCount,
+                organization_deleted_record_count = inventory?.OrganizationDeletedRecordCount,
+                destroyed_without_transfer_count = inventory?.DestroyedWithoutTransferCount,
+                // Re-review N2: a full-fidelity preservation only when the fidelity is Full and nothing is destroyed without transfer.
+                full_fidelity_preservation = inventory?.FullFidelityPreservation,
+                destruction_acknowledgement_required = acknowledgementRequired,
+            },
+            // BL-DOCSEC-01 DS-2a (C-255, review B2): Verify and Freeze bind the preview the approvers reviewed (digest and counts), labelled as a
+            // preview: it authorizes no destruction, and an approval given against another preview does not combine with this one.
+            verification_preview = preview is null ? null : new
+            {
+                inventory_kind = OffboardingExclusionInventory.PreviewKind,
+                verification_inventory_sha256 = preview.Sha256Hex,
+                export_fidelity = preview.Summary.ExportFidelity,
+                included_record_count = preview.Summary.IncludedRecordCount,
+                included_document_version_count = preview.Summary.IncludedDocumentVersionCount,
+                withheld_protected_document_version_count = preview.Summary.WithheldProtectedDocumentVersionCount,
+                excluded_challenged_record_count = preview.Summary.ExcludedChallengedRecordCount,
+                quarantined_record_count = preview.Summary.QuarantinedRecordCount,
+                unexportable_document_version_count = preview.Summary.UnexportableDocumentVersionCount,
+                record_value_history_revision_count = preview.Summary.RecordValueHistoryRevisionCount,
+                organization_deleted_record_count = preview.Summary.OrganizationDeletedRecordCount,
+                destroyed_without_transfer_count = preview.Summary.DestroyedWithoutTransferCount,
+            },
+            disposition_evidence = evidenceSha is null ? null : new
+            {
+                bound_export_job_id = c.Case.ExportJobId,
+                bound_export_manifest_sha256 = c.Case.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.Case.ExportManifestSha256),
+                revocation_security_command_id = c.Case.RevocationSecurityCommandId,
+                revocation_authorization_revision = c.Case.RevocationAuthorizationRevision,
+                disposition_evidence_generation = c.Case.DispositionEvidenceGeneration + 1,
+                disposition_evidence_sha256 = Convert.ToHexStringLower(evidenceSha),
+                destruction_acknowledged = acknowledged,
+                acknowledged_exclusion_inventory_sha256 = acknowledged ? Convert.ToHexStringLower(inventorySha!) : null,
+            },
         };
         var json = CanonicalJson.Serialize(statement);
-        return new Plan(json, Convert.ToHexStringLower(CanonicalJson.Digest(json)), export, receiptJson);
+        return new Plan(json, Convert.ToHexStringLower(CanonicalJson.Digest(json)), export, receiptJson, preview, inventoryToStore, inventorySha, acknowledgementRequired, evidenceSha, acknowledged);
     }
 
     /// <summary>PB-13 export stage: a published, unrevoked FullTenantAuthorized export of this organization, authorized after the freeze, whose sealed manifest digest is the one named.</summary>
@@ -770,7 +1155,11 @@ public sealed partial class OrganizationOffboardingService(
         return export;
     }
 
-    private sealed record Applied(string Outcome, string EventKind, object Detail, List<OrganizationOffboardingApproval> Approvals, SecurityAlert? Alert);
+    /// <param name="Invalidated">Re-review N1: the open approvals this decision invalidated because their statement no longer holds (reported in the response, the journal and the audit).</param>
+    private sealed record Applied(string Outcome, string EventKind, object Detail, List<OrganizationOffboardingApproval> Approvals, SecurityAlert? Alert, List<OrganizationOffboardingApproval>? Invalidated = null)
+    {
+        public List<Guid> InvalidatedIds => [.. (Invalidated ?? []).Select(a => a.OrganizationOffboardingApprovalId)];
+    }
 
     private async Task<Applied> ApplyAsync(DecisionContext c, Plan plan, VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
     {
@@ -781,10 +1170,10 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingDecisions.Approve:
             {
                 var stage = c.Stage!;
-                var (recorded, valid, touched) = await RecordApprovalAsync(c, stage, plan, evidence, cancellationToken).ConfigureAwait(false);
+                var (recorded, valid, touched, superseded) = await RecordApprovalAsync(c, stage, plan, evidence, cancellationToken).ConfigureAwait(false);
                 if (!recorded)
                 {
-                    return new Applied("ApprovalRecorded", "OffboardingApprovalRecorded", new { stage, valid_approvals = valid.Count, required_approvals = OffboardingStages.RequiredApprovals(stage) }, touched, null);
+                    return new Applied("ApprovalRecorded", "OffboardingApprovalRecorded", new { stage, valid_approvals = valid.Count, required_approvals = OffboardingStages.RequiredApprovals(stage) }, touched, null, superseded);
                 }
 
                 var effect = await CompleteStageAsync(c, stage, plan, valid, cancellationToken).ConfigureAwait(false);
@@ -805,7 +1194,7 @@ public sealed partial class OrganizationOffboardingService(
                 return new Applied("StageCompleted", "Offboarding" + stage + "Completed", effect, touched,
                     new SecurityAlert("Offboarding" + stage + "Completed", stage is OffboardingStages.Freeze or OffboardingStages.Revoke or OffboardingStages.AuthorizeDisposition ? "Critical" : "High",
                         offboardingCase.OrganizationId, offboardingCase.OrganizationOffboardingCaseId, offboardingCase.RevocationSecurityCommandId,
-                        $"offboarding stage {stage} completed for organization {offboardingCase.OrganizationId} (state {offboardingCase.OffboardingStateName}, {platformPolicy.Assurance})", c.CorrelationId));
+                        $"offboarding stage {stage} completed for organization {offboardingCase.OrganizationId} (state {offboardingCase.OffboardingStateName}, {platformPolicy.Assurance})", c.CorrelationId), superseded);
             }
 
             case OffboardingDecisions.Withdraw:
@@ -849,10 +1238,10 @@ public sealed partial class OrganizationOffboardingService(
                 if (offboardingCase.OffboardingFrozenOn is not null)
                 {
                     // C17 review m1: releasing a tenant-wide fence needs two distinct operators over the same statement.
-                    var (recorded, valid, touched) = await RecordApprovalAsync(c, OffboardingStages.Cancel, plan, evidence, cancellationToken).ConfigureAwait(false);
+                    var (recorded, valid, touched, superseded) = await RecordApprovalAsync(c, OffboardingStages.Cancel, plan, evidence, cancellationToken).ConfigureAwait(false);
                     if (!recorded)
                     {
-                        return new Applied("CancelApprovalRecorded", "OffboardingCancelApprovalRecorded", new { valid_approvals = valid.Count, required_approvals = 2 }, touched, null);
+                        return new Applied("CancelApprovalRecorded", "OffboardingCancelApprovalRecorded", new { valid_approvals = valid.Count, required_approvals = 2 }, touched, null, superseded);
                     }
 
                     cancelApprovals = valid;
@@ -888,8 +1277,8 @@ public sealed partial class OrganizationOffboardingService(
     /// Records the operator's approval of <paramref name="stage"/> (stale approvals of suspended operators invalidated). Complete when the
     /// required number of distinct active operators approved this exact statement; those approvals are then consumed.
     /// </summary>
-    private static async Task<(bool Complete, List<OrganizationOffboardingApproval> Valid, List<OrganizationOffboardingApproval> Touched)> RecordApprovalAsync(DecisionContext c, string stage, Plan plan,
-        VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
+    private static async Task<(bool Complete, List<OrganizationOffboardingApproval> Valid, List<OrganizationOffboardingApproval> Touched, List<OrganizationOffboardingApproval> Superseded)> RecordApprovalAsync(
+        DecisionContext c, string stage, Plan plan, VerifiedOperatorEvidence evidence, CancellationToken cancellationToken)
     {
         var now = c.Now;
         var active = await ActiveOperatorIdsAsync(c.Scope, cancellationToken).ConfigureAwait(false);
@@ -897,6 +1286,26 @@ public sealed partial class OrganizationOffboardingService(
         foreach (var stale in c.Approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid && !active.Contains(a.PlatformOperatorId)))
         {
             Close(stale, OnboardingApprovalStates.Invalidated, PlatformApprovalClosureReasons.OperatorIneligible, now);
+            touched.Add(stale);
+        }
+
+        // BL-DOCSEC-01 DS-2a (C-255): an approval given before C-255 (statement schema 1) never counts again, and an open AuthorizeDisposition
+        // approval bound to other disposition evidence was given against evidence that no longer holds: both are invalidated.
+        // Re-review N1: an open Verify or Freeze approval whose statement differs from this one was given against another verification preview
+        // (the organization is still live before the freeze, so an edit between two approvals changes the preview). It can never combine with
+        // this approval, and it would keep its operator from approving the current preview ("already approved"), so it is invalidated too; its
+        // operator can approve the current preview.
+        var statementSha = Convert.FromHexString(plan.StatementSha256);
+        var superseded = c.Approvals.Where(a => a.ApprovalStateName == OnboardingApprovalStates.Valid && !touched.Contains(a)
+                && (a.ApprovalStatementSchemaVersion != OffboardingStatementSchemas.Current
+                    || (stage == OffboardingStages.AuthorizeDisposition && a.OffboardingStageName == OffboardingStages.AuthorizeDisposition && plan.DispositionEvidenceSha256 is not null
+                        && (a.BoundDispositionEvidenceSha256 is null || !a.BoundDispositionEvidenceSha256.AsSpan().SequenceEqual(plan.DispositionEvidenceSha256)))
+                    || (stage is OffboardingStages.Verify or OffboardingStages.Freeze && plan.Preview is not null && a.OffboardingStageName == stage
+                        && !a.ApprovalStatementSha256.AsSpan().SequenceEqual(statementSha))))
+            .ToList();
+        foreach (var stale in superseded)
+        {
+            Close(stale, OnboardingApprovalStates.Invalidated, PlatformApprovalClosureReasons.RequestChanged, now);
             touched.Add(stale);
         }
 
@@ -912,16 +1321,20 @@ public sealed partial class OrganizationOffboardingService(
             ApprovalEvidenceSha256 = evidence.EvidenceSha256,
             ApprovalEvidenceIdentifier = evidence.EvidenceIdentifier,
             ApprovalRecordedOn = now,
+            ApprovalStatementSchemaVersion = OffboardingStatementSchemas.Current,
+            DestructionAcknowledged = plan.DestructionAcknowledged,
+            AcknowledgedExclusionInventorySha256 = plan.DestructionAcknowledged ? plan.InventorySha256 : null,
+            BoundDispositionEvidenceSha256 = stage == OffboardingStages.AuthorizeDisposition ? plan.DispositionEvidenceSha256 : null,
         };
         c.Scope.OrganizationOffboarding.AddApproval(approval);
         touched.Add(approval);
         // Distinct active operators who approved this exact statement (a stage whose inputs differ needs fresh approvals).
         var valid = c.Approvals.Where(a => a.OffboardingStageName == stage && a.ApprovalStateName == OnboardingApprovalStates.Valid && active.Contains(a.PlatformOperatorId)
-                && a.ApprovalStatementSha256.AsSpan().SequenceEqual(approval.ApprovalStatementSha256))
+                && a.ApprovalStatementSchemaVersion == OffboardingStatementSchemas.Current && a.ApprovalStatementSha256.AsSpan().SequenceEqual(approval.ApprovalStatementSha256))
             .Append(approval).ToList();
         if (valid.Select(a => a.PlatformOperatorId).Distinct().Count() < OffboardingStages.RequiredApprovals(stage))
         {
-            return (false, valid, touched);
+            return (false, valid, touched, superseded);
         }
 
         foreach (var consumed in valid)
@@ -933,7 +1346,7 @@ public sealed partial class OrganizationOffboardingService(
             }
         }
 
-        return (true, valid, touched);
+        return (true, valid, touched, superseded);
     }
 
     private static async Task<object> CompleteStageAsync(DecisionContext c, string stage, Plan plan, List<OrganizationOffboardingApproval> approvals, CancellationToken cancellationToken)
@@ -945,7 +1358,8 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingStages.Verify:
                 offboardingCase.OffboardingStateName = OffboardingStates.Verified;
                 offboardingCase.OffboardingVerifiedOn = now;
-                return new { };
+                StorePreview(offboardingCase, plan.Preview!, now);
+                return new { verification_inventory_sha256 = plan.Preview!.Sha256Hex, destroyed_without_transfer_count = plan.Preview.Summary.DestroyedWithoutTransferCount };
             case OffboardingStages.Approve:
                 offboardingCase.OffboardingStateName = OffboardingStates.Approved;
                 offboardingCase.OffboardingApprovedOn = now;
@@ -953,11 +1367,12 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingStages.Freeze:
                 offboardingCase.OffboardingStateName = OffboardingStates.Frozen;
                 offboardingCase.OffboardingFrozenOn = now;
+                StorePreview(offboardingCase, plan.Preview!, now);
                 OrganizationWriteFence.Apply(c.State, offboardingCase);
                 // C17-M2: the freeze advances the organization's authorization stream, so an AuthorityDb restored to before it is behind the
                 // archive and the organization gate stays closed until the archived events are replayed (which re-derive the fence).
                 await FenceCommandAsync(c, FreezeCommandKind, approvals, cancellationToken).ConfigureAwait(false);
-                return new { write_fence_enabled = true, frozen_on = now };
+                return new { write_fence_enabled = true, frozen_on = now, verification_inventory_sha256 = plan.Preview!.Sha256Hex };
             case OffboardingStages.Export:
                 offboardingCase.OffboardingStateName = OffboardingStates.Exported;
                 offboardingCase.OffboardingExportedOn = now;
@@ -965,7 +1380,17 @@ public sealed partial class OrganizationOffboardingService(
                 offboardingCase.ExportAuthorizationId = plan.Export.ExportAuthorizationId;
                 offboardingCase.ExportManifestSha256 = plan.Export.PublishedManifestSha256;
                 offboardingCase.ExportArtifactExpiresOn = plan.Export.ArtifactExpiresOn;
-                return new { export_job_id = plan.Export.ExportJobId, export_manifest_sha256 = Convert.ToHexStringLower(plan.Export.PublishedManifestSha256!) };
+                StoreInventory(offboardingCase, plan.Inventory!, now);
+                return new
+                {
+                    export_job_id = plan.Export.ExportJobId,
+                    export_manifest_sha256 = Convert.ToHexStringLower(plan.Export.PublishedManifestSha256!),
+                    exclusion_inventory_sha256 = plan.Inventory!.Sha256Hex,
+                    export_fidelity = plan.Inventory.Summary.ExportFidelity,
+                    withheld_protected_document_version_count = plan.Inventory.Summary.WithheldProtectedDocumentVersionCount,
+                    excluded_challenged_record_count = plan.Inventory.Summary.ExcludedChallengedRecordCount,
+                    destroyed_without_transfer_count = plan.Inventory.Summary.DestroyedWithoutTransferCount,
+                };
             case OffboardingStages.EvaluateHolds:
                 offboardingCase.OffboardingStateName = OffboardingStates.HoldsEvaluated;
                 offboardingCase.HoldsEvaluatedOn = now;
@@ -990,8 +1415,16 @@ public sealed partial class OrganizationOffboardingService(
                 offboardingCase.LegalHoldSnapshotCount = current.Count;
                 offboardingCase.LegalHoldSnapshotHoldIdsJson = HoldIdsJson(current);
                 offboardingCase.LegalHoldsReevaluatedOn = now;
+                var dispositionEvidenceInvalidated = OffboardingStages.DispositionAuthorized(offboardingCase);
+                if (dispositionEvidenceInvalidated)
+                {
+                    // BL-DOCSEC-01 DS-2a (C-255): the disposition evidence bound the previous hold snapshot; two operators authorize again.
+                    InvalidateDispositionEvidence(offboardingCase, OffboardingEvidenceInvalidationCodes.LegalHoldsReevaluated, now);
+                }
+
                 return new
                 {
+                    disposition_evidence_invalidated = dispositionEvidenceInvalidated,
                     legal_hold_determination = offboardingCase.LegalHoldDeterminationName,
                     legal_hold_snapshot_digest_hex = offboardingCase.LegalHoldSnapshotDigestHex,
                     legal_hold_snapshot_count = current.Count,
@@ -1002,8 +1435,26 @@ public sealed partial class OrganizationOffboardingService(
             case OffboardingStages.Revoke:
                 return await RevokeAccessAsync(c, approvals, cancellationToken).ConfigureAwait(false);
             case OffboardingStages.AuthorizeDisposition:
-                offboardingCase.DispositionAuthorizedOn = now;
-                return new { disposition_authorized_on = now };
+                if (plan.Inventory is not null)
+                {
+                    // A case exported before C-255: its binding inventory is bound now.
+                    StoreInventory(offboardingCase, plan.Inventory, now);
+                }
+
+                // BL-DOCSEC-01 DS-2a (C-255): the first authorization time stays (write-once); each authorization is a new evidence generation.
+                offboardingCase.DispositionAuthorizedOn ??= now;
+                offboardingCase.DispositionEvidenceGeneration++;
+                offboardingCase.DispositionEvidenceSha256 = plan.DispositionEvidenceSha256;
+                offboardingCase.DispositionEvidenceBoundOn = now;
+                return new
+                {
+                    disposition_authorized_on = offboardingCase.DispositionAuthorizedOn,
+                    disposition_evidence_generation = offboardingCase.DispositionEvidenceGeneration,
+                    disposition_evidence_sha256 = Convert.ToHexStringLower(plan.DispositionEvidenceSha256!),
+                    exclusion_inventory_sha256 = Convert.ToHexStringLower(plan.InventorySha256!),
+                    destruction_acknowledgement_required = plan.AcknowledgementRequired,
+                    destruction_acknowledged_by = approvals.Where(a => a.DestructionAcknowledged).Select(a => a.PlatformOperatorId),
+                };
             default:
                 offboardingCase.ReceiptJson = plan.ReceiptJson;
                 offboardingCase.ReceiptSha256 = CanonicalJson.Digest(plan.ReceiptJson!);
@@ -1011,6 +1462,21 @@ public sealed partial class OrganizationOffboardingService(
                 offboardingCase.OffboardingCompletedOn = now;
                 return new { receipt_sha256 = Convert.ToHexStringLower(offboardingCase.ReceiptSha256) };
         }
+    }
+
+    private static void StorePreview(OrganizationOffboardingCase c, OffboardingExclusionInventory.Computed preview, DateTimeOffset now)
+    {
+        c.VerificationInventoryJson = preview.Json;
+        c.VerificationInventorySha256 = preview.Sha256;
+        c.VerificationInventoryComputedOn = now;
+    }
+
+    private static void StoreInventory(OrganizationOffboardingCase c, OffboardingExclusionInventory.Computed inventory, DateTimeOffset now)
+    {
+        c.ExclusionInventoryJson = inventory.Json;
+        c.ExclusionInventorySha256 = inventory.Sha256;
+        c.DestructionAcknowledgementRequired = inventory.Summary.DestructionAcknowledgementRequired;
+        c.ExclusionInventoryBoundOn = now;
     }
 
     /// <summary>
@@ -1105,10 +1571,108 @@ public sealed partial class OrganizationOffboardingService(
 
     // ---- receipt ----
 
+    /// <summary>BL-DOCSEC-01 DS-2a (C-255): how the receipt states the destruction of content that was not transferred was acknowledged.</summary>
+    public const string DestructionAcknowledgedByTwoOperators = "AcknowledgedByTwoOperators";
+    public const string DestructionAcknowledgementNotRequired = "NotRequired";
+    public const string DestructionAcknowledgementNotRecordedBeforeC255 = "NotRecordedBeforeC255";
+
     private sealed record ReceiptClass(string ClassName, string Status, DateTimeOffset? ScheduledDeletionOn, string EvidenceSource, int? DeletedCount, int? RetainedCount, string? NoteCode);
 
-    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state, int excludedChallengedRecordCount)
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255, review minor 2): what the receipt states about the export: from the bound exclusion inventory and the bound,
+    /// acknowledged approvals (<see cref="FromInventory"/>), or, for a case disposed before C-255 (no inventory), from the export row with the
+    /// acknowledgement "not recorded" (<see cref="Legacy"/>).
+    /// </summary>
+    private sealed record ReceiptExport(bool Bound, string? Fidelity, string? RetainedVersionEvidence, int ExcludedChallengedRecordCount, List<ExportManifestWithheldDocumentV1> WithheldDocuments,
+        int RecordValueHistoryRevisionCount, int OrganizationDeletedRecordCount, int DestroyedWithoutTransferCount, string Acknowledgement, bool FullFidelityPreservation = false)
     {
+        public bool Partial => WithheldDocuments.Count > 0 || ExcludedChallengedRecordCount > 0;
+
+        public static ReceiptExport Legacy(int excludedChallengedRecordCount, List<ExportManifestWithheldDocumentV1> withheld) =>
+            new(false, null, null, excludedChallengedRecordCount, withheld, 0, 0, withheld.Count + excludedChallengedRecordCount, DestructionAcknowledgementNotRecordedBeforeC255);
+
+        public static ReceiptExport FromInventory(string inventoryJson, OffboardingInventorySummary summary, string acknowledgement)
+        {
+            using var document = JsonDocument.Parse(inventoryJson);
+            var withheld = document.RootElement.GetProperty("withheld_protected_documents").GetProperty("versions").Deserialize<List<ExportManifestWithheldDocumentV1>>(CanonicalJson.Options) ?? [];
+            return new(true, summary.ExportFidelity, summary.RetainedVersionEvidence, summary.ExcludedChallengedRecordCount, withheld, summary.RecordValueHistoryRevisionCount,
+                summary.OrganizationDeletedRecordCount, summary.DestroyedWithoutTransferCount, acknowledgement, summary.FullFidelityPreservation);
+        }
+    }
+
+    /// <summary>BL-DOCSEC-01 DS-2a: the published withheld document versions of the bound export (empty when none).</summary>
+    private static List<ExportManifestWithheldDocumentV1> WithheldDocumentsOf(ExportAuthorization? authorization) =>
+        authorization?.PublishedWithheldDocumentsJson is { } json
+            ? JsonSerializer.Deserialize<List<ExportManifestWithheldDocumentV1>>(json, CanonicalJson.Options) ?? []
+            : [];
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (C-255, review minor 2): how the destruction without transfer was acknowledged, from the bound approvals: not required,
+    /// or two distinct operators' consumed approvals of the current evidence generation that acknowledged this inventory digest. Anything else
+    /// (a case with a bound inventory but no such approvals) is inconsistent and refuses the receipt.
+    /// </summary>
+    private static async Task<string> ReceiptAcknowledgementAsync(IAuthorityScope scope, OrganizationOffboardingCase c, OffboardingInventorySummary inventory, CancellationToken cancellationToken)
+    {
+        if (!inventory.DestructionAcknowledgementRequired)
+        {
+            return DestructionAcknowledgementNotRequired;
+        }
+
+        var bound = await OffboardingDispositionEvidence.BoundApprovalsAsync(scope, c, cancellationToken).ConfigureAwait(false);
+        var acknowledged = bound.Where(a => a.DestructionAcknowledged && a.AcknowledgedExclusionInventorySha256 is { } sha && c.ExclusionInventorySha256 is { } bound256 && sha.AsSpan().SequenceEqual(bound256));
+        return c.DispositionEvidenceGeneration > 0 && acknowledged.Select(a => a.PlatformOperatorId).Distinct().Count() >= 2
+            ? DestructionAcknowledgedByTwoOperators
+            : throw OffboardingDispositionEvidence.Changed("the disposition's destruction acknowledgements are not bound to the case's exclusion inventory");
+    }
+
+    private string ReceiptJsonFor(OrganizationOffboardingCase c, OrganizationAuthorizationState state, ReceiptExport exported)
+    {
+        var exportBlock = new { export_job_id = c.ExportJobId, manifest_sha256 = c.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.ExportManifestSha256), exported_on = c.OffboardingExportedOn };
+
+        // BL-DOCSEC-01 DS-2a (OD-DS-11c, C-255): a case with a bound exclusion inventory states the export's fidelity from it (Full only when
+        // nothing was withheld or excluded and the retained-version evidence was verified), whether it is a full-fidelity preservation (re-review
+        // N2 and round-2 m1: Full, retained versions AuthorityVerified, a complete inventory and nothing destroyed without transfer, so value
+        // history or deleted-record content destroyed makes it false), its
+        // retained-version evidence state, the withheld document versions (identifiers, level, registration revision and reason), the counts
+        // of what was destroyed without transfer, the inventory digest and how the destruction was acknowledged (by both AuthorizeDisposition
+        // operators, or not required). A case disposed before C-255 keeps the earlier form: a partial package is labelled Partial with the
+        // acknowledgement "not recorded"; otherwise the block is unchanged.
+        object export = exported.Bound
+            ? new
+            {
+                exportBlock.export_job_id,
+                exportBlock.manifest_sha256,
+                exportBlock.exported_on,
+                export_fidelity = exported.Fidelity,
+                full_fidelity_preservation = exported.FullFidelityPreservation,
+                retained_version_evidence = exported.RetainedVersionEvidence,
+                document_fidelity = exported.WithheldDocuments.Count > 0 ? ExportManifestJsonV1.PartialFidelity : null,
+                withheld_document_count = exported.WithheldDocuments.Count,
+                withheld_documents = exported.WithheldDocuments,
+                excluded_challenged_record_count = exported.ExcludedChallengedRecordCount,
+                record_value_history_revision_count = exported.RecordValueHistoryRevisionCount,
+                organization_deleted_record_count = exported.OrganizationDeletedRecordCount,
+                destroyed_without_transfer_count = exported.DestroyedWithoutTransferCount,
+                exclusion_inventory_sha256 = c.ExclusionInventorySha256 is null ? null : Convert.ToHexStringLower(c.ExclusionInventorySha256),
+                destruction_acknowledgement = exported.Acknowledgement,
+            }
+            : !exported.Partial
+                ? exportBlock
+                : new
+                {
+                    exportBlock.export_job_id,
+                    exportBlock.manifest_sha256,
+                    exportBlock.exported_on,
+                    export_fidelity = OffboardingExclusionInventory.PartialFidelity,
+                    full_fidelity_preservation = false,
+                    document_fidelity = exported.WithheldDocuments.Count > 0 ? ExportManifestJsonV1.PartialFidelity : null,
+                    withheld_document_count = exported.WithheldDocuments.Count,
+                    withheld_documents = exported.WithheldDocuments,
+                    excluded_challenged_record_count = exported.ExcludedChallengedRecordCount,
+                    exclusion_inventory_sha256 = (string?)null,
+                    destruction_acknowledgement = exported.Acknowledgement,
+                };
+
         var receipt = new
         {
             receipt_format = ReceiptFormat,
@@ -1119,7 +1683,7 @@ public sealed partial class OrganizationOffboardingService(
             requested_on = c.OffboardingRequestedOn,
             approved_on = c.OffboardingApprovedOn,
             frozen_on = c.OffboardingFrozenOn,
-            export = new { export_job_id = c.ExportJobId, manifest_sha256 = c.ExportManifestSha256 is null ? null : Convert.ToHexStringLower(c.ExportManifestSha256), exported_on = c.OffboardingExportedOn },
+            export,
             legal_hold = new
             {
                 determination = c.LegalHoldDeterminationName,
@@ -1145,7 +1709,7 @@ public sealed partial class OrganizationOffboardingService(
                 outcome = c.OffboardingStateName,
                 authority_verification_sha256 = c.DispositionVerificationJson is null ? null : Convert.ToHexStringLower(CanonicalJson.Digest(c.DispositionVerificationJson)),
             },
-            classes = Classes(c, excludedChallengedRecordCount),
+            classes = Classes(c, exported.ExcludedChallengedRecordCount, exported.WithheldDocuments.Count),
         };
         return CanonicalJson.Serialize(receipt);
     }
@@ -1155,7 +1719,7 @@ public sealed partial class OrganizationOffboardingService(
     /// immutable evidence and key versions are always retained; the export package is scheduled by its own expiry; backup expiry is
     /// configuration, and unconfigured is reported as such rather than invented.
     /// </summary>
-    private List<ReceiptClass> Classes(OrganizationOffboardingCase c, int excludedChallengedRecordCount)
+    private List<ReceiptClass> Classes(OrganizationOffboardingCase c, int excludedChallengedRecordCount, int withheldDocumentCount)
     {
         var classes = new List<ReceiptClass>();
         foreach (var category in ReadReport(c.DispositionReportJson))
@@ -1191,6 +1755,14 @@ public sealed partial class OrganizationOffboardingService(
             // Not in the portable export (challenge-locked records are never exported for governance): an exception for manual review.
             classes.Add(new ReceiptClass("GovernanceExportExcludedChallengedRecords", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "ExportAuthorization", null,
                 excludedChallengedRecordCount, "CHALLENGED_RECORDS_EXCLUDED_FROM_EXPORT"));
+        }
+
+        if (withheldDocumentCount > 0)
+        {
+            // BL-DOCSEC-01 DS-2a (OD-DS-11c): Protected documents are never in a governance package (their content is withheld; the
+            // manifest lists them with their level): an exception for manual review, never silently "exported".
+            classes.Add(new ReceiptClass("GovernanceExportWithheldProtectedDocuments", OffboardingReceiptStatuses.ExceptionRequiresManualReview, null, "ExportAuthorization", null,
+                withheldDocumentCount, "PROTECTED_DOCUMENTS_WITHHELD_FROM_EXPORT"));
         }
 
         // C17 (receipt access): the owners named on the case keep their identity bindings so they can read this receipt and retrieve the bound
@@ -1305,9 +1877,15 @@ public sealed partial class OrganizationOffboardingService(
     /// stay the business engine's report and are named as such on the receipt.
     /// </summary>
     private static async Task<DispositionVerification> VerifyDispositionReportAsync(IAuthorityScope scope, OrganizationOffboardingCase c, IReadOnlyList<OffboardingDispositionCategory> categories,
-        CancellationToken cancellationToken)
+        string? evidenceMismatch, CancellationToken cancellationToken)
     {
         var mismatches = new List<string>();
+        if (evidenceMismatch is not null)
+        {
+            // BL-DOCSEC-01 DS-2a (C-255): the disposition evidence (export, exclusion inventory, acknowledgements, revocation, holds) changed.
+            mismatches.Add("DISPOSITION_EVIDENCE_CHANGED:" + evidenceMismatch);
+        }
+
         var byName = categories.ToDictionary(x => x.CategoryName, StringComparer.Ordinal);
         mismatches.AddRange(OffboardingDispositionCategories.Required.Where(r => !byName.ContainsKey(r)).Select(r => "CATEGORY_MISSING:" + r));
 
@@ -1539,7 +2117,7 @@ public sealed partial class OrganizationOffboardingService(
     private static string EffectiveState(OrganizationOffboardingCase c) =>
         c.OffboardingStateName is OffboardingStates.Paused or OffboardingStates.Failed && c.InterruptedStateName is { } interrupted ? interrupted : c.OffboardingStateName;
 
-    private static string? NextStage(OrganizationOffboardingCase c) => OffboardingStages.Next(c.OffboardingStateName, c.DispositionAuthorizedOn is not null);
+    private static string? NextStage(OrganizationOffboardingCase c) => OffboardingStages.Next(c.OffboardingStateName, OffboardingStages.DispositionAuthorized(c));
 
     private static OffboardingCaseStatus Status(OrganizationOffboardingCase c) => new(
         c.OrganizationOffboardingCaseId, c.OrganizationId, c.OffboardingStateName, c.InterruptedStateName, NextStage(c),
@@ -1548,20 +2126,80 @@ public sealed partial class OrganizationOffboardingService(
         c.ExportJobId, c.HoldsEvaluatedOn, c.LegalHoldDeterminationName, c.AccessRevokedOn, c.DispositionAuthorizedOn, c.DispositionReportedOn, c.OffboardingCompletedOn, c.CaseClosedOn,
         c.CaseClosureReasonName, c.OffboardingStateName == OffboardingStates.Completed && c.ReceiptJson is not null, c.CaseRowRevision);
 
-    private static async Task<OffboardingCaseDetail> DetailAsync(IAuthorityScope scope, OrganizationAuthorizationState state, OrganizationOffboardingCase c, PlatformOperator me, Guid correlationId, CancellationToken cancellationToken)
+    private async Task<OffboardingCaseDetail> DetailAsync(IAuthorityScope scope, OrganizationAuthorizationState state, OrganizationOffboardingCase c, PlatformOperator me, Guid correlationId, CancellationToken cancellationToken,
+        Guid? exportJobId = null, OffboardingExclusionInventoryView? openStageInventory = null)
     {
+        // BL-DOCSEC-01 DS-2a (C-255): the stored preview and binding inventory; for a case exported before C-255 the Authority computes the
+        // binding inventory for display (not stored: the AuthorizeDisposition stage binds it), or names why it cannot (fail closed, never zero).
+        var preview = c.VerificationInventoryJson is { } previewJson && c.VerificationInventorySha256 is { } previewSha ? InventoryView(previewJson, previewSha, true) : null;
+        OffboardingExclusionInventoryView? inventory = null;
+        string? inventoryUnavailable = null;
+        if (c.ExclusionInventoryJson is { } inventoryJson && c.ExclusionInventorySha256 is { } inventorySha)
+        {
+            inventory = InventoryView(inventoryJson, inventorySha, true);
+        }
+        else if (c.ExportJobId is { } jobId && !OffboardingStates.IsTerminal(c.OffboardingStateName) && c.DispositionReportJson is null)
+        {
+            try
+            {
+                var evidence = await evidencePort.GetAsync(scope, c.OrganizationId, jobId, cancellationToken).ConfigureAwait(false);
+                var computed = await OffboardingExclusionInventory.BindingAsync(scope, c.OrganizationId, c.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
+                inventory = InventoryView(computed.Json, computed.Sha256, false);
+            }
+            catch (AuthorityException ex)
+            {
+                inventoryUnavailable = ex.ErrorCode;
+            }
+        }
+
+        // Review B2: the inventory the approvers of the open stage review before they approve (Verify/Freeze preview; Export binding inventory
+        // of the named export). Computed from the Authority's state now, never stored by a view; a failure is named, never shown as zero.
+        var next = NextStage(c);
+        string? openStageUnavailable = null;
+        if (openStageInventory is null && c.OffboardingStateName is not (OffboardingStates.Paused or OffboardingStates.Failed))
+        {
+            try
+            {
+                if (next is OffboardingStages.Verify or OffboardingStages.Freeze)
+                {
+                    var computed = await OffboardingExclusionInventory.PreviewAsync(scope, state, c.OrganizationOffboardingCaseId, Now(), cancellationToken).ConfigureAwait(false);
+                    openStageInventory = InventoryView(computed.Json, computed.Sha256, false);
+                }
+                else if (next == OffboardingStages.Export && exportJobId is { } named)
+                {
+                    var evidence = await evidencePort.GetAsync(scope, c.OrganizationId, named, cancellationToken).ConfigureAwait(false);
+                    var computed = await OffboardingExclusionInventory.BindingAsync(scope, c.OrganizationId, c.OrganizationOffboardingCaseId, evidence, cancellationToken).ConfigureAwait(false);
+                    openStageInventory = InventoryView(computed.Json, computed.Sha256, false);
+                }
+            }
+            catch (AuthorityException ex)
+            {
+                openStageUnavailable = ex.ErrorCode;
+            }
+        }
+
         var approvals = await scope.OrganizationOffboarding.GetApprovalsAsync(c.OrganizationOffboardingCaseId, cancellationToken).ConfigureAwait(false);
         var operators = (await scope.GetPlatformOperatorsAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(o => o.PlatformOperatorId);
-        var next = NextStage(c);
         var revoked = c.AccessRevokedOn is not null;
         return new OffboardingCaseDetail(Status(c), state.OrganizationDisplayName,
             next is null ? 0 : approvals.Count(a => a.OffboardingStageName == next && a.ApprovalStateName == OnboardingApprovalStates.Valid), next is null ? 0 : OffboardingStages.RequiredApprovals(next),
             approvals.OrderBy(a => a.ApprovalRecordedOn).Select(a => new OffboardingApprovalView(a.OrganizationOffboardingApprovalId, a.OffboardingStageName, a.PlatformOperatorId,
                 operators.TryGetValue(a.PlatformOperatorId, out var o) ? o.OperatorDisplayName : string.Empty, a.PlatformOperatorId == me.PlatformOperatorId, a.ApprovalJustificationText,
-                a.ApprovalRecordedOn, a.ApprovalStateName, a.ApprovalClosureReasonName)).ToList(),
+                a.ApprovalRecordedOn, a.ApprovalStateName, a.ApprovalClosureReasonName, a.ApprovalStatementSchemaVersion, a.DestructionAcknowledged,
+                a.AcknowledgedExclusionInventorySha256 is null ? null : Convert.ToHexStringLower(a.AcknowledgedExclusionInventorySha256))).ToList(),
             revoked ? c.RevokedSessionCount : null, revoked ? c.RevokedUnlockCount : null, revoked ? c.RevokedExportAuthorizationCount : null, revoked ? c.RemovedRelationshipCount : null,
             c.RevocationSecurityCommandId, c.DispositionReportJson, c.ReceiptSha256 is null ? null : Convert.ToHexStringLower(c.ReceiptSha256), c.LastFailureCode,
-            state.OrganizationWriteFenceEnabled, correlationId);
+            state.OrganizationWriteFenceEnabled, correlationId, preview, inventory, inventoryUnavailable, OffboardingDispositionEvidence.StateOf(c), c.DispositionEvidenceGeneration,
+            c.DispositionEvidenceInvalidationCode, openStageInventory, openStageUnavailable);
+    }
+
+    private static OffboardingExclusionInventoryView InventoryView(string json, byte[] sha256, bool stored)
+    {
+        var s = OffboardingExclusionInventory.Summarize(json);
+        return new OffboardingExclusionInventoryView(s.InventoryKind, Convert.ToHexStringLower(sha256), stored, s.ExportFidelity, s.IncludedRecordCount, s.IncludedDocumentVersionCount,
+            s.WithheldProtectedDocumentCount, s.WithheldProtectedDocumentVersionCount, s.ExcludedChallengedRecordCount, s.QuarantinedRecordCount, s.UnexportableDocumentVersionCount,
+            s.OrganizationDeletedRecordCount, s.DestroyedWithoutTransferCount, s.DestructionAcknowledgementRequired, s.RetainedVersionEvidence, json,
+            s.IncludedRetainedVersionCount, s.WithheldRetainedVersionCount, s.RecordValueHistoryRecordCount, s.RecordValueHistoryRevisionCount, s.FullFidelityPreservation);
     }
 
     private static List<OrganizationOffboardingApproval> CloseOpenApprovals(List<OrganizationOffboardingApproval> approvals, string reason, DateTimeOffset now)

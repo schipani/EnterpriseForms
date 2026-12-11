@@ -93,6 +93,32 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D (review M3): the retained-version inventory's attachment-leaf query (exposed to the tests so the PostgreSQL
+    /// gate can EXPLAIN exactly the SQL EF Core generates).
+    /// </summary>
+    internal static IQueryable<RecordAttachmentLeaf> AttachmentLeavesUpToRevisionQuery(AuthorityDbContext context, Guid organizationId, Guid formRecordId, long maximumRevision, int limit) =>
+        (from c in context.ManifestCommits.AsNoTracking()
+         where c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision
+         join l in context.ManifestLeaves.AsNoTracking() on c.RecordManifestCommitId equals l.RecordManifestCommitId
+         where l.ManifestItemKindCode == AttachmentLeafKind
+         orderby c.CommittedContentRevision, l.ManifestItemId
+         select new RecordAttachmentLeaf(c.OrganizationId, c.FormRecordId, c.RecordManifestCommitId, c.CommittedContentRevision, c.CommittedOperationId, l.ManifestItemId, l.AttachmentVersionNumber))
+        .Take(limit);
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a WP-D round-2 minor 1: count, lowest and highest revision of a record's accepted commits up to a revision, one
+    /// aggregate over the unique index <c>uq_manifest_record_revision</c> (no row when the record has no such commit).
+    /// </summary>
+    internal static IQueryable<ManifestRevisionSummary> ManifestRevisionSummaryQuery(AuthorityDbContext context, Guid organizationId, Guid formRecordId, long maximumRevision) =>
+        context.ManifestCommits.AsNoTracking()
+            .Where(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId && c.CommittedContentRevision <= maximumRevision)
+            .GroupBy(c => 1)
+            .Select(g => new ManifestRevisionSummary(g.LongCount(), g.Min(c => (long?)c.CommittedContentRevision), g.Max(c => (long?)c.CommittedContentRevision)));
+
+    /// <summary>ManifestItemKind.Attachment (the partial index <c>ix_manifest_leaf_attachment</c> covers exactly these leaves).</summary>
+    private const byte AttachmentLeafKind = 5;
+
     private sealed class AuthorityScope(AuthorityDbContext context, IDbContextTransaction transaction, AuthorityWorkSignal? wakeup, ISecurityAlertSink? alerts, ContentAcceptancePolicy policy,
         IJournalReceiptVerifier journalReceiptVerifier) : IAuthorityScope, IAuditAccessScope, ISecurityCommandTimelineScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
@@ -258,6 +284,11 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
         private RecordChallengeStore? recordChallenges;
 
         public IRecordChallengeStore RecordChallenges => recordChallenges ??= new RecordChallengeStore(context);
+
+        private DocumentSecurityStore? documentSecurity;
+
+        /// <summary>BL-DOCSEC-01 DS-1: document security policy, intents, registrations and legacy set.</summary>
+        public IDocumentSecurityStore DocumentSecurity => documentSecurity ??= new DocumentSecurityStore(context);
 
         private RetentionAuthorityStore? retention;
 
@@ -792,6 +823,12 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
                 .OrderBy(c => c.CommittedContentRevision)
                 .Take(limit)
                 .ToListAsync(cancellationToken);
+
+        public Task<List<RecordAttachmentLeaf>> GetAttachmentLeavesUpToRevisionAsync(Guid organizationId, Guid formRecordId, long maximumRevision, int limit, CancellationToken cancellationToken) =>
+            AttachmentLeavesUpToRevisionQuery(context, organizationId, formRecordId, maximumRevision, limit).ToListAsync(cancellationToken);
+
+        public async Task<ManifestRevisionSummary> GetManifestRevisionSummaryAsync(Guid organizationId, Guid formRecordId, long maximumRevision, CancellationToken cancellationToken) =>
+            await ManifestRevisionSummaryQuery(context, organizationId, formRecordId, maximumRevision).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? ManifestRevisionSummary.None;
 
         public Task<List<ContentChangeOperation>> GetOperationsAsync(IReadOnlyCollection<Guid> contentChangeOperationIds, CancellationToken cancellationToken) =>
             context.ContentOperations.AsNoTracking().Where(o => contentChangeOperationIds.Contains(o.ContentChangeOperationId)).ToListAsync(cancellationToken);

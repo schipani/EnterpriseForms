@@ -1456,6 +1456,518 @@
         }
       }
     },
+    "/internal/v1/document-intents": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: registers an intent for a new document, replacement, C16 restore or import; the Authority allocates the attachment id and returns the 256-bit content token once (interactive intents). Edit or share-Replace authorization, record challenge, no pending publication, effective settings from the Authority's own registered field entry. Protected and Sealed are unavailable.",
+        "operationId": "RegisterDocumentIntent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDocumentIntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentIntentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-intents/{documentAttachmentIntentId}/bind": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: binds the SHA-256 of the uploaded bytes to the caller's Open intent with its token (once; the same digest again is idempotent).",
+        "operationId": "BindDocumentIntentContent",
+        "parameters": [
+          {
+            "name": "documentAttachmentIntentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindDocumentIntentContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentIntentState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-intents/{documentAttachmentIntentId}/abandon": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: abandons the caller's Open intent (idempotent).",
+        "operationId": "AbandonDocumentIntent",
+        "parameters": [
+          {
+            "name": "documentAttachmentIntentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbandonDocumentIntentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentIntentState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/release-decisions": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1 (§5.5): the one content-release decision before any document content leaves the server. Order: tenant and binding; the caller's live session (X-Delegated-Session-Digest) for InteractiveDownload, StreamRecheck, ExportCreation and ExportDownload (401 DOCUMENT_RELEASE_SESSION_REQUIRED); the shared verified-read gate (permission with concealment 404, purge 410, record challenge, quarantine, delivered checkpoint receipt); the document permission; retention disposal of the version (410 DOCUMENT_VERSION_DISPOSED_BY_RETENTION); the export authorization; the level. Secured is released; Protected is refused with DOCUMENT_PIN_REQUIRED (withheld for export purposes); Sealed is refused; a post-cut-over attachment without a registration is refused with DOCUMENT_SECURITY_REGISTRATION_MISSING.",
+        "operationId": "AuthorizeDocumentContentRelease",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeDocumentContentReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentContentReleaseDecision"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/{organizationId}/policy": {
+      "get": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: the organization's document security policy, revision, enforcement phase and available levels (Organization Owner).",
+        "operationId": "GetDocumentSecurityPolicy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityPolicyView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/{organizationId}/policy/impact-preview": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: counts only (fields whose effective settings change, fields accepting no new documents, documents below the proposed minimum); an invalid proposal is reported by code. Read-only (Organization Owner).",
+        "operationId": "PreviewDocumentSecurityPolicyImpact",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentSecurityPolicyImpactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityPolicyImpactPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/{organizationId}/forms/{formDefinitionId}/fields/{fieldDefinitionId}": {
+      "get": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: the field's governing registered entry (the latest registered publication containing it) and its effective settings under the current policy and availability.",
+        "operationId": "GetFieldDocumentSecuritySettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fieldDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldDocumentSecuritySettingsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/pin-verifications": {
+      "post": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.4): verifies a Protected document's PIN and issues a short unlock (5, 15 or 30 minutes; default 15) bound to the user, the live session, the authorization revision, the credential and registration revisions, the record challenge policy version and the record gate (the challenges of the record's ancestor chain and the record security policies). Order: Download or Replace permission on the document (otherwise 404 before any PIN evaluation), the record challenge, the atomic attempt reservation (503 DOCUMENT_PIN_SERVICE_BUSY releases it), the verification. A wrong PIN is 403 DOCUMENT_PIN_FAILED; the remaining attempts are never disclosed. A PIN that can no longer be verified is 409 DOCUMENT_PIN_RESET_REQUIRED. The PIN is never logged, journalled or echoed.",
+        "operationId": "VerifyDocumentPin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyDocumentPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUnlockResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/document-security/{organizationId}/records/{formRecordId}/documents/{fileAttachmentId}/pin-state": {
+      "get": {
+        "tags": [
+          "DocumentSecurity"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a: a document's level, PIN state, revisions and the caller's own unlock expiry and block (Download or Replace on the document; otherwise 404). No attempt counts are disclosed.",
+        "operationId": "GetDocumentPinState",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/document-security/activate-enforcement": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1 (§4.3): activates Phase 2 for one organization under its lock: records the cut-over content-integrity revision and the once-only legacy set (journalled with its digest and list). Idempotent; no deactivation.",
+        "operationId": "ActivateDocumentSecurityEnforcement",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateDocumentSecurityEnforcementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSecurityEnforcementActivation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/document-security/pin-key": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.9.1): the idempotent K_pin ceremony for one organization: provisions the document-pin-verifier-v1 key through the configured signing provider when absent, inspects and probes it, and records it as proven (journalled). Protected becomes available to the organization only once its K_pin is proven.",
+        "operationId": "ProvisionDocumentPinKey",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionDocumentPinKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinKeyProvisioningResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/document-security/revoke-unlocks": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a (§5.10): the recovery runbook step that revokes every live document unlock of one organization (journalled with the count).",
+        "operationId": "RevokeDocumentUnlocks",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeDocumentUnlocksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeDocumentUnlocksResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/document-security/intent-backstop": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "BL-DOCSEC-01 DS-1: abandons intents still Open 48 hours after their session lifetime (journalled per organization).",
+        "operationId": "RunDocumentIntentBackstop",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentIntentBackstopResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/search-catalogue": {
       "post": {
         "tags": [
@@ -1956,6 +2468,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/retained-version-inventory": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "BL-DOCSEC-01 DS-2a WP-D: for one record of a governance export (generation binding; the record at its resolved committed operation, still the accepted head), the retained document versions the package must carry (accepted on an earlier attachment leaf, not disposed; also every version of an attachment no longer on the head, removed_from_head) and, with record history, exactly the earlier revisions. Authority state only; records nothing. 422 RETAINED_VERSION_EVIDENCE_MISSING for a leaf without a version number, 422 RETAINED_VERSION_INVENTORY_BOUND_EXCEEDED beyond the configured history bound, 422 RETAINED_VERSION_INVENTORY_BUDGET_EXCEEDED beyond the configured inventory budget, 409 CONTENT_REVISION_CONFLICT when the head moved, 423 when the history is inconsistent.",
+        "operationId": "GetExportRetainedVersionInventory",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRetainedVersionInventoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRetainedVersionInventory"
                 }
               }
             }
@@ -6334,13 +6888,21 @@
         "tags": [
           "Platform"
         ],
-        "summary": "C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned.",
+        "summary": "C17: the case, its stage approvals, revocation counts, disposition report and receipt digest. Recorded on the organization's audit stream before it is returned. BL-DOCSEC-01 DS-2a (C-255): while Verify or Freeze is open, the current exclusion preview; while Export is open and exportJobId names the export, the binding inventory it would bind.",
         "operationId": "GetOrganizationOffboardingCase",
         "parameters": [
           {
             "name": "caseId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exportJobId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -7013,6 +7575,27 @@
   },
   "components": {
     "schemas": {
+      "AbandonDocumentIntentRequest": {
+        "required": [
+          "organization_id",
+          "document_attachment_intent_id",
+          "abandon_reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_attachment_intent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "abandon_reason_code": {
+            "type": "string"
+          }
+        }
+      },
       "AbandonedRecordRegistration": {
         "required": [
           "form_record_id",
@@ -7096,6 +7679,17 @@
           }
         }
       },
+      "ActivateDocumentSecurityEnforcementRequest": {
+        "required": [
+          "change_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
       "ApproveImportIdentityMappingRequest": {
         "required": [
           "organization_id",
@@ -7136,6 +7730,12 @@
             "format": "uuid"
           },
           "package_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acknowledged_partial_package_manifest_sha256_hex": {
             "type": [
               "null",
               "string"
@@ -7205,6 +7805,54 @@
               "null",
               "string"
             ]
+          },
+          "source_export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "source_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acknowledged_partial_source_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AttachmentDocumentSecurity": {
+        "required": [
+          "file_attachment_id",
+          "document_security_level",
+          "registration_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_security_level": {
+            "type": "string"
+          },
+          "registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "registration_missing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -7316,6 +7964,63 @@
           }
         }
       },
+      "AuthorizeDocumentContentReleaseRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "release_purpose"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "release_purpose": {
+            "type": "string"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recorded_document_security_level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recorded_registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "BatchVerificationItem": {
         "required": [
           "form_record_id",
@@ -7388,6 +8093,31 @@
             "items": {
               "$ref": "#/components/schemas/VerifiedProjectionItem"
             }
+          }
+        }
+      },
+      "BindDocumentIntentContentRequest": {
+        "required": [
+          "organization_id",
+          "document_attachment_intent_id",
+          "intent_token_base64",
+          "content_sha256_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_attachment_intent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intent_token_base64": {
+            "type": "string"
+          },
+          "content_sha256_hex": {
+            "type": "string"
           }
         }
       },
@@ -8871,6 +9601,643 @@
           }
         }
       },
+      "DocumentAttachmentIntentResult": {
+        "required": [
+          "document_attachment_intent_id",
+          "file_attachment_id",
+          "intent_kind",
+          "intended_document_security_level",
+          "intent_token_base64",
+          "content_bound",
+          "replaced_attachment_version_number",
+          "intent_expires_on",
+          "authorization_revision",
+          "effective_settings"
+        ],
+        "type": "object",
+        "properties": {
+          "document_attachment_intent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intent_kind": {
+            "type": "string"
+          },
+          "intended_document_security_level": {
+            "type": "string"
+          },
+          "intent_token_base64": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "content_bound": {
+            "type": "boolean"
+          },
+          "replaced_attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "intent_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effective_settings": {
+            "$ref": "#/components/schemas/EffectiveDocumentSecuritySettings"
+          }
+        }
+      },
+      "DocumentAttachmentIntentState": {
+        "required": [
+          "document_attachment_intent_id",
+          "file_attachment_id",
+          "intent_state",
+          "content_bound",
+          "intent_expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "document_attachment_intent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intent_state": {
+            "type": "string"
+          },
+          "content_bound": {
+            "type": "boolean"
+          },
+          "intent_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DocumentContentReleaseDecision": {
+        "required": [
+          "released",
+          "refusal_reason_code",
+          "document_security_level",
+          "registration_revision",
+          "authorization_revision",
+          "committed_content_revision",
+          "correlation_id",
+          "form_record_id",
+          "file_attachment_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "boolean"
+          },
+          "refusal_reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "document_security_level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DocumentCurrentAttachmentRow": {
+        "required": [
+          "canonical_bytes_base64",
+          "row_signature_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "canonical_bytes_base64": {
+            "type": "string"
+          },
+          "row_signature_base64": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentImportBinding": {
+        "required": [
+          "import_authorization_id",
+          "verified_manifest_digest_hex",
+          "content_sha256_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "import_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "verified_manifest_digest_hex": {
+            "type": "string"
+          },
+          "content_sha256_hex": {
+            "type": "string"
+          },
+          "attachment_ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DocumentIntentBackstopResult": {
+        "required": [
+          "abandoned_intent_count",
+          "evaluated_on"
+        ],
+        "type": "object",
+        "properties": {
+          "abandoned_intent_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "evaluated_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DocumentPinKeyProvisioningResult": {
+        "required": [
+          "organization_id",
+          "key_purpose_name",
+          "provider_name",
+          "provider_key_name",
+          "current_signing_key_version",
+          "provider_key_version_reference",
+          "key_proven_on",
+          "already_provisioned"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key_purpose_name": {
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "provider_key_name": {
+            "type": "string"
+          },
+          "current_signing_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "provider_key_version_reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key_proven_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "already_provisioned": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DocumentPinState": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "document_security_level",
+          "pin_protection_state",
+          "registration_revision",
+          "can_manage_pin",
+          "caller_unlock_expires_on",
+          "caller_locked_out_until",
+          "caller_blocked",
+          "authorization_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_security_level": {
+            "type": "string"
+          },
+          "pin_protection_state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registration_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "can_manage_pin": {
+            "type": "boolean"
+          },
+          "caller_unlock_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "caller_locked_out_until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "caller_blocked": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DocumentRestoreSource": {
+        "required": [
+          "source_file_attachment_id",
+          "source_attachment_version_number",
+          "source_canonical_bytes_base64",
+          "source_row_signature_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "source_file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source_canonical_bytes_base64": {
+            "type": "string"
+          },
+          "source_row_signature_base64": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentSecurityEnforcementActivation": {
+        "required": [
+          "organization_id",
+          "enforcement_phase_name",
+          "cut_over_content_integrity_revision",
+          "legacy_attachment_count",
+          "legacy_attachment_set_digest_hex",
+          "activated_on",
+          "already_active"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enforcement_phase_name": {
+            "type": "string"
+          },
+          "cut_over_content_integrity_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "legacy_attachment_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "legacy_attachment_set_digest_hex": {
+            "type": "string"
+          },
+          "activated_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "already_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DocumentSecurityPolicyImpactPreview": {
+        "required": [
+          "fields_with_changed_effective_settings",
+          "fields_accepting_no_new_documents",
+          "documents_below_new_minimum",
+          "document_security_policy_revision",
+          "proposal_refusal_reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "fields_with_changed_effective_settings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fields_accepting_no_new_documents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documents_below_new_minimum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "document_security_policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "proposal_refusal_reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DocumentSecurityPolicyImpactRequest": {
+        "required": [
+          "permitted_document_security_levels",
+          "minimum_document_security_level"
+        ],
+        "type": "object",
+        "properties": {
+          "permitted_document_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimum_document_security_level": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentSecurityPolicyView": {
+        "required": [
+          "organization_id",
+          "permitted_document_security_levels",
+          "minimum_document_security_level",
+          "document_security_policy_revision",
+          "enforcement_phase_name",
+          "enforcement_cut_over_content_revision",
+          "enforcement_activated_on",
+          "available_document_security_levels",
+          "is_default_policy",
+          "authorization_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permitted_document_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimum_document_security_level": {
+            "type": "string"
+          },
+          "document_security_policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "enforcement_phase_name": {
+            "type": "string"
+          },
+          "enforcement_cut_over_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "enforcement_activated_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "available_document_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "is_default_policy": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DocumentUnlockResult": {
+        "required": [
+          "document_access_unlock_id",
+          "unlock_expires_on",
+          "authorization_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "document_access_unlock_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unlock_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "EffectiveDocumentSecuritySettings": {
+        "required": [
+          "effective_permitted_levels",
+          "effective_minimum_level",
+          "effective_default_level",
+          "refusal_reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "effective_permitted_levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effective_minimum_level": {
+            "type": "string"
+          },
+          "effective_default_level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusal_reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "EnableOrganizationLanguagesRequest": {
         "required": [
           "organization_id",
@@ -9235,6 +10602,27 @@
           }
         }
       },
+      "ExportHistoryRevisionReference": {
+        "required": [
+          "content_revision",
+          "committed_operation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ExportPublication": {
         "required": [
           "manifest_sha256_hex",
@@ -9300,6 +10688,15 @@
           "artifact_expires_on": {
             "type": "string",
             "format": "date-time"
+          },
+          "withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -9338,6 +10735,116 @@
               "null",
               "string"
             ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportRetainedDocumentVersion": {
+        "required": [
+          "file_attachment_id",
+          "version_number",
+          "source_committed_operation_id",
+          "source_content_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source_committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "removed_from_head": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ExportRetainedVersionInventory": {
+        "required": [
+          "form_record_id",
+          "committed_operation_id",
+          "content_revision",
+          "retained_versions",
+          "history_revisions",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "retained_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportRetainedDocumentVersion"
+            }
+          },
+          "history_revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportHistoryRevisionReference"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportRetainedVersionInventoryRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "form_record_id",
+          "committed_operation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_operation_id": {
+            "type": "string",
             "format": "uuid"
           }
         }
@@ -9639,6 +11146,58 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "FieldDocumentSecuritySettingsView": {
+        "required": [
+          "organization_id",
+          "form_definition_id",
+          "field_definition_id",
+          "governing_form_version_number",
+          "field_settings",
+          "effective_settings",
+          "document_security_policy_revision",
+          "publication_pending"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "governing_form_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "field_settings": {
+            "$ref": "#/components/schemas/PublishedDocumentSecuritySettings"
+          },
+          "effective_settings": {
+            "$ref": "#/components/schemas/EffectiveDocumentSecuritySettings"
+          },
+          "document_security_policy_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "publication_pending": {
+            "type": "boolean"
           }
         }
       },
@@ -10396,6 +11955,30 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "acknowledged_partial_source_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -10665,6 +12248,24 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -10777,6 +12378,30 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "source_withheld_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "acknowledged_partial_package_manifest_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -12478,6 +14103,25 @@
               "null",
               "string"
             ]
+          },
+          "statement_schema_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 2
+          },
+          "destruction_acknowledged": {
+            "type": "boolean",
+            "default": false
+          },
+          "acknowledged_exclusion_inventory_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12596,6 +14240,67 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "verification_preview": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "exclusion_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "exclusion_inventory_unavailable_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disposition_evidence_state": {
+            "type": "string",
+            "default": "NotBound"
+          },
+          "disposition_evidence_generation": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "disposition_evidence_invalidation_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "open_stage_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "open_stage_inventory_unavailable_code": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12862,6 +14567,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "acknowledge_destruction_without_transfer": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "acknowledged_exclusion_inventory_sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12947,6 +14664,26 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "stage_inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OffboardingExclusionInventoryView"
+              }
+            ]
+          },
+          "invalidated_approval_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -13110,6 +14847,162 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OffboardingExclusionInventoryView": {
+        "required": [
+          "inventory_kind",
+          "inventory_sha256",
+          "stored",
+          "export_fidelity",
+          "included_record_count",
+          "included_document_version_count",
+          "withheld_protected_document_count",
+          "withheld_protected_document_version_count",
+          "excluded_challenged_record_count",
+          "quarantined_record_count",
+          "unexportable_document_version_count",
+          "organization_deleted_record_count",
+          "destroyed_without_transfer_count",
+          "destruction_acknowledgement_required",
+          "retained_version_evidence",
+          "inventory_json"
+        ],
+        "type": "object",
+        "properties": {
+          "inventory_kind": {
+            "type": "string"
+          },
+          "inventory_sha256": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "boolean"
+          },
+          "export_fidelity": {
+            "type": "string"
+          },
+          "included_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "included_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_protected_document_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_protected_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "excluded_challenged_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "quarantined_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unexportable_document_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "organization_deleted_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "destroyed_without_transfer_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "destruction_acknowledgement_required": {
+            "type": "boolean"
+          },
+          "retained_version_evidence": {
+            "type": "string"
+          },
+          "inventory_json": {
+            "type": "string"
+          },
+          "included_retained_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withheld_retained_version_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "record_value_history_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "record_value_history_revision_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "full_fidelity_preservation": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -19526,6 +21419,39 @@
           }
         }
       },
+      "ProvisionDocumentPinKeyRequest": {
+        "required": [
+          "change_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PublishedDocumentSecuritySettings": {
+        "required": [
+          "permitted_document_security_levels",
+          "minimum_document_security_level",
+          "default_document_security_level"
+        ],
+        "type": "object",
+        "properties": {
+          "permitted_document_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimum_document_security_level": {
+            "type": "string"
+          },
+          "default_document_security_level": {
+            "type": "string"
+          }
+        }
+      },
       "PurgeRecordContentRequest": {
         "required": [
           "organization_id",
@@ -20205,6 +22131,98 @@
           }
         }
       },
+      "RegisterDocumentIntentRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "field_definition_id",
+          "intent_kind",
+          "declared_content_size_bytes",
+          "upload_session_reference"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intent_kind": {
+            "type": "string"
+          },
+          "declared_content_size_bytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "upload_session_reference": {
+            "type": "string"
+          },
+          "requested_document_security_level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "replaces_file_attachment_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "restore_source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentRestoreSource"
+              }
+            ]
+          },
+          "import_binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentImportBinding"
+              }
+            ]
+          },
+          "restore_into_new_attachment": {
+            "type": "boolean",
+            "default": false
+          },
+          "current_attachment_row": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentCurrentAttachmentRow"
+              }
+            ]
+          },
+          "document_pin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReleaseRetentionLegalHoldRequest": {
         "required": [
           "organization_id"
@@ -20640,6 +22658,43 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "RevokeDocumentUnlocksRequest": {
+        "required": [
+          "change_reason"
+        ],
+        "type": "object",
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RevokeDocumentUnlocksResult": {
+        "required": [
+          "organization_id",
+          "revoked_unlock_count",
+          "revoked_on"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_unlock_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "revoked_on": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -21984,7 +24039,12 @@
           "UpdateRecordImporters",
           "RegisterImportedRecords",
           "ArchiveFormDefinition",
-          "UnarchiveFormDefinition"
+          "UnarchiveFormDefinition",
+          "UpdateDocumentSecurityPolicy",
+          "ProtectDocument",
+          "ChangeDocumentPin",
+          "UnprotectDocument",
+          "ReadmitDocumentPinUser"
         ]
       },
       "SecurityCommandOutcome": {
@@ -23633,6 +25693,44 @@
           }
         }
       },
+      "VerifyDocumentPinRequest": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "file_attachment_id",
+          "document_pin"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_attachment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_pin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unlock_lifetime_minutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "VerifyRecordChallengeRequest": {
         "required": [
           "organization_id",
@@ -23812,6 +25910,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "attachment_document_security_levels": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AttachmentDocumentSecurity"
+            }
           }
         }
       },
@@ -23905,13 +26012,16 @@
       "name": "Content"
     },
     {
+      "name": "DocumentSecurity"
+    },
+    {
+      "name": "Operator"
+    },
+    {
       "name": "Exports"
     },
     {
       "name": "OrganizationCatalogs"
-    },
-    {
-      "name": "Operator"
     },
     {
       "name": "Platform"

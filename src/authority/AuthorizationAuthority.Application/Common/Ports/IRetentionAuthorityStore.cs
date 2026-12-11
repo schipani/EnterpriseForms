@@ -17,6 +17,12 @@ public interface IRetentionAuthorityStore
 
     void AddDisposition(RecordContentDisposition disposition);
 
+    /// <summary>
+    /// WP-D: per record, the number of accepted attachment-version dispositions (one grouped query; dispositions are insert-only, so an equal
+    /// count means no disposal was accepted in between). Records with none are absent.
+    /// </summary>
+    Task<Dictionary<Guid, int>> GetAttachmentDispositionCountsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken);
+
     /// <summary>C17-M3: every accepted disposition of the organization of one kind (read-only), for the offboarding report verification.</summary>
     Task<List<RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken);
 
@@ -44,6 +50,8 @@ public sealed class NoRetentionState : IRetentionAuthorityStore
     public Task<List<RecordContentDisposition>> GetDispositionsAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) => Task.FromResult(new List<RecordContentDisposition>());
 
     public void AddDisposition(RecordContentDisposition disposition) => throw new NotSupportedException("this scope holds no retention state");
+
+    public Task<Dictionary<Guid, int>> GetAttachmentDispositionCountsAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) => Task.FromResult(new Dictionary<Guid, int>());
 
     public Task<List<RecordContentDisposition>> GetOrganizationDispositionsAsync(Guid organizationId, string dispositionKindName, CancellationToken cancellationToken) => Task.FromResult(new List<RecordContentDisposition>());
 

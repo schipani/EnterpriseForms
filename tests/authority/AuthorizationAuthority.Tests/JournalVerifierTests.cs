@@ -42,6 +42,29 @@ public sealed class JournalVerifierTests
         Assert.StartsWith("NotCreated", run.CheckpointAction, StringComparison.Ordinal);
     }
 
+    // ---- DS-2a (M-2 owner-approved fix): an entry outside the verified 1..head range ----
+
+    [Theory]
+    [InlineData(JournalSweepKind.Incremental)]
+    [InlineData(JournalSweepKind.Full)]
+    public async Task AJournalEntryAtRevisionZeroIsReportedAsOutOfRange(JournalSweepKind kind)
+    {
+        var (world, org) = await BaselinedAsync();
+        world.AppendForged(org, Audit, 0);
+
+        var run = await SweepAsync(world.Verifier(), org, kind);
+        AssertFinding(run, JournalFindingCodes.ChainIntegrityFailure, 0, JournalFailureCodes.RevisionOutOfRange);
+    }
+
+    [Fact]
+    public async Task ACleanStreamHasNoOutOfRangeFinding()
+    {
+        var (world, org) = await BaselinedAsync();
+        var run = await SweepAsync(world.Verifier(), org, JournalSweepKind.Full);
+        Assert.Equal(JournalSweepOutcome.Clean, run.Outcome);
+        Assert.DoesNotContain(run.Findings, f => f.Subtype == JournalFailureCodes.RevisionOutOfRange);
+    }
+
     // ---- Baseline prerequisite and clean progress ----
 
     [Fact]

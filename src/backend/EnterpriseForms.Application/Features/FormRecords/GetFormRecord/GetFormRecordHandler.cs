@@ -76,7 +76,10 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
         var attachmentNames = attachments.ToDictionary(a => a.FileAttachmentId, a => a.AttachmentLifecycleState);
         var documents = verified.AuthorizedAttachments
             .OrderBy(a => a.UploadedOn)
-            .Select(a => new DocumentSummaryResponse(a.FileAttachmentId, a.FieldDefinitionId, a.OriginalFileName, a.VersionNumber, a.DetectedContentType, a.PlaintextSizeBytes, a.ScanVerdict, attachmentNames.GetValueOrDefault(a.FileAttachmentId, "Ready"), a.UploadedOn, a.UploadedByUserId, true))
+            .Select(a => new DocumentSummaryResponse(a.FileAttachmentId, a.FieldDefinitionId, a.OriginalFileName, a.VersionNumber, a.DetectedContentType, a.PlaintextSizeBytes, a.ScanVerdict, attachmentNames.GetValueOrDefault(a.FileAttachmentId, "Ready"), a.UploadedOn, a.UploadedByUserId, true)
+            {
+                DocumentSecurityLevel = verified.DocumentSecurityLevelOf(a.FileAttachmentId),
+            })
             .ToList();
 
         // Authorized projection (CLAUDE.md §4H): a partial (share-scoped) read serializes only the field definitions,

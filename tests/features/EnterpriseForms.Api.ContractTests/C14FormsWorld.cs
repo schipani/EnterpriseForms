@@ -79,6 +79,9 @@ public sealed class C14FormsWorld
     /// <summary>The field manifests the Authority staged, one per published version (OD-C14-10 A: translations never enter them).</summary>
     public List<JsonElement> Registrations { get; } = [];
 
+    /// <summary>BL-DOCSEC-01 DS-1: when set, the Authority refuses a Prepare whose payload it returns an exception for (for example a loosening without step-up).</summary>
+    public Func<JsonElement, Exception?>? PrepareRefusal { get; set; }
+
     public int Commits { get; private set; }
 
     public int ScopesOpened { get; private set; }
@@ -154,6 +157,11 @@ public sealed class C14FormsWorld
         switch (request.CommandKind)
         {
             case SecurityCommandKind.PrepareFormVersionPublication:
+                if (PrepareRefusal?.Invoke(payload) is { } refusal)
+                {
+                    return Task.FromException<SecurityCommandResult>(refusal);
+                }
+
                 Registrations.Add(payload.Clone());
                 pending = new AuthorityPendingFormVersionPublication(payload.GetProperty("form_version_id").GetGuid(), payload.GetProperty("form_version_number").GetInt32(), payload.GetProperty("layout_digest_hex").GetString()!, DateTimeOffset.UtcNow, Guid.CreateVersion7());
                 break;

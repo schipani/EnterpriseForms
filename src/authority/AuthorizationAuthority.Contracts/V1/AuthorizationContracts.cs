@@ -163,6 +163,28 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C16 (OD-AI-7): returns an archived form to use. Design on the form plus organization owner, step-up.</summary>
     UnarchiveFormDefinition,
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-1 (§9.4): changes the organization's permitted and minimum document security levels. Organization owner,
+    /// step-up, If-Match on the policy revision; advances the authorization revision; the journal body holds previous and new values.
+    /// </summary>
+    UpdateDocumentSecurityPolicy,
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2a (§5.6): Secured → Protected with a new PIN (<see cref="DocumentPinCommandPayload"/>; resource = the record). Current
+    /// record owner, step-up, the caller's own record unlock if challenged, If-Match on the registration revision; advances the revision and
+    /// revokes the document's unlocks. The PIN never reaches the command row, its digest or the journal.
+    /// </summary>
+    ProtectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.6): sets a new PIN (also leaves <c>PinResetRequired</c>); increments the credential revision.</summary>
+    ChangeDocumentPin,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.6): Protected → Secured; refused where the effective minimum is Protected or higher and for Sealed.</summary>
+    UnprotectDocument,
+
+    /// <summary>BL-DOCSEC-01 DS-2a (§5.4, §5.6): lifts one user's block for the document and resets that user's counters.</summary>
+    ReadmitDocumentPinUser,
 }
 
 /// <summary>command_payload is validated against the exact command-specific schema in the authority; unknown fields are rejected.</summary>
@@ -173,7 +195,21 @@ public sealed record SecurityCommandRequest(
     long ExpectedAuthorizationRevision,
     JsonElement CommandPayload,
     string? ChangeReason = null,
-    Guid? ApprovalReference = null);
+    Guid? ApprovalReference = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("OrganizationId = ").Append(OrganizationId)
+            .Append(", CommandKind = ").Append(CommandKind)
+            .Append(", Resource = ").Append(Resource)
+            .Append(", ExpectedAuthorizationRevision = ").Append(ExpectedAuthorizationRevision)
+            .Append(", CommandPayload = [redacted]")
+            .Append(", ChangeReason = ").Append(ChangeReason)
+            .Append(", ApprovalReference = ").Append(ApprovalReference);
+        return true;
+    }
+}
 
 public enum CommandStatus
 {
@@ -211,7 +247,16 @@ public sealed record RegisterFormDefinitionPayload(Guid FormDefinitionId, IReadO
 
 /// <summary>Delta of form_user subjects (create-record permission) for an existing form; independent of any form version.</summary>
 /// <summary>Phase C16: payload of ArchiveFormDefinition and UnarchiveFormDefinition (the step-up evidence is stripped from the journalled payload).</summary>
-public sealed record FormDefinitionLifecyclePayload(Guid FormDefinitionId, string? StepUpEvidence = null);
+public sealed record FormDefinitionLifecyclePayload(Guid FormDefinitionId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormDefinitionId = ").Append(FormDefinitionId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public sealed record UpdateFormUsersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> GrantTeamIds, IReadOnlyList<Guid> RevokeUserIds, IReadOnlyList<Guid> RevokeTeamIds);
 
@@ -264,7 +309,22 @@ public sealed record TransferOwnershipPayload(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? MigrationImportJobId = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourcePrincipalKind = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourcePrincipalId = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourceFormRecordId = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SourceFormRecordId = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("FormRecordId = ").Append(FormRecordId)
+            .Append(", NewOwnerUserId = ").Append(NewOwnerUserId)
+            .Append(", NewOwnerTeamId = ").Append(NewOwnerTeamId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", MigrationImportJobId = ").Append(MigrationImportJobId)
+            .Append(", SourcePrincipalKind = ").Append(SourcePrincipalKind)
+            .Append(", SourcePrincipalId = ").Append(SourcePrincipalId)
+            .Append(", SourceFormRecordId = ").Append(SourceFormRecordId);
+        return true;
+    }
+}
 
 /// <summary>
 /// Creates a share with required human step-up and optional expiry. A non-owner must specify a single active Manager
@@ -272,7 +332,24 @@ public sealed record TransferOwnershipPayload(
 /// </summary>
 public sealed record CreateSharePayload(Guid RecordShareId, Guid FormRecordId, Guid? RecipientUserId, Guid? RecipientTeamId,
     string RecipientRole, IReadOnlyList<Guid> FieldItemIds, string? StepUpEvidence = null, Guid? ParentRecordShareId = null,
-    DateTimeOffset? ShareExpiresOn = null, IReadOnlyList<ShareDocumentEntry>? Documents = null);
+    DateTimeOffset? ShareExpiresOn = null, IReadOnlyList<ShareDocumentEntry>? Documents = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("RecordShareId = ").Append(RecordShareId)
+            .Append(", FormRecordId = ").Append(FormRecordId)
+            .Append(", RecipientUserId = ").Append(RecipientUserId)
+            .Append(", RecipientTeamId = ").Append(RecipientTeamId)
+            .Append(", RecipientRole = ").Append(RecipientRole)
+            .Append(", FieldItemIds = ").Append(FieldItemIds)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ParentRecordShareId = ").Append(ParentRecordShareId)
+            .Append(", ShareExpiresOn = ").Append(ShareExpiresOn)
+            .Append(", Documents = ").Append(Documents);
+        return true;
+    }
+}
 
 /// <summary>
 /// C10 WP8 (WP-0 Section 3.6): one shared document. View is required; download and replace each imply view. The share covers the
@@ -287,13 +364,39 @@ public sealed record ShareDocumentEntry(Guid FileAttachmentId, bool CanViewDocum
 /// </summary>
 public sealed record UpdateShareScopePayload(Guid RecordShareId, Guid FormRecordId, string RecipientRole,
     IReadOnlyList<Guid> FieldItemIds, long ExpectedShareRevision, string? StepUpEvidence = null,
-    Guid? ParentRecordShareId = null, DateTimeOffset? ShareExpiresOn = null, IReadOnlyList<ShareDocumentEntry>? Documents = null);
+    Guid? ParentRecordShareId = null, DateTimeOffset? ShareExpiresOn = null, IReadOnlyList<ShareDocumentEntry>? Documents = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("RecordShareId = ").Append(RecordShareId)
+            .Append(", FormRecordId = ").Append(FormRecordId)
+            .Append(", RecipientRole = ").Append(RecipientRole)
+            .Append(", FieldItemIds = ").Append(FieldItemIds)
+            .Append(", ExpectedShareRevision = ").Append(ExpectedShareRevision)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]")
+            .Append(", ParentRecordShareId = ").Append(ParentRecordShareId)
+            .Append(", ShareExpiresOn = ").Append(ShareExpiresOn)
+            .Append(", Documents = ").Append(Documents);
+        return true;
+    }
+}
 
 /// <summary>
 /// G27: Revoking a share requires step-up assurance. <c>StepUpEvidence</c> is the development-only synthetic marker
 /// where the synthetic path is enabled; it is stripped from the journaled payload.
 /// </summary>
-public sealed record RevokeSharePayload(Guid RecordShareId, Guid FormRecordId, string? StepUpEvidence = null);
+public sealed record RevokeSharePayload(Guid RecordShareId, Guid FormRecordId, string? StepUpEvidence = null)
+{
+    /// <summary>AI review m-8: never prints a PIN, a secret, step-up evidence or a command payload (ToString, logs, test output).</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("RecordShareId = ").Append(RecordShareId)
+            .Append(", FormRecordId = ").Append(FormRecordId)
+            .Append(", StepUpEvidence = ").Append(StepUpEvidence is null ? "null" : "[redacted]");
+        return true;
+    }
+}
 
 public static class RecipientRoles
 {

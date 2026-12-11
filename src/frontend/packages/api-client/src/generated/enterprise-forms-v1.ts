@@ -1297,8 +1297,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none. */
+        /** Opens an authorized, idempotent chunked upload session bound to a record's document collection field. Phase C9: the upload policy comes from the record's edit layout; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it, 409 EDIT_LAYOUT_UNAVAILABLE when there is none. BL-DOCSEC-01 DS-1: registers the Authority document intent (the Authority allocates the attachment id; a refused or failed registration refuses the Begin, with the Authority's code, e.g. DOCUMENT_SECURITY_LEVEL_UNAVAILABLE) and returns its one-time documentIntentToken in this response only (never on a replay). */
         post: operations["BeginUploadSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/upload-sessions/{uploadSessionId}/content-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** BL-DOCSEC-01 DS-1: binds the SHA-256 of the exact uploaded bytes to the session's Authority intent with the token from Begin, after every chunk is acknowledged and before complete. 403 DOCUMENT_INTENT_TOKEN_INVALID, 409 DOCUMENT_INTENT_ALREADY_BOUND / DOCUMENT_INTENT_NOT_OPEN / UPLOAD_INCOMPLETE. The Authority refuses a commit whose processed bytes have another digest. */
+        post: operations["BindUploadSessionContent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2654,6 +2671,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/current/document-security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's document security policy (organization owner). ETag carries the policy revision. */
+        get: operations["GetOrganizationDocumentSecurityPolicy"];
+        /** Changes the organization's document security policy through the UpdateDocumentSecurityPolicy security command (organization owner; step-up; Idempotency-Key; If-Match with the policy ETag: 412 stale, 428 missing). */
+        put: operations["UpdateOrganizationDocumentSecurityPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/current/document-security-policy/impact-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Counts what a proposed document security policy would affect (organization owner); changes nothing. */
+        post: operations["PreviewOrganizationDocumentSecurityPolicyImpact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organization/security-policy": {
         parameters: {
             query?: never;
@@ -3430,7 +3482,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of the caller's exports (ETag "{id}:{revision}"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. */
+        /** One of the caller's exports (ETag "{id}:{revision}"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. withheldDocumentCount, withheldDocuments (at most 500, withheldDocumentsTruncated when there are more) and fullFidelity are non-authoritative display hints of the business runtime: the signed manifest (withheldDocuments, fidelity; re-verified by the Authority before signing) is authoritative, and a download refuses a job whose hint differs from it. */
         get: operations["GetExport"];
         put?: never;
         post?: never;
@@ -3566,7 +3618,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The caller's own exports, newest first (keyset, 25 per page). */
+        /** The caller's own exports, newest first (keyset, 25 per page). Each carries withheldDocumentCount and fullFidelity (non-authoritative display hints; the signed manifest is authoritative), never the withheld list (GET /api/v1/exports/{id} returns it). */
         get: operations["ListMyExportJobs"];
         put?: never;
         post?: never;
@@ -4317,10 +4369,12 @@ export interface components {
         ApproveImportRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
+            acknowledgedPartialSourceManifestSha256Hex?: null | string;
         };
         ApproveMigrationImportRequest: {
             /** @default false */
             useDevelopmentStepUp: boolean;
+            acknowledgedPartialPackageManifestSha256Hex?: null | string;
         };
         AuditAccessEvidenceResponse: {
             /** Format: int64 */
@@ -4451,6 +4505,11 @@ export interface components {
             replacesFileAttachmentId?: null | string;
             /** Format: uuid */
             expectedLayoutVersionId?: null | string;
+            requestedDocumentSecurityLevel?: null | string;
+        };
+        BindUploadContentRequest: {
+            documentIntentToken: string;
+            contentSha256Hex: string;
         };
         BootstrapResponse: {
             session: components["schemas"]["SessionResponse"];
@@ -5121,6 +5180,26 @@ export interface components {
             document: components["schemas"]["DocumentSummaryResponse"];
             versions: components["schemas"]["DocumentVersionResponse"][];
         };
+        DocumentSecurityPolicyImpactResponse: {
+            /** Format: int32 */
+            fieldsWithChangedEffectiveSettings: number | string;
+            /** Format: int32 */
+            fieldsAcceptingNoNewDocuments: number | string;
+            /** Format: int32 */
+            documentsBelowNewMinimum: number | string;
+            /** Format: int64 */
+            documentSecurityPolicyRevision: number | string;
+            proposalRefusalReasonCode: null | string;
+        };
+        DocumentSecurityPolicyResponse: {
+            permittedDocumentSecurityLevels: string[];
+            minimumDocumentSecurityLevel: string;
+            /** Format: int64 */
+            documentSecurityPolicyRevision: number | string;
+            enforcementPhaseName: string;
+            availableDocumentSecurityLevels: string[];
+            isDefaultPolicy: boolean;
+        };
         DocumentSummaryResponse: {
             /** Format: uuid */
             fileAttachmentId: string;
@@ -5139,6 +5218,7 @@ export interface components {
             /** Format: uuid */
             uploadedByUserId: string;
             inAcceptedManifest: boolean;
+            documentSecurityLevel?: null | string;
             isDisposedByRetention?: boolean;
         };
         DocumentVersionResponse: {
@@ -5234,6 +5314,16 @@ export interface components {
              * @default 0
              */
             excludedChallengedRecordCount: number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            withheldDocumentCount: number | string;
+            withheldDocuments?: null | components["schemas"]["ExportWithheldDocumentResponse"][];
+            /** @default false */
+            fullFidelity: boolean;
+            /** @default false */
+            withheldDocumentsTruncated: boolean;
         };
         ExportManifestSignatureDocument: {
             statementBase64: string;
@@ -5332,6 +5422,15 @@ export interface components {
             domain: string;
             signingAvailable: boolean;
             keys: components["schemas"]["ExportSigningKeyResponse"][];
+        };
+        ExportWithheldDocumentResponse: {
+            /** Format: uuid */
+            formRecordId: string;
+            /** Format: uuid */
+            fileAttachmentId: string;
+            /** Format: int32 */
+            versionNumber: number | string;
+            withheldReasonCode: string;
         };
         FieldConceptCatalogueResponse: {
             concepts: components["schemas"]["FieldConceptResponse"][];
@@ -6027,6 +6126,14 @@ export interface components {
             outcomesProvisional: boolean;
             /** @default false */
             outcomesCorrectionStopped: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            sourceWithheldDocumentCount: number | string;
+            /** @default false */
+            partialSource: boolean;
+            sourceManifestSha256Hex?: null | string;
         };
         ImportMacKeyVersionResponse: {
             /** Format: int32 */
@@ -6445,6 +6552,14 @@ export interface components {
             /** Format: date-time */
             terminalOn: null | string;
             issues: components["schemas"]["MigrationImportIssueResponse"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            withheldDocumentCount: number | string;
+            /** @default false */
+            partialPackage: boolean;
+            packageManifestSha256Hex?: null | string;
         };
         MigrationPackageChunkReceiptResponse: {
             /** Format: uuid */
@@ -6923,6 +7038,10 @@ export interface components {
             /** Format: int32 */
             refreshAfterSeconds: number | string;
         };
+        PreviewDocumentSecurityPolicyImpactRequest: {
+            permittedDocumentSecurityLevels: null | string[];
+            minimumDocumentSecurityLevel: null | string;
+        };
         ProbeResponse: {
             probeStatus: string;
             serviceName: string;
@@ -6954,6 +7073,8 @@ export interface components {
             /** Format: int32 */
             expectedCurrentVersionNumber: number | string;
             changeReason: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         PublishImpactNoticeItemResponse: {
             target: string;
@@ -8449,6 +8570,13 @@ export interface components {
                 [key: string]: number | string;
             };
         };
+        UpdateDocumentSecurityPolicyRequest: {
+            permittedDocumentSecurityLevels: null | string[];
+            minimumDocumentSecurityLevel: null | string;
+            changeReason?: null | string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         UpdateFieldConceptRequest: {
             /** Format: int64 */
             expectedFieldConceptRevision: number | string;
@@ -8700,6 +8828,9 @@ export interface components {
             /** Format: int32 */
             versionNumber: null | number | string;
             scanVerdict: null | string;
+            documentIntentToken?: null | string;
+            documentContentBound?: null | boolean;
+            documentSecurityLevel?: null | string;
         };
         UserPreferencesResponse: {
             timeZonePreferenceMode: string;
@@ -11280,6 +11411,32 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSessionResponse"];
+                };
+            };
+        };
+    };
+    BindUploadSessionContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadSessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindUploadContentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14189,6 +14346,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationRecordSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    GetOrganizationDocumentSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    UpdateOrganizationDocumentSecurityPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDocumentSecurityPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSecurityPolicyResponse"];
+                };
+            };
+        };
+    };
+    PreviewOrganizationDocumentSecurityPolicyImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewDocumentSecurityPolicyImpactRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSecurityPolicyImpactResponse"];
                 };
             };
         };

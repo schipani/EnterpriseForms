@@ -32,4 +32,8 @@ internal sealed class ExportAuthorizationStore(AuthorityDbContext context) : IEx
             .OrderByDescending(g => g.GrantRequestedOn).ThenByDescending(g => g.DataGovernanceGrantId).Take(limit).ToListAsync(cancellationToken);
 
     public void AddGrant(DataGovernanceGrant grant) => context.DataGovernanceGrants.Add(grant);
+
+    public async Task<PublishedExportDocumentInventory?> GetPublishedExportDocumentInventoryAsync(Guid organizationId, Guid exportAuthorizationId, CancellationToken cancellationToken) =>
+        PublishedExportDocumentInventory.Of(await context.ExportAuthorizations.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.ExportAuthorizationId == exportAuthorizationId && a.OrganizationId == organizationId, cancellationToken).ConfigureAwait(false), organizationId);
 }
