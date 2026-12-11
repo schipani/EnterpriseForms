@@ -47,8 +47,11 @@ const words = (language: InterfaceLanguage) => {
   return {
     t,
     unlockTitle: (file: string) => contains(t("documents.unlock.title", { fileName: file })),
-    panelTitle: (file: string) => contains(t("documents.security.title", { fileName: file })),
-    historyTitle: (file: string) => contains(t("documents.history.title", { fileName: file })),
+    // Redesign: the security dialogue is titled "Security and PIN" (Protected) or "Security" (Secured); the file name is its description.
+    panelTitle: (secured = false) => exact(t(secured ? "documents.security.dialogTitleSecured" : "documents.security.dialogTitle")),
+    securityAction: (secured = false) => t(secured ? "documents.actions.securityOnly" : "documents.actions.securityAndPin"),
+    historyTitle: () => exact(t("documents.history.dialogTitle")),
+    unlockedPrefix: () => t("documents.row.protectedUnlocked", { time: "" }).trim(),
   };
 };
 
@@ -67,16 +70,21 @@ async function closeDialogs(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-/** A row action may sit in the overflow menu at narrow widths (same approach as ds2b-document-security.spec.ts). */
+/**
+ * The redesigned Documents section lists documents as list items of the list named after the field; the primary button of a row is
+ * "Unlock {name}" or "Download {name}" (always visible), every other action is an item of its "More actions for {name}" menu.
+ */
+const documentRow = (page: Page, fileName: string) => page.getByRole("list", { name: "Evidence" }).getByRole("listitem").filter({ hasText: fileName });
+
 async function rowAction(page: Page, fileName: string, action: string | RegExp, language: InterfaceLanguage = "en") {
-  const row = page.getByRole("row", { name: new RegExp(escape(fileName)) });
-  const direct = row.getByRole("button", { name: action, exact: typeof action === "string" });
-  if (await direct.first().waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false)) {
-    await direct.first().click();
+  const row = documentRow(page, fileName);
+  if (action === text(language, "documents.actions.unlock")) {
+    await row.getByRole("button", { name: text(language, "documents.actions.unlockFile", { fileName }), exact: true }).click();
     return;
   }
-  await row.getByRole("button", { name: contains(text(language, "documents.actions.more", { fileName }).replace(fileName, "")) }).click();
-  await page.getByRole("menuitem", { name: action, exact: typeof action === "string" }).or(page.getByRole("button", { name: action, exact: typeof action === "string" })).first().click();
+  await row.getByRole("button", { name: text(language, "documents.actions.more", { fileName }), exact: true }).click();
+  const exactName = typeof action === "string";
+  await page.getByRole("menuitem", { name: action, exact: exactName }).or(page.getByRole("button", { name: action, exact: exactName })).first().click();
 }
 
 let recordUrl = "";
@@ -89,8 +97,8 @@ async function openDocuments(page: Page, language: InterfaceLanguage = "en") {
 }
 
 async function lockedRowReady(page: Page, fileName: string, language: InterfaceLanguage = "en") {
-  const badge = text(language, "documents.security.badge.protectedLocked");
-  await expect(page.getByRole("row", { name: new RegExp(escape(fileName)) }).getByText(badge)).toBeVisible({ timeout: 30_000 });
+  const badge = text(language, "documents.row.protectedLocked");
+  await expect(documentRow(page, fileName).getByText(badge)).toBeVisible({ timeout: 30_000 });
 }
 
 test.describe.serial("DS-2b dialogs: setup", () => {
@@ -141,18 +149,18 @@ test.describe.serial("DS-2b dialogs: setup", () => {
 
     const input = page.getByLabel(/Choose files for Evidence/);
     await input.setInputFiles([{ name: PROTECTED_FILE, mimeType: "image/png", buffer: PNG }]);
-    let dialog = page.getByRole("dialog", { name: "Choose the document security" });
+    let dialog = page.getByRole("dialog", { name: "Choose document security" });
     await dialog.getByRole("radio", { name: /Protected/ }).check();
     await dialog.getByLabel(/^PIN/).fill(PIN);
     await dialog.getByLabel(/^Confirm the PIN/).fill(PIN);
     await dialog.getByRole("button", { name: "Upload" }).click();
-    await expect(page.getByRole("rowheader", { name: PROTECTED_FILE })).toBeVisible({ timeout: 120_000 });
+    await expect(documentRow(page, PROTECTED_FILE)).toBeVisible({ timeout: 120_000 });
 
     await input.setInputFiles([{ name: SECURED_FILE, mimeType: "image/png", buffer: PNG }]);
-    dialog = page.getByRole("dialog", { name: "Choose the document security" });
+    dialog = page.getByRole("dialog", { name: "Choose document security" });
     await dialog.getByRole("radio", { name: /Secured/ }).check();
     await dialog.getByRole("button", { name: "Upload" }).click();
-    await expect(page.getByRole("rowheader", { name: SECURED_FILE })).toBeVisible({ timeout: 120_000 });
+    await expect(documentRow(page, SECURED_FILE)).toBeVisible({ timeout: 120_000 });
 
     // Share the record (field "title") and the Protected document (download) with the reader, so the reader has PIN guesses of its own.
     const clerk = await apiAs(page);
@@ -214,8 +222,8 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       // Protected document: panel, change, remove (neither is submitted: the dialogs are inspected and closed).
-      await rowAction(page, PROTECTED_FILE, w.t("documents.actions.security"));
-      const panel = page.getByRole("dialog", { name: w.panelTitle(PROTECTED_FILE) });
+      await rowAction(page, PROTECTED_FILE, w.securityAction());
+      const panel = page.getByRole("dialog", { name: w.panelTitle() });
       await expect(panel).toBeVisible();
       await accessibleAndContained(page, `PIN panel ${vp.name}`);
       await panel.getByRole("button", { name: exact(w.t("documents.security.change")) }).click();
@@ -226,16 +234,16 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
       await accessibleAndContained(page, `change PIN dialog ${vp.name}`);
       await closeDialogs(page);
 
-      await rowAction(page, PROTECTED_FILE, w.t("documents.actions.security"));
-      await page.getByRole("dialog", { name: w.panelTitle(PROTECTED_FILE) }).getByRole("button", { name: exact(w.t("documents.security.remove")) }).click();
+      await rowAction(page, PROTECTED_FILE, w.securityAction());
+      await page.getByRole("dialog", { name: w.panelTitle() }).getByRole("button", { name: exact(w.t("documents.security.remove")) }).click();
       command = page.getByRole("dialog", { name: exact(w.t("documents.security.removeTitle")) });
       await expect(command).toBeVisible();
       await accessibleAndContained(page, `remove protection dialog ${vp.name}`);
       await closeDialogs(page);
 
       // Secured document: the protect dialog.
-      await rowAction(page, SECURED_FILE, w.t("documents.actions.security"));
-      await page.getByRole("dialog", { name: w.panelTitle(SECURED_FILE) }).getByRole("button", { name: exact(w.t("documents.security.protect")) }).click();
+      await rowAction(page, SECURED_FILE, w.securityAction(true));
+      await page.getByRole("dialog", { name: w.panelTitle(true) }).getByRole("button", { name: exact(w.t("documents.security.protect")) }).click();
       command = page.getByRole("dialog", { name: exact(w.t("documents.security.protectTitle")) });
       await expect(command).toBeVisible();
       await command.getByLabel(/^New PIN/).fill("618205");
@@ -252,8 +260,8 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     const w = words("en");
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await rowAction(page, PROTECTED_FILE, w.t("documents.actions.security"));
-      await page.getByRole("dialog", { name: w.panelTitle(PROTECTED_FILE) }).getByRole("button", { name: exact(w.t("documents.security.readmit")) }).click();
+      await rowAction(page, PROTECTED_FILE, w.securityAction());
+      await page.getByRole("dialog", { name: w.panelTitle() }).getByRole("button", { name: exact(w.t("documents.security.readmit")) }).click();
       const command = page.getByRole("dialog", { name: exact(w.t("documents.security.readmitTitle")) });
       await expect(command).toBeVisible();
       await command.getByLabel(w.t("documents.security.readmitPerson")).click(); // the person list open
@@ -289,8 +297,8 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
       await accessibleAndContained(page, "fr unlock dialog");
       await closeDialogs(page);
 
-      await rowAction(page, PROTECTED_FILE, w.t("documents.actions.security"), "fr");
-      const panel = page.getByRole("dialog", { name: w.panelTitle(PROTECTED_FILE) });
+      await rowAction(page, PROTECTED_FILE, w.securityAction(), "fr");
+      const panel = page.getByRole("dialog", { name: w.panelTitle() });
       await expect(panel).toBeVisible();
       await noKeyLeak(panel, "fr PIN panel");
       await accessibleAndContained(page, "fr PIN panel");
@@ -310,8 +318,8 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
       }
       await closeDialogs(page);
 
-      await rowAction(page, SECURED_FILE, w.t("documents.actions.security"), "fr");
-      await page.getByRole("dialog", { name: w.panelTitle(SECURED_FILE) }).getByRole("button", { name: exact(w.t("documents.security.protect")) }).click();
+      await rowAction(page, SECURED_FILE, w.securityAction(true), "fr");
+      await page.getByRole("dialog", { name: w.panelTitle(true) }).getByRole("button", { name: exact(w.t("documents.security.protect")) }).click();
       const protect = page.getByRole("dialog", { name: exact(w.t("documents.security.protectTitle")) });
       await expect(protect).toBeVisible();
       await noKeyLeak(protect, "fr protect dialog");
@@ -368,8 +376,8 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
 
       // The owner readmits the reader through the UI.
       await openDocuments(owner.page);
-      await rowAction(owner.page, PROTECTED_FILE, w.t("documents.actions.security"));
-      await owner.page.getByRole("dialog", { name: w.panelTitle(PROTECTED_FILE) }).getByRole("button", { name: exact(w.t("documents.security.readmit")) }).click();
+      await rowAction(owner.page, PROTECTED_FILE, w.securityAction());
+      await owner.page.getByRole("dialog", { name: w.panelTitle() }).getByRole("button", { name: exact(w.t("documents.security.readmit")) }).click();
       const command = owner.page.getByRole("dialog", { name: exact(w.t("documents.security.readmitTitle")) });
       await command.getByLabel(w.t("documents.security.readmitPerson")).click();
       await owner.page.getByRole("option", { name: /Reader/ }).first().click();
@@ -385,7 +393,7 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
       const again = reader.page.getByRole("dialog", { name: w.unlockTitle(PROTECTED_FILE) });
       await again.getByLabel(/^PIN/).fill(PIN);
       await again.getByRole("button", { name: exact(w.t("documents.unlock.submit")) }).click();
-      await expect(reader.page.getByRole("row", { name: new RegExp(escape(PROTECTED_FILE)) }).getByText(contains(w.t("documents.security.badge.protectedUnlocked", { time: "" }).split(" ").slice(0, 2).join(" ")))).toBeVisible({ timeout: 30_000 });
+      await expect(documentRow(reader.page, PROTECTED_FILE).getByText(contains(w.unlockedPrefix()))).toBeVisible({ timeout: 30_000 });
     } finally {
       await reader.context.close();
       await owner.context.close();
@@ -403,14 +411,14 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     const dialog = page.getByRole("dialog", { name: w.unlockTitle(PROTECTED_FILE) });
     await dialog.getByLabel(/^PIN/).fill(PIN);
     await dialog.getByRole("button", { name: exact(w.t("documents.unlock.submit")) }).click();
-    const unlockedBadge = text("en", "documents.security.badge.protectedUnlocked", { time: "" }).trim().split(" ").slice(0, 2).join(" ");
-    await expect(page.getByRole("row", { name: new RegExp(escape(PROTECTED_FILE)) }).getByText(contains(unlockedBadge))).toBeVisible({ timeout: 30_000 });
+    const unlockedBadge = w.unlockedPrefix();
+    await expect(documentRow(page, PROTECTED_FILE).getByText(contains(unlockedBadge))).toBeVisible({ timeout: 30_000 });
     await signOut(page);
 
     await signIn(page, "clerk");
     await openDocuments(page);
-    const row = page.getByRole("row", { name: new RegExp(escape(PROTECTED_FILE)) });
-    await expect(row.getByText(w.t("documents.security.badge.protectedLocked")), "locked again in the new session").toBeVisible({ timeout: 30_000 });
+    const row = documentRow(page, PROTECTED_FILE);
+    await expect(row.getByText(w.t("documents.row.protectedLocked")), "locked again in the new session").toBeVisible({ timeout: 30_000 });
     expect(EXPECT_UNLOCK_SESSION_BOUND).toBe(true);
     await rowAction(page, PROTECTED_FILE, w.t("documents.actions.unlock"));
     await expect(page.getByRole("dialog", { name: w.unlockTitle(PROTECTED_FILE) }), "the Unlock prompt is shown").toBeVisible();
@@ -421,7 +429,7 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
 
   test("7 Replace on a document in a draft record commits the new version: v2 Current, v1 Superseded, nothing left uncommitted", async ({ page }) => {
     // Browser acceptance (2026-12-10) established that a replacement on a draft record is committed by the worker within seconds, so the
-    // "Processed" state (documents.versionState.Processed, now worded "Not added to the record: it cannot be downloaded") is a transient
+    // "Processed" state (documents.history.processed, worded "Not added to the record: it cannot be downloaded") is a transient
     // between processing and commit, not a state that persists. The earlier observation of a stuck state was that transient. This test
     // asserts the final state; the wording itself is covered by the catalogue checks and the component tests.
     test.setTimeout(240_000);
@@ -429,15 +437,19 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     await signIn(page, "clerk");
     await openDocuments(page);
     const chooser = page.waitForEvent("filechooser");
-    await rowAction(page, SECURED_FILE, w.t("documents.actions.replace"));
+    await rowAction(page, SECURED_FILE, w.t("documents.actions.replaceVersion"));
     await (await chooser).setFiles([{ name: SECURED_FILE, mimeType: "image/png", buffer: PNG }]);
-    await rowAction(page, SECURED_FILE, w.t("documents.actions.versions"));
-    const history = page.getByRole("dialog", { name: w.historyTitle(SECURED_FILE) });
+    // The replacement is committed (the row shows version 2) before the history is opened, so the dialogue lists the committed state.
+    await expect(documentRow(page, SECURED_FILE).getByText(w.t("documents.row.version", { version: "2" }))).toBeVisible({ timeout: 120_000 });
+    await rowAction(page, SECURED_FILE, w.t("documents.actions.history"));
+    const history = page.getByRole("dialog", { name: w.historyTitle() });
     await expect(history).toBeVisible({ timeout: 120_000 });
-    const current = history.locator("tr").filter({ hasText: w.t("documents.versionState.Current") }).first();
+    // The history is a list of versions (not a table): the current one has the "Current" badge and a download button.
+    const current = history.getByRole("listitem").filter({ hasText: w.t("documents.history.current") }).first();
     await expect(current).toBeVisible({ timeout: 60_000 });
-    await expect(current.getByRole("link", { name: /^Download v\d+$/ })).toHaveCount(1);
-    await expect(history.getByText("Not added to the record: it cannot be downloaded")).toHaveCount(0);
+    await expect(current).toContainText(w.t("documents.history.version", { version: "2" }));
+    await expect(current.getByRole("button", { name: /^Download version \d+$/ })).toHaveCount(1);
+    await expect(history.getByText(w.t("documents.history.processed"))).toHaveCount(0);
     await closeDialogs(page);
     await signOut(page);
   });
