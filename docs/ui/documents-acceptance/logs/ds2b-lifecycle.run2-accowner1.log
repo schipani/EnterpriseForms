@@ -1,0 +1,12 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 1 test using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:90:3 › DS-2b import: partial-source acknowledgement › a partial migration package needs the same acknowledgement before the mapping is approved (6.7s)
+
+  1 passed (13.0s)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m

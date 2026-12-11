@@ -186,7 +186,7 @@ The option-card focus ring renders (3 px solid, focus colour) and the radio's na
 - **Application header at 400 % zoom, app shell, not changed here**: [#144](https://github.com/schipani/EnterpriseForms/issues/144). Once the page is scrolled, the compact header places Sign out outside a 320 CSS px viewport (WCAG 1.4.10). The section itself has no horizontal scrolling at 400 %.
 - **Future capabilities, not in this change**: [#143](https://github.com/schipani/EnterpriseForms/issues/143) (hundreds of documents, uploads over 30 GB, organization-level upload restrictions, message attachments up to 2 GB, document viewing, playback and transcripts), with [#47](https://github.com/schipani/EnterpriseForms/issues/47) (large uploads) and [#138](https://github.com/schipani/EnterpriseForms/issues/138) (Thoughts AI integration). Section 9.3 explains why each needs work outside this section.
 - **Estimate limits accepted as minor**: the first sample after a resume includes the time to re-read already-sent chunks (speed under-reported, never inflated); a pause and resume inside one render can leave one low sample.
-- **DS-2b browser acceptance spec**: written against the old section; it must be adapted after integration (9.14).
+- **DS-2b browser acceptance spec**: adapted and passing after integration (9.14, 9.15).
 - **PIN rule sentences** lack a final full stop in DS-2b's shared catalogue (9.6).
 
 ### 9.8 Independent reviews (2026-12-10)
@@ -276,3 +276,41 @@ This branch is based on the DS-2b head 4c7337ee. DS-2b has since moved to 94c946
 | menu "Replace" | "Replace with a new version" |
 
 **Sequence**: see the final acceptance report and the PR description.
+
+### 9.15 Final integration and owner acceptance (2026-12-11)
+
+**Reconciliation.** DS-2b (#139, #140) was squash-merged, so the branch was moved with `git rebase --onto origin/main 4c7337ee`. The one commit that duplicated main (the PIN-rule 400 fix, now `IsDocumentPinRefusal`) was skipped; the old head is kept as `backup/docs-ux-pre-rebase-b74bde91`. The only DS-2b change to Documents code since the base was the wording of the "Processed" version state; the redesign replaces that component, so nothing was lost. Final head before the merge: `b4893381`.
+
+**Commits added after the rebase:**
+- `898ba2a0`: the DS-2b browser specs (`ds2b-document-security`, `ds2b-dialogs-a11y`) moved to the redesigned selectors. The assertions are not weakened and some are stricter: a refused-PIN upload must leave no document row; a locked history must show no version download; a replacement must show "Version 2".
+- `e1659098`: refreshed the manifest digest of `scripts/ci/canadian-spelling.json` (the specification check failed on it).
+- `2d420367`: the Secured/Protected option cards' radio now covers its card. It was a one-pixel hidden input, so a pointer aimed at the radio (voice control, automation) landed on the card's label.
+- `8d39345f`, `b4893381`: **web container proxy.** nginx's default 1 MB request-body limit rejected every 4 MB upload chunk of a file larger than 1 MB with an HTML 413 page, shown as "Upload failed: the server sent an unexpected response". The limit is now `client_max_body_size 5m` (the API's own Kestrel bound), and `proxy_request_buffering off` stops nginx writing not-yet-encrypted chunks to a temporary file. This defect pre-dated the redesign and was found by the owner during manual review; the browser specs run through the Vite proxy, which has no limit, and did not cover the nginx path.
+
+**Test evidence.**
+- Full frontend check (`npm run check`) on the rebased branch: **232 test files, 1,695 tests passed**, exit 0.
+- Browser specs on a fresh disposable stack (`docsux-accept`, built from `2d420367`; synthetic development step-up on that stack only, by owner decision), `--workers=1`:
+
+| Spec | Result | Duration |
+|---|---|---|
+| `ds2b-document-security` | 9 of 9 passed | 2.4 min |
+| `ds2b-dialogs-a11y` | 8 of 8 passed | 19.4 min (the Readmit test waits through two 15-minute lockouts) |
+| `accused-workflow` | 2 of 2 passed | 1.8 min |
+| `form-management` | 3 of 3 passed | 1.5 min |
+| `ds2b-lifecycle` | 4 of 4 passed in two runs | 1.2 min |
+
+  The import and migration tests belong to different personas (`clerk` and `acc-owner-1`), hence two runs. A first round on the same stack failed at the Protected radio (the defect fixed in `2d420367`); its failures and the language-preference leftovers are explained in the logs and are not repeated here.
+- Live checks on the stack through the web container (port 8291), as `clerk`: dragging shows "Release to upload"; a dropped PNG opens the security dialogue and is added as Version 1; a dropped `.exe` shows the "Upload failed" card with "This type of file is not accepted here. Accepted: PDF, PNG, or JPEG" and "Remove from list"; a 9 MB PDF (three chunks, all 200) shows "Starting", "4.0 MB of 9.0 MB", "Checking and encrypting…", "Adding to the record…" and ends as "PDF · 9.0 MB · Version 1", with no request body written to disk by nginx. The upload progress of the small files was too brief to capture.
+- GitHub CI on `b4893381`: .NET build/architecture/contract tests, frontend, specifications, Docker Compose profiles and CodeQL (actions, C#, JavaScript/TypeScript, Python) all passed. One .NET job run on `2d420367` failed on `SweepSchedulingTests.APassLongerThanTheIntervalIsFollowedBackToBackAndNeverOverlapsTheNextPass` (an Authority timing test; this branch changes no backend code) and passed on re-run.
+- Not run: Stage B (not authorized); the manual NVDA or VoiceOver session (checklist in 9.12, still outstanding).
+
+**Preserved evidence** (in this repository): `docs/ui/documents-acceptance/logs/` (Playwright logs of every spec run, the lifecycle seed output, stack initialization) and `docs/ui/documents-acceptance/screenshots/` (live drag, drop, failure and upload captures). The earlier 24 section screenshots remain in `docs/ui/documents-implementation/`. The full Playwright result folders (traces and failure captures of both rounds) stay with the acceptance stack in `C:/t/docsux-accept/e2e-logs/` and are not committed.
+
+**Owner acceptance.** On 2026-12-11 the owner reviewed the redesigned upload experience manually on the acceptance stack and approved it, and authorized merging PR #141.
+
+## 10. Outstanding UI/UX requirements (backlog; not implemented)
+
+Recorded at the owner's acceptance of this redesign. Neither item is started.
+
+1. **Specialized section architecture**: [#147](https://github.com/schipani/EnterpriseForms/issues/147). Document Collections as first-class sections in the Form Designer; a reusable section architecture that also accommodates the upcoming Thoughts section ([#138](https://github.com/schipani/EnterpriseForms/issues/138)); a clear distinction between ordinary fields and specialized sections; assessment of the existing individual Document (File) field capability and its dependencies before any removal or migration is proposed; existing published forms, records, permissions and document security preserved.
+2. **Field creation and maintenance redesign**: [#148](https://github.com/schipani/EnterpriseForms/issues/148). The Add Field dialogue is excessively long and technically cluttered. Explore a unified field properties panel with general, appearance, validation, security and advanced settings kept apart; simpler initial creation; field keys generated from display names, validated, and overridable before creation; progressive disclosure of technical explanations without weakening any security requirement; one consistent experience for creating and maintaining fields.

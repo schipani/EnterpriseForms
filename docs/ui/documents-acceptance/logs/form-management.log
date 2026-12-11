@@ -1,0 +1,14 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 3 tests using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\form-management.spec.ts:21:3 › Form management: edit fields and form permissions › designer builds and publishes a form with a document collection; the clerk records data and uploads a document (26.2s)
+  ok 2 [chromium-desktop] › e2e\form-management.spec.ts:61:3 › Form management: edit fields and form permissions › designer edits an existing field and the document collection, then publishes the next version; data and attachments are preserved (20.1s)
+  ok 3 [chromium-desktop] › e2e\form-management.spec.ts:143:3 › Form management: edit fields and form permissions › designer changes who can create records after the form is saved: grant, effective access, revocation, no new version (36.0s)
+
+  3 passed (1.5m)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m

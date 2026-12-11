@@ -1,0 +1,6 @@
+devstack: unexpected personas: ['owner', 'designer', 'clerk', 'reader', 'security']
+[init] building images for project docsux-accept ...
+[init] vault initialized; custody file written to C:\t\docsux-accept\custody\docsux-accept\custody.json (owner-only ACL)
+[init] transit engine, Authority policy and least-privilege Authority token in place
+[init] starting the stack (migrations, SpiceDB, Authority, dev-seed) ...
+EXIT 0

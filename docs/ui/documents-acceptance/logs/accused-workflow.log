@@ -1,0 +1,13 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 2 tests using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\accused-workflow.spec.ts:41:3 › Stage B Accused workflow › designer publishes AccusedAddress and Accused with a related list and document collection (40.1s)
+  ok 2 [chromium-desktop] › e2e\accused-workflow.spec.ts:130:3 › Stage B Accused workflow › clerk creates an Accused, adds addresses, uploads documents across navigation and reviews activity (1.1m)
+
+  2 passed (1.8m)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m
