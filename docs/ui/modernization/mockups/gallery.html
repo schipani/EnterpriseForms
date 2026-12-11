@@ -1,0 +1,124 @@
+<!DOCTYPE html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EnterpriseForms UI/UX modernization · proposal gallery (revision 3)</title><link rel="stylesheet" href="mock.css">
+<style>
+body{display:grid;grid-template-columns:16rem 1fr;min-height:100vh}
+.gnav{background:var(--ui-surface);border-right:1px solid var(--ui-hairline);padding:1rem;position:sticky;top:0;height:100vh;overflow:auto}
+.gnav h1{font-size:1rem;font-weight:600;margin-bottom:.25rem}.gnav .help{margin-bottom:1rem}
+.gnav ul{list-style:none;padding:0}.gnav li a{display:block;padding:.4rem .5rem;border-radius:.375rem;text-decoration:none;color:var(--ui-muted-text);font-size:var(--ui-text-control)}.gnav li a.cur{background:var(--ui-page);color:var(--ui-body-text);font-weight:600}
+.gnav .grp{font-size:var(--ui-text-help);font-weight:600;color:var(--ui-muted-text);margin:.75rem 0 .25rem;text-transform:uppercase;letter-spacing:.04em}
+.gmain{padding:1.25rem 1.5rem 3rem;min-width:0}
+.view{display:none}.view.cur{display:block}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-bottom:.75rem}
+.frame{border:1px solid var(--ui-border);border-radius:.75rem;overflow:hidden;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+.frame iframe{border:0;display:block;background:#fff}
+.frame.desktop{width:100%}.frame.desktop iframe{width:1440px;height:2400px;transform-origin:0 0}
+.frame.mobile{width:390px}.frame.mobile iframe{width:390px;height:1800px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:2rem}.cmp figure{margin:0}.cmp figcaption{font-size:var(--ui-text-label);font-weight:600;margin-bottom:.4rem;display:flex;justify-content:space-between}.cmp img{width:100%;border:1px solid var(--ui-border);border-radius:.5rem;display:block}
+.cmp .missing{border:1px dashed var(--ui-border);border-radius:.5rem;padding:2rem;text-align:center;color:var(--ui-muted-text);font-size:var(--ui-text-control)}
+.dec{border-top:1px solid var(--ui-hairline);padding:1.25rem 0}.dec h3{font-size:1.0625rem;font-weight:600}.dec table{width:100%;border-collapse:collapse;font-size:var(--ui-text-control);margin:.75rem 0}.dec th,.dec td{text-align:left;vertical-align:top;padding:.5rem .6rem;border-bottom:1px solid var(--ui-hairline)}.dec th{font-size:var(--ui-text-label);color:var(--ui-muted-text)}
+.rec{background:var(--ui-success-bg);border-left:4px solid var(--ui-success-border);color:var(--ui-success-text);padding:.6rem .9rem;border-radius:.5rem;font-size:var(--ui-text-control)}
+.prose{max-width:80ch;font-size:var(--ui-text-body)}.prose p{margin:.5rem 0}.prose ul{margin:.5rem 0 .5rem 1.25rem}.prose table{border-collapse:collapse;font-size:var(--ui-text-control);width:100%}.prose th,.prose td{text-align:left;vertical-align:top;padding:.45rem .6rem;border-bottom:1px solid var(--ui-hairline)}
+.lanes{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin:.75rem 0}.lane{border:1px solid var(--ui-hairline);border-radius:.5rem;padding:.5rem .6rem;font-size:var(--ui-text-help);background:var(--ui-surface)}.lane b{display:block;font-size:var(--ui-text-label)}
+@media(max-width:900px){body{grid-template-columns:1fr}.gnav{position:static;height:auto}.cmp{grid-template-columns:1fr}.lanes{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<nav class="gnav" aria-label="Gallery">
+<h1>UI/UX modernization</h1><p class="help">Proposal gallery · revision 3 · review only, nothing implemented</p>
+<ul>
+<li><a href="#overview" data-view="overview">Overview</a></li>
+<li><a href="#references" data-view="references">Visual references</a></li>
+<li class="grp">Mockups (interactive)</li>
+<li><a href="#m00" data-view="m00">00 Design standard sheet</a></li>
+<li><a href="#m01" data-view="m01">01 Shell and Dashboard</a></li>
+<li><a href="#m02" data-view="m02">02 Record page</a></li>
+<li><a href="#m03" data-view="m03">03 Activity Log</a></li>
+<li><a href="#m04" data-view="m04">04 Designer sections</a></li>
+<li><a href="#m05" data-view="m05">05 Field properties panel</a></li>
+<li><a href="#m06" data-view="m06">06 Shared patterns</a></li>
+<li class="grp">Review</li>
+<li><a href="#compare" data-view="compare">Existing vs proposed</a></li>
+<li><a href="#decisions" data-view="decisions">Owner decisions</a></li>
+<li><a href="#architecture" data-view="architecture">Shared components and the Dashboard</a></li>
+<li><a href="#concurrency" data-view="concurrency">Concurrent work packages</a></li>
+<li><a href="#estimates" data-view="estimates">Estimates</a></li>
+</ul></nav>
+<main class="gmain">
+
+<section class="view" id="v-overview"><h2 class="title">Overview</h2><div class="prose">
+<p>This gallery collects the seven mockups of the EnterpriseForms UI/UX modernization proposal (branch <span class="mono">docs/ux-modernization-proposal</span>), side-by-side comparisons with the running application, the six open owner decisions, the shared-component approach and the concurrency plan. Documents: <span class="mono">docs/ui/modernization/README.md</span> and the files it indexes.</p>
+<p><b>How to use it.</b> Pick a mockup on the left. Switch between the 1440 px desktop view (scaled to fit) and the 390 px mobile view with the toggle above each mockup; "Open full size" opens the mockup in its own tab at natural size. Inside a mockup you can expand disclosures and the record information panel, open action and section menus, switch tabs and segmented controls, page through the Activity Log, flip toggles and check boxes, and expand activity details. The yellow numbered markers are explained under each mockup.</p>
+<p><b>Status.</b> Revision 3 (2026-12-11): the Dashboard redesign is in scope in its original form and its visual direction is approved; all other owner decisions remain open; deficiency-driven scope retained. No application code has changed.</p>
+</div></section>
+
+<section class="view" id="v-references"><h2 class="title">Visual references</h2><div class="prose"><p>The program's two references are the <b>redesigned Dashboard</b> (mockup 01, approved direction) and the <b>existing Countries page</b>, unchanged. Captures of the running acceptance stack are shown when present (they are local-only files, never committed).</p></div>
+<div class="cmp"><figure><figcaption>Countries page today (reference, unchanged) · 1440</figcaption><img src="existing/countries-1440.png" alt="Existing Countries page at 1440 px" onerror="this.outerHTML='<div class=missing>Capture not present: run the capture script against a running stack (see README)</div>'"></figure><figure><figcaption>Countries page today · 390</figcaption><img src="existing/countries-390.png" alt="Existing Countries page at 390 px" onerror="this.outerHTML='<div class=missing>Capture not present</div>'"></figure></div>
+<div class="cmp"><figure><figcaption>Redesigned Dashboard (mockup 01) · 1440</figcaption><img src="png/01-shell-dashboard-1440.png" alt="Proposed Dashboard at 1440 px"></figure><figure><figcaption>Redesigned Dashboard · 390</figcaption><img src="png/01-shell-dashboard-390.png" alt="Proposed Dashboard at 390 px"></figure></div>
+</section>
+
+<section class="view" id="v-m00" data-src="00-design-standard-sheet.html"></section>
+<section class="view" id="v-m01" data-src="01-shell-dashboard.html"></section>
+<section class="view" id="v-m02" data-src="02-record-page.html"></section>
+<section class="view" id="v-m03" data-src="03-activity-log.html"></section>
+<section class="view" id="v-m04" data-src="04-form-designer-sections.html"></section>
+<section class="view" id="v-m05" data-src="05-field-properties-panel.html"></section>
+<section class="view" id="v-m06" data-src="06-shared-patterns.html"></section>
+
+<section class="view" id="v-compare"><h2 class="title">Existing vs proposed</h2><div class="prose"><p>Left: the running application (acceptance stack, captured 2026-12-11). Right: the proposed mockup. Captures show real test data from the stack and are kept out of the repository.</p></div>
+<div id="cmp-list"></div></section>
+
+<section class="view" id="v-decisions"><h2 class="title">Owner decisions</h2><div class="prose"><p>Six decisions from <span class="mono">04-requirements.md</span> §I. Revision 3 approved the Dashboard's visual direction (B2) separately; it is not one of these. Each decision lists the options, what each implies, and the recommendation.</p></div>
+<div id="dec-list"></div></section>
+
+<section class="view" id="v-architecture"><h2 class="title">Shared components and the Dashboard</h2><div class="prose">
+<p>One design system, no page-specific exceptions. The redesigned Dashboard is assembled from the same catalogue as every other page, through additive variants of components it already uses and new components that other pages need too.</p>
+<table><tr><th>Dashboard element</th><th>Today</th><th>Proposed</th><th>Shared component</th></tr>
+<tr><td>Header</td><td><span class="mono">PageHeader</span> with a role <span class="mono">Select</span> in actions</td><td>Same component; eyebrow and utilities are optional props</td><td><span class="mono">PageHeader</span> (extended, default output unchanged)</td></tr>
+<tr><td>KPI tiles</td><td><span class="mono">KpiTile</span> cards</td><td>Same data, rendered as a hairline strip</td><td><span class="mono">KpiTile</span> with a <span class="mono">strip</span> layout prop</td></tr>
+<tr><td>Widgets</td><td><span class="mono">DashboardSection</span> + <span class="mono">Card</span>, per-card refresh (PB-07)</td><td>Open section with h2, per-widget refresh icon, hairline list</td><td><span class="mono">Section</span>, <span class="mono">RowList</span>, <span class="mono">IconButton</span>; refresh hook unchanged</td></tr>
+<tr><td>Charts</td><td><span class="mono">ColumnChart</span>/<span class="mono">DonutChart</span> with a table view</td><td>Same charts; table view behind a disclosure; range as a segmented control</td><td><span class="mono">Charts</span>, <span class="mono">Disclosure</span>, <span class="mono">ToggleButtonGroup</span></td></tr>
+<tr><td>Paging, loading, status</td><td><span class="mono">Pager</span>, <span class="mono">LoadingBlock</span>, <span class="mono">StatusMessage</span></td><td>Same, plus <span class="mono">Skeleton</span> for widget loading</td><td>existing + <span class="mono">Skeleton</span></td></tr></table>
+<p><b>Guarantees.</b> No Dashboard theme, Dashboard-only component, page-keyed branch in a shared component, or second token set. New tokens are additive; no existing token value changes. Functional preservation is proven by an inventory of today's widgets, metrics, role variants, links and refresh actions checked off in the PR, plus the Dashboard's existing unit and Playwright tests. Deprecated defaults are retired only after the last page, including the Dashboard, has moved. Details: <span class="mono">06-shared-component-architecture.md</span> §6.</p>
+</div></section>
+
+<section class="view" id="v-concurrency"><h2 class="title">Concurrent work packages after P0</h2><div class="prose">
+<p>P0 (tokens, shared components, gallery, lint) is sequential and small. After it, work splits into lanes that touch disjoint feature folders. With the limit of two concurrent Sonnet agents plus the lead, two lanes run at a time.</p>
+<div class="lanes">
+<div class="lane"><b>L1 Record frame</b>form-records, form-renderer · C1–C9</div>
+<div class="lane"><b>L2 Activity Log</b>audit + small backend (D5, D7) · D1–D9</div>
+<div class="lane"><b>L3 Designer sections</b>form-designer page/canvas · E1–E4, E7</div>
+<div class="lane"><b>L4 Field panel</b>form-designer inspector · F1–F8 (after L3 host)</div>
+<div class="lane"><b>L5 Admin pages</b>organizations, imports, exports, identity, console · G0, G1, G4–G7, B3</div>
+<div class="lane"><b>L6 Sharing panel</b>sharing · G2 (after SidePanel verified)</div>
+<div class="lane"><b>L7 Dashboard</b>dashboard · B2 with functional inventory</div>
+<div class="lane"><b>Lead</b>integration, PB-14 screenshots, Dashboard tests, owner reviews</div></div>
+<p><b>Suggested pairing:</b> (L5 + L7) → (L1 + L3) → (L2 + L4) → (L6 + P5 cleanup). Rules: never two lanes in one feature folder; backend/API changes land first in their lane so the generated client is stable; the Dashboard lane adds no functionality; focused Stage B classes only. With two lanes in parallel the 22-session expectation compresses to about four weeks of wall time. Details: <span class="mono">07-implementation-plan.md</span> §7.</p>
+</div></section>
+
+<section class="view" id="v-estimates"><h2 class="title">Estimates (revision 3)</h2><div class="prose">
+<table><tr><th>Phase</th><th>Best</th><th>Expected</th><th>Worst</th></tr>
+<tr><td>P0 Foundation</td><td>2</td><td>3</td><td>5</td></tr><tr><td>P1 Frame adoption incl. Dashboard</td><td>3</td><td>5</td><td>8</td></tr><tr><td>P2 Record experience</td><td>2</td><td>3</td><td>5</td></tr><tr><td>P3 Activity Log</td><td>2</td><td>3</td><td>5</td></tr><tr><td>P4 Designer</td><td>3</td><td>5</td><td>8</td></tr><tr><td>P5 Remaining surfaces</td><td>2</td><td>3</td><td>5</td></tr><tr><td><b>Total P0–P5 (sessions)</b></td><td><b>14</b></td><td><b>22</b></td><td><b>36</b></td></tr><tr><td>P6 option B (separate decision)</td><td>1</td><td>2</td><td>3</td></tr></table>
+<p>Calendar: about five to six weeks expected at the current review cadence; about four with two lanes in parallel; worst nine.</p></div></section>
+</main>
+<script>
+const views=[...document.querySelectorAll(".view")];const links=[...document.querySelectorAll(".gnav a[data-view]")];
+const mock={m00:"00-design-standard-sheet.html",m01:"01-shell-dashboard.html",m02:"02-record-page.html",m03:"03-activity-log.html",m04:"04-form-designer-sections.html",m05:"05-field-properties-panel.html",m06:"06-shared-patterns.html"};
+const titles={m00:"00 Design standard sheet",m01:"01 App shell and redesigned Dashboard",m02:"02 Record page",m03:"03 Activity Log",m04:"04 Form Designer with first-class sections",m05:"05 Field properties panel",m06:"06 Shared patterns"};
+function buildMock(id){const v=document.getElementById("v-"+id);if(v.dataset.built)return;v.dataset.built=1;const src=mock[id];
+ v.innerHTML=`<h2 class="title">${titles[id]}</h2><div class="vbar"><div class="seg" role="group" aria-label="Preview width"><button aria-pressed="true" data-w="desktop">Desktop 1440</button><button aria-pressed="false" data-w="mobile">Mobile 390</button></div><a class="btn secondary sm" href="${src}" target="_blank" rel="noopener">Open full size</a><span class="help">Interactive: menus, tabs, disclosures, pager and toggles respond to clicks.</span></div><div class="frame desktop"><iframe title="${titles[id]}" src="${src}"></iframe></div>`;
+ const frame=v.querySelector(".frame"),ifr=v.querySelector("iframe");
+ const fit=()=>{if(frame.classList.contains("desktop")){const s=Math.min(1,frame.clientWidth/1440);ifr.style.transform=`scale(${s})`;frame.style.height=(ifr.contentDocument&&ifr.contentDocument.body?ifr.contentDocument.body.scrollHeight:2400)*s+"px";ifr.style.height=(ifr.contentDocument&&ifr.contentDocument.body?ifr.contentDocument.body.scrollHeight:2400)+"px";}else{ifr.style.transform="";ifr.style.height=(ifr.contentDocument&&ifr.contentDocument.body?ifr.contentDocument.body.scrollHeight:1800)+"px";frame.style.height="";}};
+ ifr.addEventListener("load",()=>{fit();setInterval(fit,800);});window.addEventListener("resize",fit);
+ v.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>{v.querySelectorAll(".seg button").forEach(x=>x.setAttribute("aria-pressed",x===b?"true":"false"));frame.className="frame "+b.dataset.w;fit();}));}
+function show(id){views.forEach(v=>v.classList.toggle("cur",v.id==="v-"+id));links.forEach(a=>a.classList.toggle("cur",a.dataset.view===id));if(mock[id])buildMock(id);window.scrollTo(0,0);}
+window.addEventListener("hashchange",()=>show(location.hash.slice(1)||"overview"));show(location.hash.slice(1)||"overview");
+// comparisons
+const pairs=[["Dashboard","existing/dashboard","png/01-shell-dashboard","Same metrics and widgets, KPI strip, open sections, per-widget refresh."],["Record page","existing/record","png/02-record-page","Record Summary card replaced by the compact header; one primary action; overflow menu; open sections."],["Record Activity tab","existing/record-activity","png/03-activity-log","Filters, server paging, grouped activities, field-level change detail with redaction, trust note as a disclosure."],["Form Designer","existing/designer","png/04-form-designer-sections","Add section vs Add field; Documents section; section properties panel; one primary (Publish)."],["Add Field dialogue → field properties panel","existing/designer-add-field","png/05-field-properties-panel","Create mode with 2–4 controls; categories with summaries; immutable items locked; security as status."],["People (Users) list → list page pattern","existing/org-users","png/06-shared-patterns","Filter row, table with hairlines, row overflow menu, pager with page size."],["Organization overview (grouping cards) → open sections","existing/org-overview","png/00-design-standard-sheet","Cards used for grouping become h2 + hairline sections (standard sheet §7)."],["Countries (reference, unchanged)","existing/countries","existing/countries","Reference page: no change proposed."]];
+document.getElementById("cmp-list").innerHTML=pairs.map(([t,a,b,n])=>`<h3 class="h2 mt4">${t}</h3><p class="help mb2">${n}</p><div class="cmp"><figure><figcaption><span>Existing · 1440</span></figcaption><img src="${a}-1440.png" alt="Existing ${t} at 1440 px" onerror="this.outerHTML='<div class=missing>Capture not present (local-only; run the capture script)</div>'"></figure><figure><figcaption><span>Proposed · 1440</span></figcaption><img src="${b}-1440.png" alt="Proposed ${t} at 1440 px"></figure><figure><figcaption><span>Existing · 390</span></figcaption><img src="${a}-390.png" alt="Existing ${t} at 390 px" onerror="this.outerHTML='<div class=missing>Capture not present</div>'"></figure><figure><figcaption><span>Proposed · 390</span></figcaption><img src="${b}-390.png" alt="Proposed ${t} at 390 px"></figure></div>`).join("");
+// decisions
+const decs=[
+{id:"OD-UX-1",q:"Approve the visual direction of mockups 00–06 (with refinements you request)?",opts:[["Approve as drawn","P0 starts from these tokens and components; later refinements are handled per phase in the running app"],["Approve with listed refinements","Same, with your refinements applied to the mockups first (half a session)"],["Rework","A second mockup round before P0 (one to two sessions)"]],rec:"Approve with any refinements noted on the mockups; the Dashboard direction is already approved (revision 3)."},
+{id:"OD-UX-2",q:"Activity Log: show before/after values for Public and Internal fields (D8), or field names only (D7)?",opts:[["D7 only: names of changed fields","Backend adds field identities to RECORD_UPDATED metadata; no values anywhere in the log; smallest change"],["D7 then D8","Adds an on-demand read of the verified diff between two accepted content revisions, gated by complete-projection permission and record unlock; Confidential/Restricted always redacted; needs confirmation that History exposes the diff (else one additive API read)"],["Neither","Log stays as 'Record updated'; least useful"]],rec:"D7 in P3; D8 in P4 once the History diff read is confirmed. Never values for Confidential or Restricted fields."},
+{id:"OD-UX-3",q:"Sections: option A only (presentation of the existing documentCollection element), or A then B (explicit sectionType)?",opts:[["A only","No schema or backend change; Documents sections recognised by shape; published forms untouched"],["A then B","B adds an additive sectionType and settings bag (reader deployed first, v1–v3 fixtures, validator rule); enables future specialized sections such as Thoughts with a typed slot"],["B directly","Backend work before any UI benefit; higher risk for no immediate gain"]],rec:"A in P4; decide B when a specialized section (Thoughts) is actually designed."},
+{id:"OD-UX-4",q:"Add the owner display name to the record projection summary (C3)?",opts:[["Yes, additive","Two optional fields (ownerDisplayName, ownerKind) on the projection; shows the owner in the record information panel; small backend change, client regenerated"],["No","Record information panel shows 'Your access' only; owner remains visible in Sharing"]],rec:"Yes; it removes a gap the assessment found (owner is shown nowhere on the record page)."},
+{id:"OD-UX-5",q:"Field properties: live-apply with undo, or Apply/Cancel edit sessions?",opts:[["Live-apply with undo","Today's quick-inspector model extended to all properties; fewer clicks; undo/redo already exist"],["Apply/Cancel sessions","Keeps the Configure modal's draft semantics; safer for bulk edits; an extra step for every change"],["Hybrid","Live for General/Appearance, session for Validation/Rules/Security; two behaviours to learn"]],rec:"Live-apply with undo; Authority-backed security workflows keep their own confirmation modals regardless."},
+{id:"OD-UX-6",q:"Introduce a Toast component for post-action success messages?",opts:[["Yes (errors never toast)","Success/info after actions (share created, saved) as a transient status; errors stay in place as StatusMessage; one global live region"],["No","Keep StatusMessage banners with Dismiss for success too (more permanent notices on screen)"]],rec:"Yes; it is the main lever for removing permanent success banners."}];
+document.getElementById("dec-list").innerHTML=decs.map(d=>`<div class="dec"><h3>${d.id} · ${d.q}</h3><table><tr><th style="width:16rem">Option</th><th>Implications</th></tr>${d.opts.map(([o,i])=>`<tr><td><b>${o}</b></td><td>${i}</td></tr>`).join("")}</table><div class="rec"><b>Recommendation:</b> ${d.rec}</div></div>`).join("");
+</script></body></html>

@@ -71,3 +71,7 @@ packages/ui/src/i18n/  en + fr for every new string (close, dismiss, show more, 
 | Token additions shift spacing in pages not yet migrated | New tokens are additive; no existing token value changes |
 | Dark theme pairs for the security colour | Validated in `contrast.ts` before merge; branding never overrides them |
 | French label length in `Toolbar`/`FilterBar` rows | Wrap allowed; screenshot tests run in `fr-CA` as well as `en-CA` |
+
+## 6. One design system, no page-specific exceptions (revision 3)
+
+The redesigned Dashboard is built from the same catalogue as every other page: `PageHeader` (extended), `Section`, `RowList`, `KpiTile` restyled as a strip through tokens, `Pager`, `Charts`, `Disclosure` for the chart table view, and the PB-07 per-card refresh it already has. There is no Dashboard theme, no Dashboard-only component, no conditional branch keyed on the page and no second token set. The guarantees that matter are functional, not visual: the Dashboard's widgets, metrics, data, permissions, role variants, links and refresh behaviour are inventoried before the redesign and checked off in the PR, and its existing unit and Playwright tests stay green. Deprecated defaults (plain `Card` as grouping, old `Pager` signature, `DescriptionList`) are retired once the last page, including the Dashboard, has moved.

@@ -2,7 +2,7 @@
 
 Status: **proposed, not approved, not implemented.** Part of the UI/UX Modernization work package (decision placeholder C-256; see `README.md` in this folder). Supersedes nothing until the owner approves; when approved it becomes a new section of `docs/ui/UI_CONSISTENCY_STANDARD.md` and the ESLint rules in `src/frontend/eslint.config.js` are extended to enforce it. Rendered reference: `mockups/00-design-standard-sheet.html`.
 
-Visual references (owner decision 2026-12-11): the existing **Dashboard** (`apps/web/src/features/dashboard`, PG-006; excluded from change) and the **Countries** page (`apps/web/src/features/organizations/components/catalogues/workspace/CatalogueSectionPage.tsx`). Everything below generalizes what those two pages already do; a page that already matches them is preserved, not redesigned.
+Visual references (owner decisions 2026-12-11): the **redesigned Dashboard** (mockup `mockups/01-shell-dashboard.html`, PG-006; approved visual direction) and the **Countries** page (`apps/web/src/features/organizations/components/catalogues/workspace/CatalogueSectionPage.tsx`). Everything below generalizes what those two pages already do; a page that already matches them is preserved, not redesigned.
 
 ## 1. Principles (owner direction, 2026-12-11)
 
