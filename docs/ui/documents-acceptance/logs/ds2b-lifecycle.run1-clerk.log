@@ -1,0 +1,55 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 4 tests using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:42:3 › DS-2b export: withheld document inventory › the export card says which documents were withheld and that the copy is not full fidelity (12.9s)
+  ok 2 [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:59:3 › DS-2b export: withheld document inventory › the new-export review step tells the person that PIN-protected documents are never exported (5.6s)
+  ok 3 [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:72:3 › DS-2b import: partial-source acknowledgement › a partial archive cannot be approved until it is acknowledged, by keyboard (9.5s)
+  x  4 [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:90:3 › DS-2b import: partial-source acknowledgement › a partial migration package needs the same acknowledgement before the mapping is approved (25.0s)
+
+
+  1) [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:90:3 › DS-2b import: partial-source acknowledgement › a partial migration package needs the same acknowledgement before the mapping is approved 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m([22m[2m)[22m failed
+
+    Locator: getByText(/This source is partial/)
+    Expected: visible
+    Timeout: 20000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toBeVisible" with timeout 20000ms[22m
+    [2m  - waiting for getByText(/This source is partial/)[22m
+
+
+      92 |     await signIn(page, importPersona);
+      93 |     await page.goto(`/app/imports/new?migration=${migrationJobId}`);
+    > 94 |     await expect(page.getByText(/This source is partial/)).toBeVisible();
+         |                                                            ^
+      95 |     await page.getByRole("checkbox", { name: "Confirm with the development-only step-up" }).check();
+      96 |     await expect(page.getByRole("button", { name: /^Approve/ })).toBeDisabled();
+      97 |     await page.getByRole("checkbox", { name: "I accept this partial import" }).check();
+        at C:\t\docs-ux\src\frontend\e2e\ds2b-lifecycle.spec.ts:94:60
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\ds2b-lifecycle-DS-2b-impor-854dc-ore-the-mapping-is-approved-chromium-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\ds2b-lifecycle-DS-2b-impor-854dc-ore-the-mapping-is-approved-chromium-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\ds2b-lifecycle-DS-2b-impor-854dc-ore-the-mapping-is-approved-chromium-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\ds2b-lifecycle-DS-2b-impor-854dc-ore-the-mapping-is-approved-chromium-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium-desktop] › e2e\ds2b-lifecycle.spec.ts:90:3 › DS-2b import: partial-source acknowledgement › a partial migration package needs the same acknowledgement before the mapping is approved 
+  3 passed (1.0m)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m

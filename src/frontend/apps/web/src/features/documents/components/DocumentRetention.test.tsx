@@ -4,6 +4,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.setPointerCapture = () => undefined;
+Element.prototype.releasePointerCapture = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
+
 /** Phase C16 (OD-AI-9): an earlier document version deleted by an approved retention purge is shown as such and never offered for download. */
 
 const get = vi.fn();
@@ -54,10 +59,11 @@ describe("document versions disposed by retention", () => {
         <DocumentCollection formRecordId="r1" fieldDefinitionId="f1" label="Files" documents={[document]} policy={undefined} canEdit={false} contentRevision={3} onChanged={vi.fn()} />
       </QueryClientProvider>,
     );
-    await user.click(screen.getByRole("button", { name: "Versions" }));
-    const table = await screen.findByRole("table", { name: /version/i });
-    expect(within(table).getByText("Deleted under the retention policy")).toBeInTheDocument();
-    expect(within(table).queryByRole("link", { name: "Download v1" })).not.toBeInTheDocument();
-    expect(within(table).getByRole("link", { name: "Download v2" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "More actions for statement.pdf" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Version history" }));
+    const list = await screen.findByRole("list", { name: "Document versions" });
+    expect(within(list).getByText("Removed under the retention policy: it can no longer be downloaded")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: "Download version 1" })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Download version 2" })).toBeInTheDocument();
   });
 });

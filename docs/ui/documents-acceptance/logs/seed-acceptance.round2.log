@@ -1,0 +1,5 @@
+Acceptance organization bootstrapped: 01a265f6-98e7-7010-a9d8-48033b69e63c
+Personas now in /seed/dev-personas.json: 12
+ Container docsux-accept-dev-seed-run-5799fc08d856 Creating 
+ Container docsux-accept-dev-seed-run-5799fc08d856 Created
+[seed-acceptance] Authority Vault policy re-pinned to 4 organization keys (config, rotate, create denied)

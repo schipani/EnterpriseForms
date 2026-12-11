@@ -1,0 +1,21 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 8 tests using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:105:3 › DS-2b dialogs: setup › 0 arrange: permit Protected, publish a form with a document collection, upload a Protected and a Secured document, share with the reader (39.3s)
+  ok 2 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:196:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 1 Unlock dialog is accessible and contained at 320/768/1440 px and 200%/400% zoom (14.0s)
+  ok 3 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:217:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 2 PIN panel and the change, protect and remove dialogs are accessible and contained at every viewport (1.1m)
+  ok 4 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:256:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 3 Readmit dialog is accessible and contained at every viewport (28.7s)
+  ok 5 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:276:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 4 the dialogs render in fr-CA: French text, no catalogue key, axe clean (16.8s)
+  ok 6 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:333:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 5 Readmit: a reader locked out by wrong PINs is readmitted through the UI and can unlock again (16.1m)
+  ok 7 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:403:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 6 unlocks are session-bound: after sign-out and sign-in the Protected document is locked again (13.7s)
+  ok 8 [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts:430:3 › DS-2b dialogs: accessibility, French, Readmit, session, version state › 7 Replace on a document in a draft record commits the new version: v2 Current, v1 Superseded, nothing left uncommitted (10.4s)
+
+  Slow test file: [chromium-desktop] › e2e\ds2b-dialogs-a11y.spec.ts (19.3m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  8 passed (19.4m)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m

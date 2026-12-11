@@ -40,14 +40,15 @@ describe("document collection in French", () => {
         <DocumentCollection formRecordId="r1" fieldDefinitionId="f1" label="Pièces" labelAttributes={{ lang: "fr", dir: "ltr" }} documents={[document]} policy={undefined} canEdit contentRevision={3} onChanged={vi.fn()} />
       </QueryClientProvider>,
     );
-    expect(screen.getByText("Déposez des fichiers ici, ou")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Choisir des fichiers" })).toBeInTheDocument();
-    expect(screen.getByText("Sain")).toBeInTheDocument();
-    expect(screen.getByText("Prêt")).toBeInTheDocument();
+    expect(screen.getByText("Déposez des fichiers ici ou")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Parcourir les fichiers pour Pièces" })).toBeInTheDocument();
+    expect(screen.getByText("1 document")).toBeInTheDocument();
+    expect(screen.getByText("Version 2")).toBeInTheDocument();
     expect(screen.getByText("statement.pdf")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Taille" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Télécharger statement.pdf" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Pièces" })).toBeInTheDocument();
     expect(screen.getAllByText("Pièces").some((node) => node.tagName === "BDI" && node.getAttribute("lang") === "fr")).toBe(true);
-    expect(screen.queryByText("Choose files")).not.toBeInTheDocument();
+    expect(screen.queryByText("Browse files")).not.toBeInTheDocument();
   });
 
   it("formats sizes with the localized unit", () => {

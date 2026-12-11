@@ -1,6 +1,7 @@
-import { Button, DescriptionList, Dialog, LoadingBlock, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Button, Dialog, LoadingBlock, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { KeyRound, LockKeyhole, LockKeyholeOpen, ShieldCheck, UserRoundCheck } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support/errorPanel";
 import { documentPinStateKey, useDocumentPinApi, type DocumentPinStateResponse } from "../api/documentPinApi";
 import { useText } from "../i18n";
@@ -13,7 +14,7 @@ import { UnlockDocumentDialog } from "./UnlockDocumentDialog";
  * The state is read through the document's PIN-state endpoint; every command carries its registration revision. Remaining attempts are
  * never shown: the server never discloses them.
  */
-export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileName, onClose }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void }) {
+export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileName, onClose, returnFocusTo }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void; returnFocusTo?: (() => HTMLElement | null) | undefined }) {
   useFormatter();
   const t = useText();
   const pinApi = useDocumentPinApi();
@@ -22,46 +23,106 @@ export function DocumentSecurityDialog({ formRecordId, fileAttachmentId, fileNam
   const [done, setDone] = useState<string | null>(null);
   const state = useQuery({ queryKey: documentPinStateKey(formRecordId, fileAttachmentId), queryFn: ({ signal }) => pinApi.state(formRecordId, fileAttachmentId, signal) });
   const data = state.data;
+  const headingId = useId();
+  const isProtected = data?.documentSecurityLevel === "Protected";
+  const unlocked = data ? isUnlocked(data) : false;
+  const lockedOut = Boolean(data?.callerLockedOutUntil && Date.parse(data.callerLockedOutUntil) > Date.now());
+  const canUnlock = Boolean(data && isProtected && !data.callerBlocked && !lockedOut && data.pinProtectionState === "Active" && !unlocked);
+  const statusTitle = !data
+    ? ""
+    : !isProtected
+      ? t("documents.security.statusSecured")
+      : data.pinProtectionState === "PinResetRequired"
+        ? t("documents.security.statusReset")
+        : data.callerBlocked
+          ? t("documents.security.statusBlocked")
+          : lockedOut
+            ? t("documents.security.statusLockedOut")
+            : unlocked
+              ? t("documents.security.statusUnlocked", { time: getActiveFormatter().instant(data.callerUnlockExpiresOn as string) })
+              : t("documents.security.statusLocked");
+  const StatusIcon = !isProtected ? ShieldCheck : unlocked ? LockKeyholeOpen : LockKeyhole;
+  const row = (title: string, help: string, button: ReactNode) => (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <span className="min-w-0 flex-1 basis-56">
+        <span className="block font-medium">{title}</span>
+        <span className="block text-sm text-muted">{help}</span>
+      </span>
+      {button}
+    </li>
+  );
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} title={t("documents.security.title", { fileName })} footer={<Button variant="secondary" onClick={onClose}>{t("documents.security.close")}</Button>}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} returnFocusTo={returnFocusTo} title={data && !isProtected ? t("documents.security.dialogTitleSecured") : t("documents.security.dialogTitle")} description={fileName} footer={<Button variant="secondary" onClick={onClose}>{t("documents.security.close")}</Button>}>
       {state.isPending ? <LoadingBlock label={t("documents.security.loading")} /> : null}
       {state.isError ? <ErrorPanel error={state.error} onRetry={() => void state.refetch()} /> : null}
       {done ? <StatusMessage tone="success" title={done} /> : null}
       {data ? (
-        <div className="flex flex-col gap-3">
-          <DescriptionList
-            items={[
-              { term: t("documents.security.termLevel"), detail: t(`documents.security.level.${data.documentSecurityLevel}`) },
-              { term: t("documents.security.termPin"), detail: pinText(t, data) },
-              { term: t("documents.security.termYourAccess"), detail: accessText(t, data) },
-            ]}
-          />
-          {data.documentSecurityLevel === "Protected" && !data.canManagePin ? <p className="text-sm text-muted">{t("documents.security.readOnlyNote")}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {data.documentSecurityLevel === "Protected" && !data.callerBlocked && !data.callerLockedOutUntil && data.pinProtectionState === "Active" && !isUnlocked(data) ? (
-              <Button size="sm" variant="secondary" onClick={() => setUnlocking(true)}>
-                {t("documents.security.unlockNow")}
-              </Button>
-            ) : null}
-            {data.canManagePin && data.documentSecurityLevel === "Secured" ? (
-              <Button size="sm" variant="secondary" onClick={() => setCommand("protect")}>
-                {t("documents.security.protect")}
-              </Button>
-            ) : null}
-            {data.canManagePin && data.documentSecurityLevel === "Protected" ? (
-              <>
-                <Button size="sm" variant="secondary" onClick={() => setCommand("change")}>
-                  {data.pinProtectionState === "PinResetRequired" ? t("documents.security.setNew") : t("documents.security.change")}
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => setCommand("readmit")}>
-                  {t("documents.security.readmit")}
-                </Button>
-                <Button size="sm" variant="danger" onClick={() => setCommand("remove")}>
+        <div className="flex flex-col gap-5">
+          <div className="flex items-start gap-3 rounded-control border border-line bg-page p-4">
+            <StatusIcon aria-hidden="true" focusable="false" strokeWidth={1.75} className="mt-0.5 h-6 w-6 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{statusTitle}</p>
+              <p className="mt-0.5 text-sm text-muted">{isProtected ? t("documents.security.statusProtectedBody") : t("documents.security.statusSecuredBody")}</p>
+              {isProtected && (data.callerBlocked || lockedOut || data.pinProtectionState === "PinResetRequired") ? <p className="mt-2 text-sm">{data.pinProtectionState === "PinResetRequired" ? pinText(t, data) : accessText(t, data)}</p> : null}
+              {canUnlock ? (
+                <div className="mt-3">
+                  <Button icon={LockKeyholeOpen} onClick={() => setUnlocking(true)}>
+                    {t("documents.security.unlockNow")}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {data.canManagePin ? (
+            <section aria-labelledby={`${headingId}-manage`} className="flex flex-col gap-1">
+              <h3 id={`${headingId}-manage`} className="text-sm font-semibold">
+                {t("documents.security.manageHeading")}
+              </h3>
+              <ul className="flex flex-col divide-y divide-line">
+                {isProtected ? (
+                  <>
+                    {row(
+                      data.pinProtectionState === "PinResetRequired" ? t("documents.security.setNew") : t("documents.security.change"),
+                      t("documents.security.changeHelp"),
+                      <Button variant="secondary" size="sm" icon={KeyRound} onClick={() => setCommand("change")}>
+                        {data.pinProtectionState === "PinResetRequired" ? t("documents.security.setNew") : t("documents.security.change")}
+                      </Button>,
+                    )}
+                    {row(
+                      t("documents.security.readmit"),
+                      t("documents.security.readmitHelp"),
+                      <Button variant="secondary" size="sm" icon={UserRoundCheck} onClick={() => setCommand("readmit")}>
+                        {t("documents.security.readmit")}
+                      </Button>,
+                    )}
+                  </>
+                ) : (
+                  row(
+                    t("documents.security.protect"),
+                    t("documents.security.protectHelp"),
+                    <Button variant="secondary" size="sm" icon={LockKeyhole} onClick={() => setCommand("protect")}>
+                      {t("documents.security.protect")}
+                    </Button>,
+                  )
+                )}
+              </ul>
+            </section>
+          ) : isProtected ? (
+            <p className="text-sm text-muted">{t("documents.security.readOnlyNote")}</p>
+          ) : null}
+          {data.canManagePin && isProtected ? (
+            <section aria-labelledby={`${headingId}-remove`} className="flex flex-col gap-2 rounded-control border border-[var(--ui-danger-border)] p-4">
+              <h3 id={`${headingId}-remove`} className="text-sm font-semibold text-danger">
+                {t("documents.security.removeHeading")}
+              </h3>
+              <p className="text-sm">{t("documents.security.removeHelp")}</p>
+              <div>
+                <Button variant="danger" size="sm" onClick={() => setCommand("remove")}>
                   {t("documents.security.remove")}
                 </Button>
-              </>
-            ) : null}
-          </div>
+              </div>
+            </section>
+          ) : null}
         </div>
       ) : null}
       {command && data ? (

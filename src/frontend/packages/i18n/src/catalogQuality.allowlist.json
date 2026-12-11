@@ -72,7 +72,12 @@
       { "value": ": ; total", "reason": "Chart summary 'total' is a French word; the rest is placeholders and punctuation." },
       { "value": "active", "reason": "French feminine 'active'. Reviewed in the I18N-QA report: where the labelled noun is masculine the masculine 'Actif' is needed (gender-agreement check, see findings)." },
       { "value": "inactive", "reason": "French feminine 'inactive' (same gender-agreement note as 'active')." },
-      { "value": "effective", "reason": "French feminine 'effective' (from 'effectif'); gender-agreement note as for 'active'." }
+      { "value": "effective", "reason": "French feminine 'effective' (from 'effectif'); gender-agreement note as for 'active'." },
+      { "value": "pdf", "reason": "File format name (Documents section file kind), identical in French." },
+      { "value": "image", "reason": "French 'image' (Documents section file kind)." },
+      { "value": "audio", "reason": "French 'audio' (Documents section file kind)." },
+      { "value": "archive", "reason": "French 'archive' (Documents section file kind: a compressed file)." },
+      { "value": "/s", "reason": "Per-second unit after the speed placeholder ({speed}/s), identical in French." }
     ]
   },
   "avoidTerms": {

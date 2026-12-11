@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { text } from "./c14-catalogs";
 import { personaSession, setLanguagePreference } from "./c14-support";
 import { addDocumentCollection, addField, openFieldConfig, placeFromPicker, saveAndPublish, signIn, signOut } from "./support";
 
@@ -28,6 +29,15 @@ async function accessibleAndContained(page: Page, label: string) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${label}: horizontal scroll`).toBeLessThanOrEqual(1);
 }
+
+/**
+ * The redesigned Documents section (docs/ui/DOCUMENTS_SECTION_REDESIGN.md): the documents are list items of the list named after the
+ * field; each has one primary button ("Download {name}" or "Unlock {name}") and a "More actions for {name}" menu.
+ */
+const documentRow = (page: Page, fileName: string) => page.getByRole("list", { name: "Evidence" }).getByRole("listitem").filter({ hasText: fileName });
+const RECOVER_PIN = /^(Choose another PIN|Enter the PIN again)$/;
+/** The security dialogue is "Security and PIN" for a Protected document and "Security" for a Secured one; the file name is its description. */
+const SECURITY_DIALOG = /^Security( and PIN)?$/;
 
 const URL_FILE = "../../artifacts/stage-b/ds2b-ui/record-url.txt";
 let recordUrl = "";
@@ -89,7 +99,7 @@ test.describe.serial("DS-2b document security", () => {
     await page.getByRole("tab", { name: "Documents" }).click();
     const input = page.getByLabel(/Choose files for Evidence/);
     await input.setInputFiles([{ name: "secret.png", mimeType: "image/png", buffer: PNG }]);
-    const dialog = page.getByRole("dialog", { name: "Choose the document security" });
+    const dialog = page.getByRole("dialog", { name: "Choose document security" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: /Protected/ }).check();
     await dialog.getByLabel(/^PIN/).fill("111111");
@@ -102,15 +112,19 @@ test.describe.serial("DS-2b document security", () => {
     // A PIN rule refusal fails the upload (never silently Secured) with the catalogue sentence; retry with a valid PIN.
     // BACKEND DEFECT (reported): the Authority answers a weak PIN with 503 AUTHORITY_UNAVAILABLE instead of the PIN rule code, so the catalogue
     // sentence "cannot repeat one digit" is not reachable here; the UI still fails the upload (never silently Secured) and offers the retry.
-    await expect(page.getByRole("button", { name: "Retry with PIN" })).toBeVisible({ timeout: 90_000 });
+    // Redesign: the failed upload card offers "Choose another PIN" (a refused PIN rule) or "Enter the PIN again" (the PIN was not kept).
+    const recover = page.getByRole("button", { name: RECOVER_PIN });
+    await expect(recover).toBeVisible({ timeout: 90_000 });
+    // Never silently Secured: the failed upload is not in the documents list.
+    await expect(documentRow(page, "secret.png")).toHaveCount(0);
     await shot(page, "03b-rule-failure");
-    await page.getByRole("button", { name: "Retry with PIN" }).click();
-    const retry = page.getByRole("dialog", { name: "Enter the PIN again" });
+    await recover.click();
+    const retry = page.getByRole("dialog", { name: RECOVER_PIN });
     await retry.getByLabel(/^PIN/).fill(PIN);
-    await retry.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByRole("rowheader", { name: "secret.png" })).toBeVisible({ timeout: 120_000 });
-    const row = page.getByRole("row", { name: /secret.png/ });
-    await expect(row.getByText(/^Protected, (locked|unlocked until)/)).toBeVisible();
+    await retry.getByRole("button", { name: "Retry", exact: true }).click();
+    const row = documentRow(page, "secret.png");
+    await expect(row).toBeVisible({ timeout: 120_000 });
+    await expect(row.getByText(/Protected · (Locked|Unlocked until)/)).toBeVisible();
     await shot(page, "03c-protected-badge");
   });
   const openRecord = async (page: Page) => {
@@ -118,30 +132,33 @@ test.describe.serial("DS-2b document security", () => {
     await page.goto(savedUrl());
     await page.getByRole("tab", { name: "Documents" }).click();
   };
-  /** A row action may sit in the overflow menu at narrow widths; open it when the visible action is absent. */
-  const rowAction = async (page: Page, fileName: string, action: string) => {
-    const row = page.getByRole("row", { name: new RegExp(fileName.replace(".", "\\.")) });
-    const direct = row.getByRole("button", { name: action, exact: true });
-    if (await direct.first().waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false)) {
-      await direct.first().click();
+  /**
+   * A row action: the primary buttons "Unlock {name}" / "Download {name}" are always visible on the row; every other action is an item of the
+   * row's "More actions for {name}" menu.
+   */
+  const rowAction = async (page: Page, fileName: string, action: string | RegExp) => {
+    const row = documentRow(page, fileName);
+    if (action === "Unlock" || action === "Download") {
+      await row.getByRole("button", { name: `${action} ${fileName}`, exact: true }).click();
       return;
     }
-    await row.getByRole("button", { name: /More actions/ }).click();
-    await page.getByRole("menuitem", { name: action, exact: true }).or(page.getByRole("button", { name: action, exact: true })).first().click();
+    await row.getByRole("button", { name: `More actions for ${fileName}`, exact: true }).click();
+    const exact = typeof action === "string";
+    await page.getByRole("menuitem", { name: action, exact }).or(page.getByRole("button", { name: action, exact })).first().click();
   };
   const uploadSecured = async (page: Page, name: string) => {
     await page.getByLabel(/Choose files for Evidence/).setInputFiles([{ name, mimeType: "image/png", buffer: PNG }]);
-    const dialog = page.getByRole("dialog", { name: "Choose the document security" });
+    const dialog = page.getByRole("dialog", { name: "Choose document security" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: /Secured/ }).check();
     await dialog.getByRole("button", { name: "Upload" }).click();
-    await expect(page.getByRole("rowheader", { name: name })).toBeVisible({ timeout: 120_000 });
+    await expect(documentRow(page, name)).toBeVisible({ timeout: 120_000 });
   };
 
   test("4 unlock: wrong PIN is generic, lifetimes offered, correct PIN, download", async ({ page }) => {
     await openRecord(page);
-    const row = page.getByRole("row", { name: /secret\.png/ });
-    await expect(row.getByText("Protected, locked")).toBeVisible();
+    const row = documentRow(page, "secret.png");
+    await expect(row.getByText("Protected · Locked")).toBeVisible();
     await rowAction(page, "secret.png", "Unlock");
     const dialog = page.getByRole("dialog", { name: /Unlock secret\.png/ });
     await expect(dialog).toBeVisible();
@@ -159,7 +176,7 @@ test.describe.serial("DS-2b document security", () => {
     await page.getByRole("option", { name: /^30 minutes/ }).click();
     await dialog.getByLabel(/^PIN/).fill(PIN);
     await dialog.getByRole("button", { name: "Unlock" }).click();
-    await expect(row.getByText(/Protected, unlocked until/)).toBeVisible({ timeout: 30_000 });
+    await expect(row.getByText(/Protected · Unlocked until/)).toBeVisible({ timeout: 30_000 });
     await shot(page, "04c-unlocked-badge");
     const download = page.waitForEvent("download", { timeout: 60_000 });
     await rowAction(page, "secret.png", "Download");
@@ -170,8 +187,9 @@ test.describe.serial("DS-2b document security", () => {
   test("5 PIN change, protect a Secured document, remove with acknowledgement", async ({ page }) => {
     await openRecord(page);
     // Change the PIN.
-    await rowAction(page, "secret.png", "Document security");
-    let panel = page.getByRole("dialog", { name: /secret\.png/ });
+    await rowAction(page, "secret.png", SECURITY_DIALOG);
+    let panel = page.getByRole("dialog", { name: SECURITY_DIALOG });
+    await expect(panel.getByText("secret.png")).toBeVisible();
     await panel.getByRole("button", { name: "Change PIN" }).click();
     let cmd = page.getByRole("dialog", { name: "Change the PIN" });
     await cmd.getByLabel(/^New PIN/).fill("739204");
@@ -183,8 +201,9 @@ test.describe.serial("DS-2b document security", () => {
     await page.keyboard.press("Escape");
     // Protect an existing Secured document.
     await uploadSecured(page, "plain.png");
-    await rowAction(page, "plain.png", "Document security");
-    panel = page.getByRole("dialog", { name: /plain\.png/ });
+    await rowAction(page, "plain.png", SECURITY_DIALOG);
+    panel = page.getByRole("dialog", { name: SECURITY_DIALOG });
+    await expect(panel.getByText("plain.png")).toBeVisible();
     await panel.getByRole("button", { name: "Protect with a PIN" }).click();
     cmd = page.getByRole("dialog", { name: "Protect this document with a PIN" });
     await cmd.getByLabel(/^New PIN/).fill("618205");
@@ -195,8 +214,9 @@ test.describe.serial("DS-2b document security", () => {
     await shot(page, "05b-protected-existing");
     await page.keyboard.press("Escape");
     // Remove with acknowledgement: the button stays disabled until acknowledged.
-    await rowAction(page, "plain.png", "Document security");
-    panel = page.getByRole("dialog", { name: /plain\.png/ });
+    await rowAction(page, "plain.png", SECURITY_DIALOG);
+    panel = page.getByRole("dialog", { name: SECURITY_DIALOG });
+    await expect(panel.getByText("plain.png")).toBeVisible();
     await panel.getByRole("button", { name: "Remove PIN protection" }).click();
     cmd = page.getByRole("dialog", { name: "Remove the PIN protection" });
     await cmd.getByRole("checkbox", { name: /step-up/ }).check();
@@ -207,8 +227,8 @@ test.describe.serial("DS-2b document security", () => {
     await expect(page.getByText(/The PIN protection was removed/)).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press("Escape");
     // Readmit is reachable only for a person blocked after repeated failures; the dialog is opened when the command is offered.
-    await rowAction(page, "secret.png", "Document security");
-    panel = page.getByRole("dialog", { name: /secret\.png/ });
+    await rowAction(page, "secret.png", SECURITY_DIALOG);
+    panel = page.getByRole("dialog", { name: SECURITY_DIALOG });
     if (await panel.getByRole("button", { name: "Readmit a person" }).count()) {
       await panel.getByRole("button", { name: "Readmit a person" }).click();
       await shot(page, "05d-readmit");
@@ -222,46 +242,46 @@ test.describe.serial("DS-2b document security", () => {
   test("6 replace a Protected document, then download a version while locked", async ({ page }) => {
     await openRecord(page);
     const chooser = page.waitForEvent("filechooser");
-    await rowAction(page, "secret.png", "Replace");
+    await rowAction(page, "secret.png", "Replace with a new version");
     await (await chooser).setFiles([{ name: "secret.png", mimeType: "image/png", buffer: PNG }]);
     // A locked Protected document asks for the unlock first, and never asks for a level.
     const unlock = page.getByRole("dialog", { name: /Unlock secret\.png/ });
     await expect(unlock).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("dialog", { name: "Choose the document security" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Choose document security" })).toHaveCount(0);
     await unlock.getByLabel(/^PIN/).fill("739204");
     await shot(page, "06a-replace-unlock");
     await unlock.getByRole("button", { name: "Unlock" }).click();
-    await expect(page.getByText(/New version/i).first()).toBeVisible({ timeout: 120_000 });
+    // The replacement is committed: the row now shows the new version.
+    await expect(documentRow(page, "secret.png").getByText("Version 2")).toBeVisible({ timeout: 120_000 });
     await shot(page, "06b-replaced");
     await signOut(page);
     // A new session is locked again: the version-history download goes through the unlock.
     await openRecord(page);
-    await rowAction(page, "secret.png", "Versions");
-    const history = page.getByRole("dialog", { name: /Versions of secret\.png/ });
+    await rowAction(page, "secret.png", "Version history");
+    const history = page.getByRole("dialog", { name: "Version history" });
     await expect(history).toBeVisible();
-    const download = page.waitForEvent("download", { timeout: 60_000 });
-    await history.getByRole("button", { name: /Download v1/ }).click();
-    // OBSERVATION (reported): the unlock from the first sign-in is still valid after signing out and in again (the badge shows "unlocked until"), so the
-    // unlock dialog is only expected when the document is locked; either way the download must complete.
-    const again = page.getByRole("dialog", { name: /Unlock secret\.png/ });
-    if (await again.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false)) {
+    await expect(history.getByText("secret.png").first()).toBeVisible();
+    // OBSERVATION (reported): the unlock from the first sign-in is still valid after signing out and in again (the row shows "unlocked until"), so the
+    // unlock is only expected when the document is locked. While it is locked the dialogue offers "Unlock to download" and NO version download.
+    const unlockToDownload = history.getByRole("button", { name: "Unlock to download" });
+    if (await unlockToDownload.waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false)) {
+      await expect(history.getByRole("button", { name: /^Download version/ })).toHaveCount(0);
+      await unlockToDownload.click();
+      const again = page.getByRole("dialog", { name: /Unlock secret\.png/ });
+      await expect(again).toBeVisible();
       await again.getByLabel(/^PIN/).fill("739204");
       await shot(page, "06c-version-unlock");
       await again.getByRole("button", { name: "Unlock" }).click();
+      await expect(again).toBeHidden({ timeout: 30_000 });
     }
+    const download = page.waitForEvent("download", { timeout: 60_000 });
+    await history.getByRole("button", { name: "Download version 1", exact: true }).click();
     const got = await download.catch(() => null);
-    if (!got) {
-      const probe = await page.evaluate(async () => {
-        const link = document.querySelector("a[download]");
-        void link;
-        return null;
-      });
-      void probe;
-    }
     expect(got, "version download event").not.toBeNull();
     expect(got!.suggestedFilename()).toBe("secret.png");
     await shot(page, "06d-version-downloaded");
-    await history.getByRole("button", { name: "Close" }).click();
+    await page.keyboard.press("Escape");
+    await expect(history).toBeHidden();
     await signOut(page);
   });
 
@@ -289,7 +309,7 @@ test.describe("DS-2b document security responsive and accessibility", () => {
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.getByLabel(/Choose files for Evidence/).setInputFiles([{ name: "layout.png", mimeType: "image/png", buffer: PNG }]);
-      const dialog = page.getByRole("dialog", { name: "Choose the document security" });
+      const dialog = page.getByRole("dialog", { name: "Choose document security" });
       await expect(dialog).toBeVisible();
       await dialog.getByRole("radio", { name: /Protected/ }).check();
       await accessibleAndContained(page, `upload dialog ${vp.name}`);
@@ -308,7 +328,7 @@ test.describe("DS-2b document security French", () => {
       await setLanguagePreference(session.api, "Explicit", "fr");
       await page.goto(savedUrl());
       await page.getByRole("tab", { name: /Documents/ }).click();
-      await page.locator("input[type=file]").first().setInputFiles([{ name: "fr.png", mimeType: "image/png", buffer: PNG }]);
+      await page.getByLabel(text("fr", "documents.upload.chooseFor", { label: "Evidence" })).setInputFiles([{ name: "fr.png", mimeType: "image/png", buffer: PNG }]);
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
       await dialog.getByRole("radio", { name: /Protégé/ }).check();
@@ -317,7 +337,7 @@ test.describe("DS-2b document security French", () => {
       await shot(page, "08a-upload-dialog-fr");
       await accessibleAndContained(page, "fr upload dialog");
       await dialog.getByRole("button", { name: /Annuler/ }).click();
-      await expect(page.getByText(/Protégé, verrouillé|Protégé, déverrouillé/).first()).toBeVisible();
+      await expect(page.getByText(/Protégé · (Verrouillé|Déverrouillé)/).first()).toBeVisible();
       await shot(page, "08b-badge-fr");
     } finally {
       await setLanguagePreference(session.api, "OrganizationDefault");

@@ -18,7 +18,7 @@ const DEFAULT_LIFETIME_MINUTES = 15;
  * attempts left; a lockout says when the next attempt is possible; a blocked person or a document whose PIN must be set again is told
  * who can fix it. On success the document's queries are refreshed and `onUnlocked` runs (for example to start the download).
  */
-export function UnlockDocumentDialog({ formRecordId, fileAttachmentId, fileName, onClose, onUnlocked }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void; onUnlocked?: (unlockExpiresOn: string) => void }) {
+export function UnlockDocumentDialog({ formRecordId, fileAttachmentId, fileName, onClose, onUnlocked, returnFocusTo }: { formRecordId: string; fileAttachmentId: string; fileName: string; onClose: () => void; onUnlocked?: (unlockExpiresOn: string) => void; returnFocusTo?: (() => HTMLElement | null) | undefined }) {
   useFormatter();
   const t = useText();
   const pinApi = useDocumentPinApi();
@@ -79,6 +79,7 @@ export function UnlockDocumentDialog({ formRecordId, fileAttachmentId, fileName,
     <Dialog
       open
       onOpenChange={(next) => (next ? undefined : close())}
+      returnFocusTo={returnFocusTo}
       title={t("documents.unlock.title", { fileName })}
       description={t("documents.unlock.description")}
       locked={busy}

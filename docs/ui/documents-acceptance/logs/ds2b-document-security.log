@@ -1,0 +1,20 @@
+[e2e isolation] http://127.0.0.1:5299 verified as stack docsux-accept (organizations 01a265f6-68aa-7249-9718-08f252d494cc, 01a265f6-98e7-7010-a9d8-48033b69e63c)
+
+Running 9 tests using 1 worker
+
+  ok 1 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:47:3 › DS-2b document security › 1 organization policy card: permit Protected with impact preview (11.6s)
+  ok 2 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:68:3 › DS-2b document security › 2 designer: File field document security settings and publish (17.3s)
+  ok 3 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:90:3 › DS-2b document security › 3 upload a Protected document: mismatch, rule failure, success (17.9s)
+  ok 4 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:158:3 › DS-2b document security › 4 unlock: wrong PIN is generic, lifetimes offered, correct PIN, download (11.0s)
+  ok 5 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:187:3 › DS-2b document security › 5 PIN change, protect a Secured document, remove with acknowledgement (17.5s)
+  ok 6 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:242:3 › DS-2b document security › 6 replace a Protected document, then download a version while locked (19.7s)
+  ok 7 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:291:3 › DS-2b document security responsive and accessibility › 7a policy card is accessible and contained at all viewports (17.9s)
+  ok 8 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:305:3 › DS-2b document security responsive and accessibility › 7b upload security dialog is accessible and contained at all viewports (13.3s)
+  ok 9 [chromium-desktop] › e2e\ds2b-document-security.spec.ts:324:3 › DS-2b document security French › 8 upload security dialog and PIN panel render in French (8.6s)
+
+  9 passed (2.4m)
+
+To open last HTML report run:
+[36m[39m
+[36m  npx playwright show-report ..\..\artifacts\stage-b\playwright-report[39m
+[36m[39m

@@ -80,14 +80,16 @@ export function LoadingBlock({ label }: { label?: string }) {
   );
 }
 
-export function ProgressBar({ value, max = 100, label }: { value: number; max?: number; label: string }) {
+export function ProgressBar({ value, max = 100, label, labelHidden = false }: { value: number; max?: number; label: string; /** Keep the label as the accessible name only, for a bar whose caller shows its own progress text. */ labelHidden?: boolean }) {
   const percent = max === 0 ? 0 : Math.min(100, Math.round((value / max) * 100));
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between text-sm">
-        <span>{label}</span>
-        <span aria-hidden="true">{percent}%</span>
-      </div>
+      {labelHidden ? null : (
+        <div className="flex justify-between text-sm">
+          <span>{label}</span>
+          <span aria-hidden="true">{percent}%</span>
+        </div>
+      )}
       <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-2 w-full overflow-hidden rounded bg-page ring-1 ring-input">
         <div className="h-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
       </div>
