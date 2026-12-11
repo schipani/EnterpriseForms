@@ -158,6 +158,11 @@
       "bytes": 33298
     },
     {
+      "path": "docs/architecture/BL_DOCSEC_01_DS2B_API_CONTRACT.md",
+      "sha256": "0e6d1209344b4d5fbccc1f634516b6bb3e63e7e10b2ec9dd3683454581063a6a",
+      "bytes": 4433
+    },
+    {
       "path": "docs/architecture/BL_LANG_01_LANGUAGE_ENTITLEMENTS.md",
       "sha256": "cc1ecd1f2bbab84621eed19f0e8f8ee22276f24be45112d6df2fc4343dfff0e4",
       "bytes": 6456
@@ -459,8 +464,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "f26b182cb72f23c8c4f90f19a632250027af9ae9ff7ca6262cb957ab039196b7",
-      "bytes": 228452
+      "sha256": "064ab11d791e9a0aa6c566ecaf7db7cdb915a99f277029165053adcbc0757452",
+      "bytes": 228615
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -1063,6 +1068,11 @@
       "bytes": 5272
     },
     {
+      "path": "docs/testing/BL_DOCSEC_01_DS2B_BROWSER_ACCEPTANCE_REPORT.md",
+      "sha256": "693115357a70dcd5c28488fd5e3db6afd7c6b8a17c8b381ca1a062cdd537eca0",
+      "bytes": 9496
+    },
+    {
       "path": "docs/testing/C195_HOSTED_BASELINE_EVIDENCE.md",
       "sha256": "24ca162b43df43bb003f76bf22538fa863a0c35652a02a278c2be2936d22a523",
       "bytes": 4762
@@ -1459,8 +1469,23 @@
     },
     {
       "path": "scripts/devstack/devstack.py",
-      "sha256": "4889e114a89495ac1a49729f33a3f3713e1669171affc25f3b00923f964ea3b5",
-      "bytes": 130020
+      "sha256": "fa7d0169c592aa5b44f3a618f44755a3f32cf6946427615cc533406202a5f32e",
+      "bytes": 130712
+    },
+    {
+      "path": "scripts/ds2b/ds2b_offboarding_seed.py",
+      "sha256": "7dd23d7e5fba9666051019ba778e0f805892ec00a8f0ddbb2a5f6256cb03adfa",
+      "bytes": 12713
+    },
+    {
+      "path": "scripts/ds2b/ds2b_register_console_operators.mjs",
+      "sha256": "c0906d9ed99a18ac2bcc388936f23a21c710bf059addefb2b91a7ae88219ed38",
+      "bytes": 10489
+    },
+    {
+      "path": "scripts/ds2b/ds2b_seed.py",
+      "sha256": "139730a106a79ab5552c234881b39c5b145954515b96de1c92e47e9eac14793f",
+      "bytes": 15259
     },
     {
       "path": "scripts/generate-spec-manifest.py",

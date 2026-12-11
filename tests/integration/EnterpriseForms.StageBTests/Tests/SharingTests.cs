@@ -83,7 +83,7 @@ public sealed class SharingTests(StageBFixture fixture)
             Assert.True(childrenForReader.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, childrenForReader.Body);
         }
 
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Reader));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader));
         Assert.True(download.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, download.Status.ToString());
         var readerShare = await fixture.Api.PostAsync($"/api/v1/form-records/{accused:D}/shares", s.Token(s.Reader), new { useDevelopmentStepUp = true, recipientUserId = s.Designer.AuthorityUserId, recipientTeamId = (Guid?)null, recipientRole = "Reader", fieldKeys = new[] { "given_name" } });
         Assert.True(readerShare.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity, readerShare.Body);

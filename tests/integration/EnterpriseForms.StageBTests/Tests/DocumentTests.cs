@@ -64,7 +64,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.Equal(large.LongLength, largeDocument.GetProperty("plaintextSizeBytes").GetInt64());
 
         // Authorized download reproduces the original bytes with the protective headers.
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Clerk));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, download.Status);
         Assert.Equal(StageBScenario.Sha256Hex(large), StageBScenario.Sha256Hex(download.Body));
         Assert.Contains("attachment", download.ContentDisposition, StringComparison.OrdinalIgnoreCase);
@@ -85,7 +85,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.Contains("ClamAV", version.GetProperty("scannerName").GetString(), StringComparison.Ordinal);
 
         // Non-owner cannot list, download or begin uploads; the reader with a field share still cannot touch documents.
-        Assert.True((await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Reader))).Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+        Assert.True((await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
         var readerBegin = await fixture.Api.PostAsync("/api/v1/upload-sessions", s.Token(s.Reader), new { formRecordId = accused, fieldDefinitionId = s.AccusedFields["case_documents"], originalFileName = "x.bin", contentType = "application/octet-stream", sizeBytes = 10, replacesFileAttachmentId = (Guid?)null });
         Assert.True(readerBegin.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, readerBegin.Body);
 
@@ -100,7 +100,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.True(remove.IsSuccess, remove.Body);
         var afterRemove = await s.WaitProjectionAsync(s.Clerk, accused);
         Assert.DoesNotContain(afterRemove.Root.GetProperty("documents").EnumerateArray(), d => d.GetProperty("fileAttachmentId").GetGuid() == largeDocument.GetProperty("fileAttachmentId").GetGuid() && d.GetProperty("attachmentLifecycleState").GetString() == "Ready");
-        var gone = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Clerk));
+        var gone = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{largeDocument.GetProperty("fileAttachmentId").GetGuid():D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.NotEqual(HttpStatusCode.OK, gone.Status);
     }
 
@@ -155,6 +155,11 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.Equal([0, 2], inventory.GetProperty("receivedChunkIndexes").EnumerateArray().Select(x => x.GetInt32()).Order().ToArray());
         Assert.True((await fixture.PutBytesAsync($"/api/v1/upload-sessions/{sessionId:D}/chunks/1", s.Token(s.Clerk), bytes[chunk..(2 * chunk)])).IsSuccess);
         Assert.True((await fixture.PutBytesAsync($"/api/v1/upload-sessions/{sessionId:D}/chunks/0", s.Token(s.Clerk), bytes[..chunk])).IsSuccess);
+        if (begun.Root.TryGetProperty("documentIntentToken", out var intentToken) && intentToken.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var bound = await fixture.Api.PostAsync($"/api/v1/upload-sessions/{sessionId:D}/content-binding", s.Token(s.Clerk), new { documentIntentToken = intentToken.GetString(), contentSha256Hex = StageBScenario.Sha256Hex(bytes) });
+            Assert.True(bound.IsSuccess, "content binding failed: " + bound.Body);
+        }
         var completed = await fixture.Api.PostAsync($"/api/v1/upload-sessions/{sessionId:D}/complete", s.Token(s.Clerk), new { });
         Assert.True(completed.IsSuccess, completed.Body);
         var processed = await s.WaitSessionAsync(s.Clerk, sessionId, state => state is "Processed" or "Rejected" or "Failed");
@@ -162,7 +167,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         var committed = await s.CommitAsync(s.Clerk, accused, sessionId);
 
         var attachmentId = committed.GetProperty("fileAttachmentId").GetGuid();
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, download.Status);
         Assert.Equal(StageBScenario.Sha256Hex(bytes), StageBScenario.Sha256Hex(download.Body));
 

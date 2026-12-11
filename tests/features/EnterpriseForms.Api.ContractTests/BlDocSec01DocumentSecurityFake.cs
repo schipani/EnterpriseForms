@@ -136,4 +136,21 @@ internal sealed class BlDocSec01DocumentSecurityFake : IDocumentSecurityAuthorit
         ImpactPreviews.Enqueue(request);
         return PolicyThrows is { } thrown ? Task.FromException<DocumentSecurityPolicyImpactPreview>(thrown) : Task.FromResult(new DocumentSecurityPolicyImpactPreview(1, 0, 2, 0, null));
     }
+    // ---- BL-DOCSEC-01 DS-2b: the PIN routes ----
+
+    public ConcurrentQueue<VerifyDocumentPinRequest> Verifications { get; } = new();
+
+    /// <summary>Thrown by the next verification or state read while set.</summary>
+    public Exception? PinThrows { get; set; }
+
+    public Func<Guid, DocumentPinState> PinState { get; set; } = attachment => new DocumentPinState(Guid.Empty, Guid.Empty, attachment, DocumentSecurityLevels.Protected, "Active", 3, true, null, null, false, 21);
+
+    public Task<DocumentUnlockResult> VerifyDocumentPinAsync(DelegatedUserContext user, VerifyDocumentPinRequest request, CancellationToken cancellationToken)
+    {
+        Verifications.Enqueue(request);
+        return PinThrows is { } thrown ? Task.FromException<DocumentUnlockResult>(thrown) : Task.FromResult(new DocumentUnlockResult(Guid.CreateVersion7(), DateTimeOffset.UtcNow.AddMinutes(15), 21));
+    }
+
+    public Task<DocumentPinState> GetDocumentPinStateAsync(DelegatedUserContext user, Guid organizationId, Guid formRecordId, Guid fileAttachmentId, CancellationToken cancellationToken) =>
+        PinThrows is { } thrown ? Task.FromException<DocumentPinState>(thrown) : Task.FromResult(PinState(fileAttachmentId) with { OrganizationId = organizationId, FormRecordId = formRecordId });
 }

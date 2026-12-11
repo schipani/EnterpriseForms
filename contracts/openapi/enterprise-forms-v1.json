@@ -4300,6 +4300,302 @@
         }
       }
     },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/state": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "The caller's view of a document's PIN protection (404 unless the caller may download or replace it). ETag carries the registration revision.",
+        "operationId": "GetDocumentPinState",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/verify": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Verifies the PIN of a Protected document and opens a session-bound unlock (the PIN is never kept; remaining attempts are never disclosed).",
+        "operationId": "VerifyDocumentPin",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyDocumentPinBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUnlockResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/protect": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Secured to Protected (ProtectDocument security command; Idempotency-Key; If-Match with the registration revision; step-up).",
+        "operationId": "ProtectDocumentWithPin",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/change": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Changes the PIN of a Protected document (ChangeDocumentPin security command; Idempotency-Key; If-Match; step-up).",
+        "operationId": "ChangeDocumentPin",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/remove": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Protected to Secured (UnprotectDocument security command; Idempotency-Key; If-Match; step-up).",
+        "operationId": "RemoveDocumentPin",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveDocumentPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/pin/readmit": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Readmits a user blocked from a Protected document (ReadmitDocumentPinUser security command; Idempotency-Key; If-Match; step-up).",
+        "operationId": "ReadmitDocumentPinUser",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fileAttachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadmitDocumentPinUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPinStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/form-records/{formRecordId}/shares": {
       "post": {
         "tags": [
@@ -14961,6 +15257,12 @@
               "null",
               "string"
             ]
+          },
+          "documentPin": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17774,6 +18076,57 @@
           }
         }
       },
+      "DocumentPinStateResponse": {
+        "required": [
+          "documentSecurityLevel",
+          "pinProtectionState",
+          "registrationRevision",
+          "canManagePin",
+          "callerUnlockExpiresOn",
+          "callerLockedOutUntil",
+          "callerBlocked"
+        ],
+        "type": "object",
+        "properties": {
+          "documentSecurityLevel": {
+            "type": "string"
+          },
+          "pinProtectionState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registrationRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "canManagePin": {
+            "type": "boolean"
+          },
+          "callerUnlockExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "callerLockedOutUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "callerBlocked": {
+            "type": "boolean"
+          }
+        }
+      },
       "DocumentSecurityPolicyImpactResponse": {
         "required": [
           "fieldsWithChangedEffectiveSettings",
@@ -17937,6 +18290,18 @@
           },
           "isDisposedByRetention": {
             "type": "boolean"
+          }
+        }
+      },
+      "DocumentUnlockResponse": {
+        "required": [
+          "unlockExpiresOn"
+        ],
+        "type": "object",
+        "properties": {
+          "unlockExpiresOn": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -25556,6 +25921,28 @@
           }
         }
       },
+      "ReadmitDocumentPinUserRequest": {
+        "required": [
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "ReassignedRecordResponse": {
         "required": [
           "formRecordId",
@@ -27354,6 +27741,21 @@
               "null",
               "boolean"
             ]
+          }
+        }
+      },
+      "RemoveDocumentPinRequest": {
+        "type": "object",
+        "properties": {
+          "changeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -30395,6 +30797,30 @@
           }
         }
       },
+      "SetDocumentPinRequest": {
+        "required": [
+          "documentPin"
+        ],
+        "type": "object",
+        "properties": {
+          "documentPin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "SetFieldConceptRequest": {
         "required": [
           "fieldConceptId",
@@ -32895,6 +33321,29 @@
           },
           "canEdit": {
             "type": "boolean"
+          }
+        }
+      },
+      "VerifyDocumentPinBody": {
+        "required": [
+          "documentPin"
+        ],
+        "type": "object",
+        "properties": {
+          "documentPin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unlockLifetimeMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

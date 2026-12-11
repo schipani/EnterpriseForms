@@ -82,7 +82,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal(404, Probe.GetBlockList("upload-staging", StagingKey(s, accused, sessionId)).Status);
 
         // The authorized download still returns the original bytes.
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, download.Status);
         Assert.Equal(StageBScenario.Sha256Hex(plaintext), StageBScenario.Sha256Hex(download.Body));
     }
@@ -132,17 +132,17 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal("Superseded", states[1]);
         Assert.Equal("Superseded", states[2]);
         var path = $"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download";
-        Assert.Equal(StageBScenario.Sha256Hex(third), StageBScenario.Sha256Hex((await fixture.DownloadAsync(path, s.Token(s.Clerk))).Body));
-        var historic = await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk));
+        Assert.Equal(StageBScenario.Sha256Hex(third), StageBScenario.Sha256Hex((await fixture.DownloadAsync(path, s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Body));
+        var historic = await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, historic.Status);
         Assert.Equal(StageBScenario.Sha256Hex(first), StageBScenario.Sha256Hex(historic.Body));
-        Assert.Equal(StageBScenario.Sha256Hex(first), StageBScenario.Sha256Hex((await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk))).Body));
-        Assert.Contains((await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Reader))).Status, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
-        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=9", s.Token(s.Clerk))).Status);
+        Assert.Equal(StageBScenario.Sha256Hex(first), StageBScenario.Sha256Hex((await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Body));
+        Assert.Contains((await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=9", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Status);
 
         // Hostile database writer edits the metadata of a historic version (file name): the release is refused, no bytes leak.
         fixture.Stack.AttackerSql($"UPDATE file_attachment_versions SET original_file_name = 'renamed-by-dba.exe' WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1;");
-        var tampered = await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk));
+        var tampered = await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.Locked, tampered.Status);
         Assert.False(Contains(tampered.Body, first.AsSpan(0, 64).ToArray()));
     }
@@ -169,7 +169,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         var processed = await s.TransferAsync(s.Clerk, accused, "never-accepted.bin", "application/octet-stream", pending, replacesFileAttachmentId: attachmentId);
         Assert.Equal("Processed", processed.GetProperty("sessionState").GetString());
         var path = $"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download";
-        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Status);
 
         // The writer binds the processed row to the earlier v1 operation with a borrowed signature.
         var historicOperation = fixture.Stack.AttackerSql($"SELECT content_change_operation_id FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1 AND content_change_operation_id <> '{NoOperation}' ORDER BY content_revision ASC LIMIT 1;").Trim();
@@ -178,7 +178,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         // C10 owner decision 2 (C-197): a copy is used only when the Authority's accepted history names its operation for its revision, so
         // the forged copy (revision 99) is never consulted and the version is not found; it is never released. Detection of the unexpected
         // row is the reconciliation sweep's (CLAUDE.md 4O), no longer the download's (it used to be refused with 423 here).
-        var promoted = await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk));
+        var promoted = await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Contains(promoted.Status, new[] { HttpStatusCode.NotFound, HttpStatusCode.Locked });
         Assert.False(Contains(promoted.Body, pending.AsSpan(0, 64).ToArray()));
     }
@@ -253,8 +253,8 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal(200, status);
         Assert.NotEqual(StageBScenario.Sha256Hex(bytes), StageBScenario.Sha256Hex(blob));
         var path = $"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download";
-        Assert.NotEqual(HttpStatusCode.OK, (await fixture.DownloadAsync(path, s.Token(s.Clerk))).Status);
-        Assert.NotEqual(HttpStatusCode.OK, (await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk))).Status);
+        Assert.NotEqual(HttpStatusCode.OK, (await fixture.DownloadAsync(path, s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Status);
+        Assert.NotEqual(HttpStatusCode.OK, (await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Status);
     }
 
     private async Task WaitPurgedAsync(Guid sessionId)

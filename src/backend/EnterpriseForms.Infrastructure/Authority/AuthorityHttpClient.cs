@@ -307,7 +307,7 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
                 HttpStatusCode.NotFound => "NOT_FOUND",
                 _ => "AUTHORITY_ERROR",
             });
-            throw new AuthorityClientException(code, status is 401 or 403 or 404 or 409 or 422 or 423 or 429 ? status : 503, error?.Retryable ?? status >= 500, error?.Detail)
+            throw new AuthorityClientException(code, status is 401 or 403 or 404 or 409 or 422 or 423 or 429 || IsDocumentPinRefusal(status, code) ? status : 503, error?.Retryable ?? status >= 500, error?.Detail)
             {
                 ConditionNumber = error?.ConditionNumber,
                 LimitKind = error?.LimitKind,
@@ -317,6 +317,14 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
             };
         }
     }
+
+    /// <summary>
+    /// BL-DOCSEC-01 DS-2b: the Authority answers a PIN that breaks the rules (and a missing PIN or an invalid unlock lifetime) with 400 and a
+    /// specific <c>DOCUMENT_PIN_*</c> / <c>DOCUMENT_UNLOCK_LIFETIME_INVALID</c> code. Any other 400 stays an outage-class 503 (fail closed);
+    /// only these named, PIN-free refusals pass through, so a person can correct the PIN instead of seeing "Authority unavailable".
+    /// </summary>
+    internal static bool IsDocumentPinRefusal(int status, string code) =>
+        status == 400 && (code.StartsWith("DOCUMENT_PIN_", StringComparison.Ordinal) || string.Equals(code, "DOCUMENT_UNLOCK_LIFETIME_INVALID", StringComparison.Ordinal));
 
     /// <summary>Phase C15: the Authority's <c>locked_out_until</c>, else its <c>Retry-After</c> (seconds or date) from now; null when it gave neither.</summary>
     private DateTimeOffset? LockedOutUntilOf(HttpResponseMessage response, ErrorBody? error)

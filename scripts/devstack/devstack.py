@@ -281,10 +281,14 @@ class Stack:
         Authority's token can still read that key but can no longer change its configuration or rotate it."""
         if not key_name.startswith("org-") or not all(c.isalnum() or c == "-" for c in key_name):
             raise DevStackError(f"unexpected key name {key_name!r}")
+        # DS-2b: the same organization's Protected-document PIN verifier key (document-pin-verifier-v1) gets exactly the same
+        # three capabilities on its own exact paths (read, HMAC, verify); it is never created, rotated or reconfigured by the Authority.
+        pin_key = key_name.removesuffix("-row-integrity-v1") + "-document-pin-verifier-v1"
         policy = "\n".join((
-            f'path "transit/keys/{key_name}" {{ capabilities = ["read"] }}',
-            f'path "transit/hmac/{key_name}/sha2-256" {{ capabilities = ["update"] }}',
-            f'path "transit/verify/{key_name}/sha2-256" {{ capabilities = ["update"] }}',
+            *(line for name in (key_name, pin_key) for line in (
+                f'path "transit/keys/{name}" {{ capabilities = ["read"] }}',
+                f'path "transit/hmac/{name}/sha2-256" {{ capabilities = ["update"] }}',
+                f'path "transit/verify/{name}/sha2-256" {{ capabilities = ["update"] }}')),
             'path "auth/token/lookup-self" { capabilities = ["read"] }',
         ))
         self.vault("vault policy write authority-transit - <<'POLICY'\n" + policy + "\nPOLICY\n", token=self.custody["vault_root_token"])
@@ -1185,10 +1189,10 @@ def cmd_seed_acceptance(args) -> None:
     if not existing:
         raise DevStackError("could not read the pinned Authority policy; nothing changed")
 
-    def write_policy(keys: list[str], creatable: str | None) -> None:
+    def write_policy(keys: list[str], creatable: set[str] | None) -> None:
         lines = []
         for key in keys:
-            caps = '["read", "create", "update"]' if key == creatable else '["read"]'
+            caps = '["read", "create", "update"]' if creatable and key in creatable else '["read"]'
             lines += [f'path "transit/keys/{key}" {{ capabilities = {caps} }}',
                       f'path "transit/hmac/{key}/sha2-256" {{ capabilities = ["update"] }}',
                       f'path "transit/verify/{key}/sha2-256" {{ capabilities = ["update"] }}']
@@ -1197,8 +1201,10 @@ def cmd_seed_acceptance(args) -> None:
             lines = AUTHORITY_ONBOARDING_POLICY_HCL.splitlines()  # C8 onboarding: read/hmac/verify by prefix; never create
         stack.vault("vault policy write authority-transit - <<'POLICY'\n" + "\n".join(lines) + "\nPOLICY\n", token=root)
 
-    keys = sorted(set(existing) | {new_key})
-    write_policy(keys, new_key)
+    # DS-2b: the new organization's Protected-document PIN verifier key (document-pin-verifier-v1) is provisioned at its bootstrap too.
+    new_pin_key = new_key.removesuffix("-" + KEY_PURPOSE) + "-document-pin-verifier-v1"
+    keys = sorted(set(existing) | {new_key, new_pin_key})
+    write_policy(keys, {new_key, new_pin_key})
     try:
         result = run("seed-acceptance")
         print((result.stdout + result.stderr).strip())

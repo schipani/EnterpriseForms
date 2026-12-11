@@ -6,6 +6,7 @@ import type { ImportRunnerEntry } from "../model/importRunner";
 import { useText } from "../i18n";
 import { importErrorMessage, importPauseStatement, importRunnerStopText } from "../model/importText";
 import { useImportRunner } from "./ImportRunnerProvider";
+import { PartialSourceNotice } from "./PartialSourceNotice";
 
 /** Runner phases in which this tab (or another tab of this browser) is importing, so the job is not paused here. */
 export const ACTIVE_IMPORT_PHASES = new Set<ImportRunnerEntry["phase"]>(["queued", "waiting-for-other-tab", "advancing", "backing-off"]);
@@ -101,6 +102,7 @@ export function ImportRunStep({
         {importPauseStatement()}
       </StatusMessage>
       <ProgressBar label={t("imports.run.progressLabel")} value={Number(job.committedItemCount)} max={valid} />
+      <PartialSourceNotice subject="archive" withheldCount={Number(job.sourceWithheldDocumentCount ?? 0)} manifestDigest={job.sourceManifestSha256Hex} />
       <ExecutionCounts job={job} />
       {job.expiresOn ? <p className="text-sm text-muted">{t("imports.run.expires", { time: formatter.instant(job.expiresOn) })}</p> : null}
       {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">{t("imports.run.otherTab")}</p> : null}

@@ -418,6 +418,21 @@ describe("PG-076 review, approval and run", () => {
     expect(runner.track).toHaveBeenCalledWith(expect.objectContaining({ importJobState: "Approved" }));
   });
 
+  it("a partial archive is approved only after the explicit acknowledgement, which sends the manifest digest (DS-2b)", async () => {
+    const digest = "ab".repeat(32);
+    withJob(importJob("Validated", 7, { dryRunCompletedOn: "2026-11-29T10:05:00Z", sourceWithheldDocumentCount: 3, partialSource: true, sourceManifestSha256Hex: digest }));
+    api.imports.approve.mockResolvedValue({ result: importJob("Approved", 8, { approvedOn: "2026-11-29T10:06:00Z" }) });
+    renderPage();
+    expect(await screen.findByText("This source is partial: 3 documents were withheld")).toBeInTheDocument();
+    expect(screen.getByText(digest)).toBeInTheDocument();
+    const approve = screen.getByRole("button", { name: "Approve and start the import" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    expect(approve).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: "I accept this partial import" }));
+    await userEvent.click(approve);
+    await waitFor(() => expect(api.imports.approve).toHaveBeenCalledWith(JOB, { useDevelopmentStepUp: true, acknowledgedPartialSourceManifestSha256Hex: digest }, 7));
+  });
+
   it("asks for an explicit choice for every possible duplicate", async () => {
     withJob(importJob("ReviewRequired", 7, { dryRunCompletedOn: "2026-11-29T10:05:00Z", collisionGroups: [{ collisionGroup: 1, collisionKind: "WithinSource", rowNumbers: [2, 3], choice: null }] }));
     api.imports.resolveDuplicates.mockResolvedValue({ result: importJob("Validated", 8) });

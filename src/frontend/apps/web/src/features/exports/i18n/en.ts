@@ -146,6 +146,7 @@ export const en = {
   "exports.before.notEncryptedOnDevice": "A downloaded file is not encrypted on your device. Protect it as you would the records themselves.",
   "exports.before.withdrawnOnChange": "If any included record changes before you download the export, the export is withdrawn and you start a new one.",
   "exports.before.tabOpen": "The export is prepared while EnterpriseForms is open in a tab of this browser, and pauses when every tab is closed.",
+  "exports.before.protectedWithheld": "Documents protected with a PIN are never part of an export. They are listed as withheld in the export and its signed manifest, so the package is then not a full-fidelity copy.",
   "exports.before.includes": { one: "This export includes {count} record.", other: "This export includes {count} records." },
   "exports.before.includesWithDocuments": { one: "This export includes {count} record and {documents} ({size}).", other: "This export includes {count} records and {documents} ({size})." },
   "exports.create.title": "Create the export",

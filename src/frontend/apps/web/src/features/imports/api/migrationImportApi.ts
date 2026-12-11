@@ -76,9 +76,9 @@ export function createMigrationImportApi(coordinator: IRequestCoordinator) {
         .execute<MigrationImportJob>({ lane: "interactive-write", method: "PUT", endpointKey: "migrationImports.updateMapping", pathParams: { migrationImportJobId: id }, payload: { entries }, resourceKey: resourceKey(id), expectedRevision: revisionOf(eTag) })
         .then((r) => r.result),
     /** Step-up; If-Match carries the ETag read last. */
-    approve: (id: string, eTag: string, useDevelopmentStepUp: boolean) =>
+    approve: (id: string, eTag: string, useDevelopmentStepUp: boolean, acknowledgedPartialPackageManifestSha256Hex?: string | null) =>
       coordinator
-        .execute<MigrationImportJob>({ lane: "security", method: "POST", endpointKey: "migrationImports.approve", pathParams: { migrationImportJobId: id }, payload: { useDevelopmentStepUp }, resourceKey: resourceKey(id), expectedRevision: revisionOf(eTag) })
+        .execute<MigrationImportJob>({ lane: "security", method: "POST", endpointKey: "migrationImports.approve", pathParams: { migrationImportJobId: id }, payload: { useDevelopmentStepUp, ...(acknowledgedPartialPackageManifestSha256Hex ? { acknowledgedPartialPackageManifestSha256Hex } : {}) }, resourceKey: resourceKey(id), expectedRevision: revisionOf(eTag) })
         .then((r) => r.result),
     /** One bounded step; never retried by the coordinator (the page owns the loop). */
     advance: (id: string, signal?: AbortSignal) =>

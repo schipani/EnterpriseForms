@@ -225,7 +225,7 @@ public sealed class AdministrationTests(StageBFixture fixture)
         Assert.Contains("\"logoSha256\":\"" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(TwoPixelPng)), events[1].Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         // The refused upload wrote no logo event for the clerk and the served logo is the replacement.
         Assert.DoesNotContain(s.Clerk.AuthorityUserId.ToString("D"), string.Join('\n', events), StringComparison.Ordinal);
-        var served = await fixture.DownloadAsync("/api/v1/organization/branding/logo", s.Token(s.Clerk));
+        var served = await fixture.DownloadAsync("/api/v1/organization/branding/logo", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(TwoPixelPng, served.Body);
     }
 

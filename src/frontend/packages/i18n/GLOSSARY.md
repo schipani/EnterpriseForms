@@ -197,6 +197,8 @@ parameters identical in `en` and `fr`.
 | ownership transfer | | transfert de propriété | |  |
 | page | | page | | *Page précédente / suivante* |
 | passkey | | clé d'accès | | FIDO2 passkey |
+| PIN (document) | | NIP (n.m.) | `code PIN`, `numéro d'identification personnel` | a 6 to 12 digit code that unlocks a Protected document (BL-DOCSEC-01 DS-2b); distinct from the record passphrase |
+| Secured / Protected (document security level) | | sécurisé / protégé | | levels of a document; *Document protégé*, *Niveau de sécurité* |
 | passphrase (record challenge) | | phrase de passe (n.f.) | | record access challenge (§4C.5, Phase C15); distinct from a sign-in password (mot de passe) |
 | permission | | autorisation | |  |
 | placeholder | | texte indicatif | |  |

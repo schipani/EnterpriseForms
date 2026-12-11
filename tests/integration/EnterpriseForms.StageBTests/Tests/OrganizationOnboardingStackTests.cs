@@ -267,7 +267,7 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         EnsureCustodyCredential();
         var s = new StageBScenario(fixture, "onb-custody-" + Suffix());
         await s.BootstrapAsync();
-        var existing = Sql($"SELECT provider_key_name FROM integrity_key_registrations WHERE organization_id = '{s.OrganizationId:D}';");
+        var existing = Sql($"SELECT provider_key_name FROM integrity_key_registrations WHERE organization_id = '{s.OrganizationId:D}' AND provider_key_name LIKE '%-row-integrity-v1' ORDER BY provider_key_name LIMIT 1;");
         Assert.StartsWith("org-", existing, StringComparison.Ordinal);
         foreach (var denied in new[]
         {
