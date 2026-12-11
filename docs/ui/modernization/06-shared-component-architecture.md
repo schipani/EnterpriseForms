@@ -33,13 +33,14 @@ packages/ui/src/i18n/  en + fr for every new string (close, dismiss, show more, 
 | `Section` | `title`, `level=2`, `summary?`, `actions?`, `rule=true` | heading hierarchy; actions named by the section | grouping-only `Card`, `h2 text-xl` ad hoc |
 | `Toolbar` / `FilterBar` | children slots `start`, `end`; `FilterBar` takes `search`, `filters[]`, `onClear`, `resultsText` | `search` landmark optional; Clear announces | ad hoc filter rows (Records, Audit, Users, Imports) |
 | `RowList` | `items`, `renderRow`, `header?`, `emptyState`, `loading` (skeleton), `selectable?` | `ul`/`li`, optional `aria-label`, row focus for selectable | Countries hand-coded list, Documents list markup, Sharing list |
-| `Pager` | `cursorState`, `pageSize`, `pageSizes=[25,50,100]`, `onPageSize` | `nav` with name; disabled Previous keeps focus | 9 hand-rolled Previous/Next |
+| `Pager` | `cursorState`, `pageSize`, `pageSizes=[25,50,100]`, `onPageSize`, `total?` (open-ended "of many" when the server cannot scope a count) | `nav` with name; disabled Previous keeps focus; cursor carries the filter set | 9 hand-rolled Previous/Next |
 | `LinkButton` | `to`, `params`, `variant`, `size`, `icon` | an `a` styled as a button | 54 `Link`+`Button` nestings |
 | `IconButton` | `label` (required), `icon`, `variant=ghost\|outlined`, `size` | `aria-label` enforced by type; tooltip optional | ad hoc icon buttons |
 | `SecurityBadge` | `kind: pin \| encrypted \| unlocked \| protected \| classification`, `expiresAt?` | text always present, colour never alone | Documents local badges, record summary badges |
 | `Disclosure` | `summary`, `detail?` (closed-row summary), `defaultOpen`, `onToggle` | native `details`/`summary`, chevron is decorative | 13 raw `<details>`, permanent help paragraphs |
 | `InfoPopover` | `label`, `children` | opens on hover and focus, Esc closes, hoverable (1.4.13) | inline paragraphs under controls |
-| `SidePanel` | `title`, `icon?`, `open`, `onClose`, `footer?`, `dirty?` (confirm on close), `size=md` | `dialog` non-modal with `aria-labelledby`; focus trap optional; returns focus | large `Dialog` uses (sharing, field config modal) |
+| `SidePanel` | `title`, `icon?`, `open`, `onClose`, `footer?`, `dirty?` (confirm on close), `size=md`, `collapsible?`, `resizable?` (min 20 rem, max 50 vw, remembered per user) | `dialog` non-modal with `aria-labelledby`; focus trap optional; returns focus; resize handle is a `separator` with `aria-valuenow` and arrow keys | large `Dialog` uses (sharing, field config modal) |
+| `Tabs` (existing, extended) | `overflow="scroll"` | arrow keys, edge fades, thin scrollbar only on overflow | ad hoc tab rows |
 | `Stepper` | `steps[]`, `current` | `ol` with `aria-current=step` | wizard headers in Imports/Exports/Sharing |
 | `Toast` | `useToast().show({ tone, text, link?, duration=8000 })` | `role=status`; errors refused at type level | none (new) |
 | `Skeleton` | `lines`, `width?` | `aria-busy` on the container, text alternative | `LoadingBlock` in lists and cards |
@@ -75,3 +76,19 @@ packages/ui/src/i18n/  en + fr for every new string (close, dismiss, show more, 
 ## 6. One design system, no page-specific exceptions (revision 3)
 
 The redesigned Dashboard is built from the same catalogue as every other page: `PageHeader` (extended), `Section`, `RowList`, `KpiTile` restyled as a strip through tokens, `Pager`, `Charts`, `Disclosure` for the chart table view, and the PB-07 per-card refresh it already has. There is no Dashboard theme, no Dashboard-only component, no conditional branch keyed on the page and no second token set. The guarantees that matter are functional, not visual: the Dashboard's widgets, metrics, data, permissions, role variants, links and refresh behaviour are inventoried before the redesign and checked off in the PR, and its existing unit and Playwright tests stay green. Deprecated defaults (plain `Card` as grouping, old `Pager` signature, `DescriptionList`) are retired once the last page, including the Dashboard, has moved.
+
+## 7. Section kinds without rework (revision 4, OD-UX-3)
+
+The designer resolves a section's kind through one function and one registry in `apps/web/src/features/form-designer`:
+
+```ts
+type SectionKind = "standard" | "documents" | "related";            // future: "thoughts"
+sectionKind(section: LayoutSection): SectionKind                    // option A: by shape; option B: sectionType ?? shape
+sectionKinds: Record<SectionKind, { label, icon, addMenu, canvasChip, panelSettings, validate }>
+```
+
+Option A ships the resolver reading shape only. Option B (P6) adds `sectionType` to the layout schema and validator and makes the resolver prefer it; the registry, canvas, panel and add menu do not change. A future Thoughts section registers one entry and its own panel settings; nothing in this program implements it.
+
+## 8. Theme, preference and branding matrix (revision 4, A9)
+
+Every component in `packages/ui` is rendered in the gallery under: light; dark; `forced-colors: active`; one sample organization theme (validated primary pair and logo); `en` and `fr`; `prefers-reduced-motion: reduce`. The matrix is a Playwright project in the gallery, not a per-page test; a component that fails any cell is not adopted by a feature.

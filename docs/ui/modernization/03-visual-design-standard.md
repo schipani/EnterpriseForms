@@ -120,7 +120,9 @@ Filters in one row (search first, then selects/segments, Clear last), results co
 
 ## 13. Accessibility and responsive behaviour (unchanged floors, restated)
 
-Focus ring 2 px `focus` at 2 px offset on every interactive element; visible order equals DOM order (no CSS `order`); live regions for async results; no information by colour alone; 320 px without horizontal scroll; 400 % zoom reflows to one column; reduced motion honoured; NVDA and VoiceOver passes on the representative screens before each phase closes (PB-14).
+Focus ring 2 px `focus` at 2 px offset on every interactive element; visible order equals DOM order (no CSS `order`); live regions for async results; no information by colour alone; 320 px without horizontal scroll; 400 % zoom reflows to one column; reduced motion honoured; `prefers-contrast` and `forced-colors` respected (borders and focus remain visible under Windows high contrast); every shared component verified in light and dark before adoption; NVDA and VoiceOver passes on the representative screens before each phase closes (PB-14).
+
+Tab rows: no visible scrollbar when the row fits; on overflow the row scrolls with edge fades, arrow keys move between tabs, `scrollbar-width: thin`; a tab is never hidden by `overflow: hidden`.
 
 ## 14. Localization and branding
 

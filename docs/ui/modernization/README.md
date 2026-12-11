@@ -1,6 +1,6 @@
 # EnterpriseForms Application-wide UI/UX Modernization — proposal (C-256)
 
-Status: **proposal awaiting owner approval, revision 3 (2026-12-11). No production component, migration or redesign has been implemented.** Branch `docs/ux-modernization-proposal` on main `f3b48712` (PR #141 merged). Assignment: owner, 2026-12-11. Lead: Fable; Agent 2 (Sonnet) UI inventory and shared components; Agent 3 (Sonnet) designer and record workflows.
+Status: **revision 4 (2026-12-11): visual direction approved by the owner with refinements; OD-UX-1..6 resolved; implementation-readiness report in `08-implementation-readiness.md`. No production component, migration or redesign has been implemented; P0 awaits explicit authorization.** Branch `docs/ux-modernization-proposal` on main `f3b48712` (PR #141 merged). Assignment: owner, 2026-12-11. Lead: Fable; Agent 2 (Sonnet) UI inventory and shared components; Agent 3 (Sonnet) designer and record workflows.
 
 ## Visual references and scope rule (owner decisions, 2026-12-11)
 
@@ -21,6 +21,8 @@ Status: **proposal awaiting owner approval, revision 3 (2026-12-11). No producti
 | 7 | Dependencies, migration, risks | `07-implementation-plan.md` §2–4 |
 | 8 | Estimates (best / expected / worst) | `07-implementation-plan.md` §5 |
 | 9 | Browser acceptance and accessibility criteria per phase | `07-implementation-plan.md` §6 |
+| 10 | Active work packages, conflicts and the recommended P0 execution plan | `07-implementation-plan.md` §8–9 |
+| 11 | Implementation-readiness report (revision 4) | `08-implementation-readiness.md` |
 | — | Designer and record workflow assessment (Activity Log evidence model, section architecture options, field panel) | `02-designer-record-assessment.md` |
 
 ## Mockups
@@ -39,8 +41,8 @@ The mockups are static HTML using the real token values (`mockups/mock.css` copi
 
 ## What needs backend or API work (everything else is visual or frontend)
 
-- Activity Log: cursor paging and filters on the record activity route (D5), changed-field identities in `RECORD_UPDATED` metadata (D7), optional metadata search (D6), optional before/after read from accepted content revisions for Public/Internal fields (D8).
-- Record header: optional owner display name on the projection (C3).
+- Activity Log: cursor paging, page sizes and filter-bound cursors on the record activity route (D5), changed-field identities in `RECORD_UPDATED` metadata (D7, never values), authorization parity for filters, counts and exports (D14), optional metadata search (D6). Before/after comparisons (D8) use the existing per-revision version view; no new read.
+- Record header: optional owner display name on the projection (C3), returned only under the existing directory visibility rule.
 - Sections: none for option A; additive `sectionType` only for option B (E5, deferred decision).
 
 ## Not in scope

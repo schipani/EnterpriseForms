@@ -1,6 +1,6 @@
 # Consolidated requirements — Application-wide UI/UX Modernization
 
-Status: **proposal for owner approval; nothing implemented.** Sources: owner assignment of 2026-12-11, `01-ui-inventory.md` (Agent 2), `02-designer-record-assessment.md` (Agent 3), `05-shared-component-assessment.md` (Agent 2), lead verification of the backend findings (activity endpoint takes only `limit`; `AuditFieldChanges` is absent from `src/backend`; field keys are already auto-generated in `AddFieldDialog.tsx:64`).
+Status: **revision 4 (2026-12-11): owner-approved visual direction with refinements; OD-UX-1..6 resolved (section I); nothing implemented, P0 not authorized.** Sources: owner assignment of 2026-12-11, `01-ui-inventory.md` (Agent 2), `02-designer-record-assessment.md` (Agent 3), `05-shared-component-assessment.md` (Agent 2), lead verification of the backend findings (activity endpoint takes only `limit`; `AuditFieldChanges` is absent from `src/backend`; field keys are already auto-generated in `AddFieldDialog.tsx:64`).
 
 Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (component or state logic, no contract change) · API (additive contract change, OpenAPI regenerated) · Backend (handler, schema or DB change) · and the owning feature per ADR-ARCH-001. Priority: M = must for the modernization to count as done, S = should, C = could.
 
@@ -16,6 +16,8 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | A6 | ESLint rules from standard §15; Vitest contrast tests; Playwright screenshot set at 320/768/1440 for the representative screens | Frontend | src/frontend | M |
 | A7 | Gallery PG-069 shows every shared component in default, sample-branded and dark themes; remains internal/dev-only | Frontend | gallery | S |
 | A8 | Move the 7 direct `lucide-react` imports in Documents into `actionIcons`/`fileTypeIcons` without changing the glyphs | Frontend | packages/ui, documents | S |
+| A9 | Every shared component ships light and dark themes, `en` and `fr` strings, honours `prefers-reduced-motion`, `prefers-contrast` and `forced-colors`, and renders under organization branding (validated primary pair, logo) with no component-local override; verified in the gallery for all three themes before adoption (owner refinement 1) | Frontend | packages/ui, design-tokens | M |
+| A10 | One shared design system: no page-specific component implementation where a shared component exists or can be extended; exceptions require a documented deficiency the shared component cannot cover (owner refinements 1 and 7; §4Z) | — | every feature | M |
 
 ## B. Application shell, dashboard, navigation
 
@@ -24,6 +26,7 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | B1 | Keep the seven navigation links, capability gating, overflow menu and logo slot; restyle only through tokens | Visual | app shell | M |
 | B2 | Dashboard redesign in its original scope (owner-approved visual direction, revision 3): KPI strip instead of KPI cards; widgets as `Section` with per-widget refresh (PB-07 cards unchanged); chart table view behind a disclosure. All existing functionality, metrics, data, permissions, role variants and interactions preserved; built only from the shared components and tokens; no new Dashboard functionality | Visual + Frontend | dashboard | M |
 | B3 | Notifications page and bell menu adopt `RowList`; unread count badge unchanged | Visual | app shell, notifications | S |
+| B4 | Chart axis labels are placed under their own data points: the existing `Charts` shared axis/plot columns and `axisLabelIndices` behaviour are kept; the redesign may not replace the chart with a hand-laid bar row as mockup 01 revision 3 drew. Per-widget refresh controls retained (owner refinement 2) | Visual | dashboard, packages/ui Charts | M |
 
 ## C. Record experience
 
@@ -38,6 +41,9 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | C7 | Documents tab keeps the approved Documents section unchanged (PR #141) apart from inheriting tokens | Visual | documents | M |
 | C8 | 390 px: stacked title, full-width primary, icon-only Share, scrolling tabs, one column; no horizontal scroll at 320 px | Visual | form-records | M |
 | C9 | Edit page gets the same header and toolbar (Save primary, Cancel secondary, unsaved-changes notice as `StatusMessage`) | Frontend | form-records | M |
+| C10 | Non-disclosure: tab counts, "n of n fields shown", related-list summaries, document counts, integrity and protection indicators are computed only from the viewer's authorized projection, never from the form's full field set or the record's full document set. A partial-projection reader sees no total that implies hidden items; protection indicators name no hidden document. Rule table and negative tests per state (owner refinement 3) | Frontend (+ review of projection fields) | form-records | M |
+| C11 | Record information collapsed by default; the disclosure state is remembered per user and browser (`localStorage` keyed by user id, the pattern the theme preference uses); no server preference, no API (owner refinement 3) | Frontend | form-records | M |
+| C12 | Tabs: no visible scrollbar on desktop when the tab row fits; when it overflows (narrow screens, 400 % zoom, long French labels) the row scrolls with edge fades, arrow-key navigation (`tablist` pattern) and `scrollbar-width: thin`; never `overflow: hidden` that hides a tab (owner refinement 3) | Visual + Frontend | packages/ui Tabs | M |
 
 ## D. Activity Log
 
@@ -47,13 +53,16 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | D2 | Layout: filter row (search, date range, person, activity group, outcome), results sentence, day grouping, rows with time, icon, actor + plain-language sentence, sub-line, expand control | Visual + Frontend | audit | M |
 | D3 | Views (`RECORD_VIEWED`) hidden by default with an "include views" link | Frontend first (window-local), reliable with D5 | audit | M |
 | D4 | Group document upload stages (started, processed, ready) into one row by attachment id; version replacement as one row | Frontend | audit | M |
-| D5 | Record activity endpoint gains cursor pagination, `pageSize` (25/50/100, max 100), and filters `from`, `to`, `actorUserId`, `category`, `outcome`, `includeViews`, mirroring the Audit Explorer's cursor contract; opaque permission-bound cursors (PB-06) | API + Backend | audit | M |
+| D5 | Record activity endpoint gains cursor pagination, `pageSize` (25, 50, 100; max 100), and filters `from`, `to`, `actorUserId`, `category`, `outcome`, `includeViews`, mirroring the Audit Explorer's cursor contract; opaque cursors bound to the caller **and the filter set**, so filters are preserved across pages and a cursor cannot be replayed with different filters (PB-06; owner refinement 4) | API + Backend | audit | M |
 | D6 | Metadata search over authorized event metadata (document name, field display names, actor) server-side; never over sensitive search terms or values | API + Backend | audit | S |
-| D7 | `RECORD_UPDATED` events carry the changed field identities and display-name snapshots (never values) in `EventMetadataJson` at write time; the UI says "changed 3 fields: …" | Backend (additive metadata) | form-records writes, audit reads | M |
-| D8 | On expand, show before/after for Public and Internal fields by reading the verified diff between the two accepted content revisions (existing History/Compare evidence), only for complete-projection readers and after any required record unlock; Confidential/Restricted show "Changed" and a History link. Values are fetched on demand, never stored in the log | API (diff between two accepted revisions, if not already exposed) + Frontend | form-records (History) consumed by audit | S |
+| D7 | `RECORD_UPDATED` events carry the changed field identities and display-name snapshots in `EventMetadataJson` at write time; the UI says "changed n fields: …" and names them where the viewer may see those fields. **Field values are never duplicated into event metadata**, for any classification (owner refinement 4) | Backend (additive metadata) | form-records writes, audit reads | M |
+| D8 | On expand, before/after values are retrieved **on demand** from verified version history: the client reads the two accepted revisions (`GET …/versions/{contentRevision}`, existing, each an authorized projection) and compares them locally; shown only for fields the viewer may read in both revisions and after any required record unlock. Confidential and Restricted values are never shown in the Activity Log, even to a viewer who could open them in History: the row says "Changed" with a History link. No new API; a server-side diff read is a later optimization decision, not a prerequisite (OD-UX-2 approved) | Frontend (existing version-view API) | audit, form-records (History) | M |
 | D9 | Trust note becomes a collapsed "About this log" disclosure: plain-language first paragraph, precise projection-vs-Authority-journal statement second, link to Security → Audit for auditors | Visual + Frontend | audit | M |
 | D10 | Export log keeps the existing authorized audit export path | Frontend | audit, exports | C |
-| D11 | Non-requirement: plaintext Confidential or Restricted values never appear in the log, its export or its metadata; deferred security architecture decisions (M-2 and others) are untouched | — | — | M |
+| D11 | Non-requirement: plaintext or decrypted Confidential or Restricted values never appear in the log, its export, its metadata or its on-demand comparisons; deferred security architecture decisions (M-2 and others) are untouched | — | — | M |
+| D12 | Long text values: the inline comparison shows the first lines with an "Expand comparison" disclosure that opens the full before and after side by side (stacked below 768 px), changed passages marked by text and colour, never colour alone (owner refinement 4) | Frontend | audit | M |
+| D13 | Evidence states are distinct in text and icon: **Unchanged** (both revisions readable, value equal), **Changed** (value differs, or protected so values withheld), **Evidence unavailable** (a prior revision cannot be retrieved: not retained, quarantined, or not readable by the viewer); unavailable is never rendered as unchanged (owner refinement 4) | Frontend | audit | M |
+| D14 | Searches, filters, result counts, "include views" and exports of the Activity Log apply the same authorization as the rows: the server evaluates filters and counts over the viewer's authorized events only; a partial-projection reader never learns of events on fields or documents outside their scope through a count, a filter option or an export. Negative tests in P3 (owner refinement 4) | Backend + Frontend | audit, exports | M |
 
 ## E. Form Designer: sections
 
@@ -63,8 +72,12 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | E2 | Documents section recognisable on the canvas (kind chip, policy summary, "appears in the Documents tab"); created in one gesture (File field + `documentCollection`) | Frontend | form-designer | M |
 | E3 | Section properties in the shared `SidePanel`: title, description, type-specific settings (uploads, document security via the existing DS-2b `DocumentSecuritySection`; repeat for standard; summary and bounds for related), Advanced (key, field, classification read-only), remove with confirmation | Frontend | form-designer | M |
 | E4 | Option A first: a Documents section is a `LayoutSection` whose only element is the existing `documentCollection`; no layout key renamed; published forms untouched | Frontend | form-designer | M |
-| E5 | Option B later, if the owner wants an explicit type: additive `sectionType` (omitted when standard) and `settings`, read as standard by older readers; backend reader deployed before any writer; fixtures for v1/v2/v3 layouts; validator rule "documents section contains only `documentCollection`"; unknown types fail on publish, tolerate on read | API + Backend | form-definitions (layout), form-designer | C (owner decision OD-UX-3) |
+| E5 | Option B after A (OD-UX-3 approved): additive `sectionType` (omitted when standard) and `settings`, read as standard by older readers; backend reader deployed before any writer; fixtures for v1/v2/v3 layouts; validator rule "documents section contains only `documentCollection`"; unknown types fail on publish, tolerate on read. Scheduled as P6 once a specialized section (Thoughts) is designed; no Thoughts implementation in this program | API + Backend | form-definitions (layout), form-designer | S (separate authorization) |
 | E6 | Extension point for future specialized sections (Thoughts) is the `sectionType` slot only; Thoughts is not designed or implemented | — | — | M |
+| E8 | Minimize A→B rework: the designer resolves a section's kind through one `sectionKind(section)` resolver and a per-kind registry (canvas chip, panel settings, add-menu entry, validation hints). In option A the resolver derives the kind from shape (a section whose only element is `documentCollection` or `relatedFormList`); in option B it reads `sectionType` first and falls back to shape. A future kind (Thoughts) registers one entry; no page code branches on kind (owner refinement 5) | Frontend | form-designer | M |
+| E9 | Section and field properties panel is collapsible (to a rail showing the selected item's name) and resizable between 20 rem and 50 % of the viewport, width remembered per user and browser; keyboard: a resize handle with arrow keys and `aria-valuenow` (owner refinement 5) | Frontend | packages/ui SidePanel, form-designer | S |
+| E10 | The Documents section reuses the approved Documents section (PR #141) and the DS-2b `DocumentSecuritySection` without forking either; any change to those components is made in their owning feature and reviewed with the Documents backlog (#142–#144) (owner refinement 5) | — | form-designer, documents | M |
+| E11 | Upload settings in the section panel (max files, max size, types) may not introduce limits stricter than the established large-file requirements (PB-09: 500 MB standard, 2 GB controlled uploads, two concurrent uploads per user, resumable chunks); the panel's default and ceiling come from the existing layout policy and organization limits, not from a new UI constant (owner refinement 5) | Frontend | form-designer, documents | M |
 | E7 | Designer header: Publish primary, Save draft secondary, Preview/undo/redo utilities, save state as quiet text; preview width segmented control in the toolbar; "Add Row/Add Column" move into the section's own controls | Frontend | form-designer | M |
 
 ## F. Form Designer: field creation and maintenance
@@ -79,6 +92,10 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | F6 | Modals remain for: protection workflows needing reason/step-up/approval, publish review, destructive confirmations | — | form-designer | M |
 | F7 | Catalogue Edit dialogue reduced to catalogue name/description, lifecycle, concept (no duplicate validation/security tabs) | Frontend | form-designer | S |
 | F8 | Panel is a bottom sheet below 900 px; Esc closes; focus returns to the tile; keyboard model surfaced (help popover on the canvas) | Frontend | form-designer | M |
+| F9 | Live-apply with undo and redo (OD-UX-5 approved): layout-draft properties (label, help, width, new row, control, required, validation, rules, visibility) apply on change through the existing `setLayoutTracked` path and are undoable (100 steps). Field catalogue properties that are server commands today (display name, description, lifecycle, concept, options, classification and protection) keep their explicit confirm and revision check and are **not** in the undo stack; the panel states this on those rows. Publication boundaries unchanged: nothing reaches a published version before Publish | Frontend | form-designer | M |
+| F10 | Categories containing a validation error expand automatically when the error appears and when the field is selected; the category row shows an error count; the first invalid control receives focus from the error summary (owner refinement 6) | Frontend | form-designer | M |
+| F11 | Unsaved changes are indicated in the designer header ("Unsaved changes" quiet text with a dot, `aria-live=polite`), in the document title (`•`) and by the existing confirm-on-leave; the panel shows a per-field pending state only while a server command is in flight (owner refinement 6) | Frontend | form-designer | M |
+| F12 | Preserved unchanged: security, classification, encryption, declassification and Authority-backed protection workflows, their modals, step-up, reasons and approvals (owner refinement 6) | — | form-designer | M |
 
 ## G. Rest of the application (deficiency-driven; pages already meeting the standard are preserved)
 
@@ -96,15 +113,30 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 
 ## H. Preservation (non-negotiable)
 
-Dashboard functionality, metrics, data, permissions and interactions (B2); security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D8, E5), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
+Dashboard functionality, metrics, data, permissions, role variants, widget refresh and interactions (B2, B4); security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D7, E5; D8 uses the existing version view), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
 
-## I. Owner decisions requested
+## I. Owner decisions (resolved 2026-12-11, revision 4)
 
-| ID | Decision | Recommendation |
-|---|---|---|
-| OD-UX-1 | Approve mockups 00–06 as the visual direction (with any refinements) | Approve |
-| OD-UX-2 | Activity Log before/after values for Public/Internal fields (D8) in scope, or field names only (D7) | D7 in phase 3; D8 in phase 4 after the History diff API is confirmed |
-| OD-UX-3 | Sections: option A only, or A then B (explicit `sectionType`) | A in phase 4; B as a follow-on decision once Thoughts is designed |
-| OD-UX-4 | Owner display name on the record projection (C3) | Yes, additive |
-| OD-UX-5 | Keep Apply/Cancel edit sessions for field properties, or live-apply with undo | Live-apply with undo (today's inspector model) |
-| OD-UX-6 | Toast component for post-action success | Yes, errors never toast |
+| ID | Decision | Owner outcome | Applied as |
+|---|---|---|---|
+| OD-UX-1 | Visual direction of mockups 00–06 | **Approved**, with the refinements in sections 1–7 of the owner's review | A9, A10, B4, C10–C12, D12–D14, E8–E11, F9–F12; mockups 01, 02, 03, 05 updated |
+| OD-UX-2 | Activity Log field-level evidence | **Approved**: field-level evidence with permission-controlled historical comparisons | D7 (names, never values), D8 now M (on demand from version history, client-side comparison), D11–D14 |
+| OD-UX-3 | Sections | **Approved**: option A followed by B, subject to architectural extensibility and minimal rework | E4 (P4), E8 resolver and registry, E5 as P6 under separate authorization; Thoughts not implemented |
+| OD-UX-4 | Owner display name on the record projection | **Approved**, subject to identity visibility permissions | C3: `ownerDisplayName` returned only when the viewer may resolve that person or team through the existing directory projection (the `DirectoryUserResponse` rule used by the people pickers); otherwise `ownerKind` only ("a person", "a team") |
+| OD-UX-5 | Field properties editing model | **Approved**: live-apply with undo and redo within the unpublished draft | F9 (scope of the undo stack stated), F10, F11 |
+| OD-UX-6 | Toast | **Approved**: standardized shared Toast | A4, G7; errors never toast |
+
+## J. Scope changes introduced by the refinements (revision 4; none applied silently)
+
+| Change | Was | Now | Effect |
+|---|---|---|---|
+| D8 before/after comparisons | S, possibly a new diff API | M, client-side comparison of two existing authorized version views | +1 session in P3; no API |
+| D12 long-text comparison, D13 evidence states, D14 authorization parity for filters, counts and exports | not listed | M | +0.5 session P3 frontend; D14 adds server negative tests (+0.5) |
+| C10 non-disclosure rule table, C11 remembered disclosure, C12 tab overflow | partly implicit | explicit M | +0.5 session P2 |
+| E8 kind resolver and registry, E9 collapsible and resizable panel, E11 upload-limit floor | not listed | E8 and E11 M, E9 S | +1 session P4 |
+| F10 error auto-expand, F11 unsaved indicator | not listed | M | +0.5 session P4 |
+| A9 themes, preferences and branding on every component; A10 one design system | implicit | explicit M | +0.5 session P0 (gallery matrix: light, dark, forced colours, branded, fr) |
+| B4 chart axis alignment | not listed | M (keep `Charts`) | none (mockup corrected) |
+| E5 option B | C | S, P6, separate authorization | none now |
+
+No new database table, migration, Authority command, permission or security change is introduced by the refinements. Backend work remains D5 (route parameters and cursor binding), D6 (optional), D7 (additive metadata), D14 (filter and count parity tests, possibly a count semantics change) and C3 (two optional projection fields with the visibility rule).

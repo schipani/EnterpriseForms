@@ -92,7 +92,7 @@ svg.i.s{width:1rem;height:1rem}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:.375rem 1.25rem;font-size:var(--ui-text-control)}
 .kv dt{color:var(--ui-muted-text);font-weight:500} .kv dd{margin:0}
 /* ---- tabs ---- */
-.tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--ui-hairline);margin:1.25rem 0 1.25rem;overflow-x:auto}
+.tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--ui-hairline);margin:1.25rem 0 1.25rem;overflow-x:auto;scrollbar-width:none}.phone .tabs{scrollbar-width:thin;mask-image:linear-gradient(90deg,#000 92%,transparent)}
 .tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:.625rem .75rem;font:inherit;font-size:var(--ui-text-control);font-weight:500;color:var(--ui-muted-text);cursor:pointer;display:inline-flex;gap:.5rem;align-items:center;white-space:nowrap}
 .tab[aria-selected=true]{color:var(--ui-body-text);border-bottom-color:var(--ui-primary-bg);font-weight:600}
 .tab .count{font-size:var(--ui-text-help);background:var(--ui-page);border:1px solid var(--ui-border);border-radius:999px;padding:0 .4rem}
