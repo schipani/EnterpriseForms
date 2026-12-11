@@ -6,13 +6,15 @@ Status: proposal. Nothing starts until the owner approves `04-requirements.md` a
 
 | Phase | Scope (requirement IDs) | Class | Exit gate |
 |---|---|---|---|
-| **P0 Foundation** | A1 tokens, A2 PageHeader, A3 Section/Card variants, A4 (Toolbar, FilterBar, RowList, Pager, LinkButton, IconButton, SecurityBadge, Disclosure, InfoPopover, Skeleton, KeyValueList), A6 lint/tests, A7 gallery, A8 icons | Frontend only | Gallery shows every component in 3 themes; contrast tests green; axe green; lint rules on; no page changed yet |
-| **P1 Frame adoption** | B1–B3 shell/dashboard/notifications, G1 Organization Settings, G5 Platform Console, G6 sign-in, G7 banners, A5 button hierarchy everywhere, G8 | Visual + Frontend | Every page has one h1 through PageHeader; grouping-only cards gone from the listed areas; screenshots at 320/768/1440 reviewed by the owner |
+| **P0 Foundation** | A1 tokens, A2 PageHeader, A3 Section/Card variants, A4 (Toolbar, FilterBar, RowList, Pager, LinkButton, IconButton, SecurityBadge, Disclosure, InfoPopover, Skeleton, KeyValueList), A6 lint/tests, A7 gallery, A8 icons | Frontend only | Gallery shows every component in 3 themes; contrast tests green; axe green; lint rules on; no page changed yet; Dashboard screenshot baseline captured and unchanged after the token additions |
+| **P1 Frame adoption** | B1, B3 shell and notifications (Dashboard untouched, B2), G0 deficiency assessment, G1 Organization Settings sections that do not meet the standard, G5 Platform Console, G6 sign-in, G7 banners, A5 button hierarchy, G8 | Visual + Frontend | Every changed page has one h1 through PageHeader; grouping-only cards gone from the assessed areas; Dashboard screenshots identical before and after; screenshots at 320/768/1440 reviewed by the owner |
 | **P2 Record experience** | C1, C2, C4–C9 (C3 owner name if OD-UX-4 approved), A4 SidePanel + Toast (needed by P3/P5) | Frontend (+ one additive API field) | Record page and edit page accepted by the owner in the browser; Stage B focused tests green; NVDA/VoiceOver pass on the record page |
 | **P3 Activity Log** | D1–D4, D9, D10 frontend; D5, D7 backend/API; D6 if approved | Frontend + API + Backend | Record activity paginates and filters server-side; "changed n fields" names fields; no value in the log; audit contract tests, cursor and permission negative tests green |
 | **P4 Designer sections and field panel** | E1–E4, E6, E7, F1–F8; D8 if OD-UX-2 approved | Frontend (D8 adds one API read) | Designer accepted in the browser; published forms from v1/v2/v3 fixtures still load and render; publish/restore/version tests green; keyboard model documented and tested |
 | **P5 Remaining surfaces** | G2 sharing panel, G3 search, G4 import/export, residual cleanup, removal of deprecated exports | Frontend | ESLint forbids the old patterns repository-wide; PB-14 screenshot set complete; French review of all new strings |
 | **P6 (optional, separate decision)** | E5 explicit `sectionType` (option B) | API + Backend | Only after Thoughts or another specialized section is designed |
+
+Scope rule: modernization is driven by the G0 deficiency assessment; pages that already meet the standard (the Dashboard above all) are not touched.
 
 Order rationale: P0 and P1 are low-risk and make every later screen cheaper. P2 before P3 because the Activity tab lives inside the new record frame. P4 last among the mandatory phases because the designer carries the most state and the largest test surface.
 
@@ -51,21 +53,22 @@ Order rationale: P0 and P1 are low-risk and make every later screen cheaper. P2 
 | R7 | French strings overflow the compact header and toolbar | Medium | Low | fr-CA screenshot runs; wrap rules in the standard |
 | R8 | Visual acceptance drift ("looks different from the mockup") | Medium | Medium | Mockups are the acceptance reference; per-phase owner review in the running app at 1440 and 390 |
 | R9 | Agent usage limits (owner rule) | High | Medium | Two agents max in parallel, one phase at a time |
+| R10 | Shared component or token changes alter the frozen Dashboard (it uses `PageHeader`, `Card`, `KpiTile`, `Pager`, `Charts`, `DashboardSection`) | Medium | High (owner constraint) | Pixel-diff screenshot baseline of the Dashboard captured in P0 and compared in every phase; `Card` and `PageHeader` changes are additive variants with the default path unchanged; any unavoidable change listed in the phase PR for separate approval before implementation |
 
 ## 5. Estimates (implementation, after approval)
 
 | Phase | Best | Expected | Worst | Main driver of the spread |
 |---|---|---|---|---|
 | P0 Foundation | 2 sessions | 3 | 5 | SidePanel/Toast accessibility |
-| P1 Frame adoption | 3 | 5 | 8 | number of pages (about 90 web + 30 console), screenshot review loops |
+| P1 Frame adoption | 2 | 4 | 7 | number of deficient pages after the G0 assessment (Dashboard and already-aligned pages excluded), screenshot review loops |
 | P2 Record experience | 2 | 3 | 5 | toolbar state rules, e2e spec updates |
 | P3 Activity Log | 2 | 3 | 5 | D5/D7 backend tests; D6/D8 if in scope add 1–2 |
 | P4 Designer | 3 | 5 | 8 | property parity, designer tests, keyboard |
 | P5 Remaining surfaces | 2 | 3 | 5 | sharing panel, import/export wizards |
-| **Total (P0–P5)** | **14 sessions** | **22 sessions** | **36 sessions** | |
+| **Total (P0–P5)** | **13 sessions** | **21 sessions** | **35 sessions** | |
 | P6 option B (separate) | 1 | 2 | 3 | backend reader/validator + fixtures |
 
-Calendar: at the current cadence (owner review between phases) expected is roughly five to six weeks; best four; worst nine.
+Calendar: at the current cadence (owner review between phases) expected is roughly five weeks; best four; worst nine.
 
 ## 6. Browser acceptance and accessibility criteria (every phase)
 
@@ -81,5 +84,6 @@ Each phase closes only when all of the following are recorded in the phase PR wi
 8. **Branding**: default theme and one sample organization theme render; invalid pairs are refused as today.
 9. **Regression**: feature unit tests, contract tests, focused Stage B classes for touched features (never full Stage B without release authorization), relevant Playwright specs.
 10. **Owner visual acceptance** in the running dev stack, compared against the corresponding mockup.
+11. **Dashboard regression**: pixel-diff screenshots of the Dashboard (320/768/1440, light and dark, each role variant) identical to the P0 baseline; its unit and Playwright tests green. Any difference blocks the phase until the owner separately approves it.
 
 Phase-specific additions: P2 states (draft, submitted, archived, PIN-locked, shared view, no-access) each screenshot-reviewed; P3 permission negatives (reader without complete projection sees no field names or values; cursor from another organization rejected); P4 published forms from v1–v3 fixtures load, publish, restore and version compare unchanged; keyboard reorder of sections announced.

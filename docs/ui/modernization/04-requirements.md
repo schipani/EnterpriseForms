@@ -17,12 +17,12 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | A7 | Gallery PG-069 shows every shared component in default, sample-branded and dark themes; remains internal/dev-only | Frontend | gallery | S |
 | A8 | Move the 7 direct `lucide-react` imports in Documents into `actionIcons`/`fileTypeIcons` without changing the glyphs | Frontend | packages/ui, documents | S |
 
-## B. Application shell, dashboard, navigation
+## B. Application shell and navigation (Dashboard excluded)
 
 | ID | Requirement | Class | Owner | Pri |
 |---|---|---|---|---|
 | B1 | Keep the seven navigation links, capability gating, overflow menu and logo slot; restyle only through tokens | Visual | app shell | M |
-| B2 | Dashboard: KPI strip instead of KPI cards; widgets as `Section` with per-widget refresh (PB-07 cards unchanged); chart table view behind a disclosure | Visual + Frontend | dashboard | S |
+| B2 | **Dashboard excluded** (owner decision 2026-12-11): no redesign or restructuring; layout, components, typography, spacing, widgets, interactions and functionality preserved. Shared component and token work must not alter its appearance or behaviour; any unavoidable change is identified in the phase PR and separately approved before implementation. Dashboard regression tests (screenshots 320/768/1440, light and dark; existing unit and Playwright tests) run every phase | — | dashboard (frozen) | M |
 | B3 | Notifications page and bell menu adopt `RowList`; unread count badge unchanged | Visual | app shell, notifications | S |
 
 ## C. Record experience
@@ -80,11 +80,12 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | F7 | Catalogue Edit dialogue reduced to catalogue name/description, lifecycle, concept (no duplicate validation/security tabs) | Frontend | form-designer | S |
 | F8 | Panel is a bottom sheet below 900 px; Esc closes; focus returns to the tile; keyboard model surfaced (help popover on the canvas) | Frontend | form-designer | M |
 
-## G. Rest of the application (same patterns)
+## G. Rest of the application (deficiency-driven; pages already meeting the standard are preserved)
 
 | ID | Requirement | Class | Owner | Pri |
 |---|---|---|---|---|
-| G1 | Organization Settings: every section adopts the Countries frame (header, filter row, `RowList`/`DataTable`, `Pager`); nested cards removed; side navigation unchanged | Visual + Frontend | organizations | M |
+| G0 | Each candidate page is assessed against the standard before any change; only identified deficiencies are corrected. Pages that already match the Dashboard and Countries references (Countries and the other BL-UX-02 catalogue sections, the Documents section from PR #141, Security Home, Audit Explorer where already aligned) are preserved. The assessment list is part of each phase PR | — | every feature | M |
+| G1 | Organization Settings: sections that do not yet meet the standard adopt the Countries frame (header, filter row, `RowList`/`DataTable`, `Pager`); nested cards removed; side navigation unchanged | Visual + Frontend | organizations | M |
 | G2 | Sharing: create/edit share in a `SidePanel` with Who/What/Review stepper; sharing list as `RowList`; revoke as destructive confirm | Frontend | sharing | S |
 | G3 | Search and results: filter row + results list; advanced builder behind a disclosure; retained-field notice as info popover | Visual + Frontend | search | S |
 | G4 | Import and Export Centres: wizard steps use `Stepper`, mapping tables use `DataTable`, status as badges, job progress through the existing jobs components | Visual | imports, exports, jobs | S |
@@ -95,7 +96,7 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 
 ## H. Preservation (non-negotiable)
 
-Security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D8, E5), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
+The Dashboard in its entirety (B2); security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D8, E5), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
 
 ## I. Owner decisions requested
 
