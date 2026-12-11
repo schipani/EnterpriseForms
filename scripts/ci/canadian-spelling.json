@@ -179,6 +179,30 @@
     },
     {
       "path": "docs/ui/DOCUMENTS_SECTION_REDESIGN.md"
+    },
+    {
+      "path": "docs/ui/modernization/README.md"
+    },
+    {
+      "path": "docs/ui/modernization/03-visual-design-standard.md"
+    },
+    {
+      "path": "docs/ui/modernization/04-requirements.md"
+    },
+    {
+      "path": "docs/ui/modernization/06-shared-component-architecture.md"
+    },
+    {
+      "path": "docs/ui/modernization/07-implementation-plan.md"
+    },
+    {
+      "path": "docs/ui/modernization/01-ui-inventory.md"
+    },
+    {
+      "path": "docs/ui/modernization/02-designer-record-assessment.md"
+    },
+    {
+      "path": "docs/ui/modernization/05-shared-component-assessment.md"
     }
   ],
   "excludedDirectories": [
