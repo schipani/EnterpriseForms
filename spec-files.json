@@ -1274,8 +1274,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "29ba2911661a281555eb0550b03ad7786481cf45fb2494a6514629cad0051865",
-      "bytes": 6145
+      "sha256": "d6c518f57190de978e089e2ac51649e67e86d438e431ad64f7dd461786af664c",
+      "bytes": 6212
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",
