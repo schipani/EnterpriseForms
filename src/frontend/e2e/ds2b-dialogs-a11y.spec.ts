@@ -22,7 +22,6 @@ const PROTECTED_FILE = "guarded.png";
 const SECURED_FILE = "open.png";
 const WRONG_PIN = "999888";
 /** Failures within the 15 minute window that lock the user out for 15 minutes (BL_DOCSEC_01 proposal 5.4: "5 failures in 15 min"). */
-const LOCKOUT_FAILURES = 5;
 /**
  * Expectation for test 10 (unlocks are session-bound: after sign-out and sign-in the document is locked again). The backend is being
  * investigated for the case where the unlock survives; the expectation is kept strict on purpose, so this test FAILS while a document
@@ -324,12 +323,12 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
   });
 
   test("5 Readmit: a reader locked out by wrong PINs is readmitted through the UI and can unlock again", async ({ browser }) => {
-    // Determinism: the lockout is reached by LOCKOUT_FAILURES wrong PINs (5 failures in the 15 minute window lock that user out of that
-    // document; no waiting). The owner (clerk, who manages the PIN) then readmits that person: "ReadmitDocumentPinUser" resets the user's
-    // counters for the document, which also lifts the window lockout. The reader needs no second person: the owner's command uses the
-    // Testing-environment development step-up checkbox, as in ds2b-document-security.spec.ts. The 10-consecutive-failures block is not
-    // exercised here because it needs the window lockout to pass between attempts.
-    test.setTimeout(300_000);
+    // Determinism: Readmit applies to a person who is BLOCKED (10 consecutive wrong PINs), not merely locked out for the window. The Authority
+    // locks the user out of the document for 15 minutes after 5 wrong PINs in the window (PinLimits.WindowLockout), so the block is reached in
+    // two batches with the lockout allowed to pass in between. This costs about 16 minutes of real time on purpose: no test-only clock or
+    // database writes, and no flakiness from guessing. The owner (clerk, who manages the PIN) then readmits the person through the UI with the
+    // Testing-environment development step-up checkbox, as in ds2b-document-security.spec.ts.
+    test.setTimeout(2_700_000);
     expect(readerSharedOk, "the record was shared with the reader in test 0").toBe(true);
     const w = words("en");
     const reader = await personaSession(browser, "reader");
@@ -337,8 +336,9 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     try {
       await openDocuments(reader.page);
       await lockedRowReady(reader.page, PROTECTED_FILE);
-      let lockedOut = false;
-      for (let attempt = 1; attempt <= LOCKOUT_FAILURES + 1 && !lockedOut; attempt += 1) {
+      let blocked = false;
+      let lockoutsWaited = 0;
+      for (let attempt = 1; attempt <= 14 && !blocked; attempt += 1) {
         if ((await reader.page.getByRole("dialog", { name: w.unlockTitle(PROTECTED_FILE) }).count()) === 0) {
           await rowAction(reader.page, PROTECTED_FILE, w.t("documents.actions.unlock"));
         }
@@ -346,11 +346,20 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
         await dialog.getByLabel(/^PIN/).fill(WRONG_PIN);
         await dialog.getByRole("button", { name: exact(w.t("documents.unlock.submit")) }).click();
         const refused = dialog.getByText(w.t("documents.unlock.failed"));
-        const locked = dialog.getByText(/Too many incorrect PINs/).or(dialog.getByText(w.t("documents.unlock.blockedTitle")));
-        await expect(refused.or(locked).first()).toBeVisible();
-        lockedOut = await locked.first().isVisible();
+        const blockedText = dialog.getByText(w.t("documents.unlock.blockedTitle"));
+        const lockedOut = dialog.getByText(/Too many incorrect PINs/);
+        await expect(refused.or(blockedText).or(lockedOut).first()).toBeVisible();
+        blocked = await blockedText.first().isVisible();
+        if (!blocked && (await lockedOut.first().isVisible()) && lockoutsWaited < 2) {
+          // The window lockout: wait it out (15 minutes plus a margin), then continue towards ten consecutive failures.
+          lockoutsWaited += 1;
+          await closeDialogs(reader.page);
+          await new Promise((resolve) => setTimeout(resolve, 15 * 60_000 + 30_000));
+          await reader.page.reload();
+          await reader.page.getByRole("tab", { name: "Documents" }).click();
+        }
       }
-      expect(lockedOut, `locked out within ${LOCKOUT_FAILURES + 1} wrong PINs`).toBe(true);
+      expect(blocked, "blocked after ten consecutive wrong PINs").toBe(true);
       // Even the right PIN is refused while locked out.
       const lockedDialog = reader.page.getByRole("dialog", { name: w.unlockTitle(PROTECTED_FILE) });
       if (await lockedDialog.count()) {
@@ -410,9 +419,11 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     await signOut(page);
   });
 
-  test("7 Replace on a document in draft shows the new version as not added to the record, with no download", async ({ page }) => {
-    // The wording is owned by the Documents specialist (agreed on PR #140): documents.versionState.Processed becomes
-    // "Not added to the record: it cannot be downloaded" (fr: "Non ajoutée à la fiche : elle ne peut pas être téléchargée"). Asserted as text.
+  test("7 Replace on a document in a draft record commits the new version: v2 Current, v1 Superseded, nothing left uncommitted", async ({ page }) => {
+    // Browser acceptance (2026-12-10) established that a replacement on a draft record is committed by the worker within seconds, so the
+    // "Processed" state (documents.versionState.Processed, now worded "Not added to the record: it cannot be downloaded") is a transient
+    // between processing and commit, not a state that persists. The earlier observation of a stuck state was that transient. This test
+    // asserts the final state; the wording itself is covered by the catalogue checks and the component tests.
     test.setTimeout(240_000);
     const w = words("en");
     await signIn(page, "clerk");
@@ -423,10 +434,10 @@ test.describe.serial("DS-2b dialogs: accessibility, French, Readmit, session, ve
     await rowAction(page, SECURED_FILE, w.t("documents.actions.versions"));
     const history = page.getByRole("dialog", { name: w.historyTitle(SECURED_FILE) });
     await expect(history).toBeVisible({ timeout: 120_000 });
-    const notCommitted = "Not added to the record: it cannot be downloaded";
-    const entry = history.locator("tr, li").filter({ hasText: notCommitted }).first();
-    await expect(entry).toBeVisible({ timeout: 60_000 });
-    await expect(entry.getByRole("button", { name: /^Download v\d+$/ })).toHaveCount(0);
+    const current = history.locator("tr").filter({ hasText: w.t("documents.versionState.Current") }).first();
+    await expect(current).toBeVisible({ timeout: 60_000 });
+    await expect(current.getByRole("link", { name: /^Download v\d+$/ })).toHaveCount(1);
+    await expect(history.getByText("Not added to the record: it cannot be downloaded")).toHaveCount(0);
     await closeDialogs(page);
     await signOut(page);
   });
