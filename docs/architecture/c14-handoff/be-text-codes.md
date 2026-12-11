@@ -265,6 +265,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DOCUMENT_REJECTED` | — | — | The document did not pass scanning | L-BE-TEXT (Documents, Imports) |
 | `DOCUMENT_REPLACE_REQUIRES_OWNER_GRANT` | — | — | Only a share granted directly by the record owner may allow replacing a document | Authority pass-through (AuthorityErrorCodes) |
 | `DOCUMENT_REPLACE_SHARE_AMBIGUOUS` | — | — | More than one share authorizes this replacement; the share it extends must be unique | Authority pass-through (AuthorityErrorCodes) |
+| `DOCUMENT_UNLOCK_LIFETIME_INVALID` | — | — | This unlock duration is not allowed. Choose 5, 15 or 30 minutes | Authority pass-through (BL-DOCSEC-01 DS-2b) |
 | `DOCUMENT_VERSION_DISPOSED_BY_RETENTION` | — | — | This earlier document version was deleted under the organization's retention policy (normally never shown: mapped to `CONTENT_DISPOSED_BY_RETENTION` before it reaches the browser; catalogued with the same text as a fallback) | Authority pass-through, mapped (BL-DOCSEC-01 DS-1) |
 | `DOCUMENT_VERSION_EVIDENCE_UNAVAILABLE` | — | — | The attachment has no verified version evidence yet; it can be shared after the record's next accepted change | Authority pass-through (AuthorityErrorCodes) |
 | `DOCUMENT_VERSION_SUPERSEDED` | — | — | Another version of this document was accepted after this upload was processed; upload it again | L-BE-TEXT (Documents) |
