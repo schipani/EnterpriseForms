@@ -69,7 +69,7 @@ Missing from the public index although referenced by the ESLint rule: `controlSu
 | Change-handler naming | `Select.onValueChange`, `Checkbox/Switch.onCheckedChange`, `ToggleButtonGroup.onValueChange`, `Tabs.onValueChange`, `TextInput.onChange(event)`, `Pager.onPrevious/onNext`. Radix-style is consistent among the Radix wrappers; `TextInput` differs by design. Document it. |
 | Label prop type | `Select.label` string/ReactNode, `Switch.label` string, `ToggleButtonGroup.legend` + `hideLegend`, `Pager.label` (landmark name), `Tabs.label`. Four names for "accessible name". |
 | Accessible description | `Switch.describedBy` + `statusId`, `Checkbox.describedBy`; `Select` has `helpText/note/error` instead. Not uniform. |
-| Size vocabulary | Button `md/sm`, Dialog `default/large`, Tabs `density`, IconButton `md/sm`, hard-coded `h-8`/`h-9`/`h-control`. | <!-- canadian-spelling: allow: Dialog is the component identifier -->
+| Size vocabulary | Button `md/sm`, dialogue (`Dialog`) `default/large`, Tabs `density`, IconButton `md/sm`, hard-coded `h-8`/`h-9`/`h-control`. |
 | Tone vocabulary | `StatusTone` = info/success/warning/danger; `Badge` adds `neutral`; `IconButton.tone` = default/danger; `Button.variant` has `danger`. |
 | `PageHeader` | no `eyebrow`, `icon`, `size`, `id`/focus ref, `as` heading level; bottom margin `mb-4` hard-coded (`Surfaces.tsx:19`). |
 | `Card` | `as` supports section/article/div; heading level fixed at h2 (`Surfaces.tsx:11`); padding fixed `p-5`; no `variant` ("plain", "flat", "outlined"). |
