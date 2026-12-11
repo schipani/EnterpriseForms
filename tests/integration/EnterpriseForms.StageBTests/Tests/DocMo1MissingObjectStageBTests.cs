@@ -27,7 +27,7 @@ public sealed class DocMo1MissingObjectStageBTests(StageBFixture fixture)
         var path = $"/api/v1/form-records/{record:D}/documents/{attachment:D}/download";
         for (var attempt = 0; ; attempt++)
         {
-            var result = await fixture.DownloadAsync(path, s.Token(user));
+            var result = await fixture.DownloadAsync(path, s.Token(user), await StageBFixture.TestingSessionAsync(s, user));
             if (!untilOk || result.Status == HttpStatusCode.OK || attempt >= 30)
             {
                 return (result.Status, result.Body);

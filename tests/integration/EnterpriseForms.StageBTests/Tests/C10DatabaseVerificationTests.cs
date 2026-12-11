@@ -123,7 +123,7 @@ public sealed class C10DatabaseVerificationTests(StageBFixture fixture)
             await s.WaitGateReadyAsync(Settle);
             var parts = before.Split('|');
             Assert.Equal(string.Join('|', long.Parse(parts[0], CultureInfo.InvariantCulture) + 1, 2, long.Parse(parts[2], CultureInfo.InvariantCulture) + 1, 1), State());
-            Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync($"/api/v1/form-records/{record:D}/documents/{attachment:D}/download", s.Token(s.Reader))).Status);
+            Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync($"/api/v1/form-records/{record:D}/documents/{attachment:D}/download", s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status);
         }
         finally
         {

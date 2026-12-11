@@ -74,6 +74,13 @@ public sealed class StageBFixture : IAsyncLifetime
     }
 
     /// <summary>GET raw bytes (document download) and the response headers that matter for the download contract.</summary>
+    // BL-DOCSEC-01 DS-1 (section 5.5): downloads need a live Authority session; Testing honours X-Testing-Session-Digest.
+    public static async Task<string> TestingSessionAsync(StageBScenario scenario, TestUser user)
+    {
+        using var exports = new C12ExportHarness(scenario);
+        return await exports.SessionAsync(user).ConfigureAwait(false);
+    }
+
     public async Task<(System.Net.HttpStatusCode Status, byte[] Body, string? ContentDisposition, string? CacheControl, string? ContentType, string? NoSniff)> DownloadAsync(string path, string token, string? sessionDigest = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);

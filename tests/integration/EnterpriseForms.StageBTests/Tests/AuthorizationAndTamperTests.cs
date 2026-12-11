@@ -104,7 +104,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
         var bytes = StageBScenario.SyntheticBytes(32 * 1024, 9);
         var committed = await s.UploadAsync(s.Clerk, accused, "evidence.bin", "application/octet-stream", bytes);
         var attachmentId = committed.GetProperty("fileAttachmentId").GetGuid();
-        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk))).Status);
 
         // (a) Mutating a typed date value (signature untouched) quarantines the record projection.
         // Candidates are immutable and insert-only: revision 1 and the document-commit revision each hold a date row; all are mutated.
@@ -117,7 +117,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
         Assert.DoesNotContain("2001-01-01", read.Body, StringComparison.Ordinal);
         var children = await s.ChildrenAsync(s.Clerk, accused);
         Assert.NotEqual(HttpStatusCode.OK, children.Status);
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.NotEqual(HttpStatusCode.OK, download.Status);
         Assert.NotEqual(StageBScenario.Sha256Hex(bytes), StageBScenario.Sha256Hex(download.Body));
 
@@ -128,7 +128,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
         // Two rows per attachment by design: the worker's processed row (operation 0) and the user-committed signed copy.
         var versionRows = fixture.Stack.AttackerSql($"UPDATE file_attachment_versions SET ciphertext_sha256 = decode(repeat('ab', 32), 'hex') WHERE file_attachment_id = '{attachment2:D}'; SELECT count(*) FROM file_attachment_versions WHERE file_attachment_id = '{attachment2:D}';").Trim();
         Assert.True(int.Parse(versionRows, System.Globalization.CultureInfo.InvariantCulture) >= 1, versionRows);
-        var tamperedDownload = await fixture.DownloadAsync($"/api/v1/form-records/{second:D}/documents/{attachment2:D}/download", s.Token(s.Clerk));
+        var tamperedDownload = await fixture.DownloadAsync($"/api/v1/form-records/{second:D}/documents/{attachment2:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.True(tamperedDownload.Status is HttpStatusCode.Locked or HttpStatusCode.Conflict or HttpStatusCode.InternalServerError, tamperedDownload.Status.ToString());
         Assert.NotEqual(StageBScenario.Sha256Hex(StageBScenario.SyntheticBytes(16 * 1024, 10)), StageBScenario.Sha256Hex(tamperedDownload.Body));
         var projection2 = await s.ProjectionAsync(s.Clerk, second);

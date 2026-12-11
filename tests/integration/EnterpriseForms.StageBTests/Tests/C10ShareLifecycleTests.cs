@@ -204,12 +204,12 @@ public sealed class C10ShareLifecycleTests(StageBFixture fixture)
         var share = await ShareAsync(s, s.Clerk, record, s.Reader, "Reader", ["given_name"], [Document(attachment)], ValidExpiry);
         await s.WaitProjectionAsync(s.Reader, record, Settle);
         var expiresOn = MoveExpirySoon(share);
-        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status);
 
         await WaitUntilAsync(expiresOn.AddMilliseconds(500));
         Assert.True(ShareResourceState(share) == "Active", "convergence ran before the access checks; rerun (the loop runs every 30 s)");
         Assert.True(Denied(await s.ProjectionAsync(s.Reader, record)));
-        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status);
         var listed = await fixture.Api.GetAsync("/api/v1/form-records?pageSize=50", s.Token(s.Reader));
         Assert.True(listed.IsSuccess, listed.Body);
         Assert.DoesNotContain(listed.Root.GetProperty("items").EnumerateArray(), i => i.GetProperty("formRecordId").GetGuid() == record);
@@ -375,7 +375,7 @@ public sealed class C10ShareLifecycleTests(StageBFixture fixture)
             var attachment = (await s.UploadAsync(s.Clerk, record, "c10-doc.txt", "text/plain", v1)).GetProperty("fileAttachmentId").GetGuid();
             var share = await ShareAsync(s, s.Clerk, record, s.Reader, "Contributor", [], [Document(attachment, replace: true)]);
             await s.WaitProjectionAsync(s.Reader, record, Settle);
-            var first = await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader));
+            var first = await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader));
             Assert.Equal((HttpStatusCode.OK, StageBScenario.Sha256Hex(v1)), (first.Status, StageBScenario.Sha256Hex(first.Body)));
             var revision = await ShareRevisionAsync(s, record, share);
 
@@ -395,12 +395,12 @@ public sealed class C10ShareLifecycleTests(StageBFixture fixture)
             Assert.Equal(1, JournalEvents("ShareDocumentBoundaryExtended", record));
             var stale = await UpdateShareAsync(s, s.Clerk, record, share, revision, "Contributor", [], documents: [Document(attachment, replace: true)]);
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.Status);
-            var second = await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader));
+            var second = await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader));
             Assert.Equal(StageBScenario.Sha256Hex(v2), StageBScenario.Sha256Hex(second.Body));
 
             // The owner's next version lies outside the boundary: neither visible nor replaceable through the share.
             await s.UploadAsync(s.Clerk, record, "c10-doc-v3.txt", "text/plain", StageBScenario.SyntheticBytes(2048, 13), replacesFileAttachmentId: attachment);
-            Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader))).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status);
             // Admission refuses it at begin: the current version is no longer one the Authority lists as replaceable for the recipient.
             var outside = await fixture.Api.PostAsync("/api/v1/upload-sessions", s.Token(s.Reader), new { formRecordId = record, fieldDefinitionId = s.AccusedFields["case_documents"], originalFileName = "c10-doc-v4.txt", contentType = "text/plain", sizeBytes = 512L, replacesFileAttachmentId = attachment });
             Assert.False(outside.IsSuccess, outside.Body);
@@ -409,7 +409,7 @@ public sealed class C10ShareLifecycleTests(StageBFixture fixture)
 
             // Live re-check: a revoked recipient's next download is refused.
             await RevokeAsync(s, s.Clerk, record, share);
-            Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader))).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(DownloadPath(record, attachment), s.Token(s.Reader), await StageBFixture.TestingSessionAsync(s, s.Reader))).Status);
         }
         finally
         {

@@ -22,7 +22,7 @@ public sealed class BrandingTests(StageBFixture fixture)
         Assert.True(uploaded.IsSuccess, uploaded.Body);
         Assert.True(uploaded.Root.GetProperty("hasLogo").GetBoolean());
 
-        var served = await fixture.DownloadAsync("/api/v1/organization/branding/logo", s.Token(s.Clerk));
+        var served = await fixture.DownloadAsync("/api/v1/organization/branding/logo", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, served.Status);
         Assert.Equal(OnePixelPng, served.Body);
 

@@ -142,7 +142,7 @@ public sealed class FieldEditTests(StageBFixture fixture)
         Assert.Equal(firstAttachment, listed.GetProperty("fileAttachmentId").GetGuid());
         Assert.Equal(documentsId, listed.GetProperty("fieldDefinitionId").GetGuid());
         Assert.True(listed.GetProperty("inAcceptedManifest").GetBoolean());
-        var download = await fixture.DownloadAsync($"/api/v1/form-records/{record:D}/documents/{firstAttachment:D}/download", s.Token(s.Clerk));
+        var download = await fixture.DownloadAsync($"/api/v1/form-records/{record:D}/documents/{firstAttachment:D}/download", s.Token(s.Clerk), await StageBFixture.TestingSessionAsync(s, s.Clerk));
         Assert.Equal(HttpStatusCode.OK, download.Status);
         Assert.Equal(StageBScenario.Sha256Hex(original), StageBScenario.Sha256Hex(download.Body));
 
