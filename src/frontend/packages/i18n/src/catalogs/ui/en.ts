@@ -25,7 +25,7 @@ export const en = {
   "ui.pager.showingOpen": "Showing {first}–{last}",
   "ui.pager.pageOpen": "Page {page}",
   "ui.pager.pageSize": "Rows per page",
-  "ui.section.actions": "{title} actions",
+  "ui.section.actions": "Actions for {title}",
   "ui.filterBar.label": "Filters",
   "ui.filterBar.clear": "Clear filters",
   "ui.filterBar.cleared": "Filters cleared",

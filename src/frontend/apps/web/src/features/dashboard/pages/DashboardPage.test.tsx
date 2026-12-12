@@ -99,8 +99,8 @@ describe("DashboardPage", () => {
     expect(screen.getAllByRole("button", { name: /^Refresh / })).toHaveLength(names.length);
     expect(screen.queryByRole("button", { name: /refresh all/i })).not.toBeInTheDocument();
     // Placed with the widget's own actions.
-    expect(within(within(screen.getByRole("region", { name: "Upload activity" })).getByRole("group", { name: "Upload activity actions" })).getByRole("button", { name: "Refresh Upload activity" })).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Summary actions" })).getByRole("button", { name: "Refresh Summary" })).toBeInTheDocument();
+    expect(within(within(screen.getByRole("region", { name: "Upload activity" })).getByRole("group", { name: "Actions for Upload activity" })).getByRole("button", { name: "Refresh Upload activity" })).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Actions for Summary" })).getByRole("button", { name: "Refresh Summary" })).toBeInTheDocument();
   });
 
   it("refreshing a list section refetches only that section, marks its control unavailable during the fetch and keeps focus on it", async () => {

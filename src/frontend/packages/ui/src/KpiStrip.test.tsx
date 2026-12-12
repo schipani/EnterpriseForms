@@ -30,7 +30,7 @@ describe("KpiStrip", () => {
 
   it("groups caller actions under the strip's name and shows the caller's error and empty nodes without fetching", () => {
     const { rerender } = render(<KpiStrip label="Summary" items={items(2)} describedBy="scope" actions={<button type="button">Refresh summary</button>} error={<p>Some numbers are unavailable.</p>} />);
-    expect(within(screen.getByRole("group", { name: "Summary actions" })).getByRole("button", { name: "Refresh summary" })).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Actions for Summary" })).getByRole("button", { name: "Refresh summary" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Summary" })).toHaveAttribute("aria-describedby", "scope");
     expect(screen.getByText("Some numbers are unavailable.")).toBeInTheDocument();
     rerender(<KpiStrip label="Summary" items={[]} empty={<p>No metrics.</p>} />);

@@ -12,7 +12,7 @@ describe("ChartPanel", () => {
     );
     expect(screen.getByRole("heading", { level: 2, name: "Records by status" })).toHaveClass("text-section", "font-semibold");
     expect(screen.getByText("Top-level records.")).toHaveClass("text-help");
-    expect(within(screen.getByRole("group", { name: "Records by status actions" })).getByRole("button")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Actions for Records by status" })).getByRole("button")).toBeInTheDocument();
     expect(screen.getByText("chart")).toBeInTheDocument();
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
