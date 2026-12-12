@@ -62,7 +62,7 @@ function PoliciesCard({ policies, canManage }: { policies: RetentionPolicyRespon
         items={policies}
         rowKey={(policy) => policy.retentionCategoryName}
         label={t("organizations.retention.policies.title")}
-        emptyState={<EmptyState title={t("organizations.retention.policies.indefinite")} />}
+        emptyState={<EmptyState title={t("organizations.retention.policies.none")} />}
         renderRow={(policy) => <PolicyRow policy={policy} canManage={canManage} label={categoryText(policy.retentionCategoryName)} />}
       />
     </Section>

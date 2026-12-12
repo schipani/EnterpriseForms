@@ -281,7 +281,7 @@ export function ApprovalsPanel({
   const requestData = requestQuery.data;
   return (
     <Section id="approvals" title={text("identity.approvals.title")} summary={text("identity.approvals.lead")}>
-      <Section id="owner-proposals" level={3} title={proposalData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.proposalsHeading"), count: getActiveFormatter().number(Number(proposalData.totalCount)) }) : text("identity.approvals.proposalsHeading")}>
+      <Section id="owner-proposals" level={3} rule={false} title={proposalData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.proposalsHeading"), count: getActiveFormatter().number(Number(proposalData.totalCount)) }) : text("identity.approvals.proposalsHeading")}>
         <Filters list={proposals} idPrefix="proposals" label={text("identity.approvals.proposalFilters")} searchLabel={text("identity.approvals.searchProposals")} options={statusOptions(text, PROPOSAL_STATES)} />
         {proposalQuery.isPending ? <LoadingBlock label={text("identity.approvals.loadingProposals")} /> : null}
         {proposalQuery.isError ? <ErrorPanel error={proposalQuery.error} onRetry={() => void proposalQuery.refetch()} /> : null}
