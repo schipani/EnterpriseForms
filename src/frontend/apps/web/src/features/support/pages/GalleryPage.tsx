@@ -1,6 +1,6 @@
 import { emptyLayout, FormRenderer, type RendererField } from "@enterpriseforms/form-renderer";
 import { applyBranding, resetBranding, setThemePreference, readThemePreference, type ThemePreference } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, Dialog, Disclosure, EmptyState, FilterBar, InfoPopover, KeyValueList, LinkButton, LoadingBlock, OverflowMenu, PageHeader, Pager, ProgressBar, RowList, Section, SecurityBadge, Select, SidePanel, Skeleton, Stepper, StatusMessage, Tabs, TextArea, TextInput, Toolbar, ToastProvider, ToggleButtonGroup, useToast } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, ChartPanel, Checkbox, DataTable, Dialog, Disclosure, DonutChart, EmptyState, FilterBar, IconButton, InfoPopover, KeyValueList, KpiStrip, LinkButton, LoadingBlock, OverflowMenu, PageHeader, Pager, ProgressBar, RowList, Section, SecurityBadge, Select, SidePanel, Skeleton, Stepper, StatusMessage, Tabs, TextArea, TextInput, Toolbar, ToastProvider, ToggleButtonGroup, useToast } from "@enterpriseforms/ui";
 import type { BrandingResponse, FieldSearchCapabilitiesResponse } from "@enterpriseforms/api-client";
 import { useState } from "react";
 import { AdvancedFieldSearch } from "../../search";
@@ -128,7 +128,14 @@ function GalleryContent({ standalone }: { standalone: boolean }) {
   const [pageSize, setPageSize] = useState(25);
   const [step, setStep] = useState(1);
   const [filterText, setFilterText] = useState("");
+  const [kpiState, setKpiState] = useState<"ready" | "loading" | "failed">("ready");
   const toast = useToast();
+  const RefreshIcon = ActionIcons.refresh;
+  const refreshButton = (name: string) => (
+    <IconButton size="sm" label={`Refresh ${name}`} disabled={kpiState === "loading"} onClick={() => { setKpiState("loading"); setTimeout(() => setKpiState("ready"), 800); }}>
+      <RefreshIcon aria-hidden="true" focusable="false" strokeWidth={2} className={`h-4 w-4 shrink-0 ${kpiState === "loading" ? "motion-safe:animate-spin" : ""}`} />
+    </IconButton>
+  );
   return (
     <div className="flex flex-col gap-2">
       <PageHeader
@@ -239,6 +246,33 @@ function GalleryContent({ standalone }: { standalone: boolean }) {
         </div>
         <KeyValueList columns={3} items={[{ term: "Given name", detail: "Avery" }, { term: "Status", detail: <Badge tone="success">Ready</Badge> }, { term: "Notes", detail: "A long value that wraps inside its column without overflowing the page at 320 pixels." }]} />
         <ProgressBar label="warrant.pdf" value={62} />
+      </Section>
+
+      <Section title="KPI strip and chart panel (P1 extensions)" summary="Open strip: two cells per row on a phone, four on a tablet, one row on a desktop; a short last row is shared. The panel is a heading, an actions slot and a body frame around the existing charts.">
+        <ToggleButtonGroup legend="Sample state" value={kpiState} onValueChange={setKpiState} options={[{ value: "ready", label: "Ready" }, { value: "loading", label: "Loading" }, { value: "failed", label: "Failed" }]} />
+        <KpiStrip
+          label="Sample summary"
+          actions={refreshButton("sample summary")}
+          items={[
+            { key: "records", label: "Accessible records", value: "128", detail: "Top-level records", loading: kpiState === "loading", failed: kpiState === "failed" },
+            { key: "draft", label: "Draft", value: "12", loading: kpiState === "loading", failed: kpiState === "failed" },
+            { key: "submitted", label: "Submitted", value: "116", loading: kpiState === "loading", failed: kpiState === "failed" },
+            { key: "forms", label: "Permitted forms", value: "6", detail: "Published, you can create records" },
+            { key: "activity", label: "Your activity", value: "43", detail: "Last 30 days" },
+            { key: "uploads", label: "Uploads", value: "9", detail: "Last 30 days" },
+            { key: "failed", label: "Failed uploads", value: "1", detail: "Last 30 days", failed: kpiState === "failed" },
+          ]}
+        />
+        <KpiStrip label="Four metrics" items={[{ key: "a", label: "Open", value: "3" }, { key: "b", label: "Investigating", value: "1" }, { key: "c", label: "Resolved", value: "40" }, { key: "d", label: "False positives", value: "2" }]} />
+        <KpiStrip label="Empty strip" items={[]} empty={<EmptyState title="No metrics">Nothing to summarize yet.</EmptyState>} />
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
+          <ChartPanel title="Records by status" summary="Sample data." actions={refreshButton("Records by status chart")} loading={kpiState === "loading"} loadingLabel="Loading records by status" error={kpiState === "failed" ? <StatusMessage tone="danger">The request failed. Use the refresh control to try again.</StatusMessage> : undefined}>
+            <DonutChart title="Records by status" totalLabel="records" slices={[{ key: "d", label: "Draft", value: 12, color: "chart-1" }, { key: "s", label: "Submitted", value: 116, color: "chart-2" }, { key: "a", label: "Archived", value: 4, color: "chart-3" }]} />
+          </ChartPanel>
+          <ChartPanel title="Panel as a region" level={3} region busy={kpiState === "loading"}>
+            <p className="text-body-copy">A level-3 panel that is a labelled region; `busy` marks a refresh of data that stays visible.</p>
+          </ChartPanel>
+        </div>
       </Section>
 
       <Section title="Loading, skeleton and empty">

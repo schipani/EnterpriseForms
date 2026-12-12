@@ -38,6 +38,8 @@ export { SecurityBadge, type SecurityBadgeKind } from "./SecurityBadge";
 export { SecurityIcons, type SecurityIconComponent } from "./securityIcons";
 export { Disclosure, InfoPopover } from "./Disclosure";
 export { Skeleton } from "./Skeleton";
+export { KpiStrip, kpiStripLayout, type KpiStripItem, type KpiStripProps } from "./KpiStrip";
+export { ChartPanel, type ChartPanelProps } from "./ChartPanel";
 export { KeyValueList, type KeyValueItem } from "./KeyValueList";
 export { SidePanel, type SidePanelProps } from "./SidePanel";
 export { ToastProvider, useToast, type ToastOptions, type ToastTone } from "./Toast";

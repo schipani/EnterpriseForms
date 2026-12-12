@@ -15,6 +15,7 @@ export const en = {
   "ui.status.danger": "Error",
   "ui.kpi.loading": "{label}: loading",
   "ui.kpi.unavailable": "Unavailable",
+  "ui.kpi.loadingAll": "Loading summary",
   "ui.pager.results": "results",
   "ui.pager.none": "No {noun}",
   "ui.pager.showing": "Showing {first}–{last} of {total} {noun}",
