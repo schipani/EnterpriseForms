@@ -41,13 +41,13 @@ test.describe("Dashboard", () => {
     await expect(page.getByRole("heading", { name: "Security monitoring" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Security incidents" })).toHaveCount(0);
 
-    // Unified geometry: 40px inputs with an 8px radius, 12px panels.
+    // Unified geometry: 40px inputs with an 8px radius (the P1 redesign made dashboard sections open, hairline-separated regions, so no panel radius).
     const geometry = await page.getByRole("region", { name: "Upload activity", exact: true }).evaluate((region) => {
       const input = region.querySelector("input")!;
       const trigger = region.querySelector("button[role='combobox']")!;
-      return { inputHeight: input.getBoundingClientRect().height, inputRadius: getComputedStyle(input).borderTopLeftRadius, triggerRadius: getComputedStyle(trigger).borderTopLeftRadius, panelRadius: getComputedStyle(region).borderTopLeftRadius };
+      return { inputHeight: input.getBoundingClientRect().height, inputRadius: getComputedStyle(input).borderTopLeftRadius, triggerRadius: getComputedStyle(trigger).borderTopLeftRadius };
     });
-    expect(geometry).toEqual({ inputHeight: 40, inputRadius: "8px", triggerRadius: "8px", panelRadius: "12px" });
+    expect(geometry).toEqual({ inputHeight: 40, inputRadius: "8px", triggerRadius: "8px" });
 
     // A pager per section that has rows, each with its own position text.
     const pagers = page.getByRole("navigation", { name: / pages$/ });

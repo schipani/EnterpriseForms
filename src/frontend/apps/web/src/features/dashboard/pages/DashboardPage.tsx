@@ -34,7 +34,7 @@ export function DashboardPage() {
       <div className="flex flex-col gap-6">
         <WelcomeDashboardCard />
         <DashboardAnalytics period={period} />
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 xl:grid-cols-2">
           {session.hasCapability("records.discover") ? <RecordsSection /> : null}
           <UploadsSection />
           <ActivitySection />

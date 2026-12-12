@@ -1,8 +1,10 @@
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Card, ColumnChart, DonutChart, KpiTile, LoadingBlock, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ColumnChart, DonutChart, Skeleton, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { ErrorPanel } from "../../support";
 import { t as text, useText } from "../i18n";
+import { KpiStrip } from "./KpiStrip";
 
 export type DashboardPeriod = 7 | 30 | 90;
 
@@ -20,6 +22,19 @@ export function periodStart(days: DashboardPeriod, now = new Date()): string {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   start.setDate(start.getDate() - (days - 1));
   return start.toISOString();
+}
+
+/**
+ * A chart's heading and body. Deliberately not a labelled region: the upload chart and the upload list share the title
+ * "Upload activity", and only the list is a landmark.
+ */
+function ChartPanel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-4">
+      <h2 className="text-section font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
 }
 
 const count = (value: number | string | undefined) => (value === undefined ? "" : getActiveFormatter().number(value));
@@ -52,19 +67,22 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const u = uploads.data;
 
   return (
-    <section aria-label={t("dashboard.analytics.summary")} className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <KpiTile label={t("dashboard.analytics.accessibleRecords")} value={count(r?.accessibleRecordCount)} detail={r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords")} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.draft")} value={count(r?.draftRecordCount)} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.submitted")} value={count(r?.submittedRecordCount)} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.permittedForms")} value={count(forms.data?.totalCount)} detail={t("dashboard.analytics.permittedFormsDetail")} loading={forms.isPending} failed={forms.isError} />
-        <KpiTile label={t("dashboard.analytics.yourActivity")} value={count(activity.data?.totalCount)} detail={periodLabel} loading={activity.isPending} failed={activity.isError} />
-        <KpiTile label={t("dashboard.analytics.uploads")} value={count(u?.totalUploadCount)} detail={periodLabel} loading={uploads.isPending} failed={uploads.isError} />
-        <KpiTile label={t("dashboard.analytics.failedUploads")} value={count(u?.failedUploadCount)} detail={periodLabel} loading={uploads.isPending} failed={uploads.isError} />
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
-        <Card title={t("dashboard.analytics.recordsByStatus")}>
-          {records.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingRecordsByStatus")} /> : null}
+    <div className="flex flex-col gap-6">
+      <KpiStrip
+        label={t("dashboard.analytics.summary")}
+        items={[
+          { key: "accessible", label: t("dashboard.analytics.accessibleRecords"), value: count(r?.accessibleRecordCount), detail: r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords"), loading: records.isPending, failed: records.isError },
+          { key: "draft", label: t("dashboard.analytics.draft"), value: count(r?.draftRecordCount), loading: records.isPending, failed: records.isError },
+          { key: "submitted", label: t("dashboard.analytics.submitted"), value: count(r?.submittedRecordCount), loading: records.isPending, failed: records.isError },
+          { key: "forms", label: t("dashboard.analytics.permittedForms"), value: count(forms.data?.totalCount), detail: t("dashboard.analytics.permittedFormsDetail"), loading: forms.isPending, failed: forms.isError },
+          { key: "activity", label: t("dashboard.analytics.yourActivity"), value: count(activity.data?.totalCount), detail: periodLabel, loading: activity.isPending, failed: activity.isError },
+          { key: "uploads", label: t("dashboard.analytics.uploads"), value: count(u?.totalUploadCount), detail: periodLabel, loading: uploads.isPending, failed: uploads.isError },
+          { key: "failed", label: t("dashboard.analytics.failedUploads"), value: count(u?.failedUploadCount), detail: periodLabel, loading: uploads.isPending, failed: uploads.isError },
+        ]}
+      />
+      <div className="grid grid-cols-1 gap-x-8 gap-y-6 border-t border-hairline pt-6 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
+        <ChartPanel title={t("dashboard.analytics.recordsByStatus")}>
+          {records.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingRecordsByStatus")} /> : null}
           {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
           {r ? (
             <>
@@ -82,9 +100,9 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
               {Number(r.unavailableRecordCount) > 0 ? <p className="text-help text-muted">{t("dashboard.analytics.unavailableRecords", { count: Number(r.unavailableRecordCount) })}</p> : null}
             </>
           ) : null}
-        </Card>
-        <Card title={t("dashboard.analytics.recordActivity")}>
-          {records.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingRecordActivity")} /> : null}
+        </ChartPanel>
+        <ChartPanel title={t("dashboard.analytics.recordActivity")}>
+          {records.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingRecordActivity")} /> : null}
           {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
           {r ? (
             <ColumnChart
@@ -98,9 +116,9 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
               emptyMessage={t("dashboard.analytics.noRecordActivity")}
             />
           ) : null}
-        </Card>
-        <Card title={t("dashboard.analytics.uploadActivity")} className="lg:col-span-2 2xl:col-span-1">
-          {uploads.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
+        </ChartPanel>
+        <div className="min-w-0 lg:col-span-2 2xl:col-span-1"><ChartPanel title={t("dashboard.analytics.uploadActivity")}>
+          {uploads.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
           {uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : null}
           {u ? (
             <ColumnChart
@@ -117,10 +135,10 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
               emptyMessage={t("dashboard.analytics.noUploadActivity")}
             />
           ) : null}
-        </Card>
+        </ChartPanel></div>
       </div>
       {/* The scope statement by its code (DASHBOARD_RECORD_SCOPE); an unknown or missing code shows the server's English sentence, marked. */}
       {r ? <p className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
-    </section>
+    </div>
   );
 }
