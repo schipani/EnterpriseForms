@@ -1,6 +1,6 @@
 # UX modernization P0: foundation record
 
-Status: implemented on branch `ux/p0-foundation` (draft pull request; not merged; P1 not started). Owner authorization: approval of the proposal revision 4 at commit `15d3792e` on `docs/ux-modernization-proposal` (2026-12-11), with P0 authorized alone.
+Status: implemented and closed out on branch `ux/p0-foundation` (draft pull request #149; not merged; P1 not started; awaiting the owner's acceptance). Closure record: sections 7 to 10. Owner authorization: approval of the proposal revision 4 at commit `15d3792e` on `docs/ux-modernization-proposal` (2026-12-11), with P0 authorized alone.
 
 Authoritative implementation reference: the approved proposal on `docs/ux-modernization-proposal` at `15d3792e`: `docs/ui/modernization/03-visual-design-standard.md` (tokens, typography, actions, containers, lists, panels, enforcement), `04-requirements.md` (A1 to A10, C12), `06-shared-component-architecture.md` (component contracts), `07-implementation-plan.md` section 9 (P0 execution plan) and `08-implementation-readiness.md`. The proposal branch is not merged; this record carries the traceability from each P0 deliverable to those requirement identifiers.
 
@@ -93,11 +93,13 @@ Twenty screenshots (ten pages at 1440 px and 390 px, owner persona, same organiz
 
 An earlier capture showed a shift of a few pixels on every page, caused by the PageHeader adopting the new title and body-copy tokens; the PageHeader was reverted to its pre-P0 classes (decision 4) and the capture repeated.
 
+**Closure finding on the 28 px designer-phone difference.** All 28 differing pixels are one-grey-level changes (for example 133 to 134) on the rounded corners of the Form Designer toolbar buttons, with no layout movement. Cause: run-to-run anti-aliasing noise in the capture harness, not a P0 change. Evidence: (1) the P0 production build, served by `vite preview`, still showed 28 px against the main baseline, which rules out the earlier suspicion that dev-server versus production CSS caused it; (2) a second capture of the unchanged main baseline differs from its own first capture by the same 28 px on the same page; (3) compared with that second baseline capture, the P0 production build has 0 px difference on the designer, so no component, token or class change is involved (Button, radius and border tokens are unchanged in the P0 diff). Nothing needed correcting. Remaining differences against the fresh baseline: 17 of 20 pages pixel-identical; dashboard desktop and phone differ by live activity data (the unchanged main baseline differs from itself between captures: 3 223 px versus 3 151 px tall); record phone is the approved tab-overflow change.
+
 ### 5.4 Accessibility verification
 
 - Automated: axe scans pass on every gallery section at all three widths; keyboard specs cover Tabs arrow keys, Disclosure Enter/Space, InfoPopover Esc, Pager page-size select, RowList selection and FilterBar Clear; component tests cover SidePanel focus return, resize keyboard handling and the unsaved-changes prompt, Toast live region and dismissal, Stepper `aria-current`.
 - Reduced motion, forced colours, dark theme, 200 % text size and sample branding are exercised through the gallery controls.
-- **Manual NVDA pass for SidePanel and Toast: NOT PERFORMED.** NVDA is not installed on the build machine, so this P0 exit requirement remains an outstanding blocker; it is not claimed as passed.
+- **Manual NVDA pass for SidePanel and Toast: NOT PERFORMED.** NVDA is not installed on the build machine. The owner has approved deferring it from a P0 exit requirement to a mandatory acceptance requirement before first production-facing adoption (section 7). It is not claimed as passed.
 
 ### 5.5 Independent review
 
@@ -127,3 +129,101 @@ A separate reviewer agent that did not implement the change reviewed the full di
 Verified by the reviewer: scope limited to tokens, bridges, `packages/ui`, catalogues, lint, gallery, documentation and the Documents icon re-point; no dependency, lock file, CLAUDE.md, API, authorization or transport change; backward compatibility of PageHeader, Pager, DescriptionList, Card, OverflowMenu and the shell-level ToastProvider; tokens additive; gallery excluded from the production bundle; `en` / `fr` parity; localStorage holds only panel width and collapsed state.
 
 After the fixes: targeted tests 81 passed, full suite re-run (section 5.1), lint 0 errors / 874 warnings, typecheck clean, gallery matrix 48 passed.
+
+## 7. Owner-approved deferral of the manual NVDA verification
+
+Decision (owner, 2026-12-11, in reply to the P0 completion report): the manual NVDA verification of SidePanel and Toast is deferred from a P0 exit requirement to a **mandatory acceptance requirement before their first production-facing adoption**.
+
+- Status of the verification: **not performed, not passed, not complete.** Nothing in this record, the pull request or any later report may describe it as passed until the owner or a named tester records the result of the script in section 8.
+- Component under test, first adoption (Revision 4 plan): Toast is first used by G7 (post-action success messages) in P1, so the Toast part of the script gates G7. SidePanel is first used for sharing entry in P2 or by the designer and sharing panels in P4 and P5, so the SidePanel part gates that adoption. The VoiceOver pass remains a separate item for when a Mac is available.
+- What exists today instead: component tests for roles, names, focus return, live-region content and keyboard resizing, and axe scans of the gallery at 320, 768 and 1440 px. These do not replace a screen-reader pass.
+- Production-facing surface today: `ToastProvider` is mounted once in the application shell, so every signed-in page contains one empty `role="status"` region named "Notifications". No feature calls `useToast` yet, so nothing is announced. The owner can decide whether to keep the mount (recommended, so G7 needs no shell change) or to move it to the first adopting PR.
+- Result template: record the date, tester, NVDA version, browser and pass or fail per step in this section; do not edit the script.
+
+## 8. Manual NVDA test script (Windows)
+
+Setup: NVDA (current release) with Firefox or Chrome. From `src/frontend` run `npm run dev -w apps/web -- --host 127.0.0.1 --port 5198 --strictPort` and open `http://127.0.0.1:5198/gallery.html` (standalone gallery, no sign-in, synthetic data). Use the default NVDA speech settings. Find the controls with Tab or with NVDA browse mode (`B` for buttons); Esc must not be consumed by NVDA, so use focus mode where noted.
+
+**Toast** (section "Dialogue, side panel, toast and overflow menu", buttons "Info toast" and, in the page header, "Show a toast")
+
+| Step | Action | Expected |
+|---|---|---|
+| T1 | Focus "Show a toast" and press Enter | NVDA announces the toast text ("Saved. This toast is synthetic.") without moving focus; focus stays on the button |
+| T2 | Press Enter again twice quickly | Only the latest toast is read; no repeated or overlapping announcements |
+| T3 | Press Tab until a toast is visible, then Tab into it | A "Dismiss" button is reachable and named; the toast does not disappear while focus is inside it |
+| T4 | Activate "Dismiss" with Enter | Toast closes; focus returns to a sensible control (not lost to the page start) |
+| T5 | Show a toast and wait about 8 seconds without interacting | Toast disappears on its own; nothing is announced on removal |
+| T6 | In browse mode, search for the "Notifications" region | It exists, is named, and is empty when no toast is showing |
+| T7 | Turn on "Reduce motion" in Windows (Settings, Accessibility, Visual effects, Animation effects off) and repeat T1 | Toast appears without animation and is announced the same way |
+
+**SidePanel** (button "Open side panel")
+
+| Step | Action | Expected |
+|---|---|---|
+| S1 | Activate "Open side panel" | NVDA announces a dialogue named "Sample panel" with its description ("Collapsible and resizable."); focus moves into the panel |
+| S2 | Press Tab repeatedly | Focus visits Close, Collapse, the resize handle, then the footer "Done" button; it can also leave the panel (non-modal), and Shift+Tab returns |
+| S3 | Focus the resize handle | NVDA announces "Resize panel" (or the localized name), separator, vertical, with a width value and the hint |
+| S4 | Press Left Arrow, then Right Arrow, then Home and End | The announced value changes with each press (Left widens, Right narrows, Home and End jump to the limits) and never goes below the minimum |
+| S5 | Activate "Collapse panel" | The panel shrinks to a rail; NVDA announces the state change; an "Expand panel" button is reachable; the panel content is no longer read |
+| S6 | Activate "Expand panel", then press Esc in the panel | Panel reopens, then Esc closes it and focus returns to "Open side panel" |
+| S7 | Open the panel, activate "Done" | Panel closes; focus returns to "Open side panel" |
+| S8 | Narrow the window below 900 px and reopen the panel | It appears as a bottom sheet; name, description and order of controls are unchanged; no horizontal scrolling |
+
+Record any step that fails, with the NVDA output heard, as a defect against the component before its first adoption. The unsaved-changes prompt of SidePanel is not demonstrated in the gallery; test it at the first adopting page.
+
+## 9. P0 closure record (2026-12-11)
+
+| Item | Result |
+|---|---|
+| Latest `origin/main` | `f3b48712`, unchanged since the P0 branch was created; no commits to integrate |
+| DS-2a PR #139 | Merged on 2026-12-11 as `3addb032`, already contained in `f3b48712`; PR #131 to #133 and #128 to #130 are drafts or documents that do not touch these frontend files |
+| Integration | Branch is 0 behind and 1 ahead of main before closure; no merge or rebase was needed and no conflicts exist |
+| Code commit | `75b51f18`. The closure commit (this record, the manifest digest fix) is the head of the pull request |
+| CI on `75b51f18` | Analyze (actions, csharp, javascript-typescript, python), CodeQL, .NET build and tests, Frontend lint, typecheck, tests, build and client drift, Docker Compose profiles: all passed. "Specifications, manifest and integrity vectors": **failed** |
+| Cause and fix | `scripts/ci/canadian-spelling.json` is pinned by digest in `spec-files.json`, and P0 had registered the new record in it without refreshing the digest. The closure commit updates that one digest, the same step earlier commits take when they edit this file. `scripts/validate-specifications.py --strict` now passes locally. The CI result of the closure commit is recorded in the pull request description |
+| Branch protection | Repository ruleset "main, Level 2 protected branch": required signatures, linear history, pull request required (no approvals required, thread resolution required), strict required status checks: Specifications, .NET, Frontend, Docker Compose. The legacy branch-protection endpoint reports "not protected"; the ruleset is the active control. The pull request stays blocked until all four checks pass on the final head |
+| Re-verification after closure edits | Full `npx vitest run` (242 files, 1 758 tests), typecheck, `npx eslint .` (0 errors, 874 warnings), production build and the 48-test gallery matrix were all re-run on the final code and passed before the closure commit; the closure commit changes only documentation and one manifest digest |
+| Visual regression | Section 5.3: the 28 px difference is capture noise; all other differences are approved changes or live data |
+| Independent review | Completed (section 6): 14 findings, all material resolved, minor items fixed or recorded. The closure changes since the review are documentation, one manifest digest and the removal of the leftover evidence server; they do not alter reviewed code |
+| Housekeeping | `C10ShareExpiryRestoreTests.cs` and `C10ShareNaturalExpiryTests.cs` were confirmed zero-byte and untracked, then deleted from the main checkout; no other file outside the P0 scope was removed. The leftover Vite dev server I started for screenshots was stopped by process id |
+| Remaining blockers | (1) Manual NVDA verification: deferred by the owner, mandatory before first adoption (section 7). (2) Owner acceptance of P0 and explicit authorization of P1. (3) Required checks on the final head. No other open blocker |
+| Merge readiness | Not merged and not to be merged without the owner's instruction. Technically ready once the four required checks pass on the final head and the owner accepts; a pull request is required by the ruleset and a signed squash or merge is the owner's choice |
+
+## 10. Reconciliation of the recommended P1 plan with Revision 4
+
+### 10.1 Correction to the completion report
+
+The P1 plan in the P0 completion report mislabelled the approved lanes and must be disregarded. It assigned the records list and record workspace to L1 and L3, the forms catalogue and designer panels to L2 and L4, and the Platform Console to L6. In Revision 4 (`07-implementation-plan.md` sections 1 and 7): L1 is the record frame (P2), L2 the Activity Log (P3), L3 designer sections and L4 the field panel (both P4), L5 admin pages (P1 and P5), L6 the sharing panel (P5) and L7 the Dashboard (P1). The report also implied redesigning the Countries page and migrating the records list and forms catalogue, which Revision 4 does not do: Countries remains a visual reference, and a page changes only if the G0 deficiency assessment finds a deficiency.
+
+### 10.2 Approved phases (unchanged)
+
+| Phase | Scope (Revision 4) | Lane |
+|---|---|---|
+| P0 Foundation | Tokens, shared components, gallery, lint in warning mode | Done (this record) |
+| P1 Application frame | B1 to B3 shell, Dashboard redesign and notifications; G0 deficiency assessment; G1 Organization Settings sections that do not meet the standard; G5 Platform Console; G6 sign-in; G7 banners and Toast adoption; A5 button hierarchy; G8 shared dialogues, menus and tables, checked by lint | L7 and the P1 part of L5 |
+| P2 Record page | C1 to C12 (C3 with the visibility rule); SidePanel for sharing entry only | L1 |
+| P3 Activity Log | D1 to D4, D8 to D10, D12, D13 frontend; D5, D7, D14 backend; D6 only if approved | L2 |
+| P4 Designer sections and field properties | E1 to E4, E6 to E11, F1 to F12 | L3, then L4 |
+| P5 Remaining deficient pages and shared patterns | G2 sharing panel, G3 search, G4 import and export, residual cleanup, lint to `error`, removal of deprecated exports | L5 remainder, L6 |
+| P6 | E5 explicit `sectionType`, separate authorization | none yet |
+
+### 10.3 Recommended P1 execution (aligned with Revision 4, needs authorization)
+
+1. **Lane L7, Dashboard (B2, B4).** Starts immediately. Original scope only, all functionality and permissions preserved, existing `Charts` axis behaviour kept, no new features. Exit: owner accepts it against mockup 01 in the browser; existing unit and Playwright tests green; screenshots at 320, 768 and 1440 px.
+2. **Lane L5, P1 part.** Step 1, G0 deficiency assessment of the candidate pages (read-only, no code changes), now including the offboarding and security-operations pages because #139 has landed. Step 2, in separate pull requests: B1 shell restyle through tokens, B3 notifications and the bell menu on `RowList`, G1 non-conforming Organization Settings sections, G5 Platform Console and its eight hard-coded colours, G6 sign-in, G7 Toast adoption and removal of non-actionable banners, with A5 and G8 applied only to the pages that change. G4 (import and export wizards) stays in P5 even though lane L5 spans both phases.
+3. **Two lanes at once**, with the lead integrating: L7 and L5 touch disjoint folders (`dashboard` versus the app shell, `notifications`, `organizations`, `identity`, Platform Console), the owner's limit of two concurrent Sonnet agents holds, and the Dashboard lane does not touch the shell files L5 owns.
+4. **Estimate and exit gate** are Revision 4's: 3 / 5 / 8 sessions; every changed page has one `h1` through PageHeader, grouping-only cards gone from the assessed areas, Dashboard accepted by the owner, screenshots reviewed by the owner.
+5. **Phase boundaries.** Revision 4's suggested pairing (L5 with L7, then L1 with L3, then L2 with L4, then L6 with P5 cleanup) spans phases. Each later phase still needs its own explicit authorization, and a cross-phase pairing is possible only when both phases are authorized. P3 stays after P2 because the Activity tab lives in the record frame; L4 does not run with L3 until the designer header and section panel host has merged.
+
+### 10.4 Deviations from Revision 4 and why
+
+| # | Deviation | Reason | Owner decision |
+|---|---|---|---|
+| 1 | SidePanel, Toast, Stepper and OverflowMenu were built in P0, although the Revision 4 phase table lists SidePanel and Toast under P2 | Revision 4 section 9 step 3 and the owner's P0 authorization both place them in P0; the phase table is inconsistent with its own P0 plan | None needed; recorded for traceability |
+| 2 | `Pager` does not yet carry filter-bound cursor state (P0 plan step 2); it keeps `hasPrevious` / `hasNext` | No consuming page exists yet and the cursor contracts live in each feature (Audit Explorer); designing it without a consumer risks a wrong shape | Implement with the first list adoption in P1 or with D5 in P3, whichever comes first |
+| 3 | `EmptyState` was not extended (A4 says "extend") | No deficiency was identified during P0; the gallery shows the existing component | Revisit under G0; extend only for an identified deficiency |
+| 4 | Exit gate says "lint rules on" and "no page changed yet"; P0 ran lint in warning mode and changed Tabs and the shell wrapper | The owner instructed warning mode; C12 tab overflow lives in the shared `Tabs`, and the plan's Toast queue lives in the shell | None; both are intended and documented |
+| 5 | NVDA pass on SidePanel and Toast recorded in P0 (plan step 3) is deferred | Owner-approved on 2026-12-11 (section 7) | Already decided |
+| 6 | Proposed addition: share the G0 assessment with the owner before any P1 page change, even though Revision 4 only says assessment precedes change | The assessment decides which pages P1 touches; a checkpoint avoids work on already-conforming pages | Owner may waive; not required by Revision 4 |
+
+Not changed: phase names and scope, requirement identifiers, lane ownership, the rule that already-conforming pages are not touched, and the Countries page, which stays a visual reference.
