@@ -1223,6 +1223,11 @@
       "bytes": 470486
     },
     {
+      "path": "docs/ui/modernization/10-p2-owner-decisions.md",
+      "sha256": "1130e3939fb6cb25a5d639e3402f60dec86fd38c946f44689e6c98f748e6e059",
+      "bytes": 10132
+    },
+    {
       "path": "docs/ui/my-records-search-1440.png",
       "sha256": "40463ed234d7da60faefc3509ab595fa8278b78a6801c4f14dadc2e03d5e4ac6",
       "bytes": 293432
@@ -1274,8 +1279,8 @@
     },
     {
       "path": "scripts/ci/canadian-spelling.json",
-      "sha256": "5aaedd395892f2ba2ce2a3e970f514c4e4cd3a2f34a17861f8e350abf2b36333",
-      "bytes": 6980
+      "sha256": "c32a0623afa5c2b1a01516abad115fe1d617c17e59f0f294003403be131bb385",
+      "bytes": 7056
     },
     {
       "path": "scripts/ci/check_canadian_spelling.py",

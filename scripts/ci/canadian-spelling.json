@@ -209,6 +209,9 @@
     },
     {
       "path": "docs/ui/modernization/05-shared-component-assessment.md"
+    },
+    {
+      "path": "docs/ui/modernization/10-p2-owner-decisions.md"
     }
   ],
   "excludedDirectories": [
