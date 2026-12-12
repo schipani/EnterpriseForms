@@ -1,6 +1,6 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { languageDirection } from "@enterpriseforms/i18n";
-import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, LoadingBlock, PageHeader, RowActions, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Checkbox, DataTable, LinkButton, LoadingBlock, PageHeader, RowActions, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -8,6 +8,10 @@ import { ARCHIVED_FORM_STATUS, ArchiveFormDialog, RenameFormDialog, useFormLifec
 import { ErrorPanel } from "../../support";
 import { FormName, formNameText, shownTextAttributes, usePreferenceLanguage, type ShownFormText } from "../formName";
 import { useText } from "../i18n";
+
+/** Router targets of the form-scoped routes, spread onto a `LinkButton as={Link}`: each keeps its `to` literal correlated with its `params`. `LinkButton`'s generic `Link` props type `params` as an unresolved router reducer, so the (correct, route-checked-by-`to`) params object is narrowed with `as never`. */
+const designLink = (formDefinitionId: string) => ({ to: "/app/forms/$formDefinitionId/design" as const, params: { formDefinitionId } as never });
+const newRecordLink = (formDefinitionId: string) => ({ to: "/app/forms/$formDefinitionId/records/new" as const, params: { formDefinitionId } as never });
 
 /** PG-012 form catalog: what the authority lets this user design or use. */
 export function FormsPage() {
@@ -40,9 +44,9 @@ export function FormsPage() {
               {t("formCatalog.list.refresh")}
             </Button>
             {designer ? (
-              <Link to="/app/forms/new">
-                <Button>{t("formCatalog.list.newForm")}</Button>
-              </Link>
+              <LinkButton as={Link} to="/app/forms/new" variant="primary">
+                {t("formCatalog.list.newForm")}
+              </LinkButton>
             ) : null}
           </>
         }
@@ -75,12 +79,9 @@ export function FormsPage() {
           {t(archiveDone ? "formCatalog.archived.body" : "formCatalog.unarchived.body")}
         </StatusMessage>
       ) : null}
-      <Card>
-        {designer ? (
-          <div className="mb-3">
-            <Checkbox label={t("formCatalog.list.showArchived")} checked={showArchived} onCheckedChange={(checked) => setShowArchived(checked === true)} helpText={t("formCatalog.list.showArchivedHelp")} />
-          </div>
-        ) : null}
+      {/* P1 (G0 row 17): the list sits on the open page frame; the shared table is the only bordered container. */}
+      <div className="flex min-w-0 flex-col gap-4">
+        {designer ? <Checkbox label={t("formCatalog.list.showArchived")} checked={showArchived} onCheckedChange={(checked) => setShowArchived(checked === true)} helpText={t("formCatalog.list.showArchivedHelp")} /> : null}
         {forms.isPending ? <LoadingBlock label={t("formCatalog.list.loading")} /> : null}
         {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
         {forms.data ? (
@@ -97,7 +98,7 @@ export function FormsPage() {
                 render: (row) => (
                   <span className="inline-flex flex-wrap items-center gap-2">
                     {row.canDesign ? (
-                      <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                      <Link {...designLink(row.formDefinitionId)} className="underline-offset-4 hover:underline">
                         <FormName form={row} />
                       </Link>
                     ) : (
@@ -122,18 +123,15 @@ export function FormsPage() {
                     primary={
                       <>
                         {row.canDesign ? (
-                          <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }}>
-                            <Button size="sm" variant="secondary">
-                              {t("formCatalog.actions.design")}
-                            </Button>
-                          </Link>
+                          <LinkButton as={Link} {...designLink(row.formDefinitionId)} size="sm" variant="secondary">
+                            {t("formCatalog.actions.design")}
+                          </LinkButton>
                         ) : null}
+                        {/* A5: the page's one primary action is "New form"; a row's "New record" is a secondary action. */}
                         {row.canCreateRecord && row.currentVersionNumber !== null ? (
-                          <Link to="/app/forms/$formDefinitionId/records/new" params={{ formDefinitionId: row.formDefinitionId }}>
-                            <Button size="sm" icon={ActionIcons.add}>
-                              {t("formCatalog.actions.newRecord")}
-                            </Button>
-                          </Link>
+                          <LinkButton as={Link} {...newRecordLink(row.formDefinitionId)} size="sm" variant="secondary" icon={ActionIcons.add}>
+                            {t("formCatalog.actions.newRecord")}
+                          </LinkButton>
                         ) : null}
                       </>
                     }
@@ -192,7 +190,7 @@ export function FormsPage() {
             ]}
           />
         ) : null}
-      </Card>
+      </div>
       <ArchiveFormDialog target={archiving} onClose={() => setArchiving(null)} onDone={setArchiveDone} />
       <RenameFormDialog
         target={renaming}

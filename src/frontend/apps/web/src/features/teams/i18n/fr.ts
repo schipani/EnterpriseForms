@@ -27,6 +27,7 @@ export const fr = {
   "teams.directory.loading": "Chargement des équipes",
   "teams.directory.cardTitle": { one: "Équipes ({count})", other: "Équipes ({count})" },
   "teams.directory.source": "Source : {source}.",
+  "teams.directory.sourceDisclosure": "Provenance de cette liste",
   "teams.directory.caption": "Équipes",
   "teams.directory.emptyManage": "Aucune équipe pour l'instant. Créez-en une pour regrouper des personnes pour la propriété et l'accès aux formulaires.",
   "teams.directory.empty": "Aucune équipe pour l'instant.",

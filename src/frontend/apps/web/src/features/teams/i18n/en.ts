@@ -22,6 +22,7 @@ export const en = {
   "teams.directory.loading": "Loading teams",
   "teams.directory.cardTitle": { one: "Teams ({count})", other: "Teams ({count})" },
   "teams.directory.source": "Source: {source}.",
+  "teams.directory.sourceDisclosure": "Where this list comes from",
   "teams.directory.caption": "Teams",
   "teams.directory.emptyManage": "No team yet. Create one to group people for ownership and form access.",
   "teams.directory.empty": "No team yet.",

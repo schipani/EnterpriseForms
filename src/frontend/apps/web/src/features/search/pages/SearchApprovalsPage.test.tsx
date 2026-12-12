@@ -33,6 +33,8 @@ describe("SearchApprovalsPage in the Organization layout", () => {
     capabilities = ["organization.manage"];
     renderPage();
     expect(await screen.findByText("Security administrators only")).toBeInTheDocument();
+    expect(screen.getByText("Approving fields for Advanced Search is done by security administrators.")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull(); // P1 (G7): an empty state, not a banner
     const nav = screen.getByRole("navigation", { name: "Organization" });
     expect(within(nav).queryByRole("link", { name: "Search Approvals" })).not.toBeInTheDocument(); // no item for a permission they do not hold
     expect(organization.searchApprovals).not.toHaveBeenCalled();

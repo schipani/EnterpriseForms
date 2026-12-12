@@ -1,7 +1,7 @@
 import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { FieldSearchAdministrationFormResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, DataTable, LoadingBlock, StatusMessage, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, DataTable, EmptyState, LoadingBlock, Section, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { RecordImportersCard } from "../../imports";
@@ -37,9 +37,8 @@ export function SearchApprovalsPage() {
   if (!allowed) {
     return (
       <OrganizationLayout title={t("search.approvals.title")}>
-        <StatusMessage tone="info" title={t("search.approvals.adminsOnlyTitle")}>
-          {t("search.approvals.adminsOnlyBody")}
-        </StatusMessage>
+        {/* P1 (G0 row 14, G7): a role that cannot approve sees the empty-state presentation, not a banner that asks for nothing. */}
+        <EmptyState title={t("search.approvals.adminsOnlyTitle")}>{t("search.approvals.adminsOnlyBody")}</EmptyState>
       </OrganizationLayout>
     );
   }
@@ -61,7 +60,7 @@ export function SearchApprovalsPage() {
               {t("search.approvals.unavailableBody")}
             </StatusMessage>
           ) : null}
-          <Card title={t("search.approvals.formsTitle", { count: count(administration.data.forms.length) })}>
+          <Section title={t("search.approvals.formsTitle", { count: count(administration.data.forms.length) })}>
             <DataTable
               caption={t("search.approvals.formsCaption")}
               rowKey={(row) => row.formDefinitionId}
@@ -88,7 +87,7 @@ export function SearchApprovalsPage() {
                 },
               ]}
             />
-          </Card>
+          </Section>
           {selected ? <FormApprovals key={selected.formDefinitionId} form={selected} onClose={() => setSelected(null)} /> : null}
         </div>
       ) : null}
@@ -106,7 +105,7 @@ function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormR
   return (
     <section aria-labelledby="search-approvals-form" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="search-approvals-form" className="m-0 text-lg font-semibold">
+        <h2 id="search-approvals-form" className="m-0 text-section font-semibold">
           {withElement(t("search.approvals.formHeading", { form: "{form}", version: formatter.number(Number(form.registeredFormVersionNumber)) }), "form", <FormName name={form.formTitle} />)}
         </h2>
         <Button variant="secondary" size="sm" onClick={onClose}>
@@ -118,12 +117,13 @@ function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormR
       {configuration.data
         ? configuration.data.fields.map((field) => (
             // The field label is the Authority's registered snapshot label (form content), shown as given and bidi-isolated.
-            <Card
+            <Section
               key={field.fieldDefinitionId}
+              level={3}
               title={field.inCurrentVersion === false ? withElement(t("search.field.titleNoLongerInForm", { field: "{field}" }), "field", <bdi dir="auto">{field.fieldLabel}</bdi>) : <bdi dir="auto">{field.fieldLabel}</bdi>}
             >
               <FieldSearchSection formDefinitionId={form.formDefinitionId} fieldDefinitionId={field.fieldDefinitionId} />
-            </Card>
+            </Section>
           ))
         : null}
       <FieldSearchersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} teams={access.data?.availableTeams ?? []} />

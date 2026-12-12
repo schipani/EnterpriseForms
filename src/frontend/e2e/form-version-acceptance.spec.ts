@@ -67,7 +67,7 @@ test.describe.serial("Form version acceptance (C9 M3)", () => {
 
     await signIn(page, "clerk");
     await page.goto("/app/forms");
-    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("button", { name: "New record" }).click();
+    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("link", { name: "New record" }).click();
     await page.getByLabel(/^First name/).fill("Avery");
     await page.getByLabel(/^Last name/).fill("Synthetic");
     await page.getByLabel(/^Phone/).fill("555-0101");
