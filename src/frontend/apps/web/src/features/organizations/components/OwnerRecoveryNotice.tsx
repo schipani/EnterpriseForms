@@ -76,8 +76,8 @@ export function OwnerRecoveryNotice() {
 
   return (
     <Card title={t("organizations.recovery.caseInProgress")} aria-label={t("organizations.recovery.caseInProgress")} className="mb-6">
-      <p className="m-0 text-sm">{t("organizations.recovery.intro")}</p>
-      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+      <p className="m-0 text-body-copy">{t("organizations.recovery.intro")}</p>
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-copy">
         <dt className="text-muted">{t("organizations.recovery.reference")}</dt>
         <dd className="m-0 break-words">{recoveryCase.incidentReference}</dd>
         <dt className="text-muted">{t("organizations.recovery.justification")}</dt>

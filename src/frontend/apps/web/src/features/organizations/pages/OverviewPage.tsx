@@ -1,5 +1,5 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Button, LoadingBlock } from "@enterpriseforms/ui";
+import { LinkButton, LoadingBlock } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
@@ -12,8 +12,11 @@ export const overviewKey = ["organization", "overview"];
 
 /**
  * PG-041 organization overview (Phase C8 M1). The aggregate endpoint returns independently computed parts, so one lagging
- * projection or an unreachable Authority marks a card "Unavailable" instead of failing the page. The data-protection and
- * Security Administrators cards use their own queries. Nothing here shows record content.
+ * projection or an unreachable Authority marks a part "Unavailable" instead of failing the page. The data-protection and
+ * Security Administrators parts use their own queries. Nothing here shows record content.
+ *
+ * UX modernization P1 (G1, G0 row 3): the seven read-only groups are `Section`s with key-value lists on the open frame (headings and
+ * hairlines, no grouping cards); every value, "Open ..." link and permission gate is unchanged.
  */
 export function OverviewPage() {
   const api = useApi();
@@ -26,19 +29,27 @@ export function OverviewPage() {
   const unavailable = (query: { isError: boolean }) => (query.isError ? t("organizations.pages.overview.cardUnreadable") : null);
 
   return (
-    <OrganizationLayout title={t("organizations.pages.overview.title")} lead={t("organizations.pages.overview.lead")} actions={session.hasCapability("organization.manage") ? <Link to="/app/organization/setup"><Button variant="secondary">{t("organizations.setup.title")}</Button></Link> : undefined}>
+    <OrganizationLayout
+      title={t("organizations.pages.overview.title")}
+      lead={t("organizations.pages.overview.lead")}
+      actions={
+        session.hasCapability("organization.manage") ? (
+          <LinkButton as={Link} to="/app/organization/setup" variant="secondary">
+            {t("organizations.setup.title")}
+          </LinkButton>
+        ) : undefined
+      }
+    >
       {allowed ? <OwnerRecoveryNotice /> : null}
       {overview.isPending ? <LoadingBlock label={t("organizations.pages.overview.loading")} /> : null}
       {overview.isError ? <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} /> : null}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {overview.data ? <OverviewAggregateCards overview={overview.data} /> : null}
-        {overview.data ? (
-          <>
-            <DataProtectionOverviewCard policy={policy.data} unavailableReason={unavailable(policy)} />
-            <SecurityAdministratorsOverviewCard roster={roster.data} unavailableReason={unavailable(roster)} />
-          </>
-        ) : null}
-      </div>
+      {overview.data ? (
+        <div className="flex min-w-0 flex-col">
+          <OverviewAggregateCards overview={overview.data} />
+          <DataProtectionOverviewCard policy={policy.data} unavailableReason={unavailable(policy)} />
+          <SecurityAdministratorsOverviewCard roster={roster.data} unavailableReason={unavailable(roster)} />
+        </div>
+      ) : null}
     </OrganizationLayout>
   );
 }
