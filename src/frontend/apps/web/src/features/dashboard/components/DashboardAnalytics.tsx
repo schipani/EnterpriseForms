@@ -1,10 +1,9 @@
 import { useApi } from "@enterpriseforms/app-runtime";
-import { ColumnChart, DonutChart, Skeleton, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ChartPanel, ColumnChart, DonutChart, KpiStrip, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { ErrorPanel } from "../../support";
 import { t as text, useText } from "../i18n";
-import { KpiStrip } from "./KpiStrip";
+import { WidgetRefreshButton } from "./WidgetRefreshButton";
 
 export type DashboardPeriod = 7 | 30 | 90;
 
@@ -24,19 +23,6 @@ export function periodStart(days: DashboardPeriod, now = new Date()): string {
   return start.toISOString();
 }
 
-/**
- * A chart's heading and body. Deliberately not a labelled region: the upload chart and the upload list share the title
- * "Upload activity", and only the list is a landmark.
- */
-function ChartPanel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex min-w-0 flex-col gap-4">
-      <h2 className="text-section font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
 const count = (value: number | string | undefined) => (value === undefined ? "" : getActiveFormatter().number(value));
 
 const bucketLabels = (buckets: ReadonlyArray<{ bucketStartDate: string; bucketDayCount: number | string }>) =>
@@ -47,8 +33,13 @@ const bucketLabels = (buckets: ReadonlyArray<{ bucketStartDate: string; bucketDa
   }));
 
 /**
- * KPI row and charts. Four independent requests (records, uploads, forms, activity): each tile and chart shows its own
- * loading or failure, so one failing source never blanks the others. All numbers are the caller's own authorized data.
+ * KPI strip and charts (shared `KpiStrip` and `ChartPanel`). Four independent requests (records, uploads, forms, activity): each
+ * cell and chart shows its own loading or failure, so one failing source never blanks the others. All numbers are the caller's
+ * own authorized data. Each widget has its own refresh control (owner decision 2026-12-12): the strip refetches its four
+ * queries; a chart panel refetches the one query it draws. The record charts draw the same `record-statistics` query as the
+ * strip's record cells, so refreshing one of them also updates those cells (one cache entry, one request). The chart panels are
+ * deliberately not labelled regions: the upload chart and the upload list share the title "Upload activity", and only the list
+ * is a landmark.
  */
 export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const formatter = useFormatter();
@@ -65,11 +56,15 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const periodInline = t("dashboard.period.inline", { days: formatter.number(period) });
   const r = records.data;
   const u = uploads.data;
+  const summaryQueries = [records, uploads, forms, activity];
+  const refreshLabel = (name: string) => t("dashboard.refresh.widget", { name });
+  const refreshChartLabel = (name: string) => t("dashboard.refresh.chart", { name });
 
   return (
     <div className="flex flex-col gap-6">
       <KpiStrip
         label={t("dashboard.analytics.summary")}
+        actions={<WidgetRefreshButton label={refreshLabel(t("dashboard.analytics.summary"))} fetching={summaryQueries.some((query) => query.isFetching)} onRefresh={() => summaryQueries.forEach((query) => void query.refetch())} />}
         items={[
           { key: "accessible", label: t("dashboard.analytics.accessibleRecords"), value: count(r?.accessibleRecordCount), detail: r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords"), loading: records.isPending, failed: records.isError },
           { key: "draft", label: t("dashboard.analytics.draft"), value: count(r?.draftRecordCount), loading: records.isPending, failed: records.isError },
@@ -81,9 +76,14 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
         ]}
       />
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 border-t border-hairline pt-6 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
-        <ChartPanel title={t("dashboard.analytics.recordsByStatus")}>
-          {records.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingRecordsByStatus")} /> : null}
-          {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
+        <ChartPanel
+          title={t("dashboard.analytics.recordsByStatus")}
+          actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordsByStatus"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
+          loading={records.isPending}
+          loadingLabel={t("dashboard.analytics.loadingRecordsByStatus")}
+          error={records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : undefined}
+          busy={records.isFetching}
+        >
           {r ? (
             <>
               <DonutChart
@@ -101,9 +101,14 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
             </>
           ) : null}
         </ChartPanel>
-        <ChartPanel title={t("dashboard.analytics.recordActivity")}>
-          {records.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingRecordActivity")} /> : null}
-          {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
+        <ChartPanel
+          title={t("dashboard.analytics.recordActivity")}
+          actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordActivity"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
+          loading={records.isPending}
+          loadingLabel={t("dashboard.analytics.loadingRecordActivity")}
+          error={records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : undefined}
+          busy={records.isFetching}
+        >
           {r ? (
             <ColumnChart
               title={t("dashboard.analytics.recordActivityTitle", { period: periodInline })}
@@ -118,9 +123,14 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
           ) : null}
         </ChartPanel>
         <div className="min-w-0 lg:col-span-2 2xl:col-span-1">
-          <ChartPanel title={t("dashboard.analytics.uploadActivity")}>
-            {uploads.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
-            {uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : null}
+          <ChartPanel
+            title={t("dashboard.analytics.uploadActivity")}
+            actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.uploadActivity"))} fetching={uploads.isFetching} onRefresh={() => void uploads.refetch()} />}
+            loading={uploads.isPending}
+            loadingLabel={t("dashboard.analytics.loadingUploadActivity")}
+            error={uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : undefined}
+            busy={uploads.isFetching}
+          >
             {u ? (
               <ColumnChart
                 title={t("dashboard.analytics.uploadsByOutcomeTitle", { period: periodInline })}

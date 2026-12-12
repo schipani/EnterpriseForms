@@ -83,6 +83,9 @@ export function RecordsSection() {
       loading={records.isPending && !invalidSearch}
       error={records.error}
       onRetry={() => void records.refetch()}
+      onRefresh={() => {
+        if (!invalidSearch) void records.refetch();
+      }}
       page={data ? { totalCount: data.totalCount, pageStart: data.pageStart, pageSize: data.pageSize, nextToken: data.continuationToken ?? null, previousToken: data.previousToken ?? null } : undefined}
       itemCount={data?.items.length ?? 0}
       noun={t("dashboard.records.noun")}
@@ -187,6 +190,7 @@ export function UploadsSection() {
       loading={uploads.isPending}
       error={uploads.error}
       onRetry={() => void uploads.refetch()}
+      onRefresh={() => void uploads.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
       noun={t("dashboard.uploads.noun")}
@@ -292,6 +296,7 @@ export function ActivitySection() {
       loading={activity.isPending}
       error={activity.error}
       onRetry={() => void activity.refetch()}
+      onRefresh={() => void activity.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
       noun={t("dashboard.activity.noun")}
@@ -386,6 +391,7 @@ export function FormsSection() {
       loading={forms.isPending}
       error={forms.error}
       onRetry={() => void forms.refetch()}
+      onRefresh={() => void forms.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
       noun={t("dashboard.forms.noun")}

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
+import { WidgetRefreshButton } from "./WidgetRefreshButton";
 
 /** Server page shape shared by every dashboard list (PB-06 opaque cursors). */
 export interface ServerPage {
@@ -43,7 +44,10 @@ export function useCursorRestart(error: unknown, paging: { cursor: string | unde
   }, [code, cursor, setCursor]);
 }
 
-/** One dashboard data section: title, link to the full page, compact filters, loading/error/empty states and a pager. */
+/**
+ * One dashboard data section: title, its own refresh control and link to the full page, compact filters, loading/error/empty
+ * states and a pager. The refresh control (owner decision 2026-12-12) refetches this section's query only.
+ */
 export function DashboardSection({
   id,
   title,
@@ -55,6 +59,7 @@ export function DashboardSection({
   loading,
   error,
   onRetry,
+  onRefresh,
   page,
   itemCount,
   noun,
@@ -72,6 +77,7 @@ export function DashboardSection({
   loading: boolean;
   error: unknown;
   onRetry: () => void;
+  onRefresh: () => void;
   page: ServerPage | undefined;
   itemCount: number;
   noun: string;
@@ -89,11 +95,14 @@ export function DashboardSection({
         title={title}
         summary={description}
         actions={
-          fullPage ? (
-            <Link to={fullPage.to} className="inline-flex min-h-control-compact items-center text-control underline underline-offset-4">
-              {fullPage.label}
-            </Link>
-          ) : undefined
+          <>
+            <WidgetRefreshButton label={t("dashboard.refresh.widget", { name: title })} fetching={busy} onRefresh={onRefresh} />
+            {fullPage ? (
+              <Link to={fullPage.to} className="inline-flex min-h-control-compact items-center text-control underline underline-offset-4">
+                {fullPage.label}
+              </Link>
+            ) : null}
+          </>
         }
       >
         <div role="search" aria-label={t("dashboard.section.filter", { title })} className="flex flex-col gap-2">

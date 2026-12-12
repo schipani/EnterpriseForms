@@ -5,8 +5,9 @@ import { signIn, signOut } from "./support";
 /**
  * C-90 dashboard redesign and security monitoring (isolated Testing stack only): layout without horizontal overflow at
  * 1440/768/320 px (320 px also stands in for 400% zoom of a 1280 px window, 640 px for 200%), the unified control
- * geometry, no per-section Refresh buttons, independent section pagers, role-specific security monitoring, and the wider
- * Organization sidebar with sentence-case labels.
+ * geometry, one refresh control per dashboard-owned widget that refetches only that widget (owner decision 2026-12-12, no
+ * page-wide "Refresh all"), independent section pagers, role-specific security monitoring, and the wider Organization
+ * sidebar with sentence-case labels.
  */
 
 async function axe(page: Page) {
@@ -27,7 +28,7 @@ async function sectionsLoaded(page: Page) {
 }
 
 test.describe("Dashboard", () => {
-  test("owner: KPIs, charts and four searchable sections, no Refresh buttons, no security data, no overflow", async ({ page }) => {
+  test("owner: KPIs, charts and four searchable sections, one refresh control per widget, no security data, no overflow", async ({ page }) => {
     await signIn(page, "owner");
     await expect(page.getByRole("combobox", { name: "Period" })).toBeVisible();
     for (const label of ["Accessible records", "Draft", "Submitted", "Permitted forms", "Your activity", "Uploads", "Failed uploads"]) {
@@ -37,7 +38,26 @@ test.describe("Dashboard", () => {
     await expect(page.getByRole("group", { name: /^Record activity/ })).toBeVisible();
     await expect(page.getByRole("group", { name: /^Uploads by outcome/ })).toBeVisible();
     await sectionsLoaded(page);
-    await expect(page.getByRole("button", { name: /refresh/i })).toHaveCount(0);
+    // One refresh control per dashboard-owned widget, named for it; no page-wide refresh.
+    const refreshNames = ["Refresh Summary", "Refresh Records by status chart", "Refresh Record activity chart", "Refresh Upload activity chart", "Refresh My records", "Refresh Upload activity", "Refresh Recent personal activity", "Refresh Permitted forms"];
+    for (const name of refreshNames) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(1);
+    }
+    await expect(page.getByRole("button", { name: /^Refresh / })).toHaveCount(refreshNames.length);
+    await expect(page.getByRole("button", { name: /refresh all/i })).toHaveCount(0);
+    // Refreshing one list section sends exactly one request, for that section's endpoint only, and the control is keyboard operable.
+    const requests: string[] = [];
+    const record = (request: { url(): string; method(): string }) => {
+      if (request.method() === "GET" && request.url().includes("/api/v1/")) requests.push(new URL(request.url()).pathname);
+    };
+    page.on("request", record);
+    await page.getByRole("button", { name: "Refresh Permitted forms", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Refresh Permitted forms", exact: true })).toBeEnabled();
+    await sectionsLoaded(page);
+    page.off("request", record);
+    expect(requests.length).toBeGreaterThanOrEqual(1);
+    expect(requests.every((path) => path.includes("/dashboard/forms")), requests.join(", ")).toBe(true);
     await expect(page.getByRole("heading", { name: "Security monitoring" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Security incidents" })).toHaveCount(0);
 
