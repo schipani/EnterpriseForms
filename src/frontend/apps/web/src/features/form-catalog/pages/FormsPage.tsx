@@ -9,8 +9,9 @@ import { ErrorPanel } from "../../support";
 import { FormName, formNameText, shownTextAttributes, usePreferenceLanguage, type ShownFormText } from "../formName";
 import { useText } from "../i18n";
 
-/** Router target of a form-scoped route, spread onto a `LinkButton as={Link}` (the `params` travel with the `to`). */
-const formLink = (to: "/app/forms/$formDefinitionId/design" | "/app/forms/$formDefinitionId/records/new", formDefinitionId: string) => ({ to, params: { formDefinitionId } });
+/** Router targets of the form-scoped routes, spread onto a `LinkButton as={Link}`: each keeps its `to` literal correlated with its `params`. `LinkButton`'s generic `Link` props type `params` as an unresolved router reducer, so the (correct, route-checked-by-`to`) params object is narrowed with `as never`. */
+const designLink = (formDefinitionId: string) => ({ to: "/app/forms/$formDefinitionId/design" as const, params: { formDefinitionId } as never });
+const newRecordLink = (formDefinitionId: string) => ({ to: "/app/forms/$formDefinitionId/records/new" as const, params: { formDefinitionId } as never });
 
 /** PG-012 form catalog: what the authority lets this user design or use. */
 export function FormsPage() {
@@ -97,7 +98,7 @@ export function FormsPage() {
                 render: (row) => (
                   <span className="inline-flex flex-wrap items-center gap-2">
                     {row.canDesign ? (
-                      <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                      <Link {...designLink(row.formDefinitionId)} className="underline-offset-4 hover:underline">
                         <FormName form={row} />
                       </Link>
                     ) : (
@@ -122,13 +123,13 @@ export function FormsPage() {
                     primary={
                       <>
                         {row.canDesign ? (
-                          <LinkButton as={Link} {...formLink("/app/forms/$formDefinitionId/design", row.formDefinitionId)} size="sm" variant="secondary">
+                          <LinkButton as={Link} {...designLink(row.formDefinitionId)} size="sm" variant="secondary">
                             {t("formCatalog.actions.design")}
                           </LinkButton>
                         ) : null}
                         {/* A5: the page's one primary action is "New form"; a row's "New record" is a secondary action. */}
                         {row.canCreateRecord && row.currentVersionNumber !== null ? (
-                          <LinkButton as={Link} {...formLink("/app/forms/$formDefinitionId/records/new", row.formDefinitionId)} size="sm" variant="secondary" icon={ActionIcons.add}>
+                          <LinkButton as={Link} {...newRecordLink(row.formDefinitionId)} size="sm" variant="secondary" icon={ActionIcons.add}>
                             {t("formCatalog.actions.newRecord")}
                           </LinkButton>
                         ) : null}
