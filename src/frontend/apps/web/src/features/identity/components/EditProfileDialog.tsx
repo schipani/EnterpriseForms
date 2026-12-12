@@ -64,7 +64,7 @@ export function EditProfileDialog({ member, onClose, onDone }: { member: Organiz
       ) : null}
       {conflict ? (
         <div>
-          <button type="button" className="text-sm underline" onClick={() => void profile.refetch().then(() => save.reset())}>
+          <button type="button" className="text-control underline" onClick={() => void profile.refetch().then(() => save.reset())}>
             {text("identity.profile.reload")}
           </button>
         </div>

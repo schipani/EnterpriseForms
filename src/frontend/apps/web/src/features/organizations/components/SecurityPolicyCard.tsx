@@ -51,12 +51,12 @@ export function SecurityPolicyCard() {
     return <ErrorPanel error={policy.error} onRetry={() => void policy.refetch()} />;
   }
   return (
-    <Card title={<span id="data-protection-policy-heading">{t("organizations.dataProtection.title")}</span>} aria-labelledby="data-protection-policy-heading">
+    <Card variant="form" title={<span id="data-protection-policy-heading">{t("organizations.dataProtection.title")}</span>} aria-labelledby="data-protection-policy-heading">
       <div className="flex flex-wrap gap-2">
         <Badge tone={policy.data.isUnreviewedDefault ? "warning" : "success"}>{policy.data.isUnreviewedDefault ? t("organizations.dataProtection.unreviewed") : t("organizations.dataProtection.reviewedOn", { date: formatter.date(policy.data.policyReviewedOn!) })}</Badge>
         <Badge tone="neutral">{t("organizations.dataProtection.revision", { revision: String(policy.data.securityPolicyRevision) })}</Badge>
       </div>
-      <p className="text-sm text-muted">{t("organizations.dataProtection.intro")}</p>
+      <p className="text-help text-muted">{t("organizations.dataProtection.intro")}</p>
       <Select label={t("organizations.dataProtection.minimum")} value={minimum} disabled={!canManage} options={CLASSIFICATIONS.map((value) => ({ value, label: classificationText(value) }))} onValueChange={setMinimum} helpText={t("organizations.dataProtection.minimumHelp")} />
       <Checkbox label={t("organizations.dataProtection.plaintext")} checked={plaintext} disabled={!canManage} onCheckedChange={(checked) => setPlaintext(checked === true)} helpText={t("organizations.dataProtection.plaintextHelp")} />
       <Checkbox label={t("organizations.dataProtection.downgrade")} checked={downgrade} disabled={!canManage || !plaintext} onCheckedChange={(checked) => setDowngrade(checked === true)} helpText={t("organizations.dataProtection.downgradeHelp")} />

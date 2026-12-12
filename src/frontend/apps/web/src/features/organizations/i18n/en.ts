@@ -266,6 +266,7 @@ export const en = {
   "organizations.language.legend": "Default language",
   "organizations.language.help": "Members who use the organization default see the application in this language: English and French are available, and any other language shows the application in English. Forms appear in this language when they provide it. Values people enter and uploaded documents are never translated.",
   "organizations.language.saved": "Default language saved",
+  "organizations.language.helpLabel": "About the default language",
   "organizations.language.save": "Save default language",
   "organizations.overview.members.sourceFrame": "Member count source: {source}. Security Administrators come from the Authorization Authority. Owner and designer roles are not shown yet (M2).",
   "organizations.overview.code.MEMBER_COUNT_SIGNED_IN_PROJECTION": "business projection (identities that have signed in to this organization)",

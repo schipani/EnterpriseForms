@@ -1,6 +1,6 @@
 import type { OrganizationMemberQuery } from "@enterpriseforms/api-client";
 import { presentError, useApi, usePresence, useSession } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Button, Card, LoadingBlock, Pager, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Button, FilterBar, LoadingBlock, Pager, Section, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { statementText } from "@enterpriseforms/i18n";
 import { useEffect, useState, type ReactNode } from "react";
@@ -20,8 +20,6 @@ export const membersKey = ["organization", "members"];
 export const PEOPLE_PAGE_SIZE = 15;
 
 const RESTART_CODES = new Set(["CURSOR_INVALID", "CURSOR_SCOPE_MISMATCH", "LIST_CHANGED", "AUTHORIZATION_STATE_CHANGED"]);
-
-const filterGrid = "grid items-start gap-x-3 gap-y-2 sm:grid-cols-3";
 
 /**
  * PG-050 people directory (C8 M2). The Authorization Authority's complete roster — every member, enabled or disabled,
@@ -177,61 +175,62 @@ export function PeopleDirectoryPage() {
       {directory.isPending && allowed ? <LoadingBlock label={text("identity.people.loading")} /> : null}
       {directory.isError ? <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} /> : null}
       {data ? (
-        <div className="flex flex-col gap-6">
+        <div className="flex min-w-0 flex-col">
           <ApprovalsPanel
             onApprove={(proposal) => setChange({ kind: "proposal", proposal })}
             operational={!!data.membershipCommandsOperational}
             onCreateNew={(initial) => (setNewRequest(initial), setAdding(true))}
             onDone={setDone}
           />
-          <Card title={text("identity.people.cardTitle", { count: getActiveFormatter().number(Number(data.totalCount)) })}>
-            <p className="m-0 text-sm text-muted">{directoryStatement(data.coverageStatementCode, data.coverageStatement)}</p>
+          <Section id="people-directory" title={text("identity.people.cardTitle", { count: getActiveFormatter().number(Number(data.totalCount)) })} summary={directoryStatement(data.coverageStatementCode, data.coverageStatement)}>
             {!data.rolesAvailable ? (
               <StatusMessage tone="warning" title={text("identity.people.rolesUnavailableTitle")}>
                 {directoryStatement(data.rolesUnavailableReasonCode, data.rolesUnavailableReason)}
               </StatusMessage>
             ) : null}
-            <TextInput label={text("identity.people.searchLabel")} placeholder={text("identity.people.searchPlaceholder")} value={search} autoComplete="off" onChange={(event) => restart(() => setSearch(event.target.value))} />
-            <div className={filterGrid}>
-              <Select
-                label={text("identity.people.roleFilter")}
-                value={role}
-                options={[
-                  { value: "all", label: text("identity.people.allRoles") },
-                  ...(["OrganizationOwner", "Designer", "SecurityAdministrator", "SecurityAuditor"] as const).map((code) => ({ value: code, label: roleLabel(code, "full") })),
-                  { value: "None", label: text("identity.common.noRole") },
-                ]}
-                onValueChange={(value) => restart(() => setRole(value))}
-              />
-              <Select
-                label={text("identity.people.membershipFilter")}
-                value={membership}
-                options={[
-                  { value: "all", label: text("identity.people.membershipAll") },
-                  { value: "Enabled", label: text("identity.people.membershipEnabled") },
-                  { value: "Disabled", label: text("identity.people.membershipDisabled") },
-                ]}
-                onValueChange={(value) => restart(() => setMembership(value))}
-              />
-              <Select
-                label={text("identity.people.signInFilter")}
-                value={signIn}
-                options={[
-                  { value: "all", label: text("identity.people.signInAll") },
-                  { value: "SignedIn", label: text("identity.people.signInSignedIn") },
-                  { value: "NotRecorded", label: text("identity.people.signInNotRecorded") },
-                  { value: "NeverSignedIn", label: text("identity.people.signInNever") },
-                ]}
-                onValueChange={(value) => restart(() => setSignIn(value))}
-              />
-            </div>
-            {filtered ? (
-              <div>
-                <Button size="sm" variant="ghost" onClick={() => restart(() => (setSearch(""), setRole("all"), setSignIn("all"), setMembership("all")))}>
-                  {text("identity.common.clearFilters")}
-                </Button>
-              </div>
-            ) : null}
+            <FilterBar
+              label={text("identity.people.filtersLabel")}
+              search={<TextInput label={text("identity.people.searchLabel")} placeholder={text("identity.people.searchPlaceholder")} value={search} autoComplete="off" onChange={(event) => restart(() => setSearch(event.target.value))} />}
+              filters={[
+                <Select
+                  key="role"
+                  label={text("identity.people.roleFilter")}
+                  value={role}
+                  options={[
+                    { value: "all", label: text("identity.people.allRoles") },
+                    ...(["OrganizationOwner", "Designer", "SecurityAdministrator", "SecurityAuditor"] as const).map((code) => ({ value: code, label: roleLabel(code, "full") })),
+                    { value: "None", label: text("identity.common.noRole") },
+                  ]}
+                  onValueChange={(value) => restart(() => setRole(value))}
+                />,
+                <Select
+                  key="membership"
+                  label={text("identity.people.membershipFilter")}
+                  value={membership}
+                  options={[
+                    { value: "all", label: text("identity.people.membershipAll") },
+                    { value: "Enabled", label: text("identity.people.membershipEnabled") },
+                    { value: "Disabled", label: text("identity.people.membershipDisabled") },
+                  ]}
+                  onValueChange={(value) => restart(() => setMembership(value))}
+                />,
+                <Select
+                  key="signIn"
+                  label={text("identity.people.signInFilter")}
+                  value={signIn}
+                  options={[
+                    { value: "all", label: text("identity.people.signInAll") },
+                    { value: "SignedIn", label: text("identity.people.signInSignedIn") },
+                    { value: "NotRecorded", label: text("identity.people.signInNotRecorded") },
+                    { value: "NeverSignedIn", label: text("identity.people.signInNever") },
+                  ]}
+                  onValueChange={(value) => restart(() => setSignIn(value))}
+                />,
+              ]}
+              {...(filtered
+                ? { onClear: () => restart(() => (setSearch(""), setRole("all"), setSignIn("all"), setMembership("all"))) }
+                : {})}
+            />
             <MemberTable
               members={[...data.members]}
               rolesAvailable={data.rolesAvailable}
@@ -253,8 +252,8 @@ export function PeopleDirectoryPage() {
                 onNext={() => setCursor(data.nextToken ?? undefined)}
               />
             ) : null}
-            <p className="m-0 text-xs text-muted">{directorySource(data.sourceCode, data.source)}</p>
-          </Card>
+            <p className="m-0 text-help text-muted">{directorySource(data.sourceCode, data.source)}</p>
+          </Section>
         </div>
       ) : null}
       <MemberChangeDialog

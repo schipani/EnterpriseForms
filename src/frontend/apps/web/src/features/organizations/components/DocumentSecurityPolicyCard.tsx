@@ -67,12 +67,12 @@ export function DocumentSecurityPolicyCard() {
   };
   const impact = preview.data;
   return (
-    <Card title={<span id="document-security-policy-heading">{t("organizations.documentSecurity.title")}</span>} aria-labelledby="document-security-policy-heading">
+    <Card variant="form" title={<span id="document-security-policy-heading">{t("organizations.documentSecurity.title")}</span>} aria-labelledby="document-security-policy-heading">
       <div className="flex flex-wrap gap-2">
         <Badge tone={policy.data.isDefaultPolicy ? "warning" : "success"}>{policy.data.isDefaultPolicy ? t("organizations.documentSecurity.default") : t("organizations.documentSecurity.configured")}</Badge>
         <Badge tone="neutral">{t("organizations.dataProtection.revision", { revision: String(policy.data.documentSecurityPolicyRevision) })}</Badge>
       </div>
-      <p className="text-sm text-muted">{t("organizations.documentSecurity.intro")}</p>
+      <p className="text-help text-muted">{t("organizations.documentSecurity.intro")}</p>
       <CheckboxGroup
         legend={t("organizations.documentSecurity.permitted")}
         columns={1}
@@ -116,7 +116,7 @@ export function DocumentSecurityPolicyCard() {
               <li>{t("organizations.documentSecurity.impactDocuments", { count: Number(impact.documentsBelowNewMinimum) })}</li>
             </ul>
           )}
-          <p className="text-sm">{t("organizations.documentSecurity.impactNote")}</p>
+          <p className="text-help">{t("organizations.documentSecurity.impactNote")}</p>
         </StatusMessage>
       ) : null}
       {preview.isError ? <ErrorPanel error={preview.error} /> : null}
@@ -134,7 +134,8 @@ export function DocumentSecurityPolicyCard() {
           <Button variant="secondary" busy={preview.isPending} disabled={!valid} onClick={() => preview.mutate()}>
             {t("organizations.documentSecurity.preview")}
           </Button>
-          <Button busy={save.isPending} disabled={!valid || !stepUp} onClick={() => save.mutate()}>
+          {/* A5 (G0 row 8): the page keeps one primary Save (the data-protection floor above); this form's Save is secondary. */}
+          <Button variant="secondary" busy={save.isPending} disabled={!valid || !stepUp} onClick={() => save.mutate()}>
             {t("organizations.documentSecurity.save")}
           </Button>
         </div>

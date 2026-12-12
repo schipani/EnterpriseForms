@@ -108,7 +108,8 @@ function PolicyEditor({ title, intro, idPrefix, requirement, discoveryMode, revi
         <>
           <Checkbox label={t("sharing.stepUp.label")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText={t("sharing.stepUp.helpChallenge")} />
           <div>
-            <Button busy={busy} disabled={!stepUp || unchanged || weakerRequirement || weakerDiscovery} onClick={() => void submit()}>
+            {/* Secondary so the Data protection page keeps one primary action, the data-protection floor Save (UX P1 G1, G0 row 8, A5). */}
+            <Button variant="secondary" busy={busy} disabled={!stepUp || unchanged || weakerRequirement || weakerDiscovery} onClick={() => void submit()}>
               {t("sharing.policy.save")}
             </Button>
           </div>

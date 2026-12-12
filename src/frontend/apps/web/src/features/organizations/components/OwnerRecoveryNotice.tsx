@@ -45,7 +45,8 @@ export function OwnerRecoveryNotice() {
   const recoveryCase = data?.case;
   if (confirmed !== null && !recoveryCase) {
     return (
-      <Card title={t("organizations.recovery.case")} aria-label={t("organizations.recovery.case")} className="mb-6">
+      // A notice panel at the top of the Overview, kept as a bordered card on purpose so the recorded objection stands apart from the page sections (UX P1 G1).
+      <Card variant="plain" title={t("organizations.recovery.case")} aria-label={t("organizations.recovery.case")} className="mb-6">
         <StatusMessage tone="success" title={t("organizations.recovery.objectionRecorded")}>
           {t("organizations.recovery.objectionRecordedWithCase", { reference: confirmed })}
         </StatusMessage>
@@ -75,9 +76,9 @@ export function OwnerRecoveryNotice() {
       : t("organizations.recovery.none");
 
   return (
-    <Card title={t("organizations.recovery.caseInProgress")} aria-label={t("organizations.recovery.caseInProgress")} className="mb-6">
-      <p className="m-0 text-sm">{t("organizations.recovery.intro")}</p>
-      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+    <Card variant="form" title={t("organizations.recovery.caseInProgress")} aria-label={t("organizations.recovery.caseInProgress")} className="mb-6">
+      <p className="m-0 text-body-copy">{t("organizations.recovery.intro")}</p>
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-copy">
         <dt className="text-muted">{t("organizations.recovery.reference")}</dt>
         <dd className="m-0 break-words">{recoveryCase.incidentReference}</dd>
         <dt className="text-muted">{t("organizations.recovery.justification")}</dt>

@@ -1,5 +1,5 @@
 import type { OrganizationOverviewResponse, OrganizationSecurityPolicyResponse, SecurityAdministratorsResponse } from "@enterpriseforms/api-client";
-import { Badge, Card, DescriptionList, StatusMessage, useFormatter } from "@enterpriseforms/ui";
+import { Badge, KeyValueList, LinkButton, Section, StatusMessage, useFormatter, type KeyValueItem } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { has, lookup, useText, type OrganizationsText } from "../i18n";
@@ -10,13 +10,24 @@ import { has, lookup, useText, type OrganizationsText } from "../i18n";
  */
 export type UnavailableReason = { text: string; source: "client" | "server" } | null | undefined;
 
-/** One overview card: title, an "open" link and either its content or its unavailable notice. Data is read when the page opens and again on a page reload. */
+/**
+ * One overview group (G1, G0 row 3): a `Section` on the open frame with its "Open ..." link among the section actions, and either its
+ * content or its unavailable notice. Data is read when the page opens and again on a page reload. The heading keeps its stable id
+ * (`overview-<id>-heading`) and the section is still the region named by it.
+ */
 export function OverviewCard({ id, title, to, openLabel, unavailableReason, children }: { id: string; title: string; to?: string | undefined; openLabel?: string | undefined; unavailableReason?: UnavailableReason; children: ReactNode }) {
   const t = useText();
   return (
-    <Card
-      title={<span id={`overview-${id}-heading`}>{title}</span>}
-      aria-labelledby={`overview-${id}-heading`}
+    <Section
+      id={`overview-${id}`}
+      title={title}
+      actions={
+        to ? (
+          <LinkButton as={Link} to={to} variant="ghost" size="sm">
+            {openLabel ?? t("organizations.overview.open", { title })}
+          </LinkButton>
+        ) : undefined
+      }
     >
       {unavailableReason ? (
         <StatusMessage tone="warning" title={t("organizations.overview.unavailable.title")}>
@@ -25,7 +36,7 @@ export function OverviewCard({ id, title, to, openLabel, unavailableReason, chil
           ) : (
             <>
               {t("organizations.overview.unavailable.generic")}
-              <span className="mt-1 block text-xs" lang="en" dir="ltr">
+              <span className="mt-1 block text-help" lang="en" dir="ltr">
                 {unavailableReason.text}
               </span>
             </>
@@ -34,15 +45,13 @@ export function OverviewCard({ id, title, to, openLabel, unavailableReason, chil
       ) : (
         children
       )}
-      {to ? (
-        <p className="m-0">
-          <Link to={to} className="underline underline-offset-4">
-            {openLabel ?? t("organizations.overview.open", { title })}
-          </Link>
-        </p>
-      ) : null}
-    </Card>
+    </Section>
   );
+}
+
+/** Key-value pairs of one overview group: label-style terms over body-copy details, up to three columns from 640px. */
+function Values({ items }: { items: KeyValueItem[] }) {
+  return <KeyValueList items={items} columns={3} />;
 }
 
 /** An unavailable part by its `unavailableReasonCode` (catalog sentence); a missing or unknown code keeps the server's English reason, marked. */
@@ -88,7 +97,7 @@ export function OverviewAggregateCards({ overview }: { overview: OrganizationOve
   return (
     <>
       <OverviewCard id="organization" title={t("organizations.overview.organization.title")} to={overview.canManageConfiguration ? "/app/organization/branding" : undefined} openLabel={t("organizations.overview.organization.open")} unavailableReason={serverReason(o.status)}>
-        <DescriptionList
+        <Values
           items={[
             { term: t("organizations.overview.organization.displayName"), detail: <bdi dir="auto">{o.organizationDisplayName ?? ""}</bdi> },
             { term: t("organizations.overview.organization.logo"), detail: o.hasLogo ? t("organizations.overview.organization.logoSet") : t("organizations.overview.organization.logoNotSet") },
@@ -97,17 +106,17 @@ export function OverviewAggregateCards({ overview }: { overview: OrganizationOve
         />
       </OverviewCard>
       <OverviewCard id="members" title={t("organizations.overview.members.title")} to="/app/organization/users" openLabel={t("organizations.overview.members.open")} unavailableReason={serverReason(m.status)}>
-        <DescriptionList
+        <Values
           items={[
             { term: t("organizations.overview.members.peopleSeen"), detail: countOrUnavailable(t, number, m.projectedMemberCount) },
             { term: t("organizations.overview.members.securityAdministrators"), detail: countOrUnavailable(t, number, m.securityAdministratorCount) },
           ]}
         />
         {/* The member-count source by its code (`memberCountSourceCode`); a missing or unknown code shows the server's English sentence, marked. */}
-        <p className="m-0 text-sm text-muted">{m.memberCountSourceCode && overviewCodeText(m.memberCountSourceCode) !== undefined ? t("organizations.overview.members.sourceFrame", { source: overviewCodeText(m.memberCountSourceCode)! }) : <span lang="en">{m.memberCountSource}</span>}</p>
+        <p className="m-0 text-help text-muted">{m.memberCountSourceCode && overviewCodeText(m.memberCountSourceCode) !== undefined ? t("organizations.overview.members.sourceFrame", { source: overviewCodeText(m.memberCountSourceCode)! }) : <span lang="en">{m.memberCountSource}</span>}</p>
       </OverviewCard>
       <OverviewCard id="teams" title={t("organizations.overview.teams.title")} to="/app/organization/teams" openLabel={t("organizations.overview.teams.open")} unavailableReason={serverReason(teams.status)}>
-        <DescriptionList items={[{ term: t("organizations.overview.teams.active"), detail: countOrUnavailable(t, number, teams.teamCount) }]} />
+        <Values items={[{ term: t("organizations.overview.teams.active"), detail: countOrUnavailable(t, number, teams.teamCount) }]} />
       </OverviewCard>
       <OverviewCard id="authentication" title={t("organizations.overview.authentication.title")}>
         <div className="flex flex-wrap gap-2">
@@ -116,11 +125,11 @@ export function OverviewAggregateCards({ overview }: { overview: OrganizationOve
         </div>
         {/* The explanation by its code (`statusExplanationCode`), else by the requirement and rollout codes; otherwise the server's English sentence, marked. */}
         {a.statusExplanationCode && overviewCodeText(a.statusExplanationCode) !== undefined ? (
-          <p className="m-0 text-sm text-muted">{overviewCodeText(a.statusExplanationCode)}</p>
+          <p className="m-0 text-help text-muted">{overviewCodeText(a.statusExplanationCode)}</p>
         ) : has(explanationKey) ? (
-          <p className="m-0 text-sm text-muted">{lookup(explanationKey)}</p>
+          <p className="m-0 text-help text-muted">{lookup(explanationKey)}</p>
         ) : (
-          <p className="m-0 text-sm text-muted" lang="en" dir="ltr">
+          <p className="m-0 text-help text-muted" lang="en" dir="ltr">
             {a.statusExplanation}
           </p>
         )}
@@ -140,7 +149,7 @@ export function DataProtectionOverviewCard({ policy, unavailableReason }: { poli
             <Badge tone={policy.isUnreviewedDefault ? "warning" : "success"}>{policy.isUnreviewedDefault ? t("organizations.overview.dataProtection.unreviewed") : t("organizations.overview.dataProtection.reviewed")}</Badge>
             <Badge tone="neutral">{t("organizations.overview.dataProtection.revision", { revision: String(policy.securityPolicyRevision) })}</Badge>
           </div>
-          <DescriptionList
+          <Values
             items={[
               { term: t("organizations.overview.dataProtection.minimum"), detail: classificationText(policy.minimumFieldClassification) },
               { term: t("organizations.overview.dataProtection.plaintext"), detail: policy.plaintextInternalFieldsPermitted ? t("organizations.overview.dataProtection.permitted") : t("organizations.overview.dataProtection.notPermitted") },
@@ -160,9 +169,9 @@ export function SecurityAdministratorsOverviewCard({ roster, unavailableReason }
     <OverviewCard id="security-administrators" title={t("organizations.overview.securityAdministrators.title")} to="/app/organization/security-administrators" openLabel={t("organizations.overview.securityAdministrators.open")} unavailableReason={unavailableReason ? { text: unavailableReason, source: "client" } : null}>
       {roster ? (
         <>
-          <DescriptionList items={[{ term: t("organizations.overview.securityAdministrators.appointed"), detail: formatter.number(roster.administrators.length) }]} />
+          <Values items={[{ term: t("organizations.overview.securityAdministrators.appointed"), detail: formatter.number(roster.administrators.length) }]} />
           {roster.administrators.length === 0 ? <StatusMessage tone="warning" title={t("organizations.overview.securityAdministrators.noneTitle")}>{t("organizations.overview.securityAdministrators.noneBody")}</StatusMessage> : null}
-          <p className="m-0 text-sm text-muted">{roster.canManage ? t("organizations.overview.securityAdministrators.canManage") : t("organizations.overview.securityAdministrators.cannotManage")}</p>
+          <p className="m-0 text-help text-muted">{roster.canManage ? t("organizations.overview.securityAdministrators.canManage") : t("organizations.overview.securityAdministrators.cannotManage")}</p>
         </>
       ) : null}
     </OverviewCard>

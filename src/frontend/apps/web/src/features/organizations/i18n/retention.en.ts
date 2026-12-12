@@ -25,6 +25,7 @@ export const retentionEn = {
   "organizations.retention.policies.category": "Category",
   "organizations.retention.policies.period": "Retention period",
   "organizations.retention.policies.indefinite": "Kept indefinitely",
+  "organizations.retention.policies.none": "No retention periods",
   "organizations.retention.policies.days": "{days} days",
   "organizations.retention.policies.daysLabel": "Days for {category}",
   "organizations.retention.policies.enabledLabel": "Apply a retention period to {category}",

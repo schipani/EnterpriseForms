@@ -27,6 +27,7 @@ export const retentionFr = {
   "organizations.retention.policies.category": "Catégorie",
   "organizations.retention.policies.period": "Délai de conservation",
   "organizations.retention.policies.indefinite": "Conservé indéfiniment",
+  "organizations.retention.policies.none": "Aucune période de conservation",
   "organizations.retention.policies.days": "{days} jours",
   "organizations.retention.policies.daysLabel": "Jours pour {category}",
   "organizations.retention.policies.enabledLabel": "Appliquer un délai de conservation à {category}",

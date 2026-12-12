@@ -64,8 +64,8 @@ export function OrganizationTextSizeCard() {
     return { value: scale, label: scale === DEFAULT_SCALE ? t("organizations.textSize.percentDefault", { percent }) : t("organizations.textSize.percent", { percent }) };
   });
   return (
-    <Card title={<span id="organization-text-size-heading">{t("organizations.textSize.title")}</span>} aria-labelledby="organization-text-size-heading">
-      <p className="text-sm text-muted">{t("organizations.textSize.intro")}</p>
+    <Card variant="form" title={<span id="organization-text-size-heading">{t("organizations.textSize.title")}</span>} aria-labelledby="organization-text-size-heading">
+      <p className="text-help text-muted">{t("organizations.textSize.intro")}</p>
       {canManage ? null : (
         <StatusMessage tone="info" title={t("organizations.textSize.readOnlyTitle")}>
           {t("organizations.textSize.readOnlyBody")}

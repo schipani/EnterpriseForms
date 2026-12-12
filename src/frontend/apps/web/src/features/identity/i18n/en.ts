@@ -91,6 +91,7 @@ export const en = {
   "identity.people.signInNever": "Never signed in",
   "identity.people.pagesLabel": "People pages",
   "identity.people.pagerNoun": "people",
+  "identity.people.filtersLabel": "People filters",
 
   // Member table
   "identity.members.tableLabel": "People",
@@ -263,6 +264,8 @@ export const en = {
   "identity.approvals.headingCount": "{heading} ({count})",
   "identity.approvals.searchProposals": "Search proposals",
   "identity.approvals.searchRequests": "Search requests",
+  "identity.approvals.proposalFilters": "Owner proposal filters",
+  "identity.approvals.requestFilters": "Membership request filters",
   "identity.approvals.searchPlaceholder": "Name, identity or reason",
   "identity.approvals.loadingProposals": "Loading owner proposals",
   "identity.approvals.loadingRequests": "Loading membership requests",

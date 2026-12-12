@@ -96,6 +96,7 @@ export const fr = {
   "identity.people.signInNever": "Jamais connectée",
   "identity.people.pagesLabel": "Pages de Personnes",
   "identity.people.pagerNoun": "personnes",
+  "identity.people.filtersLabel": "Filtres des personnes",
 
   // Member table
   "identity.members.tableLabel": "Personnes",
@@ -282,6 +283,8 @@ export const fr = {
   "identity.approvals.headingCount": "{heading} ({count})",
   "identity.approvals.searchProposals": "Rechercher des propositions",
   "identity.approvals.searchRequests": "Rechercher des demandes",
+  "identity.approvals.proposalFilters": "Filtres des propositions de propriétaire",
+  "identity.approvals.requestFilters": "Filtres des demandes d'appartenance",
   "identity.approvals.searchPlaceholder": "Nom, identité ou motif",
   "identity.approvals.loadingProposals": "Chargement des propositions de propriétaire",
   "identity.approvals.loadingRequests": "Chargement des demandes d'appartenance",
