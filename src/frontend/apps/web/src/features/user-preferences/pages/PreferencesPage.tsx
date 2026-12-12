@@ -1,5 +1,5 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Button, Card, LoadingBlock, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
+import { Button, Card, LoadingBlock, Select, useFormatter, useToast } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -10,11 +10,16 @@ import { useText } from "../i18n";
 
 const SCALES = ["100", "112.5", "125", "150", "175", "200"];
 
-/** Accessible text size: organization default or an explicit percentage, applied immediately through the font-scale token (B-08). */
+/**
+ * Accessible text size: organization default or an explicit percentage, applied immediately through the font-scale token (B-08).
+ * UX modernization P1 (G7): the post-save confirmation is a toast from the app shell's single queue (standard section 11); a failed save
+ * stays in place as an ErrorPanel, because errors never toast.
+ */
 function TextSizeCard() {
   const api = useApi();
   const session = useSession();
   const t = useText();
+  const toast = useToast();
   const formatter = useFormatter();
   const percent = (value: number | string) => t("userPreferences.textSize.percent", { percent: formatter.number(value) });
   const queryClient = useQueryClient();
@@ -27,6 +32,7 @@ function TextSizeCard() {
     mutationFn: () => api.preferences.update({ textScalePreferenceMode: effectiveMode, explicitTextScalePercent: effectiveMode === "Explicit" ? Number(effectiveScale) : null }).then((r) => r.result),
     onSuccess: async (result) => {
       session.applyPreferences(Number(result.effectiveTextScalePercent));
+      toast.show({ tone: "success", text: t("userPreferences.textSize.saved") });
       await queryClient.invalidateQueries({ queryKey: ["preferences"] });
     },
   });
@@ -37,13 +43,12 @@ function TextSizeCard() {
     return <ErrorPanel error={preferences.error} onRetry={() => void preferences.refetch()} />;
   }
   return (
-    <Card title={<span id="text-size-heading">{t("userPreferences.textSize.title")}</span>} aria-labelledby="text-size-heading">
-      <p className="text-sm text-muted">{t("userPreferences.textSize.intro")}</p>
+    <Card variant="form" title={<span id="text-size-heading">{t("userPreferences.textSize.title")}</span>} aria-labelledby="text-size-heading">
+      <p className="text-body-copy text-muted">{t("userPreferences.textSize.intro")}</p>
       <Select label={t("userPreferences.textSize.select")} value={effectiveMode} options={[{ value: "OrganizationDefault", label: t("userPreferences.textSize.useOrganizationDefault", { value: preferences.data.textScalePreferenceMode === "OrganizationDefault" ? percent(preferences.data.effectiveTextScalePercent) : t("userPreferences.textSize.organizationSetting") }) }, { value: "Explicit", label: t("userPreferences.textSize.chooseOwn") }]} onValueChange={setMode} />
       {effectiveMode === "Explicit" ? <Select label={t("userPreferences.textSize.mine")} value={effectiveScale} options={SCALES.map((value) => ({ value, label: percent(value) }))} onValueChange={setScale} /> : null}
-      <p className="text-sm text-muted">{t("userPreferences.textSize.effective", { percent: formatter.number(preferences.data.effectiveTextScalePercent) })}</p>
+      <p className="text-help text-muted">{t("userPreferences.textSize.effective", { percent: formatter.number(preferences.data.effectiveTextScalePercent) })}</p>
       {save.isError ? <ErrorPanel error={save.error} /> : null}
-      {save.isSuccess ? <StatusMessage tone="success" title={t("userPreferences.textSize.saved")} /> : null}
       <div>
         <Button busy={save.isPending} onClick={() => save.mutate()}>
           {t("userPreferences.textSize.save")}
