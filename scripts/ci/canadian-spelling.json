@@ -182,6 +182,9 @@
     },
     {
       "path": "docs/ui/UX_MODERNIZATION_P0_RECORD.md"
+    },
+    {
+      "path": "docs/ui/UX_P1_TOAST_ADOPTION.md"
     }
   ],
   "excludedDirectories": [
