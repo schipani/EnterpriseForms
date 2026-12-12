@@ -35,7 +35,7 @@ test.describe("Dashboard", () => {
       await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
     }
     await expect(page.getByRole("list", { name: "Records by status legend" })).toBeVisible();
-    await expect(page.getByRole("group", { name: /^Record activity/ })).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Record activity, / })).toBeVisible();
     await expect(page.getByRole("group", { name: /^Uploads by outcome/ })).toBeVisible();
     await sectionsLoaded(page);
     // One refresh control per dashboard-owned widget, named for it; no page-wide refresh.
@@ -43,20 +43,23 @@ test.describe("Dashboard", () => {
     for (const name of refreshNames) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCount(1);
     }
-    await expect(page.getByRole("button", { name: /^Refresh / })).toHaveCount(refreshNames.length);
+    // Exactly these eight dashboard-owned controls (the Security summary section, owned by security-operations, keeps its own Refresh).
+    await expect(page.getByRole("button", { name: new RegExp("^(" + refreshNames.join("|") + ")$") })).toHaveCount(refreshNames.length);
     await expect(page.getByRole("button", { name: /refresh all/i })).toHaveCount(0);
     // Refreshing one list section sends exactly one request, for that section's endpoint only, and the control is keyboard operable.
     const requests: string[] = [];
-    const record = (request: { url(): string; method(): string }) => {
-      if (request.method() === "GET" && request.url().includes("/api/v1/")) requests.push(new URL(request.url()).pathname);
-    };
-    page.on("request", record);
-    await page.getByRole("button", { name: "Refresh Permitted forms", exact: true }).focus();
+    const refreshForms = page.getByRole("button", { name: "Refresh Permitted forms", exact: true });
+    await expect(refreshForms).toBeEnabled(); // not mid-fetch, so the key press is not ignored
+    await page.context().route("**/api/v1/**", async (route) => {
+      if (route.request().method() === "GET") requests.push(new URL(route.request().url()).pathname);
+      await route.continue();
+    });
+    await refreshForms.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Refresh Permitted forms", exact: true })).toBeEnabled();
+    await expect.poll(() => requests.length, { timeout: 10000 }).toBeGreaterThanOrEqual(1);
+    await expect(refreshForms).toBeEnabled();
     await sectionsLoaded(page);
-    page.off("request", record);
-    expect(requests.length).toBeGreaterThanOrEqual(1);
+    await page.context().unroute("**/api/v1/**");
     expect(requests.every((path) => path.includes("/dashboard/forms")), requests.join(", ")).toBe(true);
     await expect(page.getByRole("heading", { name: "Security monitoring" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Security incidents" })).toHaveCount(0);
@@ -70,16 +73,17 @@ test.describe("Dashboard", () => {
     });
     expect(geometry).toEqual({ inputHeight: 40, inputRadius: "8px", triggerRadius: "8px", hairlineWidth: "1px", sectionRadius: "0px" });
 
-    // A pager per section that has rows, each with its own position text.
+    // A pager per section that has rows, each with its own position text; a section without rows states so instead (the isolated
+    // stack may hold no data for this persona).
     const pagers = page.getByRole("navigation", { name: / pages$/ });
-    expect(await pagers.count()).toBeGreaterThanOrEqual(1);
+    expect((await pagers.count()) + (await page.getByText(/^No (records|uploads|activity|forms) /).count())).toBeGreaterThanOrEqual(4);
     for (const pager of await pagers.all()) {
       await expect(pager).toContainText(/Page \d+ of \d+/);
       await expect(pager.getByRole("button", { name: "Previous" })).toBeDisabled();
     }
 
     // The chart is reachable and readable by keyboard.
-    await page.getByRole("group", { name: /^Record activity/ }).focus();
+    await page.getByRole("group", { name: /^Record activity, / }).focus();
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("status").filter({ hasText: "Created" })).toBeVisible();
 
@@ -128,7 +132,7 @@ test.describe("Dashboard", () => {
     const denied = await page.request.get("/api/v1/security/incidents");
     expect(denied.status()).toBe(403);
     await page.goto("/app/security/incidents");
-    await expect(page.getByText("Security incidents are available to Security Administrators.")).toBeVisible();
+    await expect(page.getByText(/^Security incidents are available to Security Administrators/)).toBeVisible();
     await signOut(page);
   });
 
@@ -136,7 +140,7 @@ test.describe("Dashboard", () => {
     await signIn(page, "owner");
     await page.goto("/app/organization");
     const nav = page.getByRole("navigation", { name: "Organization" });
-    await expect(nav.getByRole("link")).toHaveText(["Overview", "People", "Teams", "Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies", "Data Protection", "Security Administrators"]);
+    await expect(nav.getByRole("link")).toHaveText(["Overview", "People", "Teams", "Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies", "Data Protection", "Security Administrators", "Passphrase recovery", "Retention and Legal Holds", "Offboarding"]);
     const box = await nav.boundingBox();
     expect(Math.round(box!.width)).toBe(288);
     const link = await nav.getByRole("link", { name: "Security Administrators", exact: true }).boundingBox();
