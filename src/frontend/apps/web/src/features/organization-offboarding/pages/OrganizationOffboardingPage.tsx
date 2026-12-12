@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Checkbox, DataTable, StatusMessage, TextArea, useFormatter, type DataTableColumn } from "@enterpriseforms/ui";
+import { Badge, Button, Checkbox, DataTable, Section, StatusMessage, TextArea, useFormatter, type DataTableColumn } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { OrganizationLayout } from "../../organizations";
@@ -62,16 +62,16 @@ function Receipt({ caseId }: { caseId: string }) {
     { key: "scheduled", header: t("offboarding.receipt.scheduled"), render: (c) => (c.scheduledDeletionOn ? formatter.instant(c.scheduledDeletionOn) : t("offboarding.receipt.notScheduled")) },
     { key: "counts", header: t("offboarding.receipt.counts"), render: (c) => (c.deletedCount === null && c.retainedCount === null ? "—" : `${formatter.number(Number(c.deletedCount ?? 0))} / ${formatter.number(Number(c.retainedCount ?? 0))}`) },
   ];
-  if (receipt.isLoading) return <p className="text-sm">{t("offboarding.receipt.loading")}</p>;
+  if (receipt.isLoading) return <p className="m-0 text-body-copy">{t("offboarding.receipt.loading")}</p>;
   if (receipt.isError) return <ErrorPanel error={receipt.error} onRetry={() => void receipt.refetch()} />;
   const data = receipt.data;
   if (!data) return null;
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-sm">
+      <p className="m-0 text-body-copy">
         {t("offboarding.receipt.fingerprint")}: <code className="break-all">{data.receiptSha256}</code>
       </p>
-      <p className="m-0 text-sm">{t("offboarding.receipt.attestations", { count: formatter.number(data.attestations.length) })}</p>
+      <p className="m-0 text-body-copy">{t("offboarding.receipt.attestations", { count: formatter.number(data.attestations.length) })}</p>
       <DataTable caption={t("offboarding.receipt.title")} columns={columns} rows={data.classes} rowKey={(c) => c.className} />
     </div>
   );
@@ -98,7 +98,7 @@ function CaseDetails({ c }: { c: OrganizationOffboardingCaseResponse }) {
         <Badge tone={tone(c.state)}>{codeText("state", c.state)}</Badge>
         {c.interruptedState ? <Badge tone="neutral">{t("offboarding.status.interrupted", { state: codeText("state", c.interruptedState) })}</Badge> : null}
       </div>
-      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-copy">
         <dt className="text-muted">{t("offboarding.status.nextStage")}</dt>
         <dd className="m-0">{c.nextStage ? codeText("stage", c.nextStage) : t("offboarding.status.noNextStage")}</dd>
         <dt className="text-muted">{t("offboarding.status.requestedBy")}</dt>
@@ -164,7 +164,8 @@ export function OrganizationOffboardingPage() {
   const closed = current !== null && (current.state === "Withdrawn" || current.state === "Cancelled");
   return (
     <OrganizationLayout title={t("offboarding.page.title")} lead={t("offboarding.page.lead")}>
-      <Card
+      {/* P1 (G0 row 15): the stacked grouping cards are sections on the open frame; every workflow step, message and the danger-toned request stay as they were. */}
+      <Section
         title={t("offboarding.status.title")}
         actions={
           <Button variant="secondary" size="sm" busy={status.isFetching} onClick={() => void status.refetch()}>
@@ -173,13 +174,13 @@ export function OrganizationOffboardingPage() {
         }
       >
         <div aria-live="polite">{confirmation ? <StatusMessage tone="success" title={confirmation} /> : null}</div>
-        {status.isLoading ? <p className="text-sm">{t("offboarding.status.loading")}</p> : null}
+        {status.isLoading ? <p className="m-0 text-body-copy">{t("offboarding.status.loading")}</p> : null}
         {status.isError ? <ErrorPanel error={status.error} onRetry={() => void status.refetch()} /> : null}
-        {data && !current ? <p className="m-0 text-sm">{data.canRequest ? t("offboarding.status.none") : t("offboarding.status.notOwner")}</p> : null}
+        {data && !current ? <p className="m-0 text-body-copy">{data.canRequest ? t("offboarding.status.none") : t("offboarding.status.notOwner")}</p> : null}
         {current ? <CaseDetails c={current} /> : null}
-      </Card>
+      </Section>
       {current?.receiptAvailable ? (
-        <Card title={t("offboarding.receipt.title")}>
+        <Section title={t("offboarding.receipt.title")}>
           {showReceipt ? (
             <Receipt caseId={current.caseId} />
           ) : (
@@ -187,10 +188,10 @@ export function OrganizationOffboardingPage() {
               {t("offboarding.receipt.show")}
             </Button>
           )}
-        </Card>
+        </Section>
       ) : null}
       {current?.canWithdraw ? (
-        <Card title={t("offboarding.withdraw.title")}>
+        <Section title={t("offboarding.withdraw.title")}>
           <ReasonForm
             label={t("offboarding.withdraw.reasonLabel")}
             submit={t("offboarding.withdraw.submit")}
@@ -198,13 +199,13 @@ export function OrganizationOffboardingPage() {
             error={withdraw.error}
             onSubmit={(reason, stepUp) => withdraw.mutate({ caseId: current.caseId, reason, stepUp })}
           />
-        </Card>
+        </Section>
       ) : null}
       {data?.canRequest && (current === null || closed) ? (
-        <Card title={t("offboarding.request.title")}>
-          <p className="m-0 text-sm">{t("offboarding.request.intro")}</p>
+        <Section title={t("offboarding.request.title")}>
+          <p className="m-0 text-body-copy">{t("offboarding.request.intro")}</p>
           <ReasonForm label={t("offboarding.request.reasonLabel")} submit={t("offboarding.request.submit")} busy={request.isPending} error={request.error} onSubmit={(reason, stepUp) => request.mutate({ reason, stepUp })} />
-        </Card>
+        </Section>
       ) : null}
     </OrganizationLayout>
   );
