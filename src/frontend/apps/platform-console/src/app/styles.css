@@ -16,6 +16,21 @@
   --color-input: var(--ui-input-border);
   --color-focus: var(--ui-focus);
   --color-danger: var(--ui-danger-text);
+  /* UX modernization P0: hairline, hover, selected and security roles; type roles title / section / body copy; menu elevation. */
+  --color-hairline: var(--ui-hairline);
+  --color-hover: var(--ui-hover);
+  --color-selected: var(--ui-selected);
+  --color-security: var(--ui-security);
+  --color-security-bg: var(--ui-security-bg);
+  --text-title: var(--ui-text-title);
+  --text-title--line-height: 1.2;
+  --text-section: var(--ui-text-section);
+  --text-section--line-height: 1.3;
+  --text-body-copy: var(--ui-text-body);
+  --text-body-copy--line-height: 1.45;
+  --shadow-menu: var(--ui-elevation-menu);
+  /* Side panels become a bottom sheet below 900px (standard section 4). */
+  --breakpoint-sheet: 56.25rem;
 
   --font-sans: var(--ui-font-family);
   --spacing-control: var(--ui-control-height);

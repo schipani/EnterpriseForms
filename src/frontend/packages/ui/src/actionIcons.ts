@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Download, Eraser, History, Pencil, Plus, RefreshCw, RotateCcw, Save, Search, Send, Settings, SlidersHorizontal, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDownUp, Download, EllipsisVertical, Eraser, History, ListFilter, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Save, Search, Send, Settings, SlidersHorizontal, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 
 export type ActionIconComponent = LucideIcon;
 
@@ -27,4 +27,11 @@ export const ActionIcons = {
   refresh: RefreshCw,
   /** Restore an earlier version of a record as a new version (Phase C6 M3). */
   restoreVersion: History,
+  /** UX modernization P0 (A8): glyphs the Documents feature used directly, moved here unchanged. */
+  more: EllipsisVertical,
+  sort: ArrowDownUp,
+  filter: ListFilter,
+  pause: Pause,
+  resume: Play,
+  cancel: X,
 } as const satisfies Record<string, ActionIconComponent>;

@@ -1,7 +1,10 @@
-import { Button, IconButton, OverflowMenu, TextInput } from "@enterpriseforms/ui";
-import { ArrowDownUp, ListFilter } from "lucide-react";
+import { ActionIcons, Button, IconButton, OverflowMenu, TextInput } from "@enterpriseforms/ui";
 import { useText } from "../i18n";
 import { DOCUMENT_FILTERS, DOCUMENT_SORTS, type DocumentFilter, type DocumentSort } from "../model/documentList";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const ArrowDownUp = ActionIcons.sort;
+const ListFilter = ActionIcons.filter;
 
 /**
  * Search, filter and sort of the Documents section: a search field with the Filter and Sort menus in its actions slot (one row, the shared

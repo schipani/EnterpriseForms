@@ -1,6 +1,5 @@
 import { uiText } from "@enterpriseforms/i18n";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "./Button";
 
 /**
  * Summary metric (dashboard KPI). The value is plain text in body ink; loading and failure are explicit so a missing
@@ -26,70 +25,6 @@ export function KpiTile({ label, value, detail, loading = false, failed = false,
   );
 }
 
-export interface PagerProps {
-  /** 1-based position of the first row on this page (0 when empty), as returned by the server. */
-  pageStart: number;
-  itemCount: number;
-  totalCount: number;
-  pageSize: number;
-  hasPrevious: boolean;
-  hasNext: boolean;
-  onPrevious: () => void;
-  onNext: () => void;
-  busy?: boolean;
-  /** Accessible name of the navigation landmark, e.g. "Upload activity pages". */
-  label: string;
-  /** Plural noun for the count, e.g. "uploads" (pass it in the interface language); defaults to the catalog's "results". */
-  noun?: string;
-  /**
-   * The position text in the caller's own catalog (C14, R-CONSOLE-1): a language cannot always build this sentence by inserting a
-   * noun into a template, so a caller with its own plural message renders the whole summary. Without it the shared catalog's
-   * summary with `noun` is used.
-   */
-  summary?: ((range: PagerRange) => ReactNode) | undefined;
-}
-
-/** The numbers a pager summary needs: first and last row shown (0 when empty), total rows, current page and page count. */
-export interface PagerRange {
-  first: number;
-  last: number;
-  total: number;
-  page: number;
-  pages: number;
-}
-
-/** Independent server-side pagination for one list: position, totals, Previous/Next disabled at the ends. */
-export function Pager({ pageStart, itemCount, totalCount, pageSize, hasPrevious, hasNext, onPrevious, onNext, busy = false, label, noun: nounProp, summary }: PagerProps) {
-  const t = uiText.useText();
-  const noun = nounProp ?? t("ui.pager.results");
-  const pages = Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)));
-  const page = totalCount === 0 ? 1 : Math.min(pages, Math.floor((pageStart - 1) / Math.max(1, pageSize)) + 1);
-  const last = totalCount === 0 ? 0 : pageStart + itemCount - 1;
-  return (
-    <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-help text-muted" aria-live="polite">
-        {summary ? (
-          summary({ first: totalCount === 0 ? 0 : pageStart, last, total: totalCount, page, pages })
-        ) : (
-          <>
-            {totalCount === 0 ? t("ui.pager.none", { noun }) : t("ui.pager.showing", { first: pageStart, last, total: totalCount, noun })}
-            <span aria-hidden="true"> · </span>
-            <span>{t("ui.pager.page", { page, pages })}</span>
-          </>
-        )}
-      </p>
-      <div className="flex gap-2">
-        <Button variant="secondary" size="sm" disabled={!hasPrevious || busy} onClick={onPrevious}>
-          {t("ui.pager.previous")}
-        </Button>
-        <Button variant="secondary" size="sm" disabled={!hasNext || busy} onClick={onNext}>
-          {t("ui.pager.next")}
-        </Button>
-      </div>
-    </nav>
-  );
-}
-
 /** The value after it has stopped changing for `delayMilliseconds` (free-text filters: one request per pause, not per keystroke). */
 export function useDebouncedValue<T>(value: T, delayMilliseconds = 350): T {
   const [settled, setSettled] = useState(value);
@@ -99,3 +34,5 @@ export function useDebouncedValue<T>(value: T, delayMilliseconds = 350): T {
   }, [value, delayMilliseconds]);
   return settled;
 }
+
+export { Pager, type PagerProps, type PagerRange } from "./Pager";

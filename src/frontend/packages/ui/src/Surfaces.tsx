@@ -1,9 +1,19 @@
 import { uiText } from "@enterpriseforms/i18n";
 import type { HTMLAttributes, ReactNode } from "react";
+import { KeyValueList } from "./KeyValueList";
 
-export function Card({ title, actions, children, className = "", as: Tag = "section", ...rest }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; as?: "section" | "article" | "div" } & Omit<HTMLAttributes<HTMLElement>, "title">) {
+export type CardVariant = "interactive" | "form" | "plain";
+const cardVariantClass: Record<CardVariant, string> = {
+  plain: "",
+  form: "",
+  // One link or button target: hover background and a focus-within ring so keyboard users see the whole card is the target.
+  interactive: "motion-safe:transition-colors hover:bg-hover focus-within:ring-2 focus-within:ring-focus",
+};
+
+/** A bordered surface. `plain` (default) shows content; `form` holds controls; `interactive` is one link or button target. */
+export function Card({ title, actions, children, className = "", as: Tag = "section", variant = "plain", ...rest }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; as?: "section" | "article" | "div"; variant?: CardVariant } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <Tag className={`flex min-w-0 flex-col gap-4 rounded-panel border border-line bg-surface p-5 ${className}`} {...rest}>
+    <Tag data-card-variant={variant} className={`flex min-w-0 flex-col gap-4 rounded-panel border border-line bg-surface p-5 ${cardVariantClass[variant]} ${className}`} {...rest}>
       {title || actions ? (
         <header className="flex flex-wrap items-start justify-between gap-2">
           {title ? <h2 className="text-base font-semibold leading-snug">{title}</h2> : <span />}
@@ -12,18 +22,6 @@ export function Card({ title, actions, children, className = "", as: Tag = "sect
       ) : null}
       {children}
     </Tag>
-  );
-}
-
-export function PageHeader({ title, lead, actions }: { title: ReactNode; lead?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold leading-tight">{title}</h1>
-        {lead ? <p className="mt-1 max-w-prose text-muted">{lead}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-    </div>
   );
 }
 
@@ -97,15 +95,8 @@ export function ProgressBar({ value, max = 100, label, labelHidden = false }: { 
   );
 }
 
+/** Term and detail pairs in one column: a thin wrapper over `KeyValueList` that keeps the established inline term | detail layout. */
 export function DescriptionList({ items }: { items: Array<{ term: string; detail: ReactNode }> }) {
-  return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-[max-content_1fr]">
-      {items.map((item) => (
-        <div key={item.term} className="contents">
-          <dt className="text-sm font-medium text-muted">{item.term}</dt>
-          <dd className="min-w-0 break-words">{item.detail}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <KeyValueList items={items} columns={1} layout="inline" />;
 }
+

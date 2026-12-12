@@ -1,12 +1,23 @@
 import { uploadFailureText, type UploadItem } from "@enterpriseforms/upload-manager";
-import { Button, FileTypeIcons, IconButton, ProgressBar, fileKindOf, useFormatter } from "@enterpriseforms/ui";
-import { CircleCheck, FolderOpen, KeyRound, LoaderCircle, LockKeyholeOpen, Pause, Play, RefreshCw, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ActionIcons, Button, FileTypeIcons, IconButton, ProgressBar, SecurityIcons, StatusIcons, fileKindOf, useFormatter, type ActionIconComponent } from "@enterpriseforms/ui";
 import { useEffect, useReducer, useRef } from "react";
 import { useText } from "../i18n";
 import { DOCUMENT_PIN_CHANGED, DOCUMENT_PIN_REQUIRED, DOCUMENT_PIN_RULE_CODES } from "../model/documentSecurity";
 import { formatBytes, timeLeftText } from "../model/format";
 import { estimateOf, observeTransfer, type TransferTracker } from "../model/transferEstimate";
 import { FileName } from "./DocumentRow";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const CircleCheck = StatusIcons.success;
+const FolderOpen = StatusIcons.folder;
+const KeyRound = SecurityIcons.key;
+const LoaderCircle = StatusIcons.busy;
+const LockKeyholeOpen = SecurityIcons.unlocked;
+const Pause = ActionIcons.pause;
+const Play = ActionIcons.resume;
+const RefreshCw = ActionIcons.refresh;
+const TriangleAlert = StatusIcons.warning;
+const X = ActionIcons.cancel;
 
 /** A file refused in the browser before any upload (too large, a type the field does not accept, no room left). */
 export interface ClientRejection {
@@ -53,7 +64,7 @@ export interface UploadListHandlers {
 const failedPhases = new Set(["Failed", "Rejected"]);
 const activePhases = new Set(["Queued", "Starting", "Transferring", "Paused", "Finalizing", "Processing", "Committing", "Ready"]);
 
-function Glyph({ icon: Icon, className = "h-5 w-5", spin = false }: { icon: LucideIcon; className?: string; spin?: boolean }) {
+function Glyph({ icon: Icon, className = "h-5 w-5", spin = false }: { icon: ActionIconComponent; className?: string; spin?: boolean }) {
   return <Icon aria-hidden="true" focusable="false" strokeWidth={1.75} className={`shrink-0 ${spin ? "animate-spin motion-reduce:animate-none" : ""} ${className}`} />;
 }
 
@@ -154,7 +165,7 @@ function UploadRow({ item, estimate, waitingLong, handlers }: { item: UploadItem
   const transferPhase = item.phase === "Queued" || item.phase === "Starting" || item.phase === "Transferring" || item.phase === "Paused";
   const progress = t("documents.uploads.progress", { done: formatBytes(item.transferredBytes), total });
   let status: string;
-  let statusIcon: LucideIcon | null = null;
+  let statusIcon: ActionIconComponent | null = null;
   let spinning = false;
   switch (item.phase) {
     case "Queued":

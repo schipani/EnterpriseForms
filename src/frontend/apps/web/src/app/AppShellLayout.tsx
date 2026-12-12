@@ -1,6 +1,6 @@
 import { LOGO_PATH, PresenceHeartbeat, detailLangProps, presentError, useApi, useRuntime, useSession, type SessionProblem } from "@enterpriseforms/app-runtime";
 import { shellText } from "@enterpriseforms/i18n";
-import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons, StatusMessage } from "@enterpriseforms/ui";
+import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons, StatusMessage, ToastProvider } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -101,7 +101,9 @@ export function AppShellLayout({ children }: PropsWithChildren) {
   const width = wide ? "max-w-[100rem]" : "max-w-7xl";
   const t = shellText.useText();
   return (
-    <div className="min-h-screen bg-page text-body">
+    // UX modernization P0: the one toast queue of the page lives in the shell (standard section 11); no page shows a toast yet.
+    <ToastProvider>
+      <div className="min-h-screen bg-page text-body">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">
         {t("shell.link.skipToMain")}
       </a>
@@ -132,7 +134,8 @@ export function AppShellLayout({ children }: PropsWithChildren) {
       </main>
       {authenticated ? <PresenceHeartbeat /> : null}
       <SessionExpiredNotice />
-    </div>
+      </div>
+    </ToastProvider>
   );
 }
 
