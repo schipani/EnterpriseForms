@@ -179,6 +179,9 @@
     },
     {
       "path": "docs/ui/DOCUMENTS_SECTION_REDESIGN.md"
+    },
+    {
+      "path": "docs/ui/UX_MODERNIZATION_P0_RECORD.md"
     }
   ],
   "excludedDirectories": [

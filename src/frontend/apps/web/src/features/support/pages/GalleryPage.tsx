@@ -1,8 +1,10 @@
 import { emptyLayout, FormRenderer, type RendererField } from "@enterpriseforms/form-renderer";
-import { Badge, Button, Card, Checkbox, DataTable, Dialog, EmptyState, LoadingBlock, PageHeader, ProgressBar, Select, StatusMessage, Tabs, TextArea, TextInput } from "@enterpriseforms/ui";
-import type { FieldSearchCapabilitiesResponse } from "@enterpriseforms/api-client";
+import { applyBranding, resetBranding, setThemePreference, readThemePreference, type ThemePreference } from "@enterpriseforms/app-runtime";
+import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, Dialog, Disclosure, EmptyState, FilterBar, InfoPopover, KeyValueList, LinkButton, LoadingBlock, OverflowMenu, PageHeader, Pager, ProgressBar, RowList, Section, SecurityBadge, Select, SidePanel, Skeleton, Stepper, StatusMessage, Tabs, TextArea, TextInput, Toolbar, ToastProvider, ToggleButtonGroup, useToast } from "@enterpriseforms/ui";
+import type { BrandingResponse, FieldSearchCapabilitiesResponse } from "@enterpriseforms/api-client";
 import { useState } from "react";
 import { AdvancedFieldSearch } from "../../search";
+import { getGalleryLanguage, setGalleryLanguage } from "../galleryLanguage";
 
 const ids = { name: "0199a2b3-c4d5-7e6f-8123-456789abcde1", age: "0199a2b3-c4d5-7e6f-8123-456789abcde2", dob: "0199a2b3-c4d5-7e6f-8123-456789abcde3", custody: "0199a2b3-c4d5-7e6f-8123-456789abcde4", status: "0199a2b3-c4d5-7e6f-8123-456789abcde5" };
 const galleryFields: RendererField[] = [
@@ -51,98 +53,271 @@ const previewCapabilities: FieldSearchCapabilitiesResponse = {
   notSearchableFields: [{ fieldDefinitionId: "0199a2b3-c4d5-7e6f-8123-456789abcdfa", displayLabel: "Case notes (sample)", reasonCode: "ENCRYPTED" }],
 };
 
-/** PG-069 internal component gallery: every control state with synthetic data only (ADR-PB-014). */
-export function GalleryPage() {
+/** Sample organization branding (valid, accessible pairs) used only by the gallery controls. */
+const sampleBranding: BrandingResponse = {
+  organizationDisplayName: "Sample organization",
+  hasLogo: false,
+  logoAlternativeText: null,
+  primaryButtonBackgroundColor: "#0b3d91",
+  primaryButtonForegroundColor: "#ffffff",
+  secondaryButtonBackgroundColor: "#ffffff",
+  secondaryButtonForegroundColor: "#0b3d91",
+  secondaryButtonBorderColor: "#0b3d91",
+  organizationDefaultTextScalePercent: 100,
+  organizationColorMode: "Light",
+  brandingRevision: 1,
+};
+
+const people = [
+  { id: "1", name: "Avery Lee", role: "Clerk" },
+  { id: "2", name: "Jordan Kim", role: "Reviewer" },
+  { id: "3", name: "Sam Rivera with a deliberately long display name that has to wrap inside a 320 pixel wide row", role: "Owner" },
+];
+
+/**
+ * Gallery controls (synthetic, development only; standalone page only, so they never alter the signed-in user's theme preference,
+ * the organization's real branding or the application language): theme, sample organization branding, interface language and text size. Forced colours and reduced motion are browser
+ * emulations (DevTools, Playwright `emulateMedia`), not controls.
+ */
+function GalleryControls() {
+  const [theme, setTheme] = useState<ThemePreference>(readThemePreference());
+  const [branded, setBranded] = useState(false);
+  const [language, setLanguage] = useState<"en" | "fr">(getGalleryLanguage());
+  const [size, setSize] = useState<"100" | "150">("100");
+  const apply = (nextBranded: boolean, nextSize: "100" | "150") => {
+    if (nextBranded || nextSize !== "100") applyBranding(nextBranded ? sampleBranding : null, Number(nextSize));
+    else resetBranding();
+  };
+  return (
+    <Section title="Gallery controls" level={2} summary="Synthetic, development only. Forced colours and reduced motion are browser emulations (DevTools rendering panel or Playwright), not controls." rule={false}>
+      <Toolbar
+        label="Gallery controls"
+        start={
+          <>
+            <ToggleButtonGroup legend="Theme" value={theme} onValueChange={(v) => { setTheme(v); setThemePreference(v); apply(branded, size); }} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
+            <ToggleButtonGroup legend="Organization branding" value={branded ? "on" : "off"} onValueChange={(v) => { setBranded(v === "on"); apply(v === "on", size); }} options={[{ value: "off", label: "Default" }, { value: "on", label: "Sample branding" }]} />
+            <ToggleButtonGroup legend="Language" value={language} onValueChange={(v) => { setLanguage(v); setGalleryLanguage(v); }} options={[{ value: "en", label: "English" }, { value: "fr", label: "Français" }]} />
+            <ToggleButtonGroup legend="Text size" value={size} onValueChange={(v) => { setSize(v); apply(branded, v); }} options={[{ value: "100", label: "100 %" }, { value: "150", label: "150 %" }]} />
+          </>
+        }
+      />
+    </Section>
+  );
+}
+
+/** PG-069 internal component gallery: every shared component in every supported state, synthetic data only (ADR-PB-014). `standalone` is the API-free `gallery.html` entry. */
+export function GalleryPage({ standalone = false }: { standalone?: boolean } = {}) {
+  // The standalone entry has no application shell, so it brings its own toast queue; inside the shell the shell's provider is used.
+  return standalone ? (
+    <ToastProvider>
+      <GalleryContent standalone={standalone} />
+    </ToastProvider>
+  ) : (
+    <GalleryContent standalone={standalone} />
+  );
+}
+
+function GalleryContent({ standalone }: { standalone: boolean }) {
   const [checked, setChecked] = useState(true);
   const [select, setSelect] = useState<string | undefined>("active");
   const [dialog, setDialog] = useState(false);
+  const [panel, setPanel] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({ given_name: "Avery", status: "active", in_custody: "true" });
   const [previewRuns, setPreviewRuns] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string | undefined>("2");
+  const [pageSize, setPageSize] = useState(25);
+  const [step, setStep] = useState(1);
+  const [filterText, setFilterText] = useState("");
+  const toast = useToast();
   return (
-    <>
-      <PageHeader title="Component gallery" lead="Internal design-system validation page (PG-069). All data on this page is synthetic." />
+    <div className="flex flex-col gap-2">
+      <PageHeader
+        title="Component gallery"
+        lead="Internal design-system validation page (PG-069). All data on this page is synthetic."
+        eyebrow="Development only"
+        primary={<Button onClick={() => toast.show({ text: "Saved. This toast is synthetic.", tone: "success" })}>Show a toast</Button>}
+        secondary={<Button variant="secondary">Secondary action</Button>}
+        overflow={[{ key: "a", content: <span>Duplicate</span> }, { key: "b", content: <span>Archive</span> }]}
+      />
+      {standalone ? (
+        <GalleryControls />
+      ) : (
+        <Section title="Gallery controls" level={2} summary="Theme, sample branding, language and text-size controls are available on the standalone gallery page (gallery.html), where they cannot alter this session's real preferences or organization branding." rule={false} />
+      )}
       <StatusMessage tone="info" title="Synthetic content">
         Nothing here is loaded from the API; the gallery exists so keyboard, focus, zoom and contrast behaviour can be reviewed in isolation.
       </StatusMessage>
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Buttons">
+
+      <Section title="Buttons and link buttons" summary="Real elements: hover and focus them to review those states.">
+        <div className="flex flex-wrap gap-2">
+          <Button>Primary</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="danger">Danger</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button disabled>Disabled</Button>
+          <Button busy>Busy</Button>
+          <Button size="sm">Small</Button>
+          <Button icon={ActionIcons.add}>With icon</Button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href="#gallery-link" variant="primary">Link button primary</LinkButton>
+          <LinkButton href="#gallery-link" variant="secondary" icon={ActionIcons.download}>Link with icon</LinkButton>
+          <LinkButton href="#gallery-link" variant="ghost">Link ghost</LinkButton>
+          <LinkButton href="#gallery-link" disabled>Link disabled</LinkButton>
+          <span className="text-help text-muted">Disabled link: unavailable until a document is ready.</span>
+        </div>
+      </Section>
+
+      <Section title="Status, badges and security indicators">
+        <div className="flex flex-col gap-2">
+          <StatusMessage tone="success">Saved.</StatusMessage>
+          <StatusMessage tone="warning">Review before publishing.</StatusMessage>
+          <StatusMessage tone="danger">The request failed.</StatusMessage>
           <div className="flex flex-wrap gap-2">
-            <Button>Primary</Button>
-            <Button variant="secondary">Secondary</Button>
-            <Button variant="danger">Danger</Button>
-            <Button variant="ghost">Ghost</Button>
-            <Button disabled>Disabled</Button>
-            <Button busy>Busy</Button>
-            <Button size="sm">Small</Button>
+            <Badge tone="success">Ready</Badge>
+            <Badge tone="warning">Scanning</Badge>
+            <Badge tone="danger">Rejected</Badge>
+            <Badge tone="neutral">Draft</Badge>
           </div>
-        </Card>
-        <Card title="Status and badges">
+          <div className="flex flex-wrap gap-2">
+            <SecurityBadge kind="pin" />
+            <SecurityBadge kind="encrypted" />
+            <SecurityBadge kind="unlocked" expiresAt={new Date("2026-12-11T20:30:00Z")} />
+            <SecurityBadge kind="protected" size="sm" />
+            <SecurityBadge kind="classification" />
+            <SecurityBadge kind="classification" label="Confidential" detail="Level 2" />
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Form controls">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <TextInput label="Text input" helpText="Help text sits under the label." defaultValue="Sample" />
+          <TextInput label="Invalid input" error="This value is required" defaultValue="" required />
+          <TextInput label="Disabled input" disabled defaultValue="Read only" />
+          <TextArea label="Text area" defaultValue="Multi-line sample text." />
+          <Select label="Select" value={select} onValueChange={setSelect} options={[{ value: "active", label: "Active" }, { value: "closed", label: "Closed" }, { value: "retired", label: "Retired (no longer available)", disabled: true }]} />
           <div className="flex flex-col gap-2">
-            <StatusMessage tone="success">Saved.</StatusMessage>
-            <StatusMessage tone="warning">Review before publishing.</StatusMessage>
-            <StatusMessage tone="danger">The request failed.</StatusMessage>
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="success">Ready</Badge>
-              <Badge tone="warning">Scanning</Badge>
-              <Badge tone="danger">Rejected</Badge>
-              <Badge tone="neutral">Draft</Badge>
-            </div>
-          </div>
-        </Card>
-        <Card title="Form controls">
-          <div className="flex flex-col gap-3">
-            <TextInput label="Text input" helpText="Help text sits under the label." defaultValue="Sample" />
-            <TextInput label="Invalid input" error="This value is required" defaultValue="" required />
-            <TextInput label="Disabled input" disabled defaultValue="Read only" />
-            <TextArea label="Text area" defaultValue="Multi-line sample text." />
-            <Select label="Select" value={select} onValueChange={setSelect} options={[{ value: "active", label: "Active" }, { value: "closed", label: "Closed" }, { value: "retired", label: "Retired (no longer available)", disabled: true }]} />
             <Checkbox label="Checked state is a black fill with a white check mark" checked={checked} onCheckedChange={setChecked} />
             <Checkbox label="Disabled checkbox" checked={false} onCheckedChange={() => undefined} disabled />
           </div>
-        </Card>
-        <Card title="Progress, loading, empty">
-          <ProgressBar label="warrant.pdf" value={62} />
-          <LoadingBlock label="Loading records" />
-          <EmptyState title="No records yet" actions={<Button variant="secondary">Create one</Button>}>
-            Create a record from a published form.
-          </EmptyState>
-        </Card>
-        <Card title="Dialog and tabs" className="lg:col-span-2">
-          <Button variant="secondary" onClick={() => setDialog(true)}>
-            Open dialog
-          </Button>
-          <Dialog open={dialog} onOpenChange={setDialog} title="Confirm action" description="Focus is trapped; Escape closes." footer={<Button onClick={() => setDialog(false)}>Close</Button>}>
-            <p>Dialog content.</p>
-          </Dialog>
-          <Tabs label="Gallery tabs" items={[{ value: "one", label: "First", content: <p>First panel</p> }, { value: "two", label: "Second", content: <p>Second panel</p> }]} />
-        </Card>
-        <Card title="Table" className="lg:col-span-2">
-          <DataTable caption="Sample rows" rowKey={(row) => row.id} rows={[{ id: "1", name: "Avery Lee", status: "Ready" }, { id: "2", name: "Jordan Kim", status: "Scanning" }]} columns={[{ key: "name", header: "Name", isRowHeader: true, render: (row) => row.name }, { key: "status", header: "Status", render: (row) => <Badge tone={row.status === "Ready" ? "success" : "warning"}>{row.status}</Badge> }]} />
-        </Card>
-        <Card title="Advanced Search (synthetic preview)" aria-label="Advanced Search (synthetic preview)" className="lg:col-span-2">
-          <div className="max-w-3xl">
-            <AdvancedFieldSearch
-              formSelected
-              capabilities={previewCapabilities}
-              defaultExpanded
-              onSearch={(conditions) => setPreviewRuns(conditions.length)}
-              notice={
-                <StatusMessage tone="info" title="Preview only">
-                  Sample fields, not connected to any form. Search records sends nothing; in My Records the server decides which fields can be searched.
-                </StatusMessage>
-              }
-            />
-            {previewRuns !== null ? (
-              <p className="mt-3 text-sm" role="status">
-                Preview: a search with {previewRuns} {previewRuns === 1 ? "condition" : "conditions"} would be sent. Nothing was searched.
-              </p>
-            ) : null}
-          </div>
-        </Card>
-        <Card title="Form renderer (responsive 4/2/1)" className="lg:col-span-2">
-          <FormRenderer layout={galleryLayout} fields={galleryFields} values={values} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
-        </Card>
-      </div>
-    </>
+        </div>
+      </Section>
+
+      <Section title="Toolbar and filter bar" summary="Search first, filters next, Clear last.">
+        <Toolbar label="Sample toolbar" controlsOnly start={<Button variant="secondary" size="sm">First</Button>} end={<Button variant="secondary" size="sm">Last</Button>} />
+        <FilterBar
+          label="Filter the sample list"
+          search={<TextInput label="Search people" value={filterText} onChange={(e) => setFilterText(e.target.value)} />}
+          filters={[<Select key="s" label="Status" value={select} onValueChange={setSelect} options={[{ value: "active", label: "Active" }, { value: "closed", label: "Closed" }]} />]}
+          onClear={() => { setFilterText(""); setSelect(undefined); }}
+          resultsText={`${people.length} people`}
+        />
+      </Section>
+
+      <Section title="Row list" summary="Selectable rows are buttons; selection is also shown as text.">
+        <RowList label="Sample people" items={people} rowKey={(p) => p.id} header="Name and role" emptyState={<EmptyState title="No people" />} selectable={{ selectedKey: selected, onSelect: setSelected }} renderRow={(p) => <span>{p.name} <span className="text-muted">· {p.role}</span></span>} />
+        <RowList label="Plain list" items={people.slice(0, 2)} rowKey={(p) => p.id} emptyState={<EmptyState title="No people" />} renderRow={(p) => <span>{p.name}</span>} />
+        <RowList label="Empty list" items={[]} rowKey={(p: { id: string }) => p.id} emptyState={<EmptyState title="No records yet">Nothing matches.</EmptyState>} renderRow={() => null} />
+        <RowList label="Loading list" items={[]} loading rowKey={(p: { id: string }) => p.id} emptyState={null} renderRow={() => null} />
+      </Section>
+
+      <Section title="Pager">
+        <Pager label="Sample pages (known total)" pageStart={26} itemCount={25} totalCount={120} pageSize={pageSize} hasPrevious hasNext onPrevious={() => undefined} onNext={() => undefined} onPageSizeChange={setPageSize} />
+        <Pager label="Sample pages (open-ended)" pageStart={1} itemCount={25} pageSize={25} hasPrevious={false} hasNext onPrevious={() => undefined} onNext={() => undefined} />
+      </Section>
+
+      <Section title="Cards, key-value list and progress">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Card title="Plain card">Content that is only shown.</Card>
+          <Card title="Form card" variant="form">
+            <TextInput label="Inside a form card" />
+          </Card>
+          <Card title="Interactive card" variant="interactive" as="div">
+            <a href="#gallery-link" className="underline">The whole card is one target</a>
+          </Card>
+        </div>
+        <KeyValueList columns={3} items={[{ term: "Given name", detail: "Avery" }, { term: "Status", detail: <Badge tone="success">Ready</Badge> }, { term: "Notes", detail: "A long value that wraps inside its column without overflowing the page at 320 pixels." }]} />
+        <ProgressBar label="warrant.pdf" value={62} />
+      </Section>
+
+      <Section title="Loading, skeleton and empty">
+        <LoadingBlock label="Loading records" />
+        <Skeleton lines={3} />
+        <Skeleton lines={1} width="third" label="Loading a title" />
+        <EmptyState title="No records yet" actions={<Button variant="secondary">Create one</Button>}>
+          Create a record from a published form.
+        </EmptyState>
+      </Section>
+
+      <Section title="Disclosure and info popover">
+        <Disclosure summary="Limits" detail="· max 100 characters" level={3}>
+          <p className="text-body-copy">Text can be up to 100 characters.</p>
+        </Disclosure>
+        <Disclosure summary="Already open" defaultOpen level={3}>
+          <p className="text-body-copy">Open by default.</p>
+        </Disclosure>
+        <p className="flex items-center gap-1 text-body-copy">
+          Retention period
+          <InfoPopover label="About retention period">Records are kept for the period set by the organization and then reviewed.</InfoPopover>
+        </p>
+      </Section>
+
+      <Section title="Dialog, side panel, toast and overflow menu">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => setDialog(true)}>Open dialog</Button>
+          <Button variant="secondary" onClick={() => setPanel(true)}>Open side panel</Button>
+          <Button variant="secondary" onClick={() => toast.show({ text: "Information toast.", tone: "info" })}>Info toast</Button>
+          <OverflowMenu label="Sample actions" groups={[{ key: "g1", label: "Group one", items: [{ key: "x", content: <span>Duplicate</span> }, { key: "y", content: <span>Move</span> }] }, { key: "g2", items: [{ key: "z", content: <span>Export</span> }] }]} destructive={{ key: "d", content: <span>Delete</span> }} />
+        </div>
+        <Dialog open={dialog} onOpenChange={setDialog} title="Confirm action" description="Focus is trapped; Escape closes." footer={<Button onClick={() => setDialog(false)}>Close</Button>}>
+          <p>Dialog content.</p>
+        </Dialog>
+        <SidePanel open={panel} onClose={() => setPanel(false)} title="Sample panel" description="Collapsible and resizable." collapsible resizable footer={<Button onClick={() => setPanel(false)}>Done</Button>}>
+          <p>Side panel content.</p>
+        </SidePanel>
+      </Section>
+
+      <Section title="Stepper">
+        <Stepper label="Sample steps" current={step} onStepSelect={setStep} steps={[{ key: "a", label: "Choose" }, { key: "b", label: "Review", description: "Check the details" }, { key: "c", label: "Confirm" }]} />
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" disabled={step === 0} onClick={() => setStep((n) => Math.max(0, n - 1))}>Back</Button>
+          <Button variant="secondary" size="sm" disabled={step === 2} onClick={() => setStep((n) => Math.min(2, n + 1))}>Next step</Button>
+        </div>
+      </Section>
+
+      <Section title="Tabs (horizontal overflow)">
+        <Tabs label="Gallery tabs" items={[{ value: "one", label: "First", content: <p>First panel</p> }, { value: "two", label: "Second", content: <p>Second panel</p> }, ...["Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"].map((n) => ({ value: n, label: `${n} section`, content: <p>{n} panel</p> }))]} />
+      </Section>
+
+      <Section title="Table">
+        <DataTable caption="Sample rows" rowKey={(row) => row.id} rows={[{ id: "1", name: "Avery Lee", status: "Ready" }, { id: "2", name: "Jordan Kim", status: "Scanning" }]} columns={[{ key: "name", header: "Name", isRowHeader: true, render: (row) => row.name }, { key: "status", header: "Status", render: (row) => <Badge tone={row.status === "Ready" ? "success" : "warning"}>{row.status}</Badge> }]} />
+      </Section>
+
+      <Section title="Advanced Search (synthetic preview)">
+        <div className="max-w-3xl">
+          <AdvancedFieldSearch
+            formSelected
+            capabilities={previewCapabilities}
+            defaultExpanded
+            onSearch={(conditions) => setPreviewRuns(conditions.length)}
+            notice={
+              <StatusMessage tone="info" title="Preview only">
+                Sample fields, not connected to any form. Search records sends nothing; in My Records the server decides which fields can be searched.
+              </StatusMessage>
+            }
+          />
+          {previewRuns !== null ? (
+            <p className="mt-3 text-sm" role="status">
+              Preview: a search with {previewRuns} {previewRuns === 1 ? "condition" : "conditions"} would be sent. Nothing was searched.
+            </p>
+          ) : null}
+        </div>
+      </Section>
+
+      <Section title="Form renderer (responsive 4/2/1)">
+        <FormRenderer layout={galleryLayout} fields={galleryFields} values={values} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
+      </Section>
+    </div>
   );
 }

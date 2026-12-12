@@ -1,5 +1,4 @@
-import { Button, Dialog, LoadingBlock, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
-import { KeyRound, LockKeyhole, LockKeyholeOpen, ShieldCheck, UserRoundCheck } from "lucide-react";
+import { Button, Dialog, LoadingBlock, SecurityIcons, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support/errorPanel";
@@ -7,6 +6,13 @@ import { documentPinStateKey, useDocumentPinApi, type DocumentPinStateResponse }
 import { useText } from "../i18n";
 import { PinCommandDialog, type PinCommand } from "./PinCommandDialog";
 import { UnlockDocumentDialog } from "./UnlockDocumentDialog";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const KeyRound = SecurityIcons.key;
+const LockKeyhole = SecurityIcons.pin;
+const LockKeyholeOpen = SecurityIcons.unlocked;
+const ShieldCheck = SecurityIcons.encrypted;
+const UserRoundCheck = SecurityIcons.person;
 
 /**
  * BL-DOCSEC-01 DS-2b: the security panel of one document: its level, whether a PIN is required, what the caller's own access is (open,

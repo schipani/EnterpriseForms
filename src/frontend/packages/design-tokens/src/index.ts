@@ -1,5 +1,9 @@
 export {
   CONTRAST_PAIR_KEYS,
+  PRODUCT_PAIR_KEYS,
+  darkProductTokens,
+  lightProductTokens,
+  validateProductPairs,
   contrastRatio,
   darkTheme,
   defaultTheme,
@@ -11,5 +15,8 @@ export {
   type ContrastPairKey,
   type ContrastKind,
   type OpaqueHex,
+  type ProductContrastFailure,
+  type ProductPairKey,
+  type ProductTokens,
   type ThemeTokens,
 } from "./contrast";

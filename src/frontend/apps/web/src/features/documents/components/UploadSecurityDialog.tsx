@@ -1,9 +1,12 @@
-import { Button, Dialog, RadioGroup } from "@enterpriseforms/ui";
-import { LockKeyhole, ShieldCheck } from "lucide-react";
+import { Button, Dialog, RadioGroup, SecurityIcons } from "@enterpriseforms/ui";
 import { useState, type FormEvent } from "react";
 import { useText } from "../i18n";
 import { pinShapeValid } from "../model/documentSecurity";
 import { PinInput } from "./PinInput";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const LockKeyhole = SecurityIcons.pin;
+const ShieldCheck = SecurityIcons.encrypted;
 
 export type UploadSecurityChoice = { level: "Secured" | "Protected"; documentPin?: string };
 

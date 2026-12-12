@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CONTRAST_PAIR_KEYS, contrastRatio, darkTheme, defaultTheme, meetsContrast, validateThemePairs } from "./contrast";
+import { CONTRAST_PAIR_KEYS, PRODUCT_PAIR_KEYS, contrastRatio, darkProductTokens, darkTheme, defaultTheme, lightProductTokens, meetsContrast, validateProductPairs, validateThemePairs } from "./contrast";
 
 describe("WCAG contrast utilities", () => {
   it("computes the canonical black-on-white ratio", () => {
@@ -96,5 +96,56 @@ describe("dark theme (C16)", () => {
   it("rejects the approved light branding default's secondary border in the dark theme", () => {
     // Why branding is validated per theme: the light default (#111111 border on the white surface) disappears on the dark surface.
     expect(validateThemePairs({ ...darkTheme, secondaryBorder: defaultTheme.secondaryBorder }).map((f) => f.pairKey)).toContain("secondaryButtonBorder");
+  });
+});
+
+describe("UX modernization P0 product roles (hairline, hover, selected, security)", () => {
+  const css = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
+  const block = (selector: string) => css.slice(css.indexOf(selector)).split("}")[0]!;
+  const variables = (selector: string) => Object.fromEntries([...block(selector).matchAll(/--ui-([a-z-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1]!, m[2]!.toLowerCase()]));
+  const dark = variables(':root[data-theme="dark"]');
+  const light = variables(":root {");
+
+  it.each([
+    ["light", defaultTheme, lightProductTokens],
+    ["dark", darkTheme, darkProductTokens],
+  ])("validates every product pair in the %s theme", (_name, theme, product) => {
+    expect(validateProductPairs(theme, product)).toEqual([]);
+  });
+
+  it.each([
+    ["light", light, lightProductTokens],
+    ["dark", dark, darkProductTokens],
+  ])("keeps the TypeScript %s product tokens identical to the stylesheet", (_name, v, product) => {
+    expect(v["hairline"]).toBe(product.hairline);
+    expect(v["hover"]).toBe(product.hover);
+    expect(v["selected"]).toBe(product.selected);
+    expect(v["security"]).toBe(product.security);
+    expect(v["security-bg"]).toBe(product.securityBackground);
+  });
+
+  it("keeps the hover background distinct from the surface in both themes (a hover that equals the surface is invisible)", () => {
+    expect(lightProductTokens.hover).not.toBe(defaultTheme.surface);
+    expect(darkProductTokens.hover).not.toBe(darkTheme.surface);
+  });
+
+  it("reports a stable pair key for every failing product pair", () => {
+    const worst = { ...defaultTheme, bodyText: "#f1f5f9", mutedText: "#f1f5f9", inputBorder: "#f1f5f9", focus: "#f1f5f9" } as const;
+    const failures = validateProductPairs(worst, { ...lightProductTokens, security: lightProductTokens.securityBackground, selected: "#f1f5f9" });
+    expect(failures.map((f) => f.pairKey)).toEqual([...PRODUCT_PAIR_KEYS]);
+    expect(new Set(PRODUCT_PAIR_KEYS).size).toBe(PRODUCT_PAIR_KEYS.length);
+  });
+
+  it("the security pair is about 10:1 in light, as the standard states", () => {
+    expect(contrastRatio(lightProductTokens.security, lightProductTokens.securityBackground)).toBeGreaterThan(9.5);
+  });
+
+  it("every P0 token exists in the light block and the theme-dependent ones in the dark block", () => {
+    for (const name of ["text-title", "text-section", "text-body", "space-1", "space-6", "elevation-menu", "z-sticky", "z-panel", "z-dialog", "z-toast", "motion-fast"]) {
+      expect(block(":root {")).toContain(`--ui-${name}:`);
+    }
+    for (const name of ["hairline", "hover", "selected", "security", "security-bg", "elevation-menu"]) {
+      expect(block(':root[data-theme="dark"]')).toContain(`--ui-${name}:`);
+    }
   });
 });

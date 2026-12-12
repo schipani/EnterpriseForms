@@ -3,9 +3,8 @@ import { DOWNLOAD_PATH, resolvePath, useApi, useRuntime } from "@enterpriseforms
 import type { DocumentSecuritySettings, LayoutUploadPolicy } from "@enterpriseforms/form-renderer";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
 import type { UploadItem } from "@enterpriseforms/upload-manager";
-import { ActionIcons, Button, Card, Dialog, FileDropZone, TextInput, useFileDrop, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Button, Card, Dialog, FileDropZone, StatusIcons, TextInput, useFileDrop, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { Files } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUploadItems } from "../../jobs";
 import { ErrorPanel } from "../../support";
@@ -22,6 +21,9 @@ import { UnlockDocumentDialog } from "./UnlockDocumentDialog";
 import { UploadList, type ClientRejection, type UploadRecovery } from "./UploadList";
 import { RetryPinDialog, UploadSecurityDialog, type UploadSecurityChoice } from "./UploadSecurityDialog";
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const Files = StatusIcons.documents;
 
 export { formatBytes } from "../model/format";
 

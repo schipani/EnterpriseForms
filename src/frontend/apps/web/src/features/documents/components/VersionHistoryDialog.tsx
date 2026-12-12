@@ -1,12 +1,16 @@
 import type { DocumentSummaryResponse, DocumentVersionResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Dialog, IconButton, LoadingBlock, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Dialog, IconButton, LoadingBlock, SecurityIcons, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Download, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 import { isOpenable, type DocumentSecurityView } from "../model/documentSecurity";
 import { formatBytes } from "../model/format";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const Download = ActionIcons.download;
+const LockKeyhole = SecurityIcons.pin;
+const LockKeyholeOpen = SecurityIcons.unlocked;
 
 /** Why a version cannot be downloaded, or null when it can (subject to the document's security and the server's decision). */
 export function versionBlock(version: DocumentVersionResponse): "disposed" | "processed" | "scan" | null {

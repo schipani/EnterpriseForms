@@ -59,7 +59,7 @@ describe("Pager summary (R-CONSOLE-1)", () => {
 
 describe("text props that carry a form name (R-WEB1-1)", () => {
   it("PageHeader, StatusMessage, DataTable and Dialog accept nodes and keep their accessible names", async () => {
-    const { PageHeader } = await import("./Surfaces");
+    const { PageHeader } = await import("./PageHeader");
     const { DataTable } = await import("./DataTable");
     const { Dialog } = await import("./Dialog");
     const name = (

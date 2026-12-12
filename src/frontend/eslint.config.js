@@ -114,7 +114,90 @@ const noLiteralInterfaceText = {
   },
 };
 
-const enterpriseFormsPlugin = { rules: { "no-literal-interface-text": noLiteralInterfaceText } };
+/**
+ * UX modernization P0 (approved proposal revision 4, 03-visual-design-standard.md section 15): the shared-component standard as one
+ * in-repo rule, reported as WARNINGS in P0 so the existing violations are inventoried without application-wide remediation. Each later
+ * phase removes the violations of the features it adopts and the lead raises the matching check to an error for those folders. Checks:
+ * - `lucideImport`: `lucide-react` is imported only inside packages/ui (icons live in actionIcons / navigationIcons / fileTypeIcons / securityIcons);
+ * - `linkWrapsButton`: a router `Link` or an `a` never contains a `Button` (invalid HTML); use `LinkButton`;
+ * - `hexColour`: no raw hex colour in `className` or `style` (tokens only);
+ * - `textSizeUtility`: no `text-sm` / `text-xs` in the applications (use the role classes text-control / text-label / text-help / text-body-copy);
+ * - `cardWithoutVariant`: `<Card>` without a `variant` is the grouping card the standard retires (use Section, or variant="form" / "interactive");
+ * - `rawDetails`: a raw `<details>` outside the shared Disclosure.
+ */
+const sharedComponentStandard = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "Shared component standard of the UX modernization (P0: warnings; later phases: errors per adopted feature)." },
+    schema: [],
+    messages: {
+      lucideImport: "Import icons from the shared icon sets of @enterpriseforms/ui (ActionIcons, NavigationIcons, FileTypeIcons, SecurityIcons), not lucide-react directly (standard section 15).",
+      linkWrapsButton: "A link must not contain a Button (invalid HTML). Use LinkButton from @enterpriseforms/ui (standard section 6).",
+      hexColour: "Raw colour {{text}} in {{name}}: use a design token class (standard section 2).",
+      textSizeUtility: "{{text}} in an application file: use the type role classes text-control, text-label, text-help or text-body-copy (standard section 3).",
+      cardWithoutVariant: "Card without a variant is a grouping card: use Section (h2 + hairline) or Card variant=\"form\" / \"interactive\" (standard section 8).",
+      rawDetails: "Use the shared Disclosure from @enterpriseforms/ui instead of a raw <details> (standard section 12).",
+    },
+  },
+  create(context) {
+    const file = context.filename.replace(/\\/g, "/");
+    const inUiPackage = /\/packages\/ui\//.test(file);
+    const inApp = /\/apps\//.test(file);
+    const hex = /#[0-9a-fA-F]{3,8}\b/;
+    const textSize = /(^|\s|:)text-(sm|xs)(\s|$)/;
+    const elementName = (node) => (node?.openingElement?.name?.type === "JSXIdentifier" ? node.openingElement.name.name : null);
+    const checkClassText = (node, name, text) => {
+      if (hex.test(text)) {
+        context.report({ node, messageId: "hexColour", data: { name, text: text.match(hex)[0] } });
+      }
+      if (inApp && name === "className" && textSize.test(text)) {
+        context.report({ node, messageId: "textSizeUtility", data: { text: text.match(textSize)[0].trim() } });
+      }
+    };
+    return {
+      ImportDeclaration(node) {
+        if (!inUiPackage && node.source.value === "lucide-react") {
+          context.report({ node, messageId: "lucideImport" });
+        }
+      },
+      JSXElement(node) {
+        const name = elementName(node);
+        if ((name === "Link" || name === "a") && node.children.some((child) => child.type === "JSXElement" && ["Button", "IconButton"].includes(elementName(child)))) {
+          context.report({ node: node.openingElement, messageId: "linkWrapsButton" });
+        }
+        if (name === "Card" && !inUiPackage && !node.openingElement.attributes.some((attribute) => attribute.type === "JSXAttribute" && attribute.name.name === "variant")) {
+          context.report({ node: node.openingElement, messageId: "cardWithoutVariant" });
+        }
+        if (name === "details" && !inUiPackage) {
+          context.report({ node: node.openingElement, messageId: "rawDetails" });
+        }
+      },
+      JSXAttribute(node) {
+        const name = node.name.type === "JSXIdentifier" ? node.name.name : null;
+        if (name !== "className" && name !== "style") {
+          return;
+        }
+        for (const text of literalTexts(node.value)) {
+          checkClassText(node, name, text);
+        }
+        if (node.value?.type === "JSXExpressionContainer" && node.value.expression.type === "TemplateLiteral") {
+          for (const quasi of node.value.expression.quasis) {
+            checkClassText(node, name, quasi.value.cooked ?? "");
+          }
+        }
+        if (name === "style" && node.value?.type === "JSXExpressionContainer" && node.value.expression.type === "ObjectExpression") {
+          for (const property of node.value.expression.properties) {
+            if (property.type === "Property" && property.value.type === "Literal" && typeof property.value.value === "string" && hex.test(property.value.value)) {
+              context.report({ node: property, messageId: "hexColour", data: { name: "style", text: property.value.value.match(hex)[0] } });
+            }
+          }
+        }
+      },
+    };
+  },
+};
+
+const enterpriseFormsPlugin = { rules: { "no-literal-interface-text": noLiteralInterfaceText, "shared-component-standard": sharedComponentStandard } };
 
 const transportMessage =
   "All server I/O goes through the app-shell request coordinator (ADR-PB-007). No raw fetch/axios in features or UI packages.";
@@ -198,6 +281,14 @@ export default tseslint.config(
     ],
     plugins: { enterpriseforms: enterpriseFormsPlugin },
     rules: { "enterpriseforms/no-literal-interface-text": "error" },
+  },
+  {
+    // UX modernization P0: the shared-component standard as warnings (inventory only; see docs/ui/UX_MODERNIZATION_P0_RECORD.md for the
+    // adoption plan). Tests, catalogues, generated code and the development gallery are excluded.
+    files: ["apps/web/src/**/*.{ts,tsx}", "apps/platform-console/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}", "**/i18n/en.ts", "**/i18n/fr.ts", "packages/i18n/src/catalogs/**", "packages/api-client/src/generated/**", "apps/platform-console/src/api/generated/**", "apps/web/src/features/support/pages/GalleryPage.tsx", "apps/web/src/gallery-main.tsx"],
+    plugins: { enterpriseforms: enterpriseFormsPlugin },
+    rules: { "enterpriseforms/shared-component-standard": "warn" },
   },
   {
     // Phase C14: packages/i18n is a platform package. It depends on React only: never on business features, the API client,

@@ -148,3 +148,72 @@ export function validateThemePairs(theme: ThemeTokens): ContrastFailure[] {
   }
   return failures;
 }
+
+/**
+ * Fixed product roles added by the UX modernization P0 (proposal 03-visual-design-standard.md section 2). They are never
+ * organization-themeable: hover and selected backgrounds carry body and muted text and form-control borders; the security pair
+ * marks protection indicators only. One set per theme; `validateProductPairs` checks them against the theme in effect.
+ */
+export interface ProductTokens {
+  hairline: OpaqueHex;
+  hover: OpaqueHex;
+  selected: OpaqueHex;
+  security: OpaqueHex;
+  securityBackground: OpaqueHex;
+}
+
+export const lightProductTokens: ProductTokens = { hairline: "#e2e8f0", hover: "#f1f5f9", selected: "#eef2ff", security: "#4c1d95", securityBackground: "#f5f3ff" };
+export const darkProductTokens: ProductTokens = { hairline: "#1f2937", hover: "#1f2937", selected: "#1e1b4b", security: "#ddd6fe", securityBackground: "#2e1065" };
+
+export const PRODUCT_PAIR_KEYS = [
+  "bodyTextOnHover",
+  "bodyTextOnSelected",
+  "mutedTextOnHover",
+  "mutedTextOnSelected",
+  "inputBorderHover",
+  "inputBorderSelected",
+  "focusRingHover",
+  "focusRingSelected",
+  "securityTextOnSecurityBackground",
+  "securityTextOnSurface",
+  "securityTextOnPage",
+  "securityBorderSecurityBackground",
+] as const;
+
+export type ProductPairKey = (typeof PRODUCT_PAIR_KEYS)[number];
+
+export interface ProductContrastFailure {
+  pairKey: ProductPairKey;
+  foreground: string;
+  background: string;
+  kind: ContrastKind;
+  ratio: number;
+  required: number;
+}
+
+/** The product roles against a theme (default or an accepted organization theme): every pair must pass in light and in dark. */
+export function validateProductPairs(theme: ThemeTokens, product: ProductTokens): ProductContrastFailure[] {
+  const checks: Array<[ProductPairKey, string, string, ContrastKind]> = [
+    ["bodyTextOnHover", theme.bodyText, product.hover, "normal-text"],
+    ["bodyTextOnSelected", theme.bodyText, product.selected, "normal-text"],
+    ["mutedTextOnHover", theme.mutedText, product.hover, "normal-text"],
+    ["mutedTextOnSelected", theme.mutedText, product.selected, "normal-text"],
+    ["inputBorderHover", theme.inputBorder, product.hover, "essential-nontext"],
+    ["inputBorderSelected", theme.inputBorder, product.selected, "essential-nontext"],
+    ["focusRingHover", theme.focus, product.hover, "essential-nontext"],
+    ["focusRingSelected", theme.focus, product.selected, "essential-nontext"],
+    ["securityTextOnSecurityBackground", product.security, product.securityBackground, "normal-text"],
+    ["securityTextOnSurface", product.security, theme.surface, "normal-text"],
+    ["securityTextOnPage", product.security, theme.page, "normal-text"],
+    ["securityBorderSecurityBackground", product.security, product.securityBackground, "essential-nontext"],
+  ];
+  const failures: ProductContrastFailure[] = [];
+  for (const [pairKey, foreground, background, kind] of checks) {
+    const ratio = contrastRatio(foreground, background);
+    const required = requiredRatio(kind);
+    if (ratio + 1e-10 < required) {
+      failures.push({ pairKey, foreground, background, kind, ratio, required });
+    }
+  }
+  return failures;
+}

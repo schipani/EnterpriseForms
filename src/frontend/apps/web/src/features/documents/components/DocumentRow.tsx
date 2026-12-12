@@ -1,10 +1,19 @@
 import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
-import { Badge, FileTypeIcons, IconButton, OverflowMenu, fileKindOf, getActiveFormatter, useFormatter, type OverflowMenuItem } from "@enterpriseforms/ui";
-import { Download, EllipsisVertical, History, LockKeyhole, LockKeyholeOpen, RefreshCw, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
+import { ActionIcons, Badge, FileTypeIcons, IconButton, OverflowMenu, SecurityIcons, fileKindOf, getActiveFormatter, useFormatter, type ActionIconComponent, type OverflowMenuItem } from "@enterpriseforms/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { lookup, useText } from "../i18n";
 import { isOpenable, type DocumentSecurityView } from "../model/documentSecurity";
 import { formatBytes } from "../model/format";
+
+// UX modernization P0 (A8): the same glyphs from the shared icon sets of @enterpriseforms/ui, unchanged.
+const Download = ActionIcons.download;
+const EllipsisVertical = ActionIcons.more;
+const History = ActionIcons.restoreVersion;
+const LockKeyhole = SecurityIcons.pin;
+const LockKeyholeOpen = SecurityIcons.unlocked;
+const RefreshCw = ActionIcons.refresh;
+const ShieldCheck = SecurityIcons.encrypted;
+const Trash2 = ActionIcons.delete;
 
 /** What the person may do with one listed document; the server still decides every action. */
 export interface DocumentRowActions {
@@ -16,7 +25,7 @@ export interface DocumentRowActions {
   onRemove?: (() => void) | undefined;
 }
 
-function Glyph({ icon: Icon, className = "h-5 w-5" }: { icon: LucideIcon; className?: string }) {
+function Glyph({ icon: Icon, className = "h-5 w-5" }: { icon: ActionIconComponent; className?: string }) {
   return <Icon aria-hidden="true" focusable="false" strokeWidth={1.75} className={`shrink-0 ${className}`} />;
 }
 
@@ -88,7 +97,7 @@ export function DocumentRow({ document, security, actions, onUnlockExpired }: { 
   }, [expiresOn, onUnlockExpired]);
 
   const icon = isProtected ? FileTypeIcons.protected : FileTypeIcons[fileKindOf(document.detectedContentType, name)];
-  const item = (key: string, label: string, glyph: LucideIcon, onSelect: (() => void) | undefined, danger = false): OverflowMenuItem | null =>
+  const item = (key: string, label: string, glyph: ActionIconComponent, onSelect: (() => void) | undefined, danger = false): OverflowMenuItem | null =>
     onSelect
       ? {
           key,
