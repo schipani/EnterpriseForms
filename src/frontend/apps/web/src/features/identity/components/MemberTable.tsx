@@ -141,7 +141,7 @@ export function MemberTable({
   ];
   return (
     <div className="@container w-full">
-      <div role="table" aria-label={text("identity.members.tableLabel")} className="w-full overflow-hidden text-sm @4xl:rounded-control @4xl:border @4xl:border-line">
+      <div role="table" aria-label={text("identity.members.tableLabel")} className="w-full overflow-hidden text-control @4xl:rounded-control @4xl:border @4xl:border-line">
         <div role="rowgroup" className="sr-only @4xl:not-sr-only">
           <div role="row" className={`grid gap-3 border-b border-line bg-page px-3 py-2 text-label font-semibold ${grid}`}>
             {headers.map((header) => (

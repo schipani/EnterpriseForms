@@ -213,7 +213,7 @@ export function MemberChangeDialog({
         <TextInput label={text("identity.common.reason")} value={reason} required maxLength={500} helpText={text("identity.change.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
       )}
       {change?.kind === "member" && change.action === "DisableMembership" ? (
-        <p className="text-sm">
+        <p className="text-body-copy">
           <Link to="/app/members/$memberUserId/reassign" params={{ memberUserId: change.member.userId }}>
             {text("identity.change.reassignRecords", { name: memberName(change.member) })}
           </Link>

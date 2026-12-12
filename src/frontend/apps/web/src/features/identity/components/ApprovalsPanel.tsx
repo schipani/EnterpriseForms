@@ -1,6 +1,6 @@
 import type { ApprovalQuery, MembershipRequestResponse, OwnerProposalResponse } from "@enterpriseforms/api-client";
 import { presentError, useApi } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, LoadingBlock, OverflowMenu, Pager, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, FilterBar, LoadingBlock, OverflowMenu, Pager, Section, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
@@ -47,7 +47,7 @@ function ResponsiveRows<T>({ caption, rows, rowKey, columns, emptyMessage }: { c
   const template = columns.map((c) => c.width).join("_");
   return (
     <div className="@container w-full">
-      <div role="table" aria-label={caption} className="w-full overflow-hidden text-sm @3xl:rounded-control @3xl:border @3xl:border-line">
+      <div role="table" aria-label={caption} className="w-full overflow-hidden text-control @3xl:rounded-control @3xl:border @3xl:border-line">
         <div role="rowgroup" className="sr-only @3xl:not-sr-only">
           <div
             role="row"
@@ -158,28 +158,17 @@ function useApprovalList() {
   };
 }
 
-function Filters({ list, idPrefix, searchLabel, options }: { list: ReturnType<typeof useApprovalList>; idPrefix: string; searchLabel: string; options: { value: string; label: string }[] }) {
+/** The shared filter bar of one list: search first, then the status filter, Clear last and only while a filter is set (as before). */
+function Filters({ list, idPrefix, label, searchLabel, options }: { list: ReturnType<typeof useApprovalList>; idPrefix: string; label: string; searchLabel: string; options: { value: string; label: string }[] }) {
   useFormatter();
   const text = useText();
   return (
-    <div className="grid items-start gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
-      <TextInput
-        label={searchLabel}
-        placeholder={text("identity.approvals.searchPlaceholder")}
-        value={list.text}
-        autoComplete="off"
-        name={`${idPrefix}-search`}
-        onChange={(event) => list.changeText(event.target.value)}
-      />
-      <Select label={text("identity.common.status")} value={list.status} options={options} onValueChange={list.changeStatus} />
-      {list.filtered ? (
-        <div className="sm:pt-6">
-          <Button size="sm" variant="ghost" onClick={list.clear}>
-            {text("identity.common.clearFilters")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    <FilterBar
+      label={label}
+      search={<TextInput label={searchLabel} placeholder={text("identity.approvals.searchPlaceholder")} value={list.text} autoComplete="off" name={`${idPrefix}-search`} onChange={(event) => list.changeText(event.target.value)} />}
+      filters={[<Select key="status" label={text("identity.common.status")} value={list.status} options={options} onValueChange={list.changeStatus} />]}
+      onClear={list.filtered ? list.clear : undefined}
+    />
   );
 }
 
@@ -238,7 +227,8 @@ function RequestActions({
 
 /**
  * Owner proposals and membership requests (C8 M2) as two independent lists, each paged on the server (five rows, newest first)
- * with its own search, status filter and cursor. A proposal is approved by a different owner than the proposer and the person;
+ * with its own search, status filter and cursor. UX modernization P1 (G1, G0 row 11): one `Section` with the two lists as level-3
+ * sections and shared filter bars; no cards. Changing a filter or the search returns the list to its first page (`useApprovalList`). A proposal is approved by a different owner than the proposer and the person;
  * membership requests are decided by two operators, never from this page. Long object IDs are truncated; the tooltip and the
  * "Copy ID" action give the full value.
  */
@@ -290,14 +280,9 @@ export function ApprovalsPanel({
   const proposalData = proposalQuery.data;
   const requestData = requestQuery.data;
   return (
-    <Card title={text("identity.approvals.title")}>
-      <p className="m-0 text-sm text-muted">{text("identity.approvals.lead")}</p>
-
-      <section aria-labelledby="owner-proposals-heading" className="flex flex-col gap-3">
-        <h3 id="owner-proposals-heading" className="m-0 text-base font-semibold">
-          {proposalData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.proposalsHeading"), count: getActiveFormatter().number(Number(proposalData.totalCount)) }) : text("identity.approvals.proposalsHeading")}
-        </h3>
-        <Filters list={proposals} idPrefix="proposals" searchLabel={text("identity.approvals.searchProposals")} options={statusOptions(text, PROPOSAL_STATES)} />
+    <Section id="approvals" title={text("identity.approvals.title")} summary={text("identity.approvals.lead")}>
+      <Section id="owner-proposals" level={3} title={proposalData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.proposalsHeading"), count: getActiveFormatter().number(Number(proposalData.totalCount)) }) : text("identity.approvals.proposalsHeading")}>
+        <Filters list={proposals} idPrefix="proposals" label={text("identity.approvals.proposalFilters")} searchLabel={text("identity.approvals.searchProposals")} options={statusOptions(text, PROPOSAL_STATES)} />
         {proposalQuery.isPending ? <LoadingBlock label={text("identity.approvals.loadingProposals")} /> : null}
         {proposalQuery.isError ? <ErrorPanel error={proposalQuery.error} onRetry={() => void proposalQuery.refetch()} /> : null}
         {proposalData ? (
@@ -371,13 +356,10 @@ export function ApprovalsPanel({
             ) : null}
           </>
         ) : null}
-      </section>
+      </Section>
 
-      <section aria-labelledby="membership-requests-heading" className="flex flex-col gap-3">
-        <h3 id="membership-requests-heading" className="m-0 text-base font-semibold">
-          {requestData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.requestsHeading"), count: getActiveFormatter().number(Number(requestData.totalCount)) }) : text("identity.approvals.requestsHeading")}
-        </h3>
-        <Filters list={requests} idPrefix="requests" searchLabel={text("identity.approvals.searchRequests")} options={statusOptions(text, REQUEST_STATES)} />
+      <Section id="membership-requests" level={3} title={requestData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.requestsHeading"), count: getActiveFormatter().number(Number(requestData.totalCount)) }) : text("identity.approvals.requestsHeading")}>
+        <Filters list={requests} idPrefix="requests" label={text("identity.approvals.requestFilters")} searchLabel={text("identity.approvals.searchRequests")} options={statusOptions(text, REQUEST_STATES)} />
         {requestQuery.isPending ? <LoadingBlock label={text("identity.approvals.loadingRequests")} /> : null}
         {requestQuery.isError ? <ErrorPanel error={requestQuery.error} onRetry={() => void requestQuery.refetch()} /> : null}
         {requestData ? (
@@ -472,11 +454,11 @@ export function ApprovalsPanel({
             ) : null}
           </>
         ) : null}
-      </section>
+      </Section>
       {copied ? <StatusMessage tone="success" title={text("identity.approvals.copied")} /> : null}
       <EditRequestDialog request={editing} operational={operational} onClose={() => setEditing(null)} onDone={onDone} />
       <CancelRequestDialog request={cancelling} operational={operational} onClose={() => setCancelling(null)} onDone={onDone} />
       <RequestDetailsDialog request={details} onClose={() => setDetails(null)} />
-    </Card>
+    </Section>
   );
 }
