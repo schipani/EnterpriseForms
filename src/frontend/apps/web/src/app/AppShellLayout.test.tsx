@@ -75,7 +75,7 @@ describe("AppShellLayout header", () => {
     // The full header's controls are the ones in use.
     expect(within(fullHeader).getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
     expect(within(fullHeader).getByRole("button", { name: /Account menu/ })).toBeInTheDocument();
-    expect(screen.getByText("Northwind", { selector: "span.text-lg" })).toBeInTheDocument();
+    expect(screen.getByText("Northwind", { selector: "span.text-section" })).toBeInTheDocument();
     expect(within(within(fullHeaderEl()).getByRole("navigation", { name: "Primary" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Dashboard", "My Records", "Forms", "Uploads", "My activity", "Organization"]);
   });
 
@@ -454,7 +454,7 @@ describe("AppShellLayout in French (Phase C14)", () => {
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tableau de bord", "Mes fiches", "Formulaires", "Téléversements", "Mon activité", "Organisation"]);
       expect(within(fullHeader).getByRole("button", { name: "Menu du compte de Avery Owner" })).toBeInTheDocument();
       expect(screen.getByText("Passer au contenu principal")).toBeInTheDocument();
-      expect(screen.getByText("Northwind", { selector: "span.text-lg" })).toBeInTheDocument();
+      expect(screen.getByText("Northwind", { selector: "span.text-section" })).toBeInTheDocument();
     } finally {
       resetLanguageSource();
     }

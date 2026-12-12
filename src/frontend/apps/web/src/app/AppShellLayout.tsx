@@ -109,7 +109,7 @@ export function AppShellLayout({ children }: PropsWithChildren) {
       </a>
       {/* The full header stays in the page flow, so collapsing never moves the content. While the compact bar is pinned over the top
           the full header is made invisible (visibility, which a Radix dialog cannot undo the way it restores aria-hidden) and inert, so there is always exactly one set of controls. */}
-      <header ref={headerRef} data-testid="app-header" className={`border-b border-line bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
+      <header ref={headerRef} data-testid="app-header" className={`border-b border-hairline bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
         <div className={`mx-auto flex w-full ${width} flex-wrap items-center gap-3 px-4 py-2`}>
           <Link to={authenticated ? "/app/dashboard" : "/"} className="flex min-h-11 items-center gap-3 rounded-control">
             <Brand branding={branding} size="full" />
@@ -160,12 +160,12 @@ export function NotificationsLink() {
   return (
     <Link
       to="/app/notifications"
-      className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-base font-medium text-muted hover:bg-page hover:text-body"
+      className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-control font-medium text-muted hover:bg-hover hover:text-body"
     >
       {/* WCAG 2.5.3: the accessible name is the visible text plus "unread" for screen readers, never a different label. */}
       <span>{t("shell.notifications.link")}</span>
       {count > 0 ? (
-        <span className="rounded-full bg-primary px-2 py-0.5 text-sm font-semibold text-primary-foreground">
+        <span className="rounded-full bg-primary px-2 py-0.5 text-help font-semibold text-primary-foreground">
           {shown}
           <span className="sr-only"> {t("shell.notifications.unread")}</span>
         </span>
@@ -185,11 +185,11 @@ function Brand({ branding, size }: { branding: Branding; size: "full" | "small" 
       {branding?.hasLogo ? (
         <img src={LOGO_PATH} alt={branding.logoAlternativeText || t("shell.brand.logoAlt", { organization: branding.organizationDisplayName })} className={`${small ? "h-8" : "h-9"} w-auto max-w-40 object-contain`} />
       ) : (
-        <span aria-hidden="true" className={`flex ${small ? "h-8 w-8 text-sm" : "h-9 w-9"} items-center justify-center rounded-control bg-primary font-bold text-primary-foreground`}>
+        <span aria-hidden="true" className={`flex ${small ? "h-8 w-8 text-control" : "h-9 w-9"} items-center justify-center rounded-control bg-primary font-bold text-primary-foreground`}>
           {(branding?.organizationDisplayName ?? "EF").slice(0, 2).toUpperCase()}
         </span>
       )}
-      {small ? <span className="sr-only">{name}</span> : <span className="text-lg font-semibold">{name}</span>}
+      {small ? <span className="sr-only">{name}</span> : <span className="text-section font-semibold">{name}</span>}
     </>
   );
 }
@@ -226,7 +226,7 @@ function PrimaryLink({ to, label, exact = false }: { to: string; label: string; 
       to={to}
       activeOptions={{ exact }}
       activeProps={{ "aria-current": "page" }}
-      className="group inline-flex min-h-11 items-center rounded-control px-3 text-base font-medium text-muted hover:bg-page hover:text-body aria-[current=page]:bg-page aria-[current=page]:font-semibold aria-[current=page]:text-body"
+      className="group inline-flex min-h-11 items-center rounded-control px-3 text-control font-medium text-muted hover:bg-hover hover:text-body aria-[current=page]:bg-page aria-[current=page]:font-semibold aria-[current=page]:text-body"
     >
       <span className="border-b-4 border-transparent group-aria-[current=page]:border-primary">{label}</span>
     </Link>
@@ -329,7 +329,7 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
     <div
       data-testid="compact-header"
       data-active={active ? "true" : "false"}
-      className={`fixed inset-x-0 top-0 z-40 h-14 border-b border-line bg-surface shadow-sm transition-transform duration-150 motion-reduce:transition-none ${active ? "visible translate-y-0" : "invisible -translate-y-full"}`}
+      className={`fixed inset-x-0 top-0 z-40 h-14 border-b border-hairline bg-surface shadow-menu transition-transform duration-150 motion-reduce:transition-none ${active ? "visible translate-y-0" : "invisible -translate-y-full"}`}
     >
       <div className={`mx-auto flex h-full w-full ${width} items-center gap-2 px-4`}>
         <Link to="/app/dashboard" className="flex min-h-11 shrink-0 items-center gap-2 rounded-control">
@@ -378,7 +378,7 @@ function MobileMenu({ items, visibleOnWideScreens, ref }: { items: Array<{ to: s
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContentClass} min-w-56`}>
-            <DropdownMenu.Label className="px-3 py-2 text-xs text-muted">{t("shell.menu.goTo")}</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-3 py-2 text-help text-muted">{t("shell.menu.goTo")}</DropdownMenu.Label>
             {items.map((item) => (
               <DropdownMenu.Item key={item.to} className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: item.to })}>
                 {item.label}
@@ -433,7 +433,7 @@ function UserMenu() {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContentClass} min-w-56`}>
-          <DropdownMenu.Label className="px-3 py-2 text-xs text-muted">
+          <DropdownMenu.Label className="px-3 py-2 text-help text-muted">
             {session.session?.organizationDisplayName} · {session.identityProviderKind === "TestIdentityProvider" ? t("shell.menu.developmentIdentity") : session.identityProviderKind}
           </DropdownMenu.Label>
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/user" })}>
@@ -507,7 +507,7 @@ function SessionExpiredNotice() {
   return (
     <div role="alertdialog" aria-modal="true" aria-labelledby="expired-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-panel border border-input bg-surface p-5">
-        <h2 id="expired-title" className="text-xl font-semibold">
+        <h2 id="expired-title" className="text-section font-semibold">
           {t("shell.session.expiredTitle")}
         </h2>
         <p className="mt-2 text-muted">{t("shell.session.expiredBody")}</p>

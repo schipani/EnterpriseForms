@@ -1,6 +1,6 @@
 import type { NotificationResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Button, buttonClass, Card, EmptyState, LoadingBlock, PageHeader, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Button, buttonClass, EmptyState, LoadingBlock, PageHeader, RowList, Section, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -86,7 +86,7 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader title={t("support.notifications.pageTitle")} lead={t("support.notifications.pageLead")} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col">
         <NotificationsSection />
         {session.hasCapability("records.discover") ? <AccessRequestTasks /> : null}
         {canManageOrganization ? <MembershipTasks /> : null}
@@ -111,7 +111,7 @@ function NotificationsSection() {
   const dismiss = useMutation({ mutationFn: (id: string) => api.notifications.dismiss(id), onSuccess: refresh });
   const formatter = getActiveFormatter();
   return (
-    <Card
+    <Section
       title={t("support.notifications.title")}
       actions={
         <Button size="sm" variant="secondary" busy={list.isFetching} onClick={() => void list.refetch()}>
@@ -122,59 +122,61 @@ function NotificationsSection() {
       {list.isPending ? <LoadingBlock label={t("support.notifications.loading")} /> : null}
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.data ? (
-        list.data.items.length === 0 ? (
-          <EmptyState title={t("support.notifications.emptyTitle")}>{t("support.notifications.emptyBody")}</EmptyState>
-        ) : (
-          <ul className="flex flex-col divide-y divide-line" aria-label={t("support.notifications.list")}>
-            {list.data.items.map((item) => (
-              <li key={item.userNotificationId} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className={item.isRead ? "text-body" : "font-semibold text-body"}>
-                    {item.isRead ? null : <span className="sr-only">{t("support.notifications.unread")}</span>}
-                    {t(notificationKindKey(item.notificationKindName))}
-                  </p>
-                  <p className="text-sm text-muted">
-                    {formatter.instant(item.notificationCreatedOn)} <NotificationTarget item={item} />
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  {item.isRead ? null : (
-                    <Button size="sm" variant="ghost" onClick={() => markRead.mutate(item.userNotificationId)}>
-                      {t("support.notifications.markRead")}
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" onClick={() => dismiss.mutate(item.userNotificationId)}>
-                    {t("support.notifications.dismiss")}
+        <RowList
+          items={list.data.items}
+          rowKey={(item) => item.userNotificationId}
+          label={t("support.notifications.list")}
+          emptyState={<EmptyState title={t("support.notifications.emptyTitle")}>{t("support.notifications.emptyBody")}</EmptyState>}
+          renderRow={(item) => (
+            <>
+              <div className="min-w-48 flex-1">
+                <p className={item.isRead ? "text-body" : "font-semibold text-body"}>
+                  {item.isRead ? null : <span className="sr-only">{t("support.notifications.unread")}</span>}
+                  {t(notificationKindKey(item.notificationKindName))}
+                </p>
+                <p className="text-help text-muted">
+                  {formatter.instant(item.notificationCreatedOn)} <NotificationTarget item={item} />
+                </p>
+              </div>
+              <div className="flex gap-1">
+                {item.isRead ? null : (
+                  <Button size="sm" variant="ghost" onClick={() => markRead.mutate(item.userNotificationId)}>
+                    {t("support.notifications.markRead")}
                   </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )
+                )}
+                <Button size="sm" variant="ghost" onClick={() => dismiss.mutate(item.userNotificationId)}>
+                  {t("support.notifications.dismiss")}
+                </Button>
+              </div>
+            </>
+          )}
+        />
       ) : null}
-      {list.data?.incomplete ? <p className="mt-2 text-sm text-muted">{t("support.notifications.incomplete")}</p> : null}
+      {list.data?.incomplete ? <p className="text-help text-muted">{t("support.notifications.incomplete")}</p> : null}
       {markRead.isError ? <ErrorPanel error={markRead.error} /> : null}
       {dismiss.isError ? <ErrorPanel error={dismiss.error} /> : null}
-      <div className="mt-2 flex gap-2">
-        {cursor ? (
-          <Button size="sm" variant="ghost" onClick={() => setCursor(undefined)}>
-            {t("support.notifications.newest")}
-          </Button>
-        ) : null}
-        {list.data?.nextCursor ? (
-          <Button size="sm" variant="ghost" onClick={() => setCursor(list.data?.nextCursor ?? undefined)}>
-            {t("support.notifications.older")}
-          </Button>
-        ) : null}
-      </div>
-    </Card>
+      {cursor || list.data?.nextCursor ? (
+        <div className="flex gap-2">
+          {cursor ? (
+            <Button size="sm" variant="ghost" onClick={() => setCursor(undefined)}>
+              {t("support.notifications.newest")}
+            </Button>
+          ) : null}
+          {list.data?.nextCursor ? (
+            <Button size="sm" variant="ghost" onClick={() => setCursor(list.data?.nextCursor ?? undefined)}>
+              {t("support.notifications.older")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </Section>
   );
 }
 
 function TaskCard({ title, query, children }: { title: string; query: { isPending: boolean; isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown }; children: React.ReactNode }) {
   const t = useText();
   return (
-    <Card
+    <Section
       title={title}
       actions={
         <Button size="sm" variant="secondary" busy={query.isFetching} onClick={() => void query.refetch()}>
@@ -185,7 +187,7 @@ function TaskCard({ title, query, children }: { title: string; query: { isPendin
       {query.isPending ? <LoadingBlock label={t("support.tasks.loading", { title })} /> : null}
       {query.isError ? <ErrorPanel error={query.error} onRetry={() => void query.refetch()} /> : null}
       {!query.isPending && !query.isError ? children : null}
-    </Card>
+    </Section>
   );
 }
 
@@ -196,8 +198,8 @@ function AccessRequestTasks() {
   const count = query.data?.items.length ?? 0;
   return (
     <TaskCard title={t("support.tasks.accessRequestsTitle")} query={query}>
-      <p className="text-sm">{count === 0 ? t("support.tasks.accessRequestsNone") : query.data?.nextCursor ? t("support.tasks.accessRequestsWaitingMore", { count }) : t("support.tasks.accessRequestsWaiting", { count })}</p>
-      <Link to="/app/access-requests" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+      <p className="text-body-copy">{count === 0 ? t("support.tasks.accessRequestsNone") : query.data?.nextCursor ? t("support.tasks.accessRequestsWaitingMore", { count }) : t("support.tasks.accessRequestsWaiting", { count })}</p>
+      <Link to="/app/access-requests" className={`self-start ${buttonClass("secondary", "sm")}`}>
         {t("support.tasks.openAccessRequests")}
       </Link>
     </TaskCard>
@@ -214,14 +216,14 @@ function MembershipTasks() {
   return (
     <>
       <TaskCard title={t("support.tasks.membershipRequestsTitle")} query={requests}>
-        <p className="text-sm">{requestCount === 0 ? t("support.tasks.membershipRequestsNone") : t("support.tasks.pending", { count: requestCount })}</p>
-        <Link to="/app/organization/users" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+        <p className="text-body-copy">{requestCount === 0 ? t("support.tasks.membershipRequestsNone") : t("support.tasks.pending", { count: requestCount })}</p>
+        <Link to="/app/organization/users" className={`self-start ${buttonClass("secondary", "sm")}`}>
           {t("support.tasks.openPeopleAndApprovals")}
         </Link>
       </TaskCard>
       <TaskCard title={t("support.tasks.ownerProposalsTitle")} query={proposals}>
-        <p className="text-sm">{proposalCount === 0 ? t("support.tasks.ownerProposalsNone") : t("support.tasks.pending", { count: proposalCount })}</p>
-        <Link to="/app/organization/users" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+        <p className="text-body-copy">{proposalCount === 0 ? t("support.tasks.ownerProposalsNone") : t("support.tasks.pending", { count: proposalCount })}</p>
+        <Link to="/app/organization/users" className={`self-start ${buttonClass("secondary", "sm")}`}>
           {t("support.tasks.openPeopleAndApprovals")}
         </Link>
       </TaskCard>
@@ -238,8 +240,8 @@ function OwnerRecoveryTask() {
   }
   return (
     <TaskCard title={t("support.tasks.ownerRecoveryTitle")} query={query}>
-      <p className="text-sm">{t("support.tasks.ownerRecoveryBody")}</p>
-      <Link to="/app/organization" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+      <p className="text-body-copy">{t("support.tasks.ownerRecoveryBody")}</p>
+      <Link to="/app/organization" className={`self-start ${buttonClass("secondary", "sm")}`}>
         {t("support.tasks.openOrganizationOverview")}
       </Link>
     </TaskCard>
@@ -249,12 +251,12 @@ function OwnerRecoveryTask() {
 function FieldSearchApprovalTask() {
   const t = useText();
   return (
-    <Card title={t("support.tasks.fieldSearchTitle")}>
-      <p className="text-sm">{t("support.tasks.fieldSearchBody")}</p>
-      <Link to="/app/organization/search-approvals" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+    <Section title={t("support.tasks.fieldSearchTitle")}>
+      <p className="text-body-copy">{t("support.tasks.fieldSearchBody")}</p>
+      <Link to="/app/organization/search-approvals" className={`self-start ${buttonClass("secondary", "sm")}`}>
         {t("support.tasks.openFieldSearch")}
       </Link>
-    </Card>
+    </Section>
   );
 }
 
@@ -267,8 +269,8 @@ function AssignedIncidentTasks() {
   const combined = { isPending: open.isPending || investigating.isPending, isError: open.isError || investigating.isError, error: open.error ?? investigating.error, isFetching: open.isFetching || investigating.isFetching, refetch: () => Promise.all([open.refetch(), investigating.refetch()]) };
   return (
     <TaskCard title={t("support.tasks.incidentsTitle")} query={combined}>
-      <p className="text-sm">{total === 0 ? t("support.tasks.incidentsNone") : t("support.tasks.incidentsOpen", { count: total })}</p>
-      <Link to="/app/security/incidents" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+      <p className="text-body-copy">{total === 0 ? t("support.tasks.incidentsNone") : t("support.tasks.incidentsOpen", { count: total })}</p>
+      <Link to="/app/security/incidents" className={`self-start ${buttonClass("secondary", "sm")}`}>
         {t("support.tasks.openIncidents")}
       </Link>
     </TaskCard>
