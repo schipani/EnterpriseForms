@@ -1,3 +1,4 @@
+import { ToastProvider } from "@enterpriseforms/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -40,6 +41,7 @@ function renderCard(area: "regional" | "language" = "regional") {
     <QueryClientProvider client={client}>
       <RegionalPreferencesCard area={area} />
     </QueryClientProvider>,
+    { wrapper: ToastProvider },
   );
 }
 
@@ -150,7 +152,13 @@ describe("RegionalPreferencesCard", () => {
       },
       4,
     );
-    expect(await screen.findByText("Preferences saved and applied")).toBeInTheDocument();
+    // UX modernization P1 (G7): the confirmation is a toast in the shell's single polite status region, not an inline message. It is
+    // read in the language the saved preferences resolve to (here the organization default, French), which is the interface
+    // language the shell applies after the save.
+    const notifications = screen.getByRole("status", { name: "Notifications" });
+    expect(await within(notifications).findByText("Préférences enregistrées et appliquées")).toBeInTheDocument();
+    // jsdom only: in a real browser the busy Button is disabled during the request and focus drops to body (lane record section 5).
+    expect(screen.getByRole("button", { name: "Save preferences" })).toHaveFocus();
   });
 
   it("keeps an explicit choice and resets the three regional settings (not the language) to the organization defaults on request", async () => {
@@ -173,5 +181,7 @@ describe("RegionalPreferencesCard", () => {
     await user.click(await screen.findByRole("button", { name: "Save preferences" }));
     await waitFor(() => expect(regional.updatePreferences).toHaveBeenCalled());
     expect(screen.queryByText("Preferences saved and applied")).not.toBeInTheDocument();
+    // Errors never toast: the status region stays empty.
+    expect(screen.getByRole("status", { name: "Notifications" })).toBeEmptyDOMElement();
   });
 });

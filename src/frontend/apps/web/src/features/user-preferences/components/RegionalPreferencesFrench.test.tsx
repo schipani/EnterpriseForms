@@ -1,5 +1,5 @@
 import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
-import { FALLBACK_SETTINGS, formattingLanguageSource, resolveFormatting, setActiveFormatting } from "@enterpriseforms/ui";
+import { FALLBACK_SETTINGS, ToastProvider, formattingLanguageSource, resolveFormatting, setActiveFormatting } from "@enterpriseforms/ui";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -107,6 +107,7 @@ describe("language picker (AC-C14-26)", () => {
       <QueryClientProvider client={client()}>
         <RegionalPreferencesCard area="language" />
       </QueryClientProvider>,
+      { wrapper: ToastProvider },
     );
     const mine = await screen.findByRole("group", { name: "My language" });
     const radios = within(mine).getAllByRole("radio");
@@ -130,6 +131,7 @@ describe("language picker (AC-C14-26)", () => {
       <QueryClientProvider client={client()}>
         <RegionalPreferencesCard area="language" />
       </QueryClientProvider>,
+      { wrapper: ToastProvider },
     );
     const group = await screen.findByRole("group", { name: "Langue" });
     expect(within(group).getByRole("radio", { name: /^Utiliser la valeur par défaut de l'organisation \(\s?English\s?\)$/ })).toBeInTheDocument();
@@ -154,6 +156,7 @@ describe("language picker (AC-C14-26)", () => {
         <ShellFormatting />
         <RegionalPreferencesCard area="language" />
       </QueryClientProvider>,
+      { wrapper: ToastProvider },
     );
     await user.click(await screen.findByRole("radio", { name: "Choose my own" }));
     await user.click(within(screen.getByRole("group", { name: "My language" })).getByRole("radio", { name: /^Français/ }));
@@ -161,7 +164,7 @@ describe("language picker (AC-C14-26)", () => {
     await waitFor(() => expect(regional.updatePreferences).toHaveBeenCalled());
     expect(regional.updatePreferences.mock.calls[0]![0]).toMatchObject({ languagePreferenceMode: "Explicit", languageCode: "fr" });
     expect(await screen.findByRole("button", { name: "Enregistrer les préférences" })).toBeInTheDocument();
-    expect(screen.getByText("Préférences enregistrées et appliquées")).toBeInTheDocument();
+    expect(within(screen.getByRole("status", { name: "Avis" })).getByText("Préférences enregistrées et appliquées")).toBeInTheDocument();
   });
 });
 
@@ -173,6 +176,7 @@ describe("regional settings in French", () => {
       <QueryClientProvider client={client()}>
         <RegionalPreferencesCard area="regional" />
       </QueryClientProvider>,
+      { wrapper: ToastProvider },
     );
     const zones = await screen.findByRole("group", { name: "Fuseau horaire" });
     expect(within(zones).getByRole("radio", { name: /^Utiliser la valeur par défaut de l'organisation \(Heure du centre nord-américain · America\/Winnipeg\)$/ })).toBeInTheDocument();

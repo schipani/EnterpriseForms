@@ -1,14 +1,14 @@
 import { OperationError, presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { UserPreferencesResponse } from "@enterpriseforms/api-client";
 import { unavailableOptionsOf } from "@enterpriseforms/form-renderer";
-import { Button, CatalogOptionPicker, Card, FormattingPreview, LoadingBlock, RadioGroup, StatusMessage, availabilityStatusText, readBrowserEnvironment, resolveFormattingWithNotices, type FormattingNotice, type FormattingSetting, type RegionalPreferenceInput } from "@enterpriseforms/ui";
+import { Button, CatalogOptionPicker, Card, FormattingPreview, LinkButton, LoadingBlock, RadioGroup, Section, StatusMessage, availabilityStatusText, readBrowserEnvironment, resolveFormatting, resolveFormattingWithNotices, useToast, type FormattingNotice, type FormattingSetting, type RegionalPreferenceInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRenderedLanguage } from "@enterpriseforms/i18n";
+import { renderedInterfaceLanguage, useRenderedLanguage } from "@enterpriseforms/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { formattingAvailability, pickerOptions, storedKeyStatus, useCatalog } from "../catalog/effectiveCatalog";
-import { useText } from "../i18n";
+import { lookup, useText } from "../i18n";
 import { LanguageName, presetLabel, sentenceWith, sortedLanguages, timeZoneName, timeZoneOptionLabel } from "./regionalNames";
 
 type Mode = "OrganizationDefault" | "BrowserDefault" | "Explicit";
@@ -51,10 +51,14 @@ function settingOfPath(path: string): FormattingSetting | undefined {
  * A saved Explicit value the organization has since disabled stays saved and is shown as "Disabled by organization" while the
  * organization default formats meanwhile; it blocks the next save of that area until it is replaced (also when only another
  * setting changed). A BrowserDefault that resolves to a disabled value shows a notice and uses the organization default.
+ *
+ * UX modernization P1 (G7): the post-save confirmation is a toast from the app shell's single queue (standard section 11). The
+ * refusals and the "not yet saved" notices stay inline because they ask for an action; errors never toast.
  */
 export function RegionalPreferencesCard({ area = "regional" }: { area?: "regional" | "language" }) {
   const api = useApi();
   const t = useText();
+  const toast = useToast();
   const language = useRenderedLanguage();
   const queryClient = useQueryClient();
   const prefs = useQuery({ queryKey: ["regional-preferences"], queryFn: () => api.regional.preferences().then((r) => r.result), staleTime: 60_000 });
@@ -63,7 +67,6 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
   const dates = useCatalog("dateFormats");
   const numbers = useCatalog("numberFormats");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [saved, setSaved] = useState(false);
   const [blocked, setBlocked] = useState<Partial<Record<FormattingSetting, true>>>({});
   const browser = useMemo(() => readBrowserEnvironment(), []);
   useEffect(() => {
@@ -98,7 +101,11 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
         .then((r) => r.result);
     },
     onSuccess: (result) => {
-      setSaved(true);
+      // The confirmation is read in the language that applies AFTER this save (a saved language change confirms in the new language,
+      // as the inline message did when it re-rendered); the shell applies the saved language to the formatting store only on its
+      // next render, so the toast resolves it from the saved result itself.
+      const nextLanguage = dates.data && numbers.data ? resolveFormatting({ preferences: toInput(toDraft(result)), organization: result.organizationDefaults, catalogs: { datePresets: dates.data.presets, numberPresets: numbers.data.presets }, browser }).language : undefined;
+      toast.show({ tone: "success", text: lookup("userPreferences.regional.saved", undefined, renderedInterfaceLanguage(nextLanguage)) ?? t("userPreferences.regional.saved") });
       setBlocked({});
       queryClient.setQueryData(["regional-preferences"], result);
       setDraft(toDraft(result));
@@ -170,7 +177,6 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
   const languageEntries = sortedLanguages(languageList.languages);
   const nativeName = (code: string) => languageEntries.find((l) => l.languageCode === code)?.nativeLanguageName ?? code;
   const set = (patch: Partial<Draft>) => {
-    setSaved(false);
     setBlocked({});
     setDraft({ ...draft, ...patch });
   };
@@ -213,18 +219,16 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
 
   return (
     <div className={regional ? "grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]" : "grid min-w-0 grid-cols-1 items-start gap-4"}>
-      <Card title={<span id="regional-preferences-heading">{regional ? t("userPreferences.regional.title") : t("userPreferences.language.title")}</span>} aria-labelledby="regional-preferences-heading">
-        <p className="text-sm text-muted">{regional ? t("userPreferences.regional.intro") : t("userPreferences.language.intro")}</p>
+      <Card variant="form" title={<span id="regional-preferences-heading">{regional ? t("userPreferences.regional.title") : t("userPreferences.language.title")}</span>} aria-labelledby="regional-preferences-heading">
+        <p className="text-body-copy text-muted">{regional ? t("userPreferences.regional.intro") : t("userPreferences.language.intro")}</p>
         {otherPageSettings.length > 0 ? (
           <StatusMessage
             tone="warning"
             title={t("userPreferences.availability.blocked")}
             actions={
-              <Link to={regional ? "/app/user/language" : "/app/user/regional"}>
-                <Button size="sm" variant="secondary">
-                  {t("userPreferences.availability.otherPageLink", { page: regional ? t("userPreferences.language.title") : t("userPreferences.regional.title") })}
-                </Button>
-              </Link>
+              <LinkButton as={Link} to={regional ? "/app/user/language" : "/app/user/regional"} size="sm" variant="secondary">
+                {t("userPreferences.availability.otherPageLink", { page: regional ? t("userPreferences.language.title") : t("userPreferences.regional.title") })}
+              </LinkButton>
             }
           >
             {otherPageSettings.map((setting) => (
@@ -362,7 +366,6 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
           ) : save.isError && !refusedForAvailability ? (
             <ErrorPanel error={save.error} />
           ) : null}
-          {saved ? <StatusMessage tone="success" title={t("userPreferences.regional.saved")} /> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" busy={save.isPending}>
               {t("userPreferences.regional.save")}
@@ -378,10 +381,9 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
         </form>
       </Card>
       {regional ? (
-        <Card title={<span id="regional-preview-heading">{t("userPreferences.regional.preview.title")}</span>} aria-labelledby="regional-preview-heading">
-          <p className="text-sm text-muted">{t("userPreferences.regional.preview.intro")}</p>
+        <Section title={t("userPreferences.regional.preview.title")} summary={t("userPreferences.regional.preview.intro")} rule={false}>
           <FormattingPreview settings={preview} />
-        </Card>
+        </Section>
       ) : null}
     </div>
   );
