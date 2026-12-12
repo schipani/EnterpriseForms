@@ -1,6 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { ActionIconComponent } from "./actionIcons";
-import { useText } from "./i18n";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "md" | "sm";
@@ -32,10 +31,9 @@ export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSi
 
 /**
  * Buttons are real button elements with an explicit type. A busy button stays focusable (`aria-disabled` + `aria-busy`, activation blocked by a
- * click guard so it cannot submit or double-fire) and announces "Working" through a polite status; `disabled` remains the native attribute.
+ * click guard so it cannot submit or double-fire) and is conveyed to assistive technology as unavailable through `aria-disabled`; announcing progress is the caller's job (a status message or Toast); `disabled` remains the native attribute.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "primary", size = "md", busy = false, icon: Icon, className = "", children, disabled, type = "button", onClick, ...rest }, ref) {
-  const t = useText();
   return (
     <button
       ref={ref}
@@ -55,7 +53,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...rest}
     >
       {busy ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : null}
-      <span aria-live="polite" className="sr-only">{busy ? t("uiShared.button.busy") : null}</span>
       {!busy && Icon ? <Icon aria-hidden="true" focusable="false" strokeWidth={2} className={size === "sm" ? "h-4 w-4 shrink-0" : "h-[1.125rem] w-[1.125rem] shrink-0"} /> : null}
       {children}
     </button>

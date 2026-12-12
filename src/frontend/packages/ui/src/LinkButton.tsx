@@ -33,4 +33,5 @@ const LinkButtonImpl = forwardRef<HTMLAnchorElement, LinkButtonProps<ElementType
   );
 });
 
+// The cast restates the implementation (ref typed as an anchor element, props generic in `as`) as a generic call signature; the ref type is simplified to HTMLAnchorElement even when `as` renders another element.
 export const LinkButton = LinkButtonImpl as <C extends ElementType = "a">(props: LinkButtonProps<C> & { ref?: Ref<HTMLAnchorElement> }) => ReactElement | null;

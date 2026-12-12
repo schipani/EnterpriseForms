@@ -26,7 +26,6 @@ export const en = {
   "uiShared.sidePanel.dirtyBody": "The changes made in this panel have not been saved.",
   "uiShared.sidePanel.discard": "Discard changes",
   "uiShared.sidePanel.keepEditing": "Keep editing",
-  "uiShared.button.busy": "Working",
   "uiShared.toast.region": "Notifications",
   "uiShared.toast.dismiss": "Dismiss notification",
   "uiShared.stepper.label": "Progress",
