@@ -34,11 +34,15 @@ const toneClass: Record<ToastTone, string> = {
   info: "border-[var(--ui-info-border)] bg-[var(--ui-info-bg)] text-[var(--ui-info-text)]",
 };
 
+// An overlay that owns Escape while it is open: dialogs, menus, listboxes and Radix popper layers (popovers, selects, tooltips).
+const OVERLAY_SELECTOR = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]';
+
 /**
  * One toast queue for the whole page (UX modernization P0, standard section 11): a single `role="status"` region that is always present so
- * screen readers announce each message, one toast visible at a time, 8 seconds by default, paused while hovered or focused, with a Dismiss
- * button and at most one link. Position: bottom of the viewport, right-aligned from `sm`; layering uses the toast z-token. The entry
- * transition is `motion-safe` only.
+ * screen readers announce each message, and one toast visible at a time (the rest queue behind it). A toast stays 8 seconds by default,
+ * paused while hovered or focused, and has a Dismiss button and at most one link. Escape dismisses the visible toast, but only when no
+ * other overlay is open or has already handled the key (`defaultPrevented`); it never moves focus and never prevents the key's default.
+ * Position: bottom of the viewport, right-aligned from `sm`; layering uses the toast z-token. The entry transition is `motion-safe` only.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<ToastEntry[]>([]);
@@ -50,6 +54,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
   const dismiss = useCallback((id: number) => setQueue((current) => current.filter((entry) => entry.id !== id)), []);
   const api = useMemo<ToastApi>(() => ({ show, dismiss }), [show, dismiss]);
+  const currentId = queue[0]?.id;
+  useEffect(() => {
+    if (currentId === undefined) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(OVERLAY_SELECTOR)) {
+        return;
+      }
+      dismiss(currentId);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [currentId, dismiss]);
   return (
     <ToastContext.Provider value={api}>
       {children}

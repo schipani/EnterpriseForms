@@ -98,7 +98,7 @@ export function KpiStrip({ label, items, actions, loadingLabel, unavailableLabel
                 ) : item.failed ? (
                   <p className="text-control text-muted">{unavailableLabel ?? t("ui.kpi.unavailable")}</p>
                 ) : (
-                  <p className="text-2xl font-semibold leading-tight tabular-nums text-body">{item.value}</p>
+                  <p className="text-kpi font-semibold leading-tight tabular-nums text-body">{item.value}</p>
                 )}
                 {item.detail && !item.loading && !item.failed ? <p className="text-help text-muted">{item.detail}</p> : null}
               </div>

@@ -148,3 +148,28 @@ for (const { viewport, persona, period } of CASES) {
     expect(problems, problems.join("\n")).toEqual([]);
   });
 }
+
+test("chart bars and swatches stay visible under forced colours (system-colour fills and borders)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ forcedColors: "active", colorScheme: "light" });
+  await signIn(page, "clerk");
+  await expect(page.getByRole("group", { name: /^Record activity/ })).toBeVisible();
+  await page.waitForTimeout(300);
+  const result = await page.evaluate(() => {
+    const canvas = getComputedStyle(document.body).backgroundColor;
+    const bars = [...document.querySelectorAll("[data-chart-bucket] > div > div")].filter((el) => el.getBoundingClientRect().height > 1);
+    const swatches = [...document.querySelectorAll("span.rounded-sm[aria-hidden='true']")];
+    const info = (el: Element) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, border: s.borderTopStyle === "none" ? "none" : s.borderTopColor, width: s.borderTopWidth };
+    };
+    return { canvas, bars: bars.map(info), swatches: swatches.map(info) };
+  });
+  expect(result.bars.length).toBeGreaterThan(0);
+  expect(result.swatches.length).toBeGreaterThan(0);
+  for (const item of [...result.bars, ...result.swatches]) {
+    // A fill that differs from the page canvas, or at least a visible system-colour border.
+    expect(item.bg !== result.canvas || (item.border !== "none" && item.width !== "0px"), JSON.stringify(item)).toBe(true);
+  }
+  await page.locator("main").screenshot({ path: "test-results/dashboard-charts/forced-colors-clerk.png" });
+});

@@ -273,3 +273,14 @@ A heading, an optional actions slot and a body frame for one chart (`DonutChart`
 ### 11.4 `IconButton` `aria-disabled` styling (review M1 of PR #150)
 
 `IconButton` now styles `aria-disabled` like `Button` already did (`aria-disabled:opacity-50 aria-disabled:cursor-not-allowed`), so a control that must stay focusable while unavailable (a refresh control during its fetch; native `disabled` would drop keyboard focus, WCAG 2.4.3) looks unavailable too. Additive, no change for `disabled`; unit-tested in `SharedControls.test.tsx`.
+
+### 11.5 P1 shared-component refinements (owner-authorized 2026-12-12 round 3)
+
+Five targeted refinements in `packages/ui` (no dependency changes). Tests: `Toast.test.tsx`, `RefinementsP1.test.tsx` (vitest) and `e2e/dashboard-charts.spec.ts` (forced-colours emulation).
+
+1. **`Toast` Escape.** Escape dismisses the visible toast. It does nothing when the key is already `defaultPrevented` (Radix layers prevent the default after handling Escape) or when an overlay is open (`[role=dialog]`, `[role=alertdialog]`, `[role=menu]`, `[role=listbox]`, `[data-radix-popper-content-wrapper]`). It never calls `preventDefault` or `stopPropagation` and never moves focus. The component docstring now states exactly this (it previously implied Escape was not handled and over-described the queue).
+2. **`LinkButton` typed router props.** `LinkButtonProps<C>` and `LinkButton` are generic in `as`: the props of the given component (for example a router `Link`'s `to`, `params`, `search`) are accepted with that component's own types; the former `to?: unknown` is gone. Without `as` it is an anchor and `to` is a type error. Existing call sites (`href`, `as` with `to`) compile unchanged.
+3. **`Button` busy.** `busy` now sets `aria-busy` and `aria-disabled` (not native `disabled`), blocks activation with a click guard (`preventDefault`, caller `onClick` not called, so a busy submit button cannot submit), keeps focus, and renders a visually hidden polite live region "Working" (`uiShared.button.busy`; fr "Traitement en cours"). The spinner stays decorative. Non-busy behaviour and a native `disabled` button are unchanged. Behaviour change to note: a busy button is no longer matched by `toBeDisabled()` and its accessible name now includes the status text.
+4. **KPI display type role.** New `--ui-text-kpi` (1.5rem, design tokens) wired as `--text-kpi` (line-height 1.25) in the web and platform-console stylesheets; the utility is `text-kpi`. `KpiStrip` values and the donut centre total use it instead of `text-2xl`; appearance is the same (24px, tabular, semibold).
+5. **Forced colours in charts.** Under `forced-colors: active`, bars (stacked and grouped), legend and tooltip swatches get `Highlight` fill (important, to beat the inline fill) and a `CanvasText` border; donut slices use a `Highlight` stroke and the track `GrayText`. Series are told apart by the legend and the table view, as before.
+

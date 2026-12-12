@@ -22,6 +22,8 @@
   --color-selected: var(--ui-selected);
   --color-security: var(--ui-security);
   --color-security-bg: var(--ui-security-bg);
+  --text-kpi: var(--ui-text-kpi);
+  --text-kpi--line-height: 1.25;
   --text-title: var(--ui-text-title);
   --text-title--line-height: 1.2;
   --text-section: var(--ui-text-section);

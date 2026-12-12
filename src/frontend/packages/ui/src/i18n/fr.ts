@@ -23,6 +23,7 @@ export const fr = {
   "uiShared.sidePanel.dirtyBody": "Les modifications apportées dans ce panneau n'ont pas été enregistrées.",
   "uiShared.sidePanel.discard": "Abandonner les modifications",
   "uiShared.sidePanel.keepEditing": "Poursuivre la modification",
+  "uiShared.button.busy": "Traitement en cours",
   "uiShared.toast.region": "Avis",
   "uiShared.toast.dismiss": "Fermer l'avis",
   "uiShared.stepper.label": "Progression",

@@ -1,15 +1,19 @@
-import { forwardRef, type AnchorHTMLAttributes, type ElementType, type ReactNode } from "react";
+import { forwardRef, type ComponentPropsWithoutRef, type ElementType, type ReactElement, type ReactNode, type Ref } from "react";
 import type { ActionIconComponent } from "./actionIcons";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./Button";
 
 type Common = { variant?: ButtonVariant; size?: ButtonSize; icon?: ActionIconComponent; /** Unavailable: `aria-disabled`, no pointer events, no navigation. The caller shows the reason as visible text. */ disabled?: boolean; children?: ReactNode; className?: string };
-export type LinkButtonProps = Common & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof Common> & { href?: string; /** A component such as the router's `Link`; the remaining props (for example `to`) are forwarded to it. */ as?: ElementType; /** Target of a router link given through `as`. */ to?: unknown };
+/**
+ * Props are polymorphic in `as`: everything the given component accepts is accepted and type-checked, so a router link's `to`, `params`
+ * and `search` keep that router's own (route-typed) signature instead of a loose `unknown`. Without `as` it is a plain anchor (`href`).
+ */
+export type LinkButtonProps<C extends ElementType = "a"> = Common & { /** A component such as the router's `Link`; its own props are forwarded to it. */ as?: C } & Omit<ComponentPropsWithoutRef<C>, keyof Common | "as">;
 
 /**
  * A navigation target that looks like a Button. Always an anchor (or the caller's router link through `as`), never a button inside
  * a link, never a `disabled` attribute on an anchor.
  */
-export const LinkButton = forwardRef<HTMLAnchorElement, LinkButtonProps>(function LinkButton({ variant = "secondary", size = "md", icon: Icon, disabled = false, as, children, className = "", onClick, ...rest }, ref) {
+const LinkButtonImpl = forwardRef<HTMLAnchorElement, LinkButtonProps<ElementType>>(function LinkButton({ variant = "secondary", size = "md", icon: Icon, disabled = false, as, children, className = "", onClick, ...rest }, ref) {
   const Component: ElementType = as ?? "a";
   return (
     <Component
@@ -28,3 +32,5 @@ export const LinkButton = forwardRef<HTMLAnchorElement, LinkButtonProps>(functio
     </Component>
   );
 });
+
+export const LinkButton = LinkButtonImpl as <C extends ElementType = "a">(props: LinkButtonProps<C> & { ref?: Ref<HTMLAnchorElement> }) => ReactElement | null;

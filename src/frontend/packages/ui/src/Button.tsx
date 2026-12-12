@@ -1,5 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { ActionIconComponent } from "./actionIcons";
+import { useText } from "./i18n";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "md" | "sm";
@@ -29,11 +30,32 @@ export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSi
   return `${base} ${variants[variant]} ${sizes[size]}`;
 }
 
-/** Buttons are real button elements with an explicit type; a busy button stays in the tab order and announces its state. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "primary", size = "md", busy = false, icon: Icon, className = "", children, disabled, type = "button", ...rest }, ref) {
+/**
+ * Buttons are real button elements with an explicit type. A busy button stays focusable (`aria-disabled` + `aria-busy`, activation blocked by a
+ * click guard so it cannot submit or double-fire) and announces "Working" through a polite status; `disabled` remains the native attribute.
+ */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "primary", size = "md", busy = false, icon: Icon, className = "", children, disabled, type = "button", onClick, ...rest }, ref) {
+  const t = useText();
   return (
-    <button ref={ref} type={type} aria-busy={busy || undefined} disabled={disabled || busy} className={`${base} ${variants[variant]} ${sizes[size]} ${className}`} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      aria-busy={busy || undefined}
+      // Busy keeps focus: aria-disabled (not the native attribute, which drops focus) plus a click guard; a genuinely disabled button stays native.
+      aria-disabled={busy || undefined}
+      disabled={disabled}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+      className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
+      {...rest}
+    >
       {busy ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : null}
+      <span aria-live="polite" className="sr-only">{busy ? t("uiShared.button.busy") : null}</span>
       {!busy && Icon ? <Icon aria-hidden="true" focusable="false" strokeWidth={2} className={size === "sm" ? "h-4 w-4 shrink-0" : "h-[1.125rem] w-[1.125rem] shrink-0"} /> : null}
       {children}
     </button>

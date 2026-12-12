@@ -381,7 +381,7 @@ describe("PeopleDirectoryPage", () => {
       api.organization.membershipRequests.mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)));
       fireEvent.click(refreshButton());
       await waitFor(() => expect(resolvers.length).toBe(1));
-      expect(refreshButton()).toBeDisabled(); // a second click cannot supersede or duplicate the in-flight refresh
+      expect(refreshButton()).toHaveAttribute("aria-disabled", "true"); // a second click cannot supersede or duplicate the in-flight refresh
       // while it is slow, the owner changes the filter: that is a different query, answered separately
       fireEvent.change(screen.getByLabelText("Search requests"), { target: { value: "Nia" } });
       await waitFor(() => expect(resolvers.length).toBe(2));
