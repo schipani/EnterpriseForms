@@ -47,6 +47,21 @@ describe("UI consistency standard: shared controls", () => {
     expect(screen.getByRole("group", { name: /Disposition/ })).toHaveAttribute("aria-invalid", "true");
   });
 
+  it("an aria-disabled IconButton looks unavailable but stays focusable (focus is kept when a control becomes unavailable)", () => {
+    render(
+      <IconButton label="Refresh summary" aria-disabled="true">
+        <svg aria-hidden="true" />
+      </IconButton>,
+    );
+    const button = screen.getByRole("button", { name: "Refresh summary" });
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button.className).toContain("aria-disabled:opacity-50");
+    expect(button.className).toContain("aria-disabled:cursor-not-allowed");
+    button.focus();
+    expect(button).toHaveFocus();
+  });
+
   it("IconButton takes its accessible name and tooltip from its label and uses the control size", () => {
     const onClick = vi.fn();
     render(

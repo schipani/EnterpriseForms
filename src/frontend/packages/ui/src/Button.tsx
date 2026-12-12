@@ -49,11 +49,15 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   tone?: "default" | "danger";
 }
 
-/** Icon-only buttons (close, collapse, move): square, the control radius, a visible label as tooltip and accessible name. */
+/**
+ * Icon-only buttons (close, collapse, move): square, the control radius, a visible label as tooltip and accessible name.
+ * `aria-disabled` (unavailable but still focusable, for a control that is focused when it becomes unavailable) looks like disabled
+ * (UX P1 extension, review M1 of PR #150); the caller ignores activation meanwhile.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, children, size = "md", tone = "default", className = "", type = "button", title, ...rest }, ref) {
   const box = size === "sm" ? "h-8 w-8" : "h-control w-control";
   return (
-    <button ref={ref} type={type} aria-label={label} title={title ?? label} className={`inline-flex shrink-0 items-center justify-center rounded-control hover:bg-page disabled:cursor-not-allowed disabled:opacity-50 ${box} ${tone === "danger" ? "text-danger" : "text-body"} ${className}`} {...rest}>
+    <button ref={ref} type={type} aria-label={label} title={title ?? label} className={`inline-flex shrink-0 items-center justify-center rounded-control hover:bg-page disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${box} ${tone === "danger" ? "text-danger" : "text-body"} ${className}`} {...rest}>
       {children}
     </button>
   );

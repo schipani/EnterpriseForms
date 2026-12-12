@@ -25,6 +25,8 @@ export interface KpiStripProps {
   error?: ReactNode;
   /** Shown instead of the cells when there are no items. */
   empty?: ReactNode;
+  /** Id of a caller element that describes the strip (for example a scope statement), set as `aria-describedby`. */
+  describedBy?: string;
 }
 
 const BASE_COLUMNS = 2;
@@ -67,12 +69,12 @@ export function kpiStripLayout(count: number): { grid: string; cells: string[] }
  * one polite status with `aria-busy` while any cell loads (the cell placeholders are decorative). Nothing here fetches: the caller
  * passes values, states, an optional error node and optional actions.
  */
-export function KpiStrip({ label, items, actions, loadingLabel, unavailableLabel, error, empty }: KpiStripProps) {
+export function KpiStrip({ label, items, actions, loadingLabel, unavailableLabel, error, empty, describedBy }: KpiStripProps) {
   const t = uiText.useText();
   const anyLoading = items.some((item) => item.loading);
   const layout = kpiStripLayout(items.length);
   return (
-    <section aria-label={label} aria-busy={anyLoading || undefined} className="flex min-w-0 flex-col gap-2">
+    <section aria-label={label} {...(describedBy ? { "aria-describedby": describedBy } : {})} aria-busy={anyLoading || undefined} className="flex min-w-0 flex-col gap-2">
       {actions ? (
         <div role="group" aria-label={t("ui.section.actions", { title: label })} className="flex flex-wrap items-center justify-end gap-2">
           {actions}
