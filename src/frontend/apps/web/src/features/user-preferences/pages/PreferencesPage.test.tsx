@@ -54,7 +54,7 @@ describe("TextSizePreferencePage", () => {
   });
 
   // UX modernization P1 (G7, standard section 11): the post-save confirmation is a toast in the shell's single polite status region.
-  it("confirms a successful save with one toast, applies the size and leaves focus on the Save button", async () => {
+  it("confirms a successful save with one toast, applies the size", async () => {
     const user = userEvent.setup();
     preferencesApi.get.mockResolvedValue({ result: { textScalePreferenceMode: "OrganizationDefault", explicitTextScalePercent: null, effectiveTextScalePercent: 125 } });
     preferencesApi.update.mockResolvedValue({ result: { textScalePreferenceMode: "OrganizationDefault", explicitTextScalePercent: null, effectiveTextScalePercent: 125 } });
@@ -68,6 +68,7 @@ describe("TextSizePreferencePage", () => {
     expect(within(notifications).getByRole("button", { name: "Dismiss notification" })).toBeInTheDocument();
     expect(preferencesApi.update).toHaveBeenCalledWith({ textScalePreferenceMode: "OrganizationDefault", explicitTextScalePercent: null });
     expect(applyPreferences).toHaveBeenCalledWith(125);
+    // jsdom only: in a real browser the busy Button is disabled during the request and focus drops to body (lane record section 5).
     expect(save).toHaveFocus();
     // No inline success message remains on the page.
     expect(screen.getAllByText("Preference saved and applied")).toHaveLength(1);

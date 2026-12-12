@@ -157,6 +157,7 @@ describe("RegionalPreferencesCard", () => {
     // language the shell applies after the save.
     const notifications = screen.getByRole("status", { name: "Notifications" });
     expect(await within(notifications).findByText("Préférences enregistrées et appliquées")).toBeInTheDocument();
+    // jsdom only: in a real browser the busy Button is disabled during the request and focus drops to body (lane record section 5).
     expect(screen.getByRole("button", { name: "Save preferences" })).toHaveFocus();
   });
 
