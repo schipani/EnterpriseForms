@@ -83,9 +83,8 @@ export function RecordsSection() {
       loading={records.isPending && !invalidSearch}
       error={records.error}
       onRetry={() => void records.refetch()}
-      onRefresh={() => {
-        if (!invalidSearch) void records.refetch();
-      }}
+      onRefresh={() => void records.refetch()}
+      refreshUnavailable={invalidSearch}
       page={data ? { totalCount: data.totalCount, pageStart: data.pageStart, pageSize: data.pageSize, nextToken: data.continuationToken ?? null, previousToken: data.previousToken ?? null } : undefined}
       itemCount={data?.items.length ?? 0}
       noun={t("dashboard.records.noun")}

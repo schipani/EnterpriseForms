@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Dashboard composition: every section requests 15 rows from the server and pages independently; a failing section never
  * blanks the others; filters return a section to page 1; every dashboard-owned widget has exactly one refresh control that
- * refetches only its own queries (owner decision 2026-12-12) and is disabled while that fetch runs; security monitoring is
+ * refetches only its own queries (owner decision 2026-12-12), is aria-disabled (still focusable) while that fetch runs and keeps
+ * keyboard focus across it; security monitoring is
  * requested only for sessions with the security.administer capability (the server enforces the same rule).
  */
 
@@ -102,7 +103,7 @@ describe("DashboardPage", () => {
     expect(within(screen.getByRole("group", { name: "Summary actions" })).getByRole("button", { name: "Refresh Summary" })).toBeInTheDocument();
   });
 
-  it("refreshing a list section refetches only that section and disables its control while the fetch runs", async () => {
+  it("refreshing a list section refetches only that section, marks its control unavailable during the fetch and keeps focus on it", async () => {
     renderDashboard();
     const uploads = await screen.findByRole("region", { name: "Upload activity" });
     await within(uploads).findByRole("table", { name: "Upload activity list" });
@@ -111,13 +112,17 @@ describe("DashboardPage", () => {
     let release: () => void = () => undefined;
     api.dashboard.uploads.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ result: page([upload(1)]) }); }));
     const button = within(uploads).getByRole("button", { name: "Refresh Upload activity" });
-    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-disabled");
+    button.focus();
     fireEvent.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    expect(button).not.toBeDisabled(); // still focusable: WCAG 2.4.3
+    expect(button).toHaveFocus();
     expect(uploads.querySelector("[aria-busy='true']")).not.toBeNull();
     fireEvent.click(button); // ignored while fetching
     release();
-    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+    expect(button).toHaveFocus();
     expect(api.dashboard.uploads.mock.calls.length).toBe(before.uploads + 1);
     expect(api.records.list.mock.calls.length).toBe(before.records);
     expect(api.dashboard.activity.mock.calls.length).toBe(before.activity);
@@ -133,10 +138,28 @@ describe("DashboardPage", () => {
     const before = counts();
     fireEvent.click(screen.getByRole("button", { name: "Refresh Summary" }));
     await waitFor(() => expect(counts()).toEqual({ ...before, stats: before.stats + 1, uploadStats: before.uploadStats + 1, formsTotal: before.formsTotal + 1, activityTotal: before.activityTotal + 1 }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh Summary" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh Summary" })).not.toHaveAttribute("aria-disabled"));
     const mid = counts();
     fireEvent.click(screen.getByRole("button", { name: "Refresh Upload activity chart" }));
     await waitFor(() => expect(counts()).toEqual({ ...mid, uploadStats: mid.uploadStats + 1 }));
+  });
+
+  it("marks the My records refresh control unavailable while the lookup text is invalid, and names the record chart regions and the strip's scope", async () => {
+    renderDashboard();
+    const records = await screen.findByRole("region", { name: "My records" });
+    await within(records).findByRole("table", { name: "My records list" });
+    const refresh = within(records).getByRole("button", { name: "Refresh My records" });
+    const before = api.records.list.mock.calls.length;
+    fireEvent.change(within(records).getByLabelText("Find a record"), { target: { value: "not a reference" } });
+    await within(records).findByText("Enter a record reference such as REC-1A2B3C4D or a full record ID.", {}, { timeout: 2000 });
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(refresh);
+    expect(api.records.list.mock.calls.length).toBe(before);
+    // Landmarks: the two record charts are regions; the upload chart is not (the upload list owns that name); the strip is described by the scope statement.
+    expect(screen.getByRole("region", { name: "Records by status" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Record activity" })).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "Upload activity" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveAccessibleDescription(/^Counts cover every top-level record you can discover/);
   });
 
   it("keeps the other sections working when one section fails", async () => {

@@ -60,6 +60,7 @@ export function DashboardSection({
   error,
   onRetry,
   onRefresh,
+  refreshUnavailable = false,
   page,
   itemCount,
   noun,
@@ -78,6 +79,8 @@ export function DashboardSection({
   error: unknown;
   onRetry: () => void;
   onRefresh: () => void;
+  /** True while the section cannot be refreshed (its query is disabled, for example by an invalid lookup); the control says so. */
+  refreshUnavailable?: boolean;
   page: ServerPage | undefined;
   itemCount: number;
   noun: string;
@@ -96,7 +99,7 @@ export function DashboardSection({
         summary={description}
         actions={
           <>
-            <WidgetRefreshButton label={t("dashboard.refresh.widget", { name: title })} fetching={busy} onRefresh={onRefresh} />
+            <WidgetRefreshButton label={t("dashboard.refresh.widget", { name: title })} fetching={busy} unavailable={refreshUnavailable} onRefresh={onRefresh} />
             {fullPage ? (
               <Link to={fullPage.to} className="inline-flex min-h-control-compact items-center text-control underline underline-offset-4">
                 {fullPage.label}

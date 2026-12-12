@@ -49,18 +49,21 @@ test.describe("Dashboard", () => {
     // Refreshing one list section sends exactly one request, for that section's endpoint only, and the control is keyboard operable.
     const requests: string[] = [];
     const refreshForms = page.getByRole("button", { name: "Refresh Permitted forms", exact: true });
-    await expect(refreshForms).toBeEnabled(); // not mid-fetch, so the key press is not ignored
+    await expect(refreshForms).not.toHaveAttribute("aria-disabled", "true"); // not mid-fetch, so the key press is not ignored
     await page.context().route("**/api/v1/**", async (route) => {
-      if (route.request().method() === "GET") requests.push(new URL(route.request().url()).pathname);
+      const url = new URL(route.request().url());
+      if (route.request().method() === "GET") requests.push(url.pathname + url.search);
       await route.continue();
     });
     await refreshForms.focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => requests.length, { timeout: 10000 }).toBeGreaterThanOrEqual(1);
-    await expect(refreshForms).toBeEnabled();
+    await expect(refreshForms).not.toHaveAttribute("aria-disabled", "true");
+    await expect(refreshForms).toBeFocused(); // aria-disabled, not disabled: focus survives the fetch (WCAG 2.4.3)
     await sectionsLoaded(page);
     await page.context().unroute("**/api/v1/**");
-    expect(requests.every((path) => path.includes("/dashboard/forms")), requests.join(", ")).toBe(true);
+    // The forms list (pageSize=15), not the strip's forms total (pageSize=1), and nothing else.
+    expect(requests.every((request) => request.includes("/dashboard/forms?") && request.includes("pageSize=15")), requests.join(", ")).toBe(true);
     await expect(page.getByRole("heading", { name: "Security monitoring" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Security incidents" })).toHaveCount(0);
 
@@ -76,7 +79,12 @@ test.describe("Dashboard", () => {
     // A pager per section that has rows, each with its own position text; a section without rows states so instead (the isolated
     // stack may hold no data for this persona).
     const pagers = page.getByRole("navigation", { name: / pages$/ });
-    expect((await pagers.count()) + (await page.getByText(/^No (records|uploads|activity|forms) /).count())).toBeGreaterThanOrEqual(4);
+    let stated = 0;
+    for (const name of ["My records", "Upload activity", "Recent personal activity", "Permitted forms"]) {
+      const region = page.getByRole("region", { name, exact: true });
+      stated += (await region.getByRole("navigation", { name: / pages$/ }).count()) + (await region.getByText(/^(No records yet|No uploads yet|No activity yet|No forms available)$/).count());
+    }
+    expect(stated).toBe(4);
     for (const pager of await pagers.all()) {
       await expect(pager).toContainText(/Page \d+ of \d+/);
       await expect(pager.getByRole("button", { name: "Previous" })).toBeDisabled();

@@ -1,6 +1,7 @@
 import { useApi } from "@enterpriseforms/app-runtime";
 import { ChartPanel, ColumnChart, DonutChart, KpiStrip, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { ErrorPanel } from "../../support";
 import { t as text, useText } from "../i18n";
 import { WidgetRefreshButton } from "./WidgetRefreshButton";
@@ -38,8 +39,8 @@ const bucketLabels = (buckets: ReadonlyArray<{ bucketStartDate: string; bucketDa
  * own authorized data. Each widget has its own refresh control (owner decision 2026-12-12): the strip refetches its four
  * queries; a chart panel refetches the one query it draws. The record charts draw the same `record-statistics` query as the
  * strip's record cells, so refreshing one of them also updates those cells (one cache entry, one request). The chart panels are
- * deliberately not labelled regions: the upload chart and the upload list share the title "Upload activity", and only the list
- * is a landmark.
+ * labelled regions for the two record charts; the upload chart panel is not, because the upload list section is already the
+ * "Upload activity" landmark. The scope statement describes the strip (`aria-describedby`).
  */
 export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const formatter = useFormatter();
@@ -56,6 +57,7 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const periodInline = t("dashboard.period.inline", { days: formatter.number(period) });
   const r = records.data;
   const u = uploads.data;
+  const scopeId = `${useId()}-scope`;
   const summaryQueries = [records, uploads, forms, activity];
   const refreshLabel = (name: string) => t("dashboard.refresh.widget", { name });
   const refreshChartLabel = (name: string) => t("dashboard.refresh.chart", { name });
@@ -64,6 +66,7 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
     <div className="flex flex-col gap-6">
       <KpiStrip
         label={t("dashboard.analytics.summary")}
+        {...(r ? { describedBy: scopeId } : {})}
         actions={<WidgetRefreshButton label={refreshLabel(t("dashboard.analytics.summary"))} fetching={summaryQueries.some((query) => query.isFetching)} onRefresh={() => summaryQueries.forEach((query) => void query.refetch())} />}
         items={[
           { key: "accessible", label: t("dashboard.analytics.accessibleRecords"), value: count(r?.accessibleRecordCount), detail: r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords"), loading: records.isPending, failed: records.isError },
@@ -78,6 +81,7 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 border-t border-hairline pt-6 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
         <ChartPanel
           title={t("dashboard.analytics.recordsByStatus")}
+          region
           actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordsByStatus"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
           loading={records.isPending}
           loadingLabel={t("dashboard.analytics.loadingRecordsByStatus")}
@@ -103,6 +107,7 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
         </ChartPanel>
         <ChartPanel
           title={t("dashboard.analytics.recordActivity")}
+          region
           actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordActivity"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
           loading={records.isPending}
           loadingLabel={t("dashboard.analytics.loadingRecordActivity")}
@@ -150,7 +155,7 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
         </div>
       </div>
       {/* The scope statement by its code (DASHBOARD_RECORD_SCOPE); an unknown or missing code shows the server's English sentence, marked. */}
-      {r ? <p className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
+      {r ? <p id={scopeId} className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
     </div>
   );
 }
