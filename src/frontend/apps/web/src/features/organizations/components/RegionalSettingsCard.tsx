@@ -1,7 +1,7 @@
 import type { OrganizationSettingsResponse, UpdateOrganizationSettingsRequest } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
-import { Badge, Button, Card, CatalogOptionPicker, FormattingPreview, LoadingBlock, RadioGroup, StatusMessage, TextArea, resolveFormatting, useFormatter, type CatalogPickerOption, type FormattingSettings } from "@enterpriseforms/ui";
+import { Badge, Button, Card, CatalogOptionPicker, FormattingPreview, InfoPopover, LoadingBlock, RadioGroup, Section, StatusMessage, TextArea, resolveFormatting, useFormatter, type CatalogPickerOption, type FormattingSettings } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -174,9 +174,11 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
 
   return (
     <div className={regional ? "grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]" : "grid min-w-0 grid-cols-1 items-start gap-4"}>
-      <Card title={<span id="regional-defaults-heading">{regional ? t("organizations.regional.title") : t("organizations.language.title")}</span>} aria-labelledby="regional-defaults-heading">
-        <p className="text-sm text-muted">
+      <Card variant="form" title={<span id="regional-defaults-heading">{regional ? t("organizations.regional.title") : t("organizations.language.title")}</span>} aria-labelledby="regional-defaults-heading">
+        <p className="text-help text-muted">
           {regional ? t("organizations.regional.intro") : t("organizations.language.intro")}{" "}
+          {/* G1 (G0 row 5): the long explanation of the default language sits behind an info popover instead of a permanent paragraph. */}
+          {regional ? null : <InfoPopover label={t("organizations.language.helpLabel")}>{t("organizations.language.help")}</InfoPopover>}{" "}
           {settings.data.isSystemDefault ? <Badge tone="warning">{t("organizations.regional.notSaved")}</Badge> : <Badge tone="success">{t("organizations.regional.revision", { revision: formatter.number(settings.data.organizationSettingRevision) })}</Badge>}
         </p>
         {readOnly ? (
@@ -236,7 +238,6 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
             // language and direction (AC-C14-26); radio buttons rather than a list box so that each name can carry its `lang`.
             <RadioGroup
               legend={t("organizations.language.legend")}
-              helpText={t("organizations.language.help")}
               value={draft.language}
               onValueChange={(value) => set({ language: value })}
               options={languageEntries.map((l) => ({
@@ -267,10 +268,9 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
         </form>
       </Card>
       {regional ? (
-        <Card title={<span id="regional-preview-heading">{t("organizations.regional.previewTitle")}</span>} aria-labelledby="regional-preview-heading">
-          <p className="text-sm text-muted">{t("organizations.regional.previewIntro")}</p>
+        <Section id="regional-preview" title={t("organizations.regional.previewTitle")} summary={t("organizations.regional.previewIntro")} rule={false}>
           <FormattingPreview settings={preview} />
-        </Card>
+        </Section>
       ) : null}
     </div>
   );

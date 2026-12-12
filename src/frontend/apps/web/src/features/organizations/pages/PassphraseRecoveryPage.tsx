@@ -1,5 +1,5 @@
 import { useSession } from "@enterpriseforms/app-runtime";
-import { Button, Card, Checkbox, DataTable, Dialog, LoadingBlock, StatusMessage, useFormatter } from "@enterpriseforms/ui";
+import { Button, Checkbox, DataTable, Dialog, EmptyState, LoadingBlock, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -65,8 +65,9 @@ export function PassphraseRecoveryPage() {
       {notice ? <StatusMessage tone="success" title={notice} actions={<Button size="sm" variant="ghost" onClick={() => setNotice(null)}>{t("organizations.recovery.cancel")}</Button>} /> : null}
       {requests.isPending && allowed ? <LoadingBlock label={t("organizations.recovery.loading")} /> : null}
       {requests.isError ? <ErrorPanel error={requests.error} onRetry={() => void requests.refetch()} /> : null}
-      {requests.data ? (
-        <Card title={t("organizations.pages.passphraseRecovery.title")}>
+      {/* G1 (G0 row 13): the table stands on the open frame (the page header names it); an empty list is the shared empty state. */}
+      {requests.data && requests.data.items.length === 0 ? <EmptyState title={t("organizations.recovery.empty")} /> : null}
+      {requests.data && requests.data.items.length > 0 ? (
           <DataTable
             caption={t("organizations.recovery.listCaption")}
             rowKey={(row) => row.recordChallengeRecoveryRequestId}
@@ -74,7 +75,7 @@ export function PassphraseRecoveryPage() {
             emptyMessage={t("organizations.recovery.empty")}
             stickyActions
             columns={[
-              { key: "record", header: t("organizations.recovery.columnRecord"), isRowHeader: true, render: (row) => <code className="text-xs">{row.formRecordId}</code> },
+              { key: "record", header: t("organizations.recovery.columnRecord"), isRowHeader: true, render: (row) => <code className="font-mono text-label">{row.formRecordId}</code> },
               { key: "requester", header: t("organizations.recovery.columnRequester"), render: (row) => row.requestedByDisplayName },
               { key: "reason", header: t("organizations.recovery.columnReason"), render: (row) => row.recoveryRequestReason },
               { key: "requested", header: t("organizations.recovery.columnRequestedOn"), render: (row) => formatter.instant(row.recoveryRequestedOn) },
@@ -85,7 +86,7 @@ export function PassphraseRecoveryPage() {
                 isActions: true,
                 // Review m-11: nobody decides their own request (the server refuses it too); the row says so instead of offering actions.
                 render: (row) => row.isCallerRequester ? (
-                  <span className="text-sm">{t("organizations.recovery.ownRequest")}</span>
+                  <span className="text-help">{t("organizations.recovery.ownRequest")}</span>
                 ) : (
                   <div className="flex gap-2">
                     <Button size="sm" aria-label={t("organizations.recovery.approveLabel", { requester: row.requestedByDisplayName ?? "" })} onClick={() => setDecision({ item: row, kind: "approve" })}>
@@ -99,7 +100,6 @@ export function PassphraseRecoveryPage() {
               },
             ]}
           />
-        </Card>
       ) : null}
       {decision ? (
         <Dialog

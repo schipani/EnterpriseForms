@@ -1,6 +1,6 @@
 import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { validateThemePairs, defaultTheme, type ContrastPairKey, type OpaqueHex } from "@enterpriseforms/design-tokens";
-import { Button, Card, LoadingBlock, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
+import { Button, Card, LoadingBlock, Section, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -92,7 +92,7 @@ export function BrandingPage() {
   return (
     <OrganizationLayout title={t("organizations.branding.title")} lead={t("organizations.branding.lead")}>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <Card title={t("organizations.branding.identity")}>
+        <Card variant="form" title={t("organizations.branding.identity")}>
           <TextInput label={t("organizations.branding.displayName")} value={draft.organizationDisplayName} maxLength={200} onChange={(event) => setDraft({ ...draft, organizationDisplayName: event.target.value })} />
           <TextInput label={t("organizations.branding.logoAlternativeText")} value={draft.logoAlternativeText} maxLength={200} onChange={(event) => setDraft({ ...draft, logoAlternativeText: event.target.value })} />
           <div className="flex flex-wrap items-center gap-3">
@@ -100,12 +100,12 @@ export function BrandingPage() {
               {current.hasLogo ? t("organizations.branding.replaceLogo") : t("organizations.branding.uploadLogo")}
             </Button>
             <input ref={logoInput} type="file" accept="image/png" className="sr-only" aria-label={t("organizations.branding.chooseLogo")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) { uploadLogo.mutate(file); } }} />
-            <span className="text-sm text-muted">{current.hasLogo ? t("organizations.branding.logoSet") : t("organizations.branding.noLogo")}</span>
+            <span className="text-help text-muted">{current.hasLogo ? t("organizations.branding.logoSet") : t("organizations.branding.noLogo")}</span>
           </div>
           {uploadLogo.isError ? <ErrorPanel error={uploadLogo.error} /> : null}
           <Select label={t("organizations.branding.colorMode")} value={draft.colorMode} options={[{ value: "Light", label: t("organizations.branding.colorMode.Light") }]} onValueChange={(value) => setDraft({ ...draft, colorMode: value })} />
         </Card>
-        <Card title={t("organizations.branding.buttonColours")}>
+        <Card variant="form" title={t("organizations.branding.buttonColours")}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {colorField(t("organizations.branding.primaryBackground"), "primary")}
             {colorField(t("organizations.branding.primaryText"), "primaryText")}
@@ -113,6 +113,8 @@ export function BrandingPage() {
             {colorField(t("organizations.branding.secondaryText"), "secondaryText")}
             {colorField(t("organizations.branding.secondaryBorder"), "secondaryBorder")}
           </div>
+          {/* G1 (G0 row 7): the contrast result and the sample buttons as a level-3 section of the colours form. */}
+          <Section id="branding-preview" level={3} title={t("organizations.branding.preview")}>
           {failures.length > 0 ? (
             <StatusMessage tone="warning" title={t("organizations.branding.contrastFailed")}>
               <ul className="list-disc pl-5">
@@ -125,7 +127,8 @@ export function BrandingPage() {
           ) : (
             <StatusMessage tone="success" title={t("organizations.branding.contrastMet")} />
           )}
-          <div className="flex flex-wrap gap-2" aria-label={t("organizations.branding.preview")}>
+          <div className="flex flex-wrap gap-2">
+            {/* The sample buttons show the draft colours themselves (input values, not styling). */}
             <span className="inline-flex min-h-control items-center rounded-control border px-4 text-control font-medium" style={{ background: draft.primary, color: draft.primaryText, borderColor: draft.primary }}>
               {t("organizations.branding.primaryPreview")}
             </span>
@@ -133,6 +136,7 @@ export function BrandingPage() {
               {t("organizations.branding.secondaryPreview")}
             </span>
           </div>
+          </Section>
         </Card>
       </div>
       {save.isError ? <div className="mt-4"><SaveFailure error={save.error} /></div> : null}

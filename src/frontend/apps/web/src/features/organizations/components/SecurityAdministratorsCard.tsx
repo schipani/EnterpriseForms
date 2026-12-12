@@ -1,6 +1,6 @@
 import type { SecurityAdministratorResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, Dialog, LoadingBlock, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Checkbox, DataTable, Dialog, LoadingBlock, Section, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -78,8 +78,10 @@ export function SecurityAdministratorsCard() {
   );
 
   return (
-    <Card
+    <Section
+      id="security-administrators"
       title={t("organizations.securityAdministrators.title", { count: formatter.number(data.administrators.length) })}
+      summary={t("organizations.securityAdministrators.intro")}
       actions={
         data.canManage ? (
           <Button size="sm" icon={ActionIcons.add} onClick={() => setAdding(true)} disabled={data.candidates.length === 0}>
@@ -88,7 +90,6 @@ export function SecurityAdministratorsCard() {
         ) : null
       }
     >
-      <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.intro")}</p>
       {data.administrators.length === 0 ? (
         <StatusMessage tone="warning" title={t("organizations.securityAdministrators.noneTitle")}>
           {t("organizations.securityAdministrators.noneBody")}
@@ -101,7 +102,7 @@ export function SecurityAdministratorsCard() {
           stickyActions
           columns={[
             { key: "name", header: t("organizations.securityAdministrators.column.name"), isRowHeader: true, render: (row) => (row.isCurrentUser ? t("organizations.securityAdministrators.you", { name: row.displayName }) : <bdi dir="auto">{row.displayName}</bdi>) },
-            { key: "identity", header: t("organizations.securityAdministrators.column.identity"), render: (row) => <span className="break-all text-sm">{`${row.identitySubject} · ${row.identityIssuer}`}</span> },
+            { key: "identity", header: t("organizations.securityAdministrators.column.identity"), render: (row) => <span className="break-all text-help">{`${row.identitySubject} · ${row.identityIssuer}`}</span> },
             { key: "appointed", header: t("organizations.securityAdministrators.column.appointed"), render: (row) => formatter.date(row.appointedOn) },
             { key: "status", header: t("organizations.securityAdministrators.column.status"), render: () => <Badge tone="success">{t("organizations.securityAdministrators.active")}</Badge> },
             ...(data.canManage
@@ -113,7 +114,7 @@ export function SecurityAdministratorsCard() {
                     // D8-62a: nobody removes themself (the Authority refuses it too); another Security Administrator must.
                     render: (row: SecurityAdministratorResponse) =>
                       row.isCurrentUser ? (
-                        <span className="text-sm text-muted">{t("organizations.securityAdministrators.removeSelf")}</span>
+                        <span className="text-help text-muted">{t("organizations.securityAdministrators.removeSelf")}</span>
                       ) : (
                         <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={t("organizations.securityAdministrators.removeNamed", { name: row.displayName })} disabled={last} onClick={() => setRemoving(row)}>
                           {t("organizations.securityAdministrators.remove")}
@@ -125,8 +126,8 @@ export function SecurityAdministratorsCard() {
           ]}
         />
       )}
-      {data.canManage && last && data.administrators.length === 1 ? <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.lastCannotBeRemoved")}</p> : null}
-      {!data.canManage && data.administrators.length > 0 ? <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.onlyAdministrators")}</p> : null}
+      {data.canManage && last && data.administrators.length === 1 ? <p className="m-0 text-help text-muted">{t("organizations.securityAdministrators.lastCannotBeRemoved")}</p> : null}
+      {!data.canManage && data.administrators.length > 0 ? <p className="m-0 text-help text-muted">{t("organizations.securityAdministrators.onlyAdministrators")}</p> : null}
 
       <Dialog
         open={adding}
@@ -172,6 +173,6 @@ export function SecurityAdministratorsCard() {
         {stepUpField}
         {remove.isError ? <ErrorPanel error={remove.error} /> : null}
       </Dialog>
-    </Card>
+    </Section>
   );
 }

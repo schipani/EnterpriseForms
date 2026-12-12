@@ -263,6 +263,7 @@ export const fr = {
   "organizations.language.legend": "Langue par défaut",
   "organizations.language.help": "Les membres qui utilisent la valeur par défaut de l'organisation voient l'application dans cette langue : l'anglais et le français sont offerts, et avec toute autre langue l'application s'affiche en anglais. Les formulaires s'affichent dans cette langue lorsqu'ils la proposent. Les valeurs saisies et les documents téléversés ne sont jamais traduits.",
   "organizations.language.saved": "Langue par défaut enregistrée",
+  "organizations.language.helpLabel": "À propos de la langue par défaut",
   "organizations.language.save": "Enregistrer la langue par défaut",
   "organizations.overview.members.sourceFrame": "Source du nombre de membres : {source}. Les administrateurs de la sécurité proviennent de l'Autorité d'autorisation. Les rôles de propriétaire et de concepteur ne sont pas encore affichés (M2).",
   "organizations.overview.code.MEMBER_COUNT_SIGNED_IN_PROJECTION": "projection métier (identités qui se sont connectées à cette organisation)",
