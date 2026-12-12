@@ -227,7 +227,9 @@ export function PeopleDirectoryPage() {
                   onValueChange={(value) => restart(() => setSignIn(value))}
                 />,
               ]}
-              onClear={filtered ? () => restart(() => (setSearch(""), setRole("all"), setSignIn("all"), setMembership("all"))) : undefined}
+              {...(filtered
+                ? { onClear: () => restart(() => (setSearch(""), setRole("all"), setSignIn("all"), setMembership("all"))) }
+                : {})}
             />
             <MemberTable
               members={[...data.members]}

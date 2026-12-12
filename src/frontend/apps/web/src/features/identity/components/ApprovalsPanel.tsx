@@ -167,7 +167,7 @@ function Filters({ list, idPrefix, label, searchLabel, options }: { list: Return
       label={label}
       search={<TextInput label={searchLabel} placeholder={text("identity.approvals.searchPlaceholder")} value={list.text} autoComplete="off" name={`${idPrefix}-search`} onChange={(event) => list.changeText(event.target.value)} />}
       filters={[<Select key="status" label={text("identity.common.status")} value={list.status} options={options} onValueChange={list.changeStatus} />]}
-      onClear={list.filtered ? list.clear : undefined}
+      {...(list.filtered ? { onClear: list.clear } : {})}
     />
   );
 }
