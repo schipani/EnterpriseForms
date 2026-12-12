@@ -131,7 +131,7 @@ test.describe.serial("Stage B Accused workflow", () => {
     await signIn(page, "clerk");
     await page.goto("/app/forms");
     const row = page.getByRole("row", { name: new RegExp(`Accused ${run}`) }).filter({ hasNot: page.getByText("AccusedAddress") });
-    await row.getByRole("button", { name: "New record" }).click();
+    await row.getByRole("link", { name: "New record" }).click();
     await expect(page.getByRole("heading", { level: 1, name: `New Accused ${run}` })).toBeVisible();
 
     // Client validation first, then a real create.

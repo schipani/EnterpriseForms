@@ -94,7 +94,7 @@ test.describe.serial("Field encryption: designer configuration, record display, 
   test("clerk sees the decrypted value with an Encrypted badge; the reader is denied", async ({ page }) => {
     await signIn(page, "clerk");
     await page.goto("/app/forms");
-    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("button", { name: "New record" }).click();
+    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("link", { name: "New record" }).click();
     await expect(page.getByText(/Encrypted for privacy — not searchable/)).toBeVisible();
     await page.getByLabel(/Case notes/).fill(`Marina meeting ${run}`);
     await page.getByLabel(/Exhibit count/).fill("3");

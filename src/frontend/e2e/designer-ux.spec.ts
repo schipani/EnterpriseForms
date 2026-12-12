@@ -191,7 +191,7 @@ test.describe.serial("C1 designer rebuild: sections (Add Row), placement, inspec
   test("the clerk's record page renders the published sections with their fields", async ({ page }) => {
     await signIn(page, "clerk");
     await page.goto("/app/forms");
-    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("button", { name: "New record" }).click();
+    await page.getByRole("row", { name: new RegExp(formName) }).getByRole("link", { name: "New record" }).click();
     const contact = page.getByRole("group", { name: "Contact Information" });
     await expect(contact).toBeVisible();
     await expect(contact.getByLabel(/City/)).toBeVisible();

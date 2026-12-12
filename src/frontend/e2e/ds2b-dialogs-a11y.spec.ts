@@ -139,7 +139,7 @@ test.describe.serial("DS-2b dialogs: setup", () => {
 
     await signIn(page, "clerk");
     await page.goto("/app/forms");
-    await page.getByRole("row", { name: new RegExp(FORM) }).getByRole("button", { name: "New record" }).click();
+    await page.getByRole("row", { name: new RegExp(FORM) }).getByRole("link", { name: "New record" }).click();
     await page.getByLabel(/Title/).fill("Case");
     await page.getByRole("button", { name: "Create record" }).click();
     await expect(page.getByText("Integrity: Verified")).toBeVisible();
