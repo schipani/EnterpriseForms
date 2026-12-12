@@ -1,5 +1,5 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Badge, Button, Card, DataTable, Dialog, LoadingBlock, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, DataTable, Dialog, Disclosure, LoadingBlock, Section, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -65,8 +65,7 @@ export function TeamsPage() {
         </StatusMessage>
       ) : null}
       {directory.data ? (
-        <Card title={t("teams.directory.cardTitle", { count: directory.data.teams.length })}>
-          <p className="m-0 text-sm text-muted">{directory.data.sourceCode === "TEAM_DIRECTORY_BUSINESS_PROJECTION" ? t("teams.directory.source", { source: t("teams.common.sourceStatement") }) : <span lang="en">{directory.data.source}</span>}</p>
+        <Section title={t("teams.directory.cardTitle", { count: directory.data.teams.length })}>
           <DataTable
             caption={t("teams.directory.caption")}
             rowKey={(row) => row.teamId}
@@ -88,7 +87,11 @@ export function TeamsPage() {
               { key: "created", header: t("teams.common.created"), render: (row) => getActiveFormatter().date(row.createdOn) },
             ]}
           />
-        </Card>
+          {/* P1 (G0 row 12): the provenance statement is an explanation, so it sits behind a disclosure instead of a permanent paragraph. */}
+          <Disclosure summary={t("teams.directory.sourceDisclosure")}>
+            <p className="m-0 text-help text-muted">{directory.data.sourceCode === "TEAM_DIRECTORY_BUSINESS_PROJECTION" ? t("teams.directory.source", { source: t("teams.common.sourceStatement") }) : <span lang="en">{directory.data.source}</span>}</p>
+          </Disclosure>
+        </Section>
       ) : null}
 
       <Dialog

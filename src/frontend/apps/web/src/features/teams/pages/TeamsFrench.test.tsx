@@ -67,7 +67,11 @@ describe("teams in Canadian French (C14)", () => {
     expect(screen.getByRole("button", { name: "Actualiser les équipes" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Créer une équipe" })).toBeInTheDocument();
     expect(screen.getByText("Équipes (2)")).toBeInTheDocument();
+    // P1 (G0 row 12): the provenance statement sits behind a disclosure; the table is in a section, not a card.
+    expect(screen.getByText("Provenance de cette liste")).toBeInTheDocument();
     expect(screen.getByText(/^Source : projection métier des commandes d'équipe/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Équipes (2)" })).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-card-variant="plain"]')).toHaveLength(0);
     const table = screen.getByRole("table", { name: "Équipes" });
     expect(within(table).getByRole("columnheader", { name: "État" })).toBeInTheDocument();
     expect(within(table).getByText("Active")).toBeInTheDocument();
@@ -80,6 +84,7 @@ describe("teams in Canadian French (C14)", () => {
     renderTeams();
     expect(screen.getByRole("heading", { level: 1, name: "Teams" })).toBeInTheDocument();
     expect(await screen.findByText("Teams (2)")).toBeInTheDocument();
+    expect(screen.getByText("Where this list comes from")).toBeInTheDocument();
     expect(screen.getByText(/^Source: business projection of Authority team commands/)).toBeInTheDocument();
   });
 
