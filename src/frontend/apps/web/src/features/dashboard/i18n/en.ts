@@ -11,7 +11,7 @@ export const en = {
   "dashboard.period.inline": "last {days} days",
 
   "dashboard.analytics.summary": "Summary",
-  "dashboard.analytics.kpiLoading": "{label}: loading",
+  "dashboard.analytics.kpiLoadingAll": "Loading summary",
   "dashboard.analytics.kpiUnavailable": "Unavailable",
   "dashboard.analytics.accessibleRecords": "Accessible records",
   "dashboard.analytics.archivedCount": { one: "{count} archived", other: "{count} archived" },

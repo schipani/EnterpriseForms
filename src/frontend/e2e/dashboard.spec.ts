@@ -45,9 +45,10 @@ test.describe("Dashboard", () => {
     const geometry = await page.getByRole("region", { name: "Upload activity", exact: true }).evaluate((region) => {
       const input = region.querySelector("input")!;
       const trigger = region.querySelector("button[role='combobox']")!;
-      return { inputHeight: input.getBoundingClientRect().height, inputRadius: getComputedStyle(input).borderTopLeftRadius, triggerRadius: getComputedStyle(trigger).borderTopLeftRadius };
+      const outer = region.parentElement!; // the hairline wrapper above the Section
+      return { inputHeight: input.getBoundingClientRect().height, inputRadius: getComputedStyle(input).borderTopLeftRadius, triggerRadius: getComputedStyle(trigger).borderTopLeftRadius, hairlineWidth: getComputedStyle(outer).borderTopWidth, sectionRadius: getComputedStyle(outer).borderTopLeftRadius };
     });
-    expect(geometry).toEqual({ inputHeight: 40, inputRadius: "8px", triggerRadius: "8px" });
+    expect(geometry).toEqual({ inputHeight: 40, inputRadius: "8px", triggerRadius: "8px", hairlineWidth: "1px", sectionRadius: "0px" });
 
     // A pager per section that has rows, each with its own position text.
     const pagers = page.getByRole("navigation", { name: / pages$/ });

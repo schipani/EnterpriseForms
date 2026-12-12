@@ -94,8 +94,8 @@ export function DashboardSection({
               {fullPage.label}
             </Link>
           ) : undefined
-          }
-        >
+        }
+      >
         <div role="search" aria-label={t("dashboard.section.filter", { title })} className="flex flex-col gap-2">
           {filters}
           {filtered ? (
@@ -124,8 +124,8 @@ export function DashboardSection({
               onPrevious={() => onPage(page.previousToken ?? undefined)}
               onNext={() => onPage(page.nextToken ?? undefined)}
             />
-        ) : null}
-      </div>
+          ) : null}
+        </div>
       </Section>
     </div>
   );

@@ -117,25 +117,27 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
             />
           ) : null}
         </ChartPanel>
-        <div className="min-w-0 lg:col-span-2 2xl:col-span-1"><ChartPanel title={t("dashboard.analytics.uploadActivity")}>
-          {uploads.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
-          {uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : null}
-          {u ? (
-            <ColumnChart
-              title={t("dashboard.analytics.uploadsByOutcomeTitle", { period: periodInline })}
-              valueNoun={t("dashboard.analytics.uploadsNoun")}
-              stacked
-              buckets={bucketLabels(u.activity)}
-              series={[
-                { key: "completed", label: t("dashboard.analytics.completed"), color: "chart-3", values: u.activity.map((b) => Number(b.completedUploadCount)) },
-                { key: "in-progress", label: t("dashboard.analytics.inProgress"), color: "chart-1", values: u.activity.map((b) => Number(b.inProgressUploadCount)) },
-                { key: "failed", label: t("dashboard.analytics.failed"), color: "chart-2", values: u.activity.map((b) => Number(b.failedUploadCount)) },
-                { key: "cancelled", label: t("dashboard.analytics.cancelledOrExpired"), color: "chart-neutral", values: u.activity.map((b) => Number(b.cancelledUploadCount)) },
-              ]}
-              emptyMessage={t("dashboard.analytics.noUploadActivity")}
-            />
-          ) : null}
-        </ChartPanel></div>
+        <div className="min-w-0 lg:col-span-2 2xl:col-span-1">
+          <ChartPanel title={t("dashboard.analytics.uploadActivity")}>
+            {uploads.isPending ? <Skeleton lines={4} label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
+            {uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : null}
+            {u ? (
+              <ColumnChart
+                title={t("dashboard.analytics.uploadsByOutcomeTitle", { period: periodInline })}
+                valueNoun={t("dashboard.analytics.uploadsNoun")}
+                stacked
+                buckets={bucketLabels(u.activity)}
+                series={[
+                  { key: "completed", label: t("dashboard.analytics.completed"), color: "chart-3", values: u.activity.map((b) => Number(b.completedUploadCount)) },
+                  { key: "in-progress", label: t("dashboard.analytics.inProgress"), color: "chart-1", values: u.activity.map((b) => Number(b.inProgressUploadCount)) },
+                  { key: "failed", label: t("dashboard.analytics.failed"), color: "chart-2", values: u.activity.map((b) => Number(b.failedUploadCount)) },
+                  { key: "cancelled", label: t("dashboard.analytics.cancelledOrExpired"), color: "chart-neutral", values: u.activity.map((b) => Number(b.cancelledUploadCount)) },
+                ]}
+                emptyMessage={t("dashboard.analytics.noUploadActivity")}
+              />
+            ) : null}
+          </ChartPanel>
+        </div>
       </div>
       {/* The scope statement by its code (DASHBOARD_RECORD_SCOPE); an unknown or missing code shows the server's English sentence, marked. */}
       {r ? <p className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
