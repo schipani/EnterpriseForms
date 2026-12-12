@@ -242,6 +242,7 @@ Summary metrics as one open strip: hairlines above, below and between cells, no 
 | `items` | `KpiStripItem[]` (required) | `{ key, label, value: ReactNode, detail?: ReactNode, loading?: boolean, failed?: boolean }` per metric |
 | `actions` | `ReactNode` | Controls above the strip, right-aligned, in a `group` named `"{label} actions"` (`ui.section.actions`) |
 | `loadingLabel` | `string` | Text of the single status; default `ui.kpi.loadingAll` ("Loading summary" / « Chargement du résumé ») |
+| `describedBy` | `string` | Id of a caller-owned element that describes the strip (`aria-describedby`), for example a scope statement under it |
 | `unavailableLabel` | `string` | Text of a failed cell; default `ui.kpi.unavailable` |
 | `error` | `ReactNode` | Caller's error presentation under the strip (an error panel with its own retry); nothing is fetched inside |
 | `empty` | `ReactNode` | Shown instead of the cells when `items` is empty |
@@ -267,4 +268,8 @@ A heading, an optional actions slot and a body frame for one chart (`DonutChart`
 
 ### 11.3 Catalogue addition
 
-`ui.kpi.loadingAll` in `en` ("Loading summary") and `fr` (« Chargement du résumé »), AI-reviewed per C-233. The Dashboard's local keys `dashboard.analytics.kpiLoadingAll` and `kpiUnavailable` were removed in favour of the shared defaults.
+`ui.kpi.loadingAll` in `en` ("Loading summary") and `fr` (« Chargement du résumé »), AI-reviewed per C-233. The Dashboard reads the shared defaults; it has no local loading or unavailable keys for the strip (the branch briefly carried `dashboard.analytics.kpiLoadingAll` / `kpiUnavailable` before the promotion, but neither ever existed on `main`).
+
+### 11.4 `IconButton` `aria-disabled` styling (review M1 of PR #150)
+
+`IconButton` now styles `aria-disabled` like `Button` already did (`aria-disabled:opacity-50 aria-disabled:cursor-not-allowed`), so a control that must stay focusable while unavailable (a refresh control during its fetch; native `disabled` would drop keyboard focus, WCAG 2.4.3) looks unavailable too. Additive, no change for `disabled`; unit-tested in `SharedControls.test.tsx`.
