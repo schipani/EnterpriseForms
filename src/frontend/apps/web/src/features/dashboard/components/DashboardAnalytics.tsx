@@ -1,8 +1,10 @@
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Card, ColumnChart, DonutChart, KpiTile, LoadingBlock, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ChartPanel, ColumnChart, DonutChart, KpiStrip, browserTimeZone, formatCalendarDate, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { ErrorPanel } from "../../support";
 import { t as text, useText } from "../i18n";
+import { WidgetRefreshButton } from "./WidgetRefreshButton";
 
 export type DashboardPeriod = 7 | 30 | 90;
 
@@ -32,8 +34,13 @@ const bucketLabels = (buckets: ReadonlyArray<{ bucketStartDate: string; bucketDa
   }));
 
 /**
- * KPI row and charts. Four independent requests (records, uploads, forms, activity): each tile and chart shows its own
- * loading or failure, so one failing source never blanks the others. All numbers are the caller's own authorized data.
+ * KPI strip and charts (shared `KpiStrip` and `ChartPanel`). Four independent requests (records, uploads, forms, activity): each
+ * cell and chart shows its own loading or failure, so one failing source never blanks the others. All numbers are the caller's
+ * own authorized data. Each widget has its own refresh control (owner decision 2026-12-12): the strip refetches its four
+ * queries; a chart panel refetches the one query it draws. The record charts draw the same `record-statistics` query as the
+ * strip's record cells, so refreshing one of them also updates those cells (one cache entry, one request). The chart panels are
+ * labelled regions for the two record charts; the upload chart panel is not, because the upload list section is already the
+ * "Upload activity" landmark. The scope statement describes the strip (`aria-describedby`).
  */
 export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const formatter = useFormatter();
@@ -50,22 +57,37 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
   const periodInline = t("dashboard.period.inline", { days: formatter.number(period) });
   const r = records.data;
   const u = uploads.data;
+  const scopeId = `${useId()}-scope`;
+  const summaryQueries = [records, uploads, forms, activity];
+  const refreshLabel = (name: string) => t("dashboard.refresh.widget", { name });
+  const refreshChartLabel = (name: string) => t("dashboard.refresh.chart", { name });
 
   return (
-    <section aria-label={t("dashboard.analytics.summary")} className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <KpiTile label={t("dashboard.analytics.accessibleRecords")} value={count(r?.accessibleRecordCount)} detail={r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords")} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.draft")} value={count(r?.draftRecordCount)} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.submitted")} value={count(r?.submittedRecordCount)} loading={records.isPending} failed={records.isError} />
-        <KpiTile label={t("dashboard.analytics.permittedForms")} value={count(forms.data?.totalCount)} detail={t("dashboard.analytics.permittedFormsDetail")} loading={forms.isPending} failed={forms.isError} />
-        <KpiTile label={t("dashboard.analytics.yourActivity")} value={count(activity.data?.totalCount)} detail={periodLabel} loading={activity.isPending} failed={activity.isError} />
-        <KpiTile label={t("dashboard.analytics.uploads")} value={count(u?.totalUploadCount)} detail={periodLabel} loading={uploads.isPending} failed={uploads.isError} />
-        <KpiTile label={t("dashboard.analytics.failedUploads")} value={count(u?.failedUploadCount)} detail={periodLabel} loading={uploads.isPending} failed={uploads.isError} />
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
-        <Card title={t("dashboard.analytics.recordsByStatus")}>
-          {records.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingRecordsByStatus")} /> : null}
-          {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
+    <div className="flex flex-col gap-6">
+      <KpiStrip
+        label={t("dashboard.analytics.summary")}
+        {...(r ? { describedBy: scopeId } : {})}
+        actions={<WidgetRefreshButton label={refreshLabel(t("dashboard.analytics.summary"))} fetching={summaryQueries.some((query) => query.isFetching)} onRefresh={() => summaryQueries.forEach((query) => void query.refetch())} />}
+        items={[
+          { key: "accessible", label: t("dashboard.analytics.accessibleRecords"), value: count(r?.accessibleRecordCount), detail: r && Number(r.archivedRecordCount) > 0 ? t("dashboard.analytics.archivedCount", { count: Number(r.archivedRecordCount) }) : t("dashboard.analytics.topLevelRecords"), loading: records.isPending, failed: records.isError },
+          { key: "draft", label: t("dashboard.analytics.draft"), value: count(r?.draftRecordCount), loading: records.isPending, failed: records.isError },
+          { key: "submitted", label: t("dashboard.analytics.submitted"), value: count(r?.submittedRecordCount), loading: records.isPending, failed: records.isError },
+          { key: "forms", label: t("dashboard.analytics.permittedForms"), value: count(forms.data?.totalCount), detail: t("dashboard.analytics.permittedFormsDetail"), loading: forms.isPending, failed: forms.isError },
+          { key: "activity", label: t("dashboard.analytics.yourActivity"), value: count(activity.data?.totalCount), detail: periodLabel, loading: activity.isPending, failed: activity.isError },
+          { key: "uploads", label: t("dashboard.analytics.uploads"), value: count(u?.totalUploadCount), detail: periodLabel, loading: uploads.isPending, failed: uploads.isError },
+          { key: "failed", label: t("dashboard.analytics.failedUploads"), value: count(u?.failedUploadCount), detail: periodLabel, loading: uploads.isPending, failed: uploads.isError },
+        ]}
+      />
+      <div className="grid grid-cols-1 gap-x-8 gap-y-6 border-t border-hairline pt-6 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]">
+        <ChartPanel
+          title={t("dashboard.analytics.recordsByStatus")}
+          region
+          actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordsByStatus"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
+          loading={records.isPending}
+          loadingLabel={t("dashboard.analytics.loadingRecordsByStatus")}
+          error={records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : undefined}
+          busy={records.isFetching}
+        >
           {r ? (
             <>
               <DonutChart
@@ -82,10 +104,16 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
               {Number(r.unavailableRecordCount) > 0 ? <p className="text-help text-muted">{t("dashboard.analytics.unavailableRecords", { count: Number(r.unavailableRecordCount) })}</p> : null}
             </>
           ) : null}
-        </Card>
-        <Card title={t("dashboard.analytics.recordActivity")}>
-          {records.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingRecordActivity")} /> : null}
-          {records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : null}
+        </ChartPanel>
+        <ChartPanel
+          title={t("dashboard.analytics.recordActivity")}
+          region
+          actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.recordActivity"))} fetching={records.isFetching} onRefresh={() => void records.refetch()} />}
+          loading={records.isPending}
+          loadingLabel={t("dashboard.analytics.loadingRecordActivity")}
+          error={records.isError ? <ErrorPanel error={records.error} onRetry={() => void records.refetch()} /> : undefined}
+          busy={records.isFetching}
+        >
           {r ? (
             <ColumnChart
               title={t("dashboard.analytics.recordActivityTitle", { period: periodInline })}
@@ -98,29 +126,36 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
               emptyMessage={t("dashboard.analytics.noRecordActivity")}
             />
           ) : null}
-        </Card>
-        <Card title={t("dashboard.analytics.uploadActivity")} className="lg:col-span-2 2xl:col-span-1">
-          {uploads.isPending ? <LoadingBlock label={t("dashboard.analytics.loadingUploadActivity")} /> : null}
-          {uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : null}
-          {u ? (
-            <ColumnChart
-              title={t("dashboard.analytics.uploadsByOutcomeTitle", { period: periodInline })}
-              valueNoun={t("dashboard.analytics.uploadsNoun")}
-              stacked
-              buckets={bucketLabels(u.activity)}
-              series={[
-                { key: "completed", label: t("dashboard.analytics.completed"), color: "chart-3", values: u.activity.map((b) => Number(b.completedUploadCount)) },
-                { key: "in-progress", label: t("dashboard.analytics.inProgress"), color: "chart-1", values: u.activity.map((b) => Number(b.inProgressUploadCount)) },
-                { key: "failed", label: t("dashboard.analytics.failed"), color: "chart-2", values: u.activity.map((b) => Number(b.failedUploadCount)) },
-                { key: "cancelled", label: t("dashboard.analytics.cancelledOrExpired"), color: "chart-neutral", values: u.activity.map((b) => Number(b.cancelledUploadCount)) },
-              ]}
-              emptyMessage={t("dashboard.analytics.noUploadActivity")}
-            />
-          ) : null}
-        </Card>
+        </ChartPanel>
+        <div className="min-w-0 lg:col-span-2 2xl:col-span-1">
+          <ChartPanel
+            title={t("dashboard.analytics.uploadActivity")}
+            actions={<WidgetRefreshButton label={refreshChartLabel(t("dashboard.analytics.uploadActivity"))} fetching={uploads.isFetching} onRefresh={() => void uploads.refetch()} />}
+            loading={uploads.isPending}
+            loadingLabel={t("dashboard.analytics.loadingUploadActivity")}
+            error={uploads.isError ? <ErrorPanel error={uploads.error} onRetry={() => void uploads.refetch()} /> : undefined}
+            busy={uploads.isFetching}
+          >
+            {u ? (
+              <ColumnChart
+                title={t("dashboard.analytics.uploadsByOutcomeTitle", { period: periodInline })}
+                valueNoun={t("dashboard.analytics.uploadsNoun")}
+                stacked
+                buckets={bucketLabels(u.activity)}
+                series={[
+                  { key: "completed", label: t("dashboard.analytics.completed"), color: "chart-3", values: u.activity.map((b) => Number(b.completedUploadCount)) },
+                  { key: "in-progress", label: t("dashboard.analytics.inProgress"), color: "chart-1", values: u.activity.map((b) => Number(b.inProgressUploadCount)) },
+                  { key: "failed", label: t("dashboard.analytics.failed"), color: "chart-2", values: u.activity.map((b) => Number(b.failedUploadCount)) },
+                  { key: "cancelled", label: t("dashboard.analytics.cancelledOrExpired"), color: "chart-neutral", values: u.activity.map((b) => Number(b.cancelledUploadCount)) },
+                ]}
+                emptyMessage={t("dashboard.analytics.noUploadActivity")}
+              />
+            ) : null}
+          </ChartPanel>
+        </div>
       </div>
       {/* The scope statement by its code (DASHBOARD_RECORD_SCOPE); an unknown or missing code shows the server's English sentence, marked. */}
-      {r ? <p className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
-    </section>
+      {r ? <p id={scopeId} className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
+    </div>
   );
 }

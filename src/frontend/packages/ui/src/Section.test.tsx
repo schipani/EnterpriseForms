@@ -16,7 +16,7 @@ describe("Section", () => {
     const region = screen.getByRole("region", { name: "Contacts" });
     expect(within(region).getByRole("heading", { level: 2, name: "Contacts" })).toHaveClass("text-section", "font-semibold");
     expect(within(region).getByText("Who to call.")).toHaveClass("text-help");
-    expect(within(region).getByRole("group", { name: "Contacts actions" })).toContainElement(screen.getByRole("button", { name: "Add" }));
+    expect(within(region).getByRole("group", { name: "Actions for Contacts" })).toContainElement(screen.getByRole("button", { name: "Add" }));
     expect(region).toHaveClass("border-t", "border-hairline");
   });
   it("level 3 renders h3 and rule=false drops the hairline", () => {

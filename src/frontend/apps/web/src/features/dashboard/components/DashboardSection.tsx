@@ -1,9 +1,10 @@
 import { presentError } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Button, Card, LoadingBlock, Pager } from "@enterpriseforms/ui";
+import { ActionIcons, Button, Pager, Section, Skeleton } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
+import { WidgetRefreshButton } from "./WidgetRefreshButton";
 
 /** Server page shape shared by every dashboard list (PB-06 opaque cursors). */
 export interface ServerPage {
@@ -43,7 +44,10 @@ export function useCursorRestart(error: unknown, paging: { cursor: string | unde
   }, [code, cursor, setCursor]);
 }
 
-/** One dashboard data section: title, link to the full page, compact filters, loading/error/empty states and a pager. */
+/**
+ * One dashboard data section: title, its own refresh control and link to the full page, compact filters, loading/error/empty
+ * states and a pager. The refresh control (owner decision 2026-12-12) refetches this section's query only.
+ */
 export function DashboardSection({
   id,
   title,
@@ -55,6 +59,8 @@ export function DashboardSection({
   loading,
   error,
   onRetry,
+  onRefresh,
+  refreshUnavailable = false,
   page,
   itemCount,
   noun,
@@ -72,6 +78,9 @@ export function DashboardSection({
   loading: boolean;
   error: unknown;
   onRetry: () => void;
+  onRefresh: () => void;
+  /** True while the section cannot be refreshed (its query is disabled, for example by an invalid lookup); the control says so. */
+  refreshUnavailable?: boolean;
   page: ServerPage | undefined;
   itemCount: number;
   noun: string;
@@ -82,48 +91,54 @@ export function DashboardSection({
   const t = useText();
   const showError = Boolean(error) && !RESTART_CODES.has(presentError(error).code);
   return (
-    <Card
-      aria-labelledby={`${id}-title`}
-      title={<span id={`${id}-title`}>{title}</span>}
-      actions={
-        fullPage ? (
-          <Link to={fullPage.to} className="inline-flex min-h-control-compact items-center text-control underline underline-offset-4">
-            {fullPage.label}
-          </Link>
-        ) : undefined
-      }
-    >
-      <p className="-mt-2 text-help text-muted">{description}</p>
-      <div role="search" aria-label={t("dashboard.section.filter", { title })} className="flex flex-col gap-2">
-        {filters}
-        {filtered ? (
-          <div>
-            <Button variant="ghost" size="sm" icon={ActionIcons.reset} onClick={onClear}>
-              {t("dashboard.section.clearFilters")}
-            </Button>
-          </div>
-        ) : null}
-      </div>
-      <div aria-busy={busy || undefined} className="flex min-w-0 flex-col gap-3">
-        {loading ? <LoadingBlock label={t("dashboard.section.loading", { title })} /> : null}
-        {showError ? <ErrorPanel error={error} onRetry={onRetry} /> : null}
-        {children}
-        {page && Number(page.totalCount) > 0 ? (
-          <Pager
-            label={t("dashboard.section.pages", { title })}
-            noun={noun}
-            pageStart={Number(page.pageStart)}
-            itemCount={itemCount}
-            totalCount={Number(page.totalCount)}
-            pageSize={Number(page.pageSize)}
-            hasPrevious={Boolean(page.previousToken)}
-            hasNext={Boolean(page.nextToken)}
-            busy={busy}
-            onPrevious={() => onPage(page.previousToken ?? undefined)}
-            onNext={() => onPage(page.nextToken ?? undefined)}
-          />
-        ) : null}
-      </div>
-    </Card>
+    <div className="min-w-0 border-t border-hairline pt-6">
+      <Section
+        id={id}
+        rule={false}
+        title={title}
+        summary={description}
+        actions={
+          <>
+            <WidgetRefreshButton label={t("dashboard.refresh.widget", { name: title })} fetching={busy} unavailable={refreshUnavailable} onRefresh={onRefresh} />
+            {fullPage ? (
+              <Link to={fullPage.to} className="inline-flex min-h-control-compact items-center text-control underline underline-offset-4">
+                {fullPage.label}
+              </Link>
+            ) : null}
+          </>
+        }
+      >
+        <div role="search" aria-label={t("dashboard.section.filter", { title })} className="flex flex-col gap-2">
+          {filters}
+          {filtered ? (
+            <div>
+              <Button variant="ghost" size="sm" icon={ActionIcons.reset} onClick={onClear}>
+                {t("dashboard.section.clearFilters")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <div aria-busy={busy || undefined} className="flex min-w-0 flex-col gap-3">
+          {loading ? <Skeleton lines={3} label={t("dashboard.section.loading", { title })} /> : null}
+          {showError ? <ErrorPanel error={error} onRetry={onRetry} /> : null}
+          {children}
+          {page && Number(page.totalCount) > 0 ? (
+            <Pager
+              label={t("dashboard.section.pages", { title })}
+              noun={noun}
+              pageStart={Number(page.pageStart)}
+              itemCount={itemCount}
+              totalCount={Number(page.totalCount)}
+              pageSize={Number(page.pageSize)}
+              hasPrevious={Boolean(page.previousToken)}
+              hasNext={Boolean(page.nextToken)}
+              busy={busy}
+              onPrevious={() => onPage(page.previousToken ?? undefined)}
+              onNext={() => onPage(page.nextToken ?? undefined)}
+            />
+          ) : null}
+        </div>
+      </Section>
+    </div>
   );
 }

@@ -227,3 +227,60 @@ The P1 plan in the P0 completion report mislabelled the approved lanes and must 
 | 6 | Proposed addition: share the G0 assessment with the owner before any P1 page change, even though Revision 4 only says assessment precedes change | The assessment decides which pages P1 touches; a checkpoint avoids work on already-conforming pages | Owner may waive; not required by Revision 4 |
 
 Not changed: phase names and scope, requirement identifiers, lane ownership, the rule that already-conforming pages are not touched, and the Countries page, which stays a visual reference.
+
+## 11. P1 approved extensions (owner decision 2026-12-12)
+
+Two presentation components built locally by the Dashboard lane (L7) in P1 were promoted to `packages/ui` on the owner's decision of 2026-12-12. Both are generic: no business logic, no API call, no authorization decision; every visible string is passed in by the caller or comes from the shared catalogue (`packages/i18n/src/catalogs/ui/`, prefix `ui.`, the Group A approach that `Pager`, `EmptyState` and `DataTable` use). No existing P0 contract changed. Gallery section "KPI strip and chart panel (P1 extensions)" in PG-069 shows ready, loading and failed states, a four-metric strip, an empty strip, a panel with an error node and a level-3 region panel. Unit tests: `packages/ui/src/KpiStrip.test.tsx`, `ChartPanel.test.tsx`.
+
+### 11.1 `KpiStrip` (`packages/ui/src/KpiStrip.tsx`)
+
+Summary metrics as one open strip: hairlines above, below and between cells, no cards (standard section 5). The strip is a `section` named by `label`; while any cell loads it carries `aria-busy` and exactly one polite `role="status"` (the cell placeholders are decorative), so first paint has one live region, not one per metric. A failed cell shows "Unavailable" and never a zero.
+
+| Prop | Type | Meaning |
+|---|---|---|
+| `label` | `string` (required) | Accessible name of the strip (no visible heading) |
+| `items` | `KpiStripItem[]` (required) | `{ key, label, value: ReactNode, detail?: ReactNode, loading?: boolean, failed?: boolean }` per metric |
+| `actions` | `ReactNode` | Controls above the strip, right-aligned, in a `group` named `"{label} actions"` (`ui.section.actions`) |
+| `loadingLabel` | `string` | Text of the single status; default `ui.kpi.loadingAll` ("Loading summary" / « Chargement du résumé ») |
+| `describedBy` | `string` | Id of a caller-owned element that describes the strip (`aria-describedby`), for example a scope statement under it |
+| `unavailableLabel` | `string` | Text of a failed cell; default `ui.kpi.unavailable` |
+| `error` | `ReactNode` | Caller's error presentation under the strip (an error panel with its own retry); nothing is fetched inside |
+| `empty` | `ReactNode` | Shown instead of the cells when `items` is empty |
+
+Responsive layout (`kpiStripLayout(count)`, exported and unit-tested): two cells per row below `md` (768 px), four from `md`, every metric on one row from `xl` (1280 px) for up to seven metrics (six per row beyond that). A short last row is shared equally by its cells when twelve divides evenly (seven metrics: 2 + 2 + 2 + 1 full-width on a phone, 4 + 3 on a tablet), so no row ends with empty space and no cell starts a row with a dangling separator; the separators use the `-ms-px -mt-px` clip that the local strip already used. Light and dark through `border-hairline`, `bg-hover`, `text-muted`, `text-body`; forced colours draw the placeholder as a bordered box; the pulse runs under `motion-safe` only.
+
+### 11.2 `ChartPanel` (`packages/ui/src/ChartPanel.tsx`)
+
+A heading, an optional actions slot and a body frame for one chart (`DonutChart` or `ColumnChart` go inside; it is not a new chart). The body shows the shared `Skeleton` while `loading`, otherwise the caller's `error` node above the children, so data already shown stays visible when a refresh fails; `busy` marks a refresh of visible data with `aria-busy`.
+
+| Prop | Type | Meaning |
+|---|---|---|
+| `title` | `string` (required) | Visible heading |
+| `level` | `2 \| 3` | Heading level, default 2 (`text-section`; level 3 uses `text-body-copy`) |
+| `summary` | `ReactNode` | Help text under the heading |
+| `actions` | `ReactNode` | Controls beside the heading, in a `group` named `"{title} actions"` |
+| `region` | `boolean` | Off by default: a dashboard chart often shares its title with a list section that is already a landmark; on, the panel is a `region` labelled by its heading |
+| `loading` | `boolean` | Shows `Skeleton` (4 lines) instead of the body |
+| `loadingLabel` | `string` | Accessible text of the skeleton; default `ui.loading.label` |
+| `error` | `ReactNode` | Caller's error node (with its own retry); nothing is fetched inside |
+| `busy` | `boolean` | `aria-busy` on the body during a refresh of visible data |
+| `children` | `ReactNode` | The chart and any notes under it |
+
+### 11.3 Catalogue addition
+
+`ui.kpi.loadingAll` in `en` ("Loading summary") and `fr` (« Chargement du résumé »), AI-reviewed per C-233. The Dashboard reads the shared defaults; it has no local loading or unavailable keys for the strip (the branch briefly carried `dashboard.analytics.kpiLoadingAll` / `kpiUnavailable` before the promotion, but neither ever existed on `main`).
+
+### 11.4 `IconButton` `aria-disabled` styling (review M1 of PR #150)
+
+`IconButton` now styles `aria-disabled` like `Button` already did (`aria-disabled:opacity-50 aria-disabled:cursor-not-allowed`), so a control that must stay focusable while unavailable (a refresh control during its fetch; native `disabled` would drop keyboard focus, WCAG 2.4.3) looks unavailable too. Additive, no change for `disabled`; unit-tested in `SharedControls.test.tsx`.
+
+### 11.5 P1 shared-component refinements (owner-authorized 2026-12-12 round 3)
+
+Five targeted refinements in `packages/ui` (no dependency changes). Tests: `Toast.test.tsx`, `RefinementsP1.test.tsx` (vitest) and `e2e/dashboard-charts.spec.ts` (forced-colours emulation).
+
+1. **`Toast` Escape.** Escape dismisses the visible toast. It does nothing when the key is already `defaultPrevented` (Radix layers prevent the default after handling Escape) or when an overlay is open (`[role=dialog]`, `[role=alertdialog]`, `[role=menu]`, `[role=listbox]`, `[data-radix-popper-content-wrapper]`). It never calls `preventDefault` or `stopPropagation` and never moves focus. The component docstring now states exactly this (it previously implied Escape was not handled and over-described the queue).
+2. **`LinkButton` typed router props.** `LinkButtonProps<C>` and `LinkButton` are generic in `as`: the props of the given component (for example a router `Link`'s `to`, `params`, `search`) are accepted with that component's own types; the former `to?: unknown` is gone. Without `as` it is an anchor and `to` is a type error. Existing call sites (`href`, `as` with `to`) compile unchanged.
+3. **`Button` busy.** `busy` now sets `aria-busy` and `aria-disabled` (not native `disabled`), blocks activation with a click guard (`preventDefault`, caller `onClick` not called, so a busy submit button cannot submit), keeps focus, and shows a decorative (`aria-hidden`) spinner. The busy button is conveyed to assistive technology as unavailable through `aria-disabled`; there is deliberately no live region in `Button` (review of PR #150: a per-button region added noise on every Button, announced "Working" on every background refetch where `busy={isFetching}`, and polluted the accessible name). Progress announcement is the caller's responsibility (a status message or Toast). Non-busy behaviour and a native `disabled` button are unchanged. Behaviour change to note: a busy button is no longer matched by `toBeDisabled()`.
+4. **KPI display type role.** New `--ui-text-kpi` (1.5rem, design tokens) wired as `--text-kpi` (line-height 1.25) in the web and platform-console stylesheets; the utility is `text-kpi`. `KpiStrip` values and the donut centre total use it instead of `text-2xl`; appearance is the same (24px, tabular, semibold).
+5. **Forced colours in charts.** Under `forced-colors: active`, bars (stacked and grouped), legend and tooltip swatches get `Highlight` fill (important, to beat the inline fill) and a `CanvasText` border; donut slices use a `Highlight` stroke and the track `GrayText`. Series are told apart by the legend and the table view, as before.
+

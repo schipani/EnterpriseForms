@@ -73,6 +73,11 @@ describe("DashboardPage in French", () => {
     expect(screen.getByRole("region", { name: "Formulaires autorisés" })).toBeInTheDocument();
     expect(screen.getByRole("search", { name: /^Filtrer\s:\sActivité de téléversement$/ })).toBeInTheDocument();
     expect(await screen.findByText("Vous êtes nouveau ? Commencez par le guide de bienvenue")).toBeInTheDocument();
+    // Per-widget refresh controls (owner decision 2026-12-12) are named in French.
+    for (const name of ["Actualiser Résumé", "Actualiser le graphique Fiches par état", "Actualiser Mes fiches", "Actualiser Formulaires autorisés"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.getAllByRole("button", { name: /^Actualiser / })).toHaveLength(8);
   });
 
   it("renders codes by code, marks the stored activity description as English evidence and isolates form names", async () => {

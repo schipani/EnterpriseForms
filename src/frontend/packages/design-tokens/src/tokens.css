@@ -47,6 +47,7 @@
 
   /* UX modernization P0 (approved proposal revision 4, 03-visual-design-standard.md section 2). Additive: no earlier value changes.
      Type roles: title (h1), section (h2), body copy (record values and prose). Weights are applied by the components. */
+  --ui-text-kpi: 1.5rem;                /* 24px / 1.25 / 600 tabular: display role for KPI and chart-centre values (not a heading) */
   --ui-text-title: 1.5rem;              /* 24px / 1.2 / 600 */
   --ui-text-section: 1.125rem;          /* 18px / 1.3 / 600 */
   --ui-text-body: 0.9375rem;            /* 15px / 1.45 / 400 */

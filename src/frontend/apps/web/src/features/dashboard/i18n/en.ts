@@ -11,6 +11,10 @@ export const en = {
   "dashboard.period.inline": "last {days} days",
 
   "dashboard.analytics.summary": "Summary",
+
+  "dashboard.refresh.widget": "Refresh {name}",
+  "dashboard.refresh.chart": "Refresh {name} chart",
+
   "dashboard.analytics.accessibleRecords": "Accessible records",
   "dashboard.analytics.archivedCount": { one: "{count} archived", other: "{count} archived" },
   "dashboard.analytics.topLevelRecords": "Top-level records",

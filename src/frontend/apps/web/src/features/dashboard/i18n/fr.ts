@@ -15,6 +15,10 @@ export const fr = {
   "dashboard.period.inline": "{days} derniers jours",
 
   "dashboard.analytics.summary": "Résumé",
+
+  "dashboard.refresh.widget": "Actualiser {name}",
+  "dashboard.refresh.chart": "Actualiser le graphique {name}",
+
   "dashboard.analytics.accessibleRecords": "Fiches accessibles",
   "dashboard.analytics.archivedCount": { one: "{count} archivée", other: "{count} archivées" },
   "dashboard.analytics.topLevelRecords": "Fiches de premier niveau",

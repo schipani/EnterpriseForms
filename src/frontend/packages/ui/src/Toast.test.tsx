@@ -66,4 +66,46 @@ describe("Toast (UX modernization P0)", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() => render(<Trigger options={{ text: "x" }} />)).toThrow(/ToastProvider/);
   });
+  it("Escape dismisses the visible toast without moving focus and without preventing the key", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Trigger options={{ text: "Saved." }} />
+      </ToastProvider>,
+    );
+    const show = screen.getByRole("button", { name: "Show" });
+    await user.click(show);
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => {
+      show.dispatchEvent(event);
+    });
+    expect(screen.queryByText("Saved.")).toBeNull();
+    expect(show).toHaveFocus();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("Escape leaves the toast alone while another overlay is open or has already handled the key", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Trigger options={{ text: "Saved." }} />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    const handled = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    handled.preventDefault();
+    act(() => {
+      document.body.dispatchEvent(handled);
+    });
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    dialog.remove();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("Saved.")).toBeNull();
+  });
 });

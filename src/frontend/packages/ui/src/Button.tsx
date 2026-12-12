@@ -29,10 +29,29 @@ export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSi
   return `${base} ${variants[variant]} ${sizes[size]}`;
 }
 
-/** Buttons are real button elements with an explicit type; a busy button stays in the tab order and announces its state. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "primary", size = "md", busy = false, icon: Icon, className = "", children, disabled, type = "button", ...rest }, ref) {
+/**
+ * Buttons are real button elements with an explicit type. A busy button stays focusable (`aria-disabled` + `aria-busy`, activation blocked by a
+ * click guard so it cannot submit or double-fire) and is conveyed to assistive technology as unavailable through `aria-disabled`; announcing progress is the caller's job (a status message or Toast); `disabled` remains the native attribute.
+ */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = "primary", size = "md", busy = false, icon: Icon, className = "", children, disabled, type = "button", onClick, ...rest }, ref) {
   return (
-    <button ref={ref} type={type} aria-busy={busy || undefined} disabled={disabled || busy} className={`${base} ${variants[variant]} ${sizes[size]} ${className}`} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      aria-busy={busy || undefined}
+      // Busy keeps focus: aria-disabled (not the native attribute, which drops focus) plus a click guard; a genuinely disabled button stays native.
+      aria-disabled={busy || undefined}
+      disabled={disabled}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+      className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
+      {...rest}
+    >
       {busy ? <span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" /> : null}
       {!busy && Icon ? <Icon aria-hidden="true" focusable="false" strokeWidth={2} className={size === "sm" ? "h-4 w-4 shrink-0" : "h-[1.125rem] w-[1.125rem] shrink-0"} /> : null}
       {children}
@@ -49,11 +68,15 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   tone?: "default" | "danger";
 }
 
-/** Icon-only buttons (close, collapse, move): square, the control radius, a visible label as tooltip and accessible name. */
+/**
+ * Icon-only buttons (close, collapse, move): square, the control radius, a visible label as tooltip and accessible name.
+ * `aria-disabled` (unavailable but still focusable, for a control that is focused when it becomes unavailable) looks like disabled
+ * (UX P1 extension, review M1 of PR #150); the caller ignores activation meanwhile.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, children, size = "md", tone = "default", className = "", type = "button", title, ...rest }, ref) {
   const box = size === "sm" ? "h-8 w-8" : "h-control w-control";
   return (
-    <button ref={ref} type={type} aria-label={label} title={title ?? label} className={`inline-flex shrink-0 items-center justify-center rounded-control hover:bg-page disabled:cursor-not-allowed disabled:opacity-50 ${box} ${tone === "danger" ? "text-danger" : "text-body"} ${className}`} {...rest}>
+    <button ref={ref} type={type} aria-label={label} title={title ?? label} className={`inline-flex shrink-0 items-center justify-center rounded-control hover:bg-page disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${box} ${tone === "danger" ? "text-danger" : "text-body"} ${className}`} {...rest}>
       {children}
     </button>
   );

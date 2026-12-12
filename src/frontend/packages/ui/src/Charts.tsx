@@ -93,7 +93,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage: emptyMessa
       <figure className="flex min-w-0 flex-col items-center gap-5 @md:flex-row @md:items-center @md:gap-8">
         <div className="relative h-40 w-40 shrink-0">
           <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" role="img" aria-label={summary}>
-            <circle cx="60" cy="60" r={radius} fill="none" stroke="var(--ui-chart-grid)" strokeWidth="14" />
+            <circle cx="60" cy="60" r={radius} fill="none" stroke="var(--ui-chart-grid)" strokeWidth="14" className="forced-colors:stroke-[GrayText]!" />
             {total > 0
               ? slices.map((slice) => {
                   if (slice.value <= 0) {
@@ -108,6 +108,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage: emptyMessa
                       cy="60"
                       r={radius}
                       fill="none"
+                      className="forced-colors:stroke-[Highlight]!"
                       stroke={colorVar(slice.color)}
                       strokeWidth={active === slice.key ? 18 : 14}
                       strokeDasharray={`${dash} ${circumference - dash}`}
@@ -124,7 +125,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage: emptyMessa
               : null}
           </svg>
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-2xl font-semibold tabular-nums text-body">{numberFormat.format(focused ? focused.value : total)}</span>
+            <span className="text-kpi font-semibold tabular-nums text-body">{numberFormat.format(focused ? focused.value : total)}</span>
             <span className="max-w-24 text-help text-muted">{focused ? focused.label : totalLabel}</span>
           </div>
         </div>
@@ -139,7 +140,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage: emptyMessa
                 onMouseEnter={() => setActive(slice.key)}
                 onMouseLeave={() => setActive(null)}
               >
-                <span aria-hidden="true" className="h-3 w-3 rounded-sm" style={{ background: colorVar(slice.color) }} />
+                <span aria-hidden="true" className="h-3 w-3 rounded-sm forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Highlight]!" style={{ background: colorVar(slice.color) }} />
                 <span className="min-w-0 break-words text-body">{slice.label}</span>
                 <span className="whitespace-nowrap text-right tabular-nums font-medium text-body">{numberFormat.format(slice.value)}</span>
                 <span className="min-w-[2.75rem] whitespace-nowrap text-right tabular-nums text-help text-muted">{total > 0 ? `${Math.round((slice.value / total) * 100)}%` : "–"}</span>
@@ -221,7 +222,7 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
         <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label={t("ui.chart.legend", { title })}>
           {series.map((s) => (
             <li key={s.key} className="flex items-center gap-2 text-help text-body">
-              <span aria-hidden="true" className="h-3 w-3 rounded-sm" style={{ background: colorVar(s.color) }} />
+              <span aria-hidden="true" className="h-3 w-3 rounded-sm forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Highlight]!" style={{ background: colorVar(s.color) }} />
               {s.label}
               <span className="tabular-nums text-muted">{numberFormat.format(s.values.reduce((a, b) => a + b, 0))}</span>
             </li>
@@ -259,14 +260,14 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
                   <div className="flex h-full w-full max-w-6 flex-col-reverse justify-start">
                     {series.map((s) => {
                       const v = s.values[index] ?? 0;
-                      return v > 0 ? <div key={s.key} className="w-full first:rounded-t-none last:rounded-t-[4px]" style={{ height: `${(v / maximum) * 100}%`, background: colorVar(s.color), borderTop: "2px solid var(--ui-surface)" }} /> : null;
+                      return v > 0 ? <div key={s.key} className="w-full first:rounded-t-none last:rounded-t-[4px] forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Highlight]!" style={{ height: `${(v / maximum) * 100}%`, background: colorVar(s.color), borderTop: "2px solid var(--ui-surface)" }} /> : null;
                     })}
                   </div>
                 ) : (
                   <div className="flex h-full w-full items-end justify-center gap-0.5">
                     {series.map((s) => {
                       const v = s.values[index] ?? 0;
-                      return <div key={s.key} className="w-full max-w-3 rounded-t-[4px]" style={{ height: v > 0 ? `${(v / maximum) * 100}%` : "0", background: colorVar(s.color) }} />;
+                      return <div key={s.key} className="w-full max-w-3 rounded-t-[4px] forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Highlight]!" style={{ height: v > 0 ? `${(v / maximum) * 100}%` : "0", background: colorVar(s.color) }} />;
                     })}
                   </div>
                 )}
@@ -305,7 +306,7 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
             <p className="font-semibold">{buckets[active]!.fullLabel}</p>
             {series.map((s) => (
               <p key={s.key} className="flex items-center gap-2">
-                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: colorVar(s.color) }} />
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Highlight]!" style={{ background: colorVar(s.color) }} />
                 <span className="flex-1">{s.label}</span>
                 <span className="tabular-nums font-medium">{numberFormat.format(s.values[active] ?? 0)}</span>
               </p>
