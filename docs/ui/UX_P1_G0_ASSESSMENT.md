@@ -31,7 +31,7 @@ Not verified: forced-colours rendering of the shell (unchanged structure, no cha
 
 ## 3. Method of the G0 assessment
 
-- Every candidate page was opened as the seeded owner persona (and, for the security pages, as the seeded System Administrator persona) on the baseline stack `docsux-accept` (web :8291, API :5481, main `20368d8d`). Full-page screenshots at 1440 and 390 px: `C:/t/ux-p1-evidence/g0/shots` (owner) and `.../shots-sam` (System Administrator); contact sheets in `.../sheets` and `.../sheets-sam`. The 390 px captures show no horizontal scroll on any page.
+- Every candidate page was opened as the seeded owner persona (and, for the security pages, as the seeded System Administrator persona) on the baseline stack `docsux-accept` (web :8291, API :5481, built from main `f3b48712`, i.e. before P0 merged, so token-level visuals differ from current main; lint counts are measured on `20368d8d`). Full-page screenshots at 1440 and 390 px: `C:/t/ux-p1-evidence/g0/shots` (owner) and `.../shots-sam` (System Administrator); contact sheets in `.../sheets` and `.../sheets-sam`. The 390 px captures show no horizontal scroll on any page.
 - Shared-component ESLint warnings per feature and per file come from `npx eslint . -f json` (`g0/eslint.json`, `eslint-by-area.json`, `eslint-by-file.json`). A DOM probe (`g0/dom-primary.txt`) counted primary buttons per view and bordered panels per page. Lint counts are a lower bound (P0 record, section 5.2).
 - The standard is `03-visual-design-standard.md`; "Significant" means the page's structure itself departs from it (grouping and nested cards, several primary actions, permanent explanatory banners, ad hoc step navigation), "Minor" means a targeted fix keeps the layout (one `Card` to `Section`, `Link`+`Button` to `LinkButton`, type roles, one banner to a `Disclosure`).
 - Not captured (stated, not assumed): the Platform Console (the isolated test stack serves no console at the port that was tried; assessed from code and lint only), the Audit Explorer and the Security command timeline (they need the Security Auditor capability, which no seeded persona holds; assessed from code only), the organization setup page, and record sub-pages that need data.
@@ -128,3 +128,7 @@ Do not propose, and this lane did not touch: Countries and the catalogue section
 - Lint counts are a lower bound (known gaps of the warning-mode checks, P0 record section 5.2).
 - Forced-colours rendering and screen-reader behaviour of the changed shell were not exercised in a browser or with NVDA; axe and the unit tests pass.
 - The language of the French screenshots depends on the test persona's preference being switched and restored on the throw-away baseline stack; the stack's owner persona was restored to "organization default".
+
+## Addendum after independent review
+
+Routes not in the table above, to be classified in the next G0 pass: `/app/organization/catalogs/dependencies` and its sections (same family as Countries: reference, preserve), `/organization/teams/$teamId`, `/user/text-size`, `/unavailable`, `/conflict`, `/no-permission`, `/forms/$id` (details, new record, translations), and the record new, version, compare, sharing, ownership and related-form pages (covered implicitly by the Record page and Sharing rows). The Security home row says preserve; its banner is a candidate for the D9/G7 pass only.
