@@ -24,9 +24,9 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | ID | Requirement | Class | Owner | Pri |
 |---|---|---|---|---|
 | B1 | Keep the seven navigation links, capability gating, overflow menu and logo slot; restyle only through tokens | Visual | app shell | M |
-| B2 | Dashboard redesign in its original scope (owner-approved visual direction, revision 3): KPI strip instead of KPI cards; widgets as `Section` with per-widget refresh (PB-07 cards unchanged); chart table view behind a disclosure. All existing functionality, metrics, data, permissions, role variants and interactions preserved; built only from the shared components and tokens; no new Dashboard functionality | Visual + Frontend | dashboard | M |
+| B2 | Dashboard redesign in its original scope (owner-approved visual direction, revision 3): KPI strip instead of KPI cards; widgets as `Section`; chart table view behind a disclosure. All existing functionality, metrics, data, permissions, role variants and interactions preserved; built only from the shared components and tokens; the only new Dashboard functionality is the per-widget refresh control approved by OD-UX-7 (2026-12-12) | Visual + Frontend | dashboard | M |
 | B3 | Notifications page and bell menu adopt `RowList`; unread count badge unchanged | Visual | app shell, notifications | S |
-| B4 | Chart axis labels are placed under their own data points: the existing `Charts` shared axis/plot columns and `axisLabelIndices` behaviour are kept; the redesign may not replace the chart with a hand-laid bar row as mockup 01 revision 3 drew. Per-widget refresh controls retained (owner refinement 2) | Visual | dashboard, packages/ui Charts | M |
+| B4 | Chart axis labels are placed under their own data points: the existing `Charts` shared axis/plot columns and `axisLabelIndices` behaviour are kept; the redesign may not replace the chart with a hand-laid bar row as mockup 01 revision 3 drew. Per-widget refresh controls are new functionality approved by OD-UX-7 (the pre-P1 Dashboard had none) | Visual | dashboard, packages/ui Charts | M |
 
 ## C. Record experience
 
@@ -106,14 +106,14 @@ Each requirement carries: **Class** = Visual (CSS/markup only) · Frontend (comp
 | G2 | Sharing: create/edit share in a `SidePanel` with Who/What/Review stepper; sharing list as `RowList`; revoke as destructive confirm | Frontend | sharing | S |
 | G3 | Search and results: filter row + results list; advanced builder behind a disclosure; retained-field notice as info popover | Visual + Frontend | search | S |
 | G4 | Import and Export Centres: wizard steps use `Stepper`, mapping tables use `DataTable`, status as badges, job progress through the existing jobs components | Visual | imports, exports, jobs | S |
-| G5 | Platform Console: same header, tables, filters and status components; replace the 8 hard-coded hex colours | Visual | platform-console | S |
-| G6 | Authentication: sign-in page uses the frame (logo, one primary "Continue with your organization", help disclosure); no new flow | Visual | identity | S |
+| G5 | Platform Console: same header, tables, filters and status components; replace the 8 hard-coded hex colours. Deferred to P5 (OD-UX-9); a browser-based assessment precedes any change | Visual | platform-console | S |
+| G6 | Authentication: sign-in page uses the frame (logo, one primary "Continue with your organization", help disclosure); no new flow. Deferred (OD-UX-10): the production OIDC sign-in is not in this build; tracked, not dropped | Visual | identity | S |
 | G7 | Messages and notifications: `Toast` for post-action success; `StatusMessage` only for actionable states; banners removed where the state is not actionable | Frontend | every feature | S |
 | G8 | Dialogues, menus, tables, contextual menus everywhere use the shared components (no page-local styling), checked by ESLint | Frontend | every feature | M |
 
 ## H. Preservation (non-negotiable)
 
-Dashboard functionality, metrics, data, permissions, role variants, widget refresh and interactions (B2, B4); security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D7, E5; D8 uses the existing version view), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
+Dashboard functionality, metrics, data, permissions, role variants and interactions (B2, B4; per-widget refresh is new, OD-UX-7); security guarantees, Authority enforcement, permissions, encryption and classification floors, document PIN protection, audit integrity, published forms and historical records, API contracts (only additive changes C3, D5–D7, E5; D8 uses the existing version view), organization configuration, localization, accessibility floors, the approved Documents upload experience, and all deferred security decisions. No Sealed documents, Thoughts, C19 or unrelated backlog work.
 
 ## I. Owner decisions (resolved 2026-12-11, revision 4)
 
@@ -125,6 +125,18 @@ Dashboard functionality, metrics, data, permissions, role variants, widget refre
 | OD-UX-4 | Owner display name on the record projection | **Approved**, subject to identity visibility permissions | C3: `ownerDisplayName` returned only when the viewer may resolve that person or team through the existing directory projection (the `DirectoryUserResponse` rule used by the people pickers); otherwise `ownerKind` only ("a person", "a team") |
 | OD-UX-5 | Field properties editing model | **Approved**: live-apply with undo and redo within the unpublished draft | F9 (scope of the undo stack stated), F10, F11 |
 | OD-UX-6 | Toast | **Approved**: standardized shared Toast | A4, G7; errors never toast |
+
+### Owner decisions of 2026-12-12 (P1 round 2)
+
+| ID | Decision | Owner outcome | Applied as |
+|---|---|---|---|
+| OD-UX-7 | Individual Dashboard widget refresh controls | **Approved as new functionality** (distinct from preserved functionality): refresh only the associated widget; preserve authorization and visibility boundaries; independent loading and error states; no duplicate requests; no full-page or full-Dashboard refresh; existing automatic refresh behaviour preserved; accessible names and keyboard interaction; consistent across role variants | B2, B4, H; tests that prohibited refresh controls updated; lane L7 (`ux/p1-dashboard`) |
+| OD-UX-8 | Promotion of the Dashboard's local `KpiStrip` and chart-panel presentation to `packages/ui` | **Approved**: generic contracts, no business logic, API calls or authorization decisions; loading, empty and error states; responsive; light and dark; branding; `en`/`fr`; accessibility; gallery examples and tests; the existing `Charts` component is reused | A4 extension recorded in `docs/ui/UX_MODERNIZATION_P0_RECORD.md` |
+| OD-UX-9 | G0 modernization approval | **Approved for P1**: Organization Overview, Retention, People, the Organization Settings pages with minor deficiencies, Forms catalogue and Data protection (identified deficiencies only). **Preserved**: Countries and Documents. **Deferred to P5**: Platform Console, Records list, Import Centre, Export interfaces, Jobs, Help, Security operations pages; the Platform Console, Audit Explorer and Security command timeline need browser-based assessments before modernization | G0, G1, A5, G5; lanes L6 (`ux/p1-org-settings`) and L8 (`ux/p1-g0-minor-pages`) |
+| OD-UX-10 | G6 sign-in | **Deferred**: the placeholder authentication experience is not the production sign-in flow; G6 stays an explicitly tracked deferred requirement | G6 |
+| OD-UX-11 | Toast adoption | **Authorized on a separate branch and draft PR**; implementation and automated verification proceed; the manual NVDA pass remains a mandatory acceptance and merge gate for the first production-facing adoption and is never claimed as passed | G7 |
+| OD-UX-12 | Dashboard responsive refinements | **Approved**: correct the ragged KPI layout at 320 and 768 px; the strip adapts to each role's metric count; Welcome guide and Security summary sections reviewed for consistency, applying the open-section presentation only where ownership allows, otherwise documented and deferred | B2 |
+| OD-UX-13 | P2 planning | **Authorized** (planning only; P2 implementation is not) | `09-p2-record-plan.md` |
 
 ## J. Scope changes introduced by the refinements (revision 4; none applied silently)
 
